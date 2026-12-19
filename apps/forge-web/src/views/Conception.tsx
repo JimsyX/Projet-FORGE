@@ -7,6 +7,8 @@ import { downloadFile } from './conception/download.ts';
 import { loadCollection, newCreationId, putCreation, removeCreation, restoreCreation, saveCollection, type Creation, type Removed } from './conception/collection.ts';
 import { conceptionLibrary } from './conception/library.ts';
 import { forgetWord, isFamilyDefault, keepPrefs, learnWord, loadMemory, resetPrefs, saveMemory, usable, type Memory } from './conception/memory.ts';
+import { photoPixels } from './conception/photo.ts';
+import { PhotoPanel, type Photo } from './conception/PhotoPanel.tsx';
 import { LongPress } from './conception/press.ts';
 import { glbName, queuePlacement } from './conception/scene-link.ts';
 import { Viewer } from './conception/Viewer.tsx';
@@ -137,6 +139,8 @@ export default function Conception({ id }: { id?: string }) {
   const [notes, setNotes] = useState<string[]>([]);
   const [missed, setMissed] = useState<{ phrase: string; suggestions: string[]; newWord: string | null; all: boolean } | null>(null);
   const [memory, setMemory] = useState<Memory>(() => loadMemory());
+  const [photo, setPhoto] = useState<Photo | null>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState<Note>();
   const [effect, setEffect] = useState<EffectId>('aucun');
   const [intensity, setIntensity] = useState(1);
@@ -227,13 +231,30 @@ export default function Conception({ id }: { id?: string }) {
       setMissed({ phrase: said, suggestions: u.suggestions, newWord: u.newWord, all: u.suggestions.length === 0 });
       return;
     }
+    setText('');
+    setPhoto(null);
+    addCreation(result.plan, learnt ? [learnt, ...result.notes] : result.notes);
+  };
+
+  /** Une nouvelle création, ouverte tout de suite. */
+  const addCreation = (plan: Plan, notes: string[]) => {
     const creation = newCreationId();
     setMissed(null);
-    setNotes(learnt ? [learnt, ...result.notes] : result.notes);
-    setText('');
-    setCurrent({ id: creation, plan: result.plan });
-    setCreations((prev) => putCreation(prev, creation, result.plan!));
+    setNotes(notes);
+    setCurrent({ id: creation, plan });
+    setCreations((prev) => putCreation(prev, creation, plan));
     navigate({ name: 'conception', id: creation });
+  };
+
+  const openPhoto = async (file: File) => {
+    setNote(undefined);
+    try {
+      const { pixels, url } = await photoPixels(file);
+      setPhoto({ pixels, url });
+      setMissed(null);
+    } catch {
+      setNote({ ok: false, text: 'Cette image n’a pas pu être lue. Essaie une photo en JPEG ou en PNG.' });
+    }
   };
 
   /** Un objet inconnu : la famille choisie dessine l'objet, et le mot nouveau est retenu. */
@@ -407,6 +428,21 @@ export default function Conception({ id }: { id?: string }) {
         <button className="btn btn-primary" type="submit" disabled={!text.trim()} data-testid="conception-go">
           Concevoir
         </button>
+        <button className="btn" type="button" onClick={() => photoInput.current?.click()} aria-label="Concevoir depuis une photo" data-testid="conception-photo-pick">
+          📷 Photo
+        </button>
+        <input
+          ref={photoInput}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) void openPhoto(file);
+          }}
+          data-testid="conception-photo-file"
+        />
       </form>
       <div className="chips conception-examples" aria-label="Exemples">
         {EXAMPLES.map((ex) => (
@@ -447,6 +483,20 @@ export default function Conception({ id }: { id?: string }) {
             )}
           </div>
         </div>
+      )}
+
+      {photo && (
+        <PhotoPanel
+          photo={photo}
+          library={library}
+          family={current?.plan.family ?? 'chaise'}
+          prefs={usable(memory, library).prefs}
+          onDone={(result) => {
+            setPhoto(null);
+            addCreation(result.plan, result.notes);
+          }}
+          onCancel={() => setPhoto(null)}
+        />
       )}
 
       {note && (

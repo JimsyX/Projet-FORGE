@@ -664,6 +664,17 @@ textarea.code { max-height: none; white-space: pre; }
 .memory-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.4rem 0.4rem 0.4rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
 .memory-list li span { min-width: 0; overflow-wrap: anywhere; }
 .toast { position: fixed; left: 50%; bottom: 1.5rem; z-index: 20; transform: translateX(-50%); display: flex; align-items: center; gap: 0.75rem; max-width: calc(100vw - 2rem); padding: 0.6rem 0.75rem 0.6rem 1rem; border-radius: 12px; border: 1px solid var(--border-strong); background: var(--surface-solid); box-shadow: 0 12px 32px rgb(0 0 0 / 0.45); }
+/* 14f-3 · Photo simple */
+.conception-photo h2 { font-size: 1.1rem; margin-top: 0; }
+.photo-layout { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(16rem, 1fr); gap: 1rem; align-items: start; }
+.photo-stage { position: relative; display: inline-block; max-width: 100%; overflow: hidden; border-radius: var(--radius-sm); cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
+.photo-stage img { display: block; max-width: 100%; max-height: 60vh; pointer-events: none; }
+.photo-frame { position: absolute; border: 2px solid var(--accent); border-radius: 4px; box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.45); pointer-events: none; }
+.photo-frame-actions { margin-top: 0.4rem; }
+.photo-side { display: grid; gap: 0.5rem; }
+.photo-colors { display: flex; gap: 3px; height: 1.6rem; margin-top: 0.25rem; border-radius: 6px; overflow: hidden; align-items: stretch; }
+.photo-swatch { display: block; flex-basis: 0; min-width: 1rem; }
+
 /* 14f-3 · Bibliothèque de formes */
 .page-head-actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .shape-heading { display: flex; align-items: center; gap: 0.5rem; font-size: 1.1rem; margin-top: 1.25rem; }
@@ -708,6 +719,7 @@ input[aria-invalid='true'] { border-color: var(--danger); }
 .shape-row-actions { display: flex; gap: 0.2rem; }
 @media (max-width: 760px) {
   .shape-top { grid-template-columns: 1fr; }
+  .photo-layout { grid-template-columns: 1fr; }
   .conception-object { grid-template-columns: 1fr; }
   .conception-view { aspect-ratio: 1 / 1; }
   .conception-ask { flex-direction: column; }

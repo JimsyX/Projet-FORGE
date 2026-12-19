@@ -243,6 +243,68 @@ test('Bibliothèque de formes : dupliquer la chaise, la modifier avec l’aperç
   expect(errors).toEqual([]);
 });
 
+/** Une photo dessinée dans la page (PNG) : fond clair, un objet rouge deux fois plus haut que large. */
+async function drawnPhoto(page: Page): Promise<Buffer> {
+  const base64 = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 600;
+    canvas.height = 800;
+    const g = canvas.getContext('2d')!;
+    g.fillStyle = '#f4f2ec';
+    g.fillRect(0, 0, 600, 800);
+    g.fillStyle = '#c81e28';
+    g.fillRect(200, 150, 200, 400);
+    return canvas.toDataURL('image/png').split(',')[1]!;
+  });
+  return Buffer.from(base64, 'base64');
+}
+
+test('Concevoir depuis une photo : la famille choisie prend les proportions et la couleur de l’objet cadré', async ({ page }) => {
+  const errors = watchErrors(page);
+  await open(page);
+  await page.getByTestId('conception-photo-file').setInputFiles({ name: 'chaise.png', mimeType: 'image/png', buffer: await drawnPhoto(page) });
+  const panel = page.getByTestId('conception-photo');
+  await expect(panel).toBeVisible();
+  // Le cadre proposé entoure l'objet rouge (x 1/3, y 3/16, 1/3 × 1/2 de l'image).
+  await expect(page.getByTestId('photo-stage')).toHaveAttribute('data-frame', '0.333 0.188 0.333 0.500');
+  await expect(page.getByTestId('photo-family')).toHaveValue('chaise');
+  // Redessiner le cadre à la souris, puis revenir au cadre proposé.
+  const box = (await page.getByTestId('photo-stage').boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.1, box.y + box.height * 0.1);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 0.5, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.getByTestId('photo-stage')).toHaveAttribute('data-frame', /^0\.10\d 0\.10\d 0\.(79|80)\d 0\.(39|40)\d$/);
+  await page.getByTestId('photo-auto').click();
+  await expect(page.getByTestId('photo-stage')).toHaveAttribute('data-frame', '0.333 0.188 0.333 0.500');
+
+  await page.getByTestId('photo-go').click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByTestId('conception-object')).toHaveAttribute('data-family', 'chaise');
+  // Une chaise de 85 cm de haut, à moitié aussi large que haute.
+  await expect(page.getByTestId('dim-hauteur')).toHaveText('85 cm');
+  await expect(page.getByTestId('dim-largeur')).toHaveText('42,5 cm');
+  await expect(page.getByTestId('conception-notes')).toContainText('La profondeur ne se voit pas');
+  await page.locator('summary', { hasText: 'Matières et couleurs' }).click();
+  await expect(page.getByTestId('color-assise')).toHaveValue('#c81e28');
+  await expect(page.getByTestId('color-structure')).toHaveValue('#c81e28');
+
+  // Une vraie hauteur donnée : 100 cm ; et une autre famille.
+  await page.getByTestId('conception-photo-file').setInputFiles({ name: 'objet.png', mimeType: 'image/png', buffer: await drawnPhoto(page) });
+  await expect(page.getByTestId('photo-family')).toHaveValue('chaise');
+  await page.getByTestId('photo-family').selectOption('armoire');
+  await page.getByTestId('photo-height').fill('180');
+  await page.getByTestId('photo-go').click();
+  await expect(page.getByTestId('conception-object')).toHaveAttribute('data-family', 'armoire');
+  await expect(page.getByTestId('dim-hauteur')).toHaveText('180 cm');
+  await expect(page.getByTestId('dim-largeur')).toHaveText('90 cm');
+  await shown(page);
+  // Seuls les objets sont gardés, pas la photo.
+  await expect(page.getByTestId('creation')).toHaveCount(2);
+  expect(await page.evaluate(() => Object.keys(localStorage).join(' '))).not.toMatch(/photo/);
+  expect(errors).toEqual([]);
+});
+
 const touchOf =
   (cdp: CDPSession) =>
   (type: 'touchStart' | 'touchMove' | 'touchEnd', points: { x: number; y: number }[]) =>

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { COLLECTION_KEY, countFamilyCreations, loadCollection, MAX_CREATIONS, purgeFamilyCreations, putCreation, removeCreation, restoreCreation, saveCollection, type Creation } from '../src/views/conception/collection.ts';
 import { checkFamily, conceptionLibrary, duplicateFamily, familyId, importLibrary, LIBRARY_KEY, libraryFile, loadMyFamilies, MAX_IMPORT_BYTES, mergeLibrary, saveMyFamilies, takenIds, tidyFamily, wordClashes } from '../src/views/conception/library.ts';
 import { EMPTY_MEMORY, forgetFamily, forgetWord, isFamilyDefault, keepPrefs, learnWord, loadMemory, MAX_LEARNED, MEMORY_KEY, prefsFromPlan, resetPrefs, saveMemory, usable } from '../src/views/conception/memory.ts';
+import { autoFrame, backgroundColor, clampFrame, mainColors, MIN_FRAME, planFromPhoto, readPhoto, roleZones, type Pixels } from '../src/views/conception/photo.ts';
 import { LongPress, LONG_PRESS_MS, PRESS_SLOP_PX, type Timer } from '../src/views/conception/press.ts';
 import { ModelPreview, type PreviewEngine } from '../src/views/conception/preview.ts';
 import { glbFile, glbName, hasPlacement, MAX_SCENE_MODELS, PLACE_KEY, queuePlacement, rememberSceneModel, sceneModelPlan, takePlacement } from '../src/views/conception/scene-link.ts';
@@ -512,5 +513,102 @@ describe('bibliothèque de formes (14f-3)', () => {
     expect(purgeFamilyCreations('chaise-de-comptoir', store)).toBe(true);
     expect(countFamilyCreations('chaise-de-comptoir', store)).toBe(0);
     expect(loadCollection(withCopy, store).map((c) => c.id)).toEqual(['b']);
+  });
+});
+
+describe('photo simple (14f-3)', () => {
+  type Rect = { x: number; y: number; w: number; h: number; color: [number, number, number] };
+  /** Une image unie, avec des rectangles peints (en pixels). */
+  function paint(width: number, height: number, bg: [number, number, number], rects: Rect[]): Pixels {
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        const r = [...rects].reverse().find((q) => x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h);
+        data.set([...(r?.color ?? bg), 255], (y * width + x) * 4);
+      }
+    return { width, height, data };
+  }
+  const near = (hex: string, rgb: [number, number, number]) => {
+    const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    return Math.hypot(v[0]! - rgb[0], v[1]! - rgb[1], v[2]! - rgb[2]) < 30;
+  };
+  const WHITE: [number, number, number] = [245, 245, 240];
+  const RED: [number, number, number] = [200, 30, 40];
+  const BLUE: [number, number, number] = [30, 60, 200];
+  const BLACK: [number, number, number] = [25, 25, 25];
+
+  it('le cadre proposé entoure l’objet, et le fond est reconnu', () => {
+    const img = paint(200, 200, WHITE, [{ x: 50, y: 20, w: 50, h: 160, color: RED }]);
+    expect(backgroundColor(img)).toEqual(WHITE);
+    const f = autoFrame(img);
+    expect(f.x).toBeCloseTo(0.25, 2);
+    expect(f.y).toBeCloseTo(0.1, 2);
+    expect(f.w).toBeCloseTo(0.25, 2);
+    expect(f.h).toBeCloseTo(0.8, 2);
+    // Une photo unie : le cadre couvre le milieu.
+    expect(autoFrame(paint(50, 50, WHITE, []))).toEqual({ x: 0.1, y: 0.1, w: 0.8, h: 0.8 });
+    expect(clampFrame({ x: -1, y: 0.9, w: 3, h: 0.001 })).toEqual({ x: 0, y: 0.9, w: 1, h: MIN_FRAME });
+    expect(clampFrame({ x: 0.99, y: 0.99, w: 0.5, h: 0.5 })).toEqual({ x: 0.5, y: 0.5, w: 0.5, h: 0.5 });
+    const colors = mainColors(img, f);
+    expect(colors).toHaveLength(1);
+    expect(near(colors[0]!.color, RED)).toBe(true);
+  });
+
+  it('une chaise photographiée : ses proportions, et la couleur de chaque partie', () => {
+    // On dessine la photo d'une chaise de 60 cm de large : assise rouge, dossier bleu, structure noire.
+    const wide = checkPlan({ ...planOf('une chaise'), params: { ...planOf('une chaise').params, largeur: 60 } }, library);
+    const model = build(wide, library);
+    const [W, H] = [120, Math.round((120 * model.size[1]) / model.size[0])];
+    const colorOf: Record<string, [number, number, number]> = { assise: RED, dossier: BLUE, structure: BLACK };
+    const rects: Rect[] = [];
+    for (const [role, zones] of roleZones(model)) for (const z of zones) rects.push({ x: Math.round(40 + z.x * W), y: Math.round(30 + z.y * H), w: Math.max(1, Math.round(z.w * W)), h: Math.max(1, Math.round(z.h * H)), color: colorOf[role]! });
+    // Le dossier passe devant la structure, l'assise devant tout (comme vu de face).
+    rects.sort((a, b) => [BLACK, BLUE, RED].indexOf(a.color) - [BLACK, BLUE, RED].indexOf(b.color));
+    const img = paint(W + 80, H + 60, WHITE, rects);
+    const frame = autoFrame(img);
+    const reading = readPhoto(img, frame);
+    expect(reading.aspect).toBeCloseTo(model.size[0] / model.size[1], 1);
+    const result = planFromPhoto(library, 'chaise', reading)!;
+    const built = build(result.plan, library);
+    expect(built.size[1]).toBeCloseTo(85, 0);
+    expect(built.size[0]).toBeGreaterThan(55);
+    expect(built.size[0]).toBeLessThan(65);
+    // La profondeur ne se voit pas : elle garde sa valeur.
+    expect(result.plan.params.profondeur).toBe(44);
+    expect(near(result.plan.materials.assise!.color, RED)).toBe(true);
+    expect(near(result.plan.materials.dossier!.color, BLUE)).toBe(true);
+    expect(near(result.plan.materials.structure!.color, BLACK)).toBe(true);
+    expect(result.plan.materials.assise!.material).toBe('bois');
+    expect(result.plan.phrase).toBe('D’après une photo');
+    expect(result.notes.join(' ')).toMatch(/profondeur/);
+  });
+
+  it('la vraie hauteur donnée est respectée ; l’impossible est dit', () => {
+    const img = paint(100, 200, WHITE, [{ x: 25, y: 0, w: 50, h: 200, color: RED }]);
+    const reading = readPhoto(img, { x: 0.25, y: 0, w: 0.5, h: 1 });
+    const tall = planFromPhoto(library, 'chaise', reading, { height: 100 })!;
+    expect(tall.plan.params.hauteur).toBeCloseTo(100, 0);
+    expect(tall.plan.params.hauteurAssise).toBeCloseTo((45 * 100) / 85, 0);
+    const huge = planFromPhoto(library, 'chaise', reading, { height: 500 })!;
+    expect(huge.plan.params.hauteur).toBe(140);
+    expect(huge.notes.join(' ')).toMatch(/n’est pas possible/);
+    const flat = planFromPhoto(library, 'chaise', readPhoto(img, { x: 0, y: 0.45, w: 1, h: 0.05 }))!;
+    expect(flat.plan.params.largeur).toBe(90);
+    expect(flat.notes.join(' ')).toMatch(/proportions/);
+    // Pas de couleur nette dans le cadre : l'objet garde les siennes.
+    const plain = planFromPhoto(library, 'chaise', readPhoto(paint(40, 40, WHITE, []), { x: 0.1, y: 0.1, w: 0.8, h: 0.8 }))!;
+    expect(plain.plan.materials).toEqual(planOf('une chaise').materials);
+    expect(plain.notes.join(' ')).toMatch(/pas trouvé de couleur/);
+    expect(planFromPhoto(library, 'licorne', reading)).toBeNull();
+  });
+
+  it('chaque famille se lit d’une photo sans planter', () => {
+    const img = paint(60, 60, WHITE, [{ x: 10, y: 5, w: 40, h: 50, color: BLUE }]);
+    const reading = readPhoto(img, autoFrame(img));
+    for (const f of library.families) {
+      const r = planFromPhoto(library, f.def.id, reading);
+      expect(r, f.def.id).not.toBeNull();
+      expect(build(r!.plan, library).parts.length).toBeGreaterThan(0);
+    }
   });
 });
