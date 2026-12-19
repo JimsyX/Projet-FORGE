@@ -144,6 +144,13 @@ describe('Carte des zones du dépôt', () => {
       'packages/architect/src/glb.ts',
       'packages/architect/test/understand.test.ts',
       'engine/crates/engine-assets/tests/data/architecte-chaise.glb',
+      // 14f-2 et 14f-3 : la page, sa collection, ce qu'elle apprend, la bibliothèque et la photo.
+      'apps/forge-web/src/views/Conception.tsx',
+      'apps/forge-web/src/views/ShapeLibrary.tsx',
+      'apps/forge-web/src/views/conception/memory.ts',
+      'apps/forge-web/src/views/conception/library.ts',
+      'apps/forge-web/src/views/conception/photo.ts',
+      'packages/architect/src/refine.ts',
     ]) {
       expect(zone(p), p).toBe('builder');
     }

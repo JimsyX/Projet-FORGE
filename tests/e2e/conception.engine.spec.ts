@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test, expect, devices, type Browser, type CDPSession, type Page } from '@playwright/test';
 import { decodePng } from './png.ts';
@@ -41,7 +42,7 @@ function countWhere(image: ReturnType<typeof decodePng>, test: (p: number[]) => 
 const wood = (p: number[]) => p[0]! > 90 && p[0]! > p[1]! * 1.2 && p[1]! > p[2]! * 1.25;
 
 /** Le JSON d'un fichier .glb (en-tête de 12 octets, puis le morceau JSON). */
-function glbJson(bytes: Buffer): { asset: { extras?: { forgePlan?: { family: string; params: Record<string, number> } } } } {
+function glbJson(bytes: Buffer): { asset: { extras?: { forgePlan?: { family: string; params: Record<string, number> } } }; nodes: { name: string; translation?: number[]; scale?: number[] }[] } {
   expect(bytes.subarray(0, 4).toString('latin1')).toBe('glTF');
   const length = bytes.readUInt32LE(12);
   return JSON.parse(bytes.subarray(20, 20 + length).toString('utf8'));
@@ -316,6 +317,46 @@ async function phone(browser: Browser) {
   const cdp = await context.newCDPSession(page);
   return { context, page, cdp };
 }
+
+/**
+ * « une chaise en bois », dite au clavier sur ordinateur ou au doigt sur téléphone : ses mesures
+ * affichées, son fichier .glb, et la hauteur du dessus de l'assise lue dans ce fichier.
+ */
+async function chairOn(page: Page, finger: boolean) {
+  await open(page);
+  await page.getByTestId('conception-phrase').fill('une chaise en bois');
+  if (finger) await page.getByTestId('conception-go').tap();
+  else await page.getByTestId('conception-phrase').press('Enter');
+  await expect(page.getByTestId('conception-object')).toHaveAttribute('data-family', 'chaise');
+  await shown(page);
+  const dims = await Promise.all(['dim-largeur', 'dim-profondeur', 'dim-hauteur', 'conception-size'].map((id) => page.getByTestId(id).textContent()));
+  const exportButton = page.getByTestId('conception-export');
+  const [download] = await Promise.all([page.waitForEvent('download'), finger ? exportButton.tap() : exportButton.click()]);
+  const bytes = await readFile((await download.path())!);
+  const seat = glbJson(bytes).nodes.find((n) => n.name === 'Assise')!;
+  return { dims, sha: createHash('sha256').update(bytes).digest('hex'), seatTop: (seat.translation![1]! + seat.scale![1]! / 2) * 100, api: await view(page).locator('canvas').getAttribute('data-engine-api') };
+}
+
+test('Ordinateur = téléphone : « une chaise en bois » est la même chaise, assise à 45 cm, sans réseau', async ({ page, browser }) => {
+  const errors = watchErrors(page);
+  // Aucun accès au réseau : tout est calculé sur l'appareil (seules les pages de Forge sont servies).
+  const offline = (url: URL) => url.hostname !== 'localhost';
+  await page.route(offline, (route) => route.abort());
+  const desktop = await chairOn(page, false);
+  const { context, page: mobile } = await phone(browser);
+  await mobile.route(offline, (route) => route.abort());
+  const mobileErrors = watchErrors(mobile);
+  const onPhone = await chairOn(mobile, true);
+  await context.close();
+
+  expect(desktop.dims).toEqual(['44 cm', '44 cm', '85 cm', '44 × 44 × 85 cm']);
+  expect(onPhone.dims).toEqual(desktop.dims);
+  expect(desktop.seatTop).toBeCloseTo(45, 1);
+  expect(onPhone.sha).toBe(desktop.sha);
+  expect(desktop.api).toBe('webgl2');
+  expect(onPhone.api).toBe('webgl2');
+  expect([...errors, ...mobileErrors]).toEqual([]);
+});
 
 /** Le milieu d'une création de la collection, à l'écran. */
 async function middle(page: Page, name: string) {

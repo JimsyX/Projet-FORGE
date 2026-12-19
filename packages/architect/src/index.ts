@@ -26,6 +26,7 @@ export * from './glb.ts';
 export * from './library.ts';
 export * from './materials.ts';
 export * from './plan.ts';
+export type { Refiner } from './refine.ts';
 export * from './text.ts';
 export * from './understand.ts';
 
