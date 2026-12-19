@@ -19,6 +19,9 @@ import { distance, normalize, readNumber, sameWord, stem, stemPhrase, STOP_WORDS
 /** Mots appris : expression (normalisée, au singulier) → famille. */
 export type LearnedWords = Readonly<Record<string, string>>;
 
+/** La plus longue expression qu'on retient (caractères). */
+export const MAX_LEARNED_CHARS = 40;
+
 export interface SizeSaid {
   /** `null` : la mesure principale de l'objet (« une lampe de 50 cm »). */
   axis: Axis | null;
@@ -67,6 +70,11 @@ export interface Understanding {
   unknown: string[];
   /** Les familles les plus proches, quand aucune n'est reconnue. */
   suggestions: string[];
+  /**
+   * Quand aucune famille n'est reconnue : le mot qu'on retiendra si la personne choisit l'objet
+   * (« pouf » dans « un pouf en cuir »), au singulier ; `null` s'il n'y en a pas.
+   */
+  newWord: string | null;
 }
 
 interface Token {
@@ -195,6 +203,7 @@ export function understand(text: string, library: Library, learned: LearnedWords
     materials: [],
     unknown: [],
     suggestions: [],
+    newWord: null,
   };
 
   // Tous les mots connus d'un lexique : on ne leur cherche pas de faute de frappe.
@@ -211,7 +220,7 @@ export function understand(text: string, library: Library, learned: LearnedWords
     ...SHADE_WORDS.keys(),
   ]);
   for (const f of library.families) {
-    for (const w of f.words) knownWords.add(w);
+    for (const phrase of f.words) for (const w of phrase.split(' ')) knownWords.add(w);
     for (const v of f.variants) for (const phrase of v.words) for (const w of phrase.split(' ')) knownWords.add(w);
     for (const p of f.def.params) for (const w of p.words ?? []) knownWords.add(stem(stemPhrase(w)));
     for (const r of f.def.roles) for (const w of r.words) knownWords.add(stem(stemPhrase(w)));
@@ -221,7 +230,10 @@ export function understand(text: string, library: Library, learned: LearnedWords
   const family = findFamily(tokens, library, learned, known, out);
   if (!family) {
     out.unknown = significant(tokens).filter((w) => !/^\d/.test(w));
-    out.suggestions = suggest(out.unknown, library);
+    // Le nom de l'objet est le premier mot qu'aucun lexique ne connaît (pas « cuir », ni « rouge »).
+    const fresh = out.unknown.map(stem).filter((w) => !known(w) && w.length >= 2 && w.length <= MAX_LEARNED_CHARS);
+    out.newWord = fresh[0] ?? null;
+    out.suggestions = suggest(fresh.length ? fresh : out.unknown, library);
     return out;
   }
 
@@ -268,6 +280,14 @@ function findFamily(tokens: Token[], library: Library, learned: LearnedWords, kn
         for (let k = 0; k + parts.length <= tokens.length; k++) {
           if (phraseAt(parts, k)) candidates.push({ family, variant: v.def.name, start: k, length: parts.length, guessed: null });
         }
+      }
+    }
+    // Le nom d'une famille en plusieurs mots (« tabouret de bar » dans une bibliothèque modifiée).
+    for (const phrase of family.words) {
+      const parts = phrase.split(' ');
+      if (parts.length < 2) continue;
+      for (let k = 0; k + parts.length <= tokens.length; k++) {
+        if (phraseAt(parts, k)) candidates.push({ family, variant: null, start: k, length: parts.length, guessed: null });
       }
     }
     for (const [k, t] of tokens.entries()) {

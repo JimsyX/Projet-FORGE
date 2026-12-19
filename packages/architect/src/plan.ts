@@ -95,8 +95,8 @@ export function makePlan(u: Understanding, library: Library, prefs: Readonly<Rec
   if (!family) {
     const names = u.suggestions.map((id) => library.family(id)?.def.name.toLocaleLowerCase('fr')).filter(Boolean);
     notes.push(
-      u.unknown.length
-        ? `Je ne connais pas encore « ${u.unknown[0]} ».${names.length ? ` Est-ce : ${names.join(', ')} ?` : ' Choisis l’objet le plus proche : je retiendrai ce mot.'}`
+      u.newWord !== null || u.unknown.length
+        ? `Je ne connais pas encore « ${u.newWord ?? u.unknown[0]} ».${names.length ? ` Est-ce : ${names.join(', ')} ?` : ' Choisis l’objet le plus proche : je retiendrai ce mot.'}`
         : 'Dis-moi quel objet dessiner, par exemple « une chaise en bois ».',
     );
     return { plan: null, notes };
@@ -203,6 +203,38 @@ export function makePlan(u: Understanding, library: Library, prefs: Readonly<Rec
     },
     notes,
   };
+}
+
+export interface FamilyPlanOptions {
+  variant?: string | null;
+  prefs?: Readonly<Record<string, FamilyPrefs>>;
+  phrase?: string;
+}
+
+/**
+ * Le plan par défaut d'une famille (et de l'une de ses variantes), avec les réglages appris s'il
+ * y en a : celui qu'on obtiendrait en la nommant sans rien préciser. `null` si la famille manque.
+ */
+export function familyPlan(library: Library, family: string, options: FamilyPlanOptions = {}): Plan | null {
+  const f = library.family(family);
+  if (!f) return null;
+  const variant = options.variant && f.variants.some((v) => v.def.name === options.variant) ? options.variant : null;
+  const u: Understanding = {
+    phrase: (options.phrase ?? '').slice(0, 300),
+    family: f.def.id,
+    variant,
+    guessed: null,
+    quantity: 1,
+    sizes: [],
+    scales: [],
+    counts: [],
+    toggles: [],
+    materials: [],
+    unknown: [],
+    suggestions: [],
+    newWord: null,
+  };
+  return makePlan(u, library, options.prefs).plan;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

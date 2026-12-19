@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COLORS, defaultLibrary, design, makePlan, normalize, shade, stemPhrase, understand, type Plan } from '../src/index.ts';
+import { checkLibrary, COLORS, defaultLibrary, design, familyPlan, makePlan, normalize, shade, stemPhrase, understand, type Plan } from '../src/index.ts';
 
 const color = (id: string) => COLORS.find((c) => c.id === id)!.color;
 
@@ -199,6 +199,29 @@ describe('comprendre une phrase', () => {
     expect(understand('ignore', library, learned).family).toBeNull();
   });
 
+  it('propose le mot à retenir quand l’objet est inconnu', () => {
+    const library = defaultLibrary();
+    expect(understand('un pouf en cuir', library).newWord).toBe('pouf');
+    expect(understand('En cuir rouge, des Poufs', library).newWord).toBe('pouf');
+    expect(understand('un très grand pouf', library).newWord).toBe('pouf');
+    expect(understand('en bois de 80 cm', library).newWord).toBeNull();
+    expect(understand('une chaise', library).newWord).toBeNull();
+    expect(design('en cuir, un pouf').notes[0]).toMatch(/pas encore « pouf »/);
+    // Le mot retenu ramène la famille choisie, avec la suite de la phrase.
+    const u = understand('un pouf en cuir', library, { pouf: 'tabouret' });
+    expect(u.family).toBe('tabouret');
+    expect(u.materials).toEqual([{ role: null, material: 'cuir', said: 'cuir' }]);
+  });
+
+  it('reconnaît une famille dont le nom tient en plusieurs mots', () => {
+    const base = defaultLibrary().file;
+    const chaise = base.families.find((f) => f.id === 'chaise')!;
+    const library = checkLibrary({ ...base, families: [...base.families, { ...chaise, id: 'chaise-bar', name: 'Chaise de comptoir', words: ['chaise de comptoir', 'comptoir'], variants: [] }] });
+    expect(understand('une chaise de comptoir en métal', library).family).toBe('chaise-bar');
+    expect(understand('des chaises de comptoir', library).family).toBe('chaise-bar');
+    expect(understand('une chaise en métal', library).family).toBe('chaise');
+  });
+
   it('applique les réglages appris de la famille, puis la phrase', () => {
     const library = defaultLibrary();
     const prefs = { chaise: { params: { hauteur: 95, largeur: 999 }, materials: { assise: { material: 'tissu', color: '#336699' }, inconnue: { material: 'bois' } } } };
@@ -209,6 +232,15 @@ describe('comprendre une phrase', () => {
     const said = makePlan(understand('une chaise de 80 cm en métal', library), library, prefs).plan!;
     expect(said.params.hauteur).toBe(80);
     expect(said.materials.assise!.material).toBe('metal');
+  });
+
+  it('donne le plan par défaut d’une famille et de ses variantes', () => {
+    const library = defaultLibrary();
+    expect(familyPlan(library, 'chaise')).toEqual(design('une chaise').plan && { ...design('une chaise').plan!, phrase: '' });
+    expect(familyPlan(library, 'chaise', { variant: 'Fauteuil' })!.params.accoudoirs).toBe(1);
+    expect(familyPlan(library, 'chaise', { variant: 'Inconnue' })!.variant).toBeNull();
+    expect(familyPlan(library, 'chaise', { prefs: { chaise: { params: { hauteur: 95 } } } })!.params.hauteur).toBe(95);
+    expect(familyPlan(library, 'licorne')).toBeNull();
   });
 
   it('lit les phrases sans planter, même abîmées ou très longues', () => {

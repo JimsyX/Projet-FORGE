@@ -2,9 +2,10 @@ import { readFile } from 'node:fs/promises';
 import { test, expect, devices, type Browser, type CDPSession, type Page } from '@playwright/test';
 import { decodePng } from './png.ts';
 
-// Conception 3D (14f-2, « ton IA architecte ») : une phrase devient un objet à ses vraies
+// Conception 3D (14f, « ton IA architecte ») : une phrase devient un objet à ses vraies
 // dimensions, sans réseau ; on le corrige, on l'exporte en .glb, on le garde dans sa collection
 // (appui long → corbeille, avec annulation), et on le pose dans sa scène à sa vraie taille.
+// Forge apprend les mots nouveaux et les réglages par défaut (14f-3).
 //
 // Chromium sans écran ne montre pas les canvas WebGPU dans ses captures (voir engine.spec.ts) :
 // la page est ouverte sans WebGPU, le moteur dessine alors en WebGL2, visible à l'écran.
@@ -103,20 +104,65 @@ test('Conception 3D : « une chaise en bois » à ses vraies dimensions, corrig�
   expect(errors).toEqual([]);
 });
 
-test('Conception 3D : un objet inconnu propose les familles connues ; le choix est dessiné', async ({ page }) => {
+test('Conception 3D : un mot inconnu est appris, et des réglages deviennent ceux de la famille', async ({ page }) => {
   const errors = watchErrors(page);
   await open(page);
+  const missed = page.getByTestId('conception-missed');
+  // Des familles proches sont proposées ; « Autre objet… » les montre toutes.
+  await page.getByTestId('conception-phrase').fill('un meuble');
+  await page.getByTestId('conception-go').click();
+  await expect(missed).toContainText('Voulais-tu dire');
+  await expect(missed.locator('[data-testid^="suggestion-"]')).toHaveText(['📚 Étagère', '🏠 Maison', 'Autre objet…']);
+  await missed.getByTestId('suggestion-all').click();
+  await expect(missed.locator('[data-testid^="suggestion-"]')).toHaveCount(12);
+
   await page.getByTestId('conception-phrase').fill('un pouf en cuir');
   await page.getByTestId('conception-go').click();
-  const missed = page.getByTestId('conception-missed');
   await expect(missed).toContainText('Je ne sais pas encore dessiner « un pouf en cuir »');
+  await expect(missed.getByTestId('conception-new-word')).toHaveText('pouf');
   await missed.getByTestId('suggestion-tabouret').click();
   await expect(page.getByTestId('conception-object')).toHaveAttribute('data-family', 'tabouret');
   await expect(missed).toHaveCount(0);
+  await expect(page.getByTestId('conception-notes')).toContainText('J’ai retenu que « pouf » est une sorte de « tabouret »');
   // « en cuir » a été compris : l'assise est en cuir.
   await page.locator('summary', { hasText: 'Matières et couleurs' }).click();
   await expect(page.getByTestId('material-assise')).toHaveValue('cuir');
   await shown(page);
+
+  // Le mot est retenu, même après un rechargement : « des poufs rouges » est compris tout de suite.
+  await page.reload();
+  await expect(page.getByTestId('conception-memory').locator('[data-word="pouf"]')).toContainText('Tabouret');
+  await page.getByTestId('conception-phrase').fill('des poufs rouges');
+  await page.getByTestId('conception-go').click();
+  await expect(page.getByTestId('conception-object')).toHaveAttribute('data-family', 'tabouret');
+  await expect(missed).toHaveCount(0);
+
+  // Réglages par défaut : une chaise de 95 cm, gardée ; la chaise suivante commence à 95 cm.
+  await page.getByTestId('conception-phrase').fill('une chaise en bois');
+  await page.getByTestId('conception-go').click();
+  await expect(page.getByTestId('conception-is-default')).toContainText('réglages d’origine');
+  await page.getByTestId('param-hauteur-value').fill('95');
+  await page.getByTestId('param-hauteur-value').press('Enter');
+  await expect(page.getByTestId('dim-hauteur')).toHaveText('95 cm');
+  await page.getByTestId('conception-keep').click();
+  await expect(page.getByTestId('conception-is-default')).toContainText('tes réglages par défaut');
+  await page.getByTestId('conception-phrase').fill('une chaise');
+  await page.getByTestId('conception-go').click();
+  await expect(page.getByTestId('dim-hauteur')).toHaveText('95 cm');
+  // La phrase garde le dernier mot.
+  await page.getByTestId('conception-phrase').fill('une chaise de 80 cm de haut');
+  await page.getByTestId('conception-go').click();
+  await expect(page.getByTestId('dim-hauteur')).toHaveText('80 cm');
+  // Réglages d'origine, et oublier le mot.
+  await page.getByTestId('conception-memory').locator('[data-prefs="chaise"]').getByTestId('forget-prefs').click();
+  await page.getByTestId('conception-phrase').fill('une chaise');
+  await page.getByTestId('conception-go').click();
+  await expect(page.getByTestId('dim-hauteur')).toHaveText('85 cm');
+  await page.getByTestId('conception-memory').locator('[data-word="pouf"]').getByTestId('forget-word').click();
+  await expect(page.getByTestId('conception-memory')).toHaveCount(0);
+  await page.getByTestId('conception-phrase').fill('un pouf');
+  await page.getByTestId('conception-go').click();
+  await expect(missed).toBeVisible();
   expect(errors).toEqual([]);
 });
 

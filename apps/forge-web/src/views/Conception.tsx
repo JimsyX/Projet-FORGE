@@ -5,6 +5,7 @@ import { Icon } from '../components/Icon.tsx';
 import { Badge } from '../components/ui.tsx';
 import { loadCollection, newCreationId, putCreation, removeCreation, restoreCreation, saveCollection, type Creation, type Removed } from './conception/collection.ts';
 import { conceptionLibrary } from './conception/library.ts';
+import { forgetWord, isFamilyDefault, keepPrefs, learnWord, loadMemory, resetPrefs, saveMemory, usable, type Memory } from './conception/memory.ts';
 import { LongPress } from './conception/press.ts';
 import { ModelPreview, type PreviewState } from './conception/preview.ts';
 import { glbName, queuePlacement } from './conception/scene-link.ts';
@@ -224,7 +225,8 @@ export default function Conception({ id }: { id?: string }) {
   });
   const [text, setText] = useState('');
   const [notes, setNotes] = useState<string[]>([]);
-  const [missed, setMissed] = useState<{ phrase: string; suggestions: string[] } | null>(null);
+  const [missed, setMissed] = useState<{ phrase: string; suggestions: string[]; newWord: string | null; all: boolean } | null>(null);
+  const [memory, setMemory] = useState<Memory>(() => loadMemory());
   const [note, setNote] = useState<Note>();
   const [effect, setEffect] = useState<EffectId>('aucun');
   const [intensity, setIntensity] = useState(1);
@@ -240,6 +242,16 @@ export default function Conception({ id }: { id?: string }) {
     }
     if (!saveCollection(creations)) setNote({ ok: false, text: 'La collection n’a pas pu être gardée sur cet appareil (stockage plein ou refusé). Exporte tes objets en .glb pour les garder.' });
   }, [creations]);
+
+  // Ce que Forge apprend (mots, réglages par défaut) est gardé de la même façon.
+  const firstMemory = useRef(true);
+  useEffect(() => {
+    if (firstMemory.current) {
+      firstMemory.current = false;
+      return;
+    }
+    if (!saveMemory(memory)) setNote({ ok: false, text: 'Ce que Forge vient d’apprendre n’a pas pu être gardé sur cet appareil (stockage plein ou refusé).' });
+  }, [memory]);
 
   // L'adresse suit la création ouverte : #/conception/<id> l'ouvre, #/conception la referme
   // (le bouton « retour » du téléphone ramène à la page vide). Seule l'adresse compte ici.
@@ -289,28 +301,43 @@ export default function Conception({ id }: { id?: string }) {
   const file = useMemo<AssetFile | null>(() => (model ? { name: glbName(model.plan), bytes: toGlb(model) } : null), [model]);
   const family = current ? library.family(current.plan.family) : undefined;
 
-  const conceive = (phrase: string) => {
+  const conceive = (phrase: string, known: Memory = memory, learnt?: string) => {
     const said = phrase.trim();
     if (!said) return;
     setNote(undefined);
     let result: ReturnType<typeof design>;
     try {
-      result = design(said, { library });
+      result = design(said, { library, ...usable(known, library) });
     } catch (e) {
       setNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
       return;
     }
     if (!result.plan || !result.model) {
-      setMissed({ phrase: said, suggestions: result.understanding.suggestions });
+      const u = result.understanding;
+      setMissed({ phrase: said, suggestions: u.suggestions, newWord: u.newWord, all: u.suggestions.length === 0 });
       return;
     }
     const creation = newCreationId();
     setMissed(null);
-    setNotes(result.notes);
+    setNotes(learnt ? [learnt, ...result.notes] : result.notes);
     setText('');
     setCurrent({ id: creation, plan: result.plan });
     setCreations((prev) => putCreation(prev, creation, result.plan!));
     navigate({ name: 'conception', id: creation });
+  };
+
+  /** Un objet inconnu : la famille choisie dessine l'objet, et le mot nouveau est retenu. */
+  const pick = (fid: string) => {
+    const f = library.family(fid);
+    if (!missed || !f) return;
+    const word = missed.newWord;
+    if (!word) {
+      conceive(`${f.def.name} ${missed.phrase}`);
+      return;
+    }
+    const next = learnWord(memory, word, fid);
+    setMemory(next);
+    conceive(missed.phrase, next, `J’ai retenu que « ${word} » est ${f.def.name.toLocaleLowerCase('fr') === word ? 'un objet connu' : `une sorte de « ${f.def.name.toLocaleLowerCase('fr')} »`} : la prochaine fois, je le dessinerai tout de suite.`);
   };
 
   /** Une correction : le plan est revérifié (cotes ramenées dans leurs limites). */
@@ -482,19 +509,32 @@ export default function Conception({ id }: { id?: string }) {
       {missed && (
         <div className="alert alert-info conception-missed" role="status" data-testid="conception-missed">
           <p>
-            Je ne sais pas encore dessiner « {missed.phrase} ». {missed.suggestions.length ? 'Voulais-tu dire :' : 'Voici ce que je sais dessiner :'}
+            Je ne sais pas encore dessiner « {missed.phrase} ». {missed.all ? 'Voici ce que je sais dessiner :' : 'Voulais-tu dire :'}
+            {missed.newWord && (
+              <>
+                <br />
+                <small>
+                  Choisis l’objet le plus proche : je retiendrai ce que veut dire « <strong data-testid="conception-new-word">{missed.newWord}</strong> ».
+                </small>
+              </>
+            )}
           </p>
           <div className="chips">
-            {(missed.suggestions.length ? missed.suggestions : library.families.map((f) => f.def.id)).map((fid) => {
+            {(missed.all ? library.families.map((f) => f.def.id) : missed.suggestions).map((fid) => {
               const f = library.family(fid);
               return (
                 f && (
-                  <button key={fid} type="button" className="chip" onClick={() => conceive(`${f.def.name} ${missed.phrase}`)} data-testid={`suggestion-${fid}`}>
+                  <button key={fid} type="button" className="chip" onClick={() => pick(fid)} data-testid={`suggestion-${fid}`}>
                     {f.def.icon} {f.def.name}
                   </button>
                 )
               );
             })}
+            {!missed.all && (
+              <button type="button" className="chip chip-ghost" onClick={() => setMissed({ ...missed, all: true })} data-testid="suggestion-all">
+                Autre objet…
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -577,6 +617,38 @@ export default function Conception({ id }: { id?: string }) {
                 <ParamControl key={p.id} def={p} value={current.plan.params[p.id] ?? p.default} onChange={(v) => setParam(p.id, v)} />
               ))}
             </details>
+            <div className="conception-defaults">
+              {isFamilyDefault(current.plan, memory, library) ? (
+                <p className="muted" data-testid="conception-is-default">
+                  <small>
+                    {Object.hasOwn(memory.prefs, family.def.id) ? '✔ Ce sont tes réglages par défaut pour cette famille.' : 'Ce sont les réglages d’origine de cette famille.'}
+                  </small>
+                </p>
+              ) : (
+                <button
+                  className="btn btn-small"
+                  onClick={() => {
+                    setMemory((m) => keepPrefs(m, current.plan, library));
+                    setNote({ ok: true, text: `Les prochaines créations « ${family.def.name} » commenceront avec ces mesures et ces matières. La phrase garde le dernier mot.` });
+                  }}
+                  data-testid="conception-keep"
+                >
+                  Garder ces réglages par défaut
+                </button>
+              )}
+              {Object.hasOwn(memory.prefs, family.def.id) && (
+                <button
+                  className="btn btn-small btn-ghost"
+                  onClick={() => {
+                    setMemory((m) => resetPrefs(m, family.def.id));
+                    setNote({ ok: true, text: `Les créations « ${family.def.name} » reprennent les réglages d’origine.` });
+                  }}
+                  data-testid="conception-reset-prefs"
+                >
+                  Réglages d’origine
+                </button>
+              )}
+            </div>
             <details className="conception-panel">
               <summary>Matières et couleurs</summary>
               {family.def.roles.map((r) => (
@@ -644,6 +716,45 @@ export default function Conception({ id }: { id?: string }) {
           </>
         )}
       </section>
+
+      {(Object.keys(memory.words).length > 0 || Object.keys(memory.prefs).length > 0) && (
+        <section className="conception-memory" aria-labelledby="conception-memory-title" data-testid="conception-memory">
+          <h2 id="conception-memory-title">Ce que Forge a appris</h2>
+          <p className="muted">
+            <small>Gardé sur cet appareil. Oublie un mot ou des réglages quand tu veux.</small>
+          </p>
+          <ul className="memory-list">
+            {Object.entries(memory.words)
+              .reverse()
+              .map(([word, fid]) => {
+                const f = library.family(fid);
+                return (
+                  <li key={`w-${word}`} data-word={word}>
+                    <span>
+                      « {word} » → {f ? `${f.def.icon ?? ''} ${f.def.name}` : <em className="muted">famille absente</em>}
+                    </span>
+                    <button className="btn btn-small btn-ghost" onClick={() => setMemory((m) => forgetWord(m, word))} aria-label={`Oublier « ${word} »`} data-testid="forget-word">
+                      Oublier
+                    </button>
+                  </li>
+                );
+              })}
+            {Object.keys(memory.prefs).map((fid) => {
+              const f = library.family(fid);
+              return (
+                <li key={`p-${fid}`} data-prefs={fid}>
+                  <span>
+                    {f ? `${f.def.icon ?? ''} ${f.def.name}` : <em className="muted">{fid} (famille absente)</em>} : tes réglages par défaut
+                  </span>
+                  <button className="btn btn-small btn-ghost" onClick={() => setMemory((m) => resetPrefs(m, fid))} aria-label={`Réglages d’origine pour « ${f?.def.name ?? fid} »`} data-testid="forget-prefs">
+                    Réglages d’origine
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       {removed && (
         <div className="toast" role="status" data-testid="conception-undo">

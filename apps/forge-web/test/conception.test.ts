@@ -1,7 +1,8 @@
-import { build, defaultLibrary, design, readGlbPlan, toGlb, type Plan } from '@eco/architect';
+import { build, checkPlan, defaultLibrary, design, readGlbPlan, toGlb, type Plan } from '@eco/architect';
 import type { AssetFile, AssetInfo, EngineStats } from '@eco/engine';
 import { describe, expect, it } from 'vitest';
 import { COLLECTION_KEY, loadCollection, MAX_CREATIONS, putCreation, removeCreation, restoreCreation, saveCollection, type Creation } from '../src/views/conception/collection.ts';
+import { EMPTY_MEMORY, forgetFamily, forgetWord, isFamilyDefault, keepPrefs, learnWord, loadMemory, MAX_LEARNED, MEMORY_KEY, prefsFromPlan, resetPrefs, saveMemory, usable } from '../src/views/conception/memory.ts';
 import { LongPress, LONG_PRESS_MS, PRESS_SLOP_PX, type Timer } from '../src/views/conception/press.ts';
 import { ModelPreview, type PreviewEngine } from '../src/views/conception/preview.ts';
 import { glbFile, glbName, hasPlacement, MAX_SCENE_MODELS, PLACE_KEY, queuePlacement, rememberSceneModel, sceneModelPlan, takePlacement } from '../src/views/conception/scene-link.ts';
@@ -316,5 +317,95 @@ describe('appui long (14f-2)', () => {
     advance(LONG_PRESS_MS * 2);
     expect(fired).toBe(1);
     expect(press.up()).toBe(false);
+  });
+});
+
+describe('apprentissage (14f-3)', () => {
+  it('un mot nouveau est retenu, puis compris directement', () => {
+    const store = memory();
+    const first = design('un pouf en cuir', { library });
+    expect(first.plan).toBeNull();
+    expect(first.understanding.newWord).toBe('pouf');
+    let mem = learnWord(EMPTY_MEMORY, 'pouf', 'tabouret');
+    expect(saveMemory(mem, store)).toBe(true);
+    mem = loadMemory(store);
+    expect(mem.words).toEqual({ pouf: 'tabouret' });
+    const again = design('des poufs en cuir', { library, ...usable(mem, library) });
+    expect(again.plan?.family).toBe('tabouret');
+    expect(again.plan?.materials.assise?.material).toBe('cuir');
+    // Réappris : le plus récent passe en dernier ; oublié : il disparaît.
+    mem = learnWord(learnWord(mem, 'bidule', 'lampe'), 'pouf', 'banc');
+    expect(Object.entries(mem.words)).toEqual([
+      ['bidule', 'lampe'],
+      ['pouf', 'banc'],
+    ]);
+    mem = forgetWord(mem, 'bidule');
+    expect(mem.words).toEqual({ pouf: 'banc' });
+    expect(saveMemory(EMPTY_MEMORY, store)).toBe(true);
+    expect(store.data.has(MEMORY_KEY)).toBe(false);
+  });
+
+  it('on ne retient que des mots propres, et 300 au plus', () => {
+    expect(learnWord(EMPTY_MEMORY, 'Pouf', 'tabouret')).toBe(EMPTY_MEMORY);
+    expect(learnWord(EMPTY_MEMORY, 'poufs', 'tabouret')).toBe(EMPTY_MEMORY);
+    expect(learnWord(EMPTY_MEMORY, '80', 'tabouret')).toBe(EMPTY_MEMORY);
+    expect(learnWord(EMPTY_MEMORY, 'x'.repeat(41), 'tabouret')).toBe(EMPTY_MEMORY);
+    expect(learnWord(EMPTY_MEMORY, 'pouf', 'Pas-Une-Famille')).toBe(EMPTY_MEMORY);
+    let mem = EMPTY_MEMORY;
+    for (let n = 0; n < MAX_LEARNED + 5; n++) mem = learnWord(mem, `mot${String.fromCharCode(97 + (n % 26))}${n}`, 'chaise');
+    expect(Object.keys(mem.words)).toHaveLength(MAX_LEARNED);
+    expect(Object.keys(mem.words)[0]).toBe('motf5');
+  });
+
+  it('une mémoire abîmée ou trafiquée est relue sans danger', () => {
+    const store = memory();
+    for (const text of ['{', 'null', '[]', JSON.stringify({ format: 'autre' }), JSON.stringify({ format: 'forge-conception-memory', version: 9 })]) {
+      store.data.set(MEMORY_KEY, text);
+      expect(loadMemory(store)).toEqual(EMPTY_MEMORY);
+    }
+    store.data.set(
+      MEMORY_KEY,
+      JSON.stringify({
+        format: 'forge-conception-memory',
+        version: 1,
+        words: { pouf: 'tabouret', 'Mot Sale': 'chaise', lit: 42, trone: '../chaise', banquette: 'famille-supprimee' },
+        prefs: { chaise: { params: { hauteur: 95, largeur: 'x', __proto__x: 1, bad: Infinity }, materials: { assise: { material: 'lave', color: '#123456' }, dossier: { material: 'diamant' } } }, 'Mauvais id': { params: { a: 1 } }, vide: {} },
+      }),
+    );
+    const mem = loadMemory(store);
+    expect(mem.words).toEqual({ pouf: 'tabouret', banquette: 'famille-supprimee' });
+    expect(mem.prefs).toEqual({ chaise: { params: { hauteur: 95 }, materials: { assise: { color: '#123456' } } } });
+    // Une famille absente de la bibliothèque est gardée, mais ne sert pas.
+    expect(usable(mem, library).learned).toEqual({ pouf: 'tabouret' });
+    expect(saveMemory(mem, memory(true))).toBe(false);
+  });
+
+  it('« Garder ces réglages » : les prochaines chaises commencent avec, la phrase garde le dernier mot', () => {
+    const plan = planOf('une chaise en bois');
+    let mem = EMPTY_MEMORY;
+    expect(isFamilyDefault(plan, mem, library)).toBe(true);
+    const edited = checkPlan({ ...plan, params: { ...plan.params, hauteur: 95 }, materials: { ...plan.materials, assise: { material: 'tissu', color: '#336699' } } }, library);
+    expect(isFamilyDefault(edited, mem, library)).toBe(false);
+    expect(prefsFromPlan(edited, library)).toEqual({ params: { hauteur: 95 }, materials: { assise: { material: 'tissu', color: '#336699' } } });
+    mem = keepPrefs(mem, edited, library);
+    expect(isFamilyDefault(edited, mem, library)).toBe(true);
+    const next = design('une chaise', { library, ...usable(mem, library) }).plan!;
+    expect(next.params.hauteur).toBe(95);
+    expect(next.materials.assise).toEqual({ material: 'tissu', color: '#336699' });
+    expect(design('une chaise de 80 cm en métal', { library, ...usable(mem, library) }).plan!.params.hauteur).toBe(80);
+    // Garder les réglages d'origine efface les tiens ; « Réglages d'origine » aussi.
+    expect(keepPrefs(mem, plan, library).prefs).toEqual({});
+    expect(resetPrefs(mem, 'chaise').prefs).toEqual({});
+    // Une variante : on ne garde que ce qui diffère de la variante.
+    const fauteuil = planOf('un fauteuil');
+    expect(prefsFromPlan(fauteuil, library)).toBeNull();
+    expect(prefsFromPlan({ ...fauteuil, params: { ...fauteuil.params, hauteur: 100 } }, library)).toEqual({ params: { hauteur: 100 }, materials: {} });
+  });
+
+  it('oublier une famille oublie ses mots et ses réglages', () => {
+    let mem = learnWord(learnWord(EMPTY_MEMORY, 'pouf', 'tabouret'), 'trone', 'chaise');
+    mem = keepPrefs(mem, checkPlan({ ...planOf('une chaise'), params: { ...planOf('une chaise').params, hauteur: 99 } }, library), library);
+    mem = forgetFamily(mem, 'chaise');
+    expect(mem).toEqual({ words: { pouf: 'tabouret' }, prefs: {} });
   });
 });
