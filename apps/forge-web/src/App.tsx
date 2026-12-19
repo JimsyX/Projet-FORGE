@@ -22,6 +22,11 @@ const ControlView = lazy(() => import('./views/Control.tsx'));
 const SyncView = lazy(() => import('./views/Sync.tsx'));
 const SelfForge = lazy(() => import('./views/SelfForge.tsx'));
 const EngineLab = lazy(() => import('./views/EngineLab.tsx'));
+const Conception = lazy(() => import('./views/Conception.tsx'));
+
+/** Les onglets du téléphone, et ce qui est rangé dans la feuille « Plus ». */
+const TABS = PRIMARY.slice(0, 4);
+const SHEET = [...PRIMARY.slice(4), ...SECONDARY];
 
 /** Clé d'une page : change quand on change de page (pas d'onglet), pour rejouer l'entrée en douceur. */
 const pageKey = (r: Route) => (r.name === 'projet' ? `projet:${r.id}` : r.name);
@@ -73,12 +78,12 @@ export default function App() {
   }, [more]);
 
   const count = pending.length;
-  // Sur téléphone, « Plus » reste en évidence quand la page ouverte est rangée dans la feuille.
-  const inSheet = [PRIMARY[3]!, ...SECONDARY].some((d) => isCurrent(d, route));
-  const link = (d: Destination, variant: 'rail' | 'sheet') => (
+  // Sur téléphone, quatre onglets ; « Plus » reste en évidence quand la page ouverte est rangée dans la feuille.
+  const inSheet = SHEET.some((d) => isCurrent(d, route));
+  const link = (d: Destination, variant: 'rail' | 'tab' | 'sheet') => (
     <a key={d.label} href={href(d.route)} className={isCurrent(d, route) ? 'active' : undefined} aria-current={isCurrent(d, route) ? 'page' : undefined}>
       <Icon name={d.icon} size={variant === 'rail' ? 22 : 24} />
-      <span className="nav-label">{d.label}</span>
+      <span className="nav-label">{variant === 'tab' ? (d.short ?? d.label) : d.label}</span>
       {variant === 'sheet' && <small>{d.hint}</small>}
       {d.route.name === 'controle' && count > 0 && <span className="nav-count" aria-label={`${count} demande(s) en attente`}>{count}</span>}
     </a>
@@ -145,13 +150,14 @@ export default function App() {
               {route.name === 'synchronisation' && <SyncView />}
               {route.name === 'forge' && <SelfForge />}
               {route.name === 'moteur' && <EngineLab />}
+              {route.name === 'conception' && <Conception id={route.id} />}
             </Suspense>
           </div>
         )}
       </main>
 
       <nav className="tabbar" aria-label="Navigation (téléphone)">
-        {PRIMARY.slice(0, 3).map((d) => link(d, 'rail'))}
+        {TABS.map((d) => link(d, 'tab'))}
         <button ref={moreButton} className={`tab-more ${more || inSheet ? 'active' : ''}`} aria-expanded={more} aria-controls="feuille-plus" onClick={() => setMore((m) => !m)}>
           <Icon name="more" size={22} />
           <span className="nav-label">Plus</span>
@@ -168,7 +174,7 @@ export default function App() {
                 <Icon name="close" size={22} />
               </button>
             </div>
-            <div className="sheet-links">{[PRIMARY[3]!, ...SECONDARY].map((d) => link(d, 'sheet'))}</div>
+            <div className="sheet-links">{SHEET.map((d) => link(d, 'sheet'))}</div>
             <ul className="eco eco-row" aria-label="Écosystème">
               <li className="eco-forge" aria-current="true">Forge</li>
               <li className="eco-hope">Hope</li>

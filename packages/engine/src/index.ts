@@ -250,7 +250,7 @@ export interface RawEngine {
   editorEnd(): boolean;
   editorCancel(): boolean;
   editorAdd(kind: string): number;
-  editorAddAsset(asset: number): number;
+  editorAddAsset(asset: number, realSize: boolean): number;
   editorUpdate(object: EditorObject): void;
   editorRemove(id: number): void;
   editorDuplicate(id: number): number;
@@ -407,8 +407,11 @@ export interface EditorApi extends GestureTarget {
   state(): EditorState;
   /** Ajoute une forme de base au milieu de la vue ; renvoie son numéro. */
   add(shape: EditorShape): number;
-  /** Ajoute un modèle importé (prêt) au milieu de la vue. */
-  addAsset(asset: number): number;
+  /**
+   * Ajoute un modèle importé (prêt) au milieu de la vue : à 1,6 m pour sa plus grande mesure,
+   * ou à sa vraie taille avec `realSize` (les mètres du fichier, comme un objet de la Conception 3D).
+   */
+  addAsset(asset: number, options?: AddAssetOptions): number;
   update(object: EditorObject): void;
   remove(id: number): void;
   duplicate(id: number): number;
@@ -419,6 +422,11 @@ export interface EditorApi extends GestureTarget {
   load(objects: readonly EditorObject[]): number;
   /** Où un point de la scène (en mètres) apparaît à l'écran (`null` s'il est derrière la caméra). */
   project(x: number, y: number, z: number): NdcPoint | null;
+}
+
+export interface AddAssetOptions {
+  /** Garder les vraies dimensions du modèle au lieu de le ramener à 1,6 m. */
+  realSize?: boolean;
 }
 
 const EMPTY_EDITOR: EditorState = { objects: [], selection: null, canUndo: false, canRedo: false, snap: true, revision: 0, gesture: false, missing: [] };
@@ -492,7 +500,7 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
     orbit: (dx, dy) => void handle.orbit(dx, dy),
     zoom: (factor) => void handle.zoom(factor),
     add: (shape) => order(-1, () => raw.editorAdd(shape)),
-    addAsset: (asset) => order(-1, () => raw.editorAddAsset(asset)),
+    addAsset: (asset, options) => order(-1, () => raw.editorAddAsset(asset, options?.realSize === true)),
     update: (object) => order(undefined, () => raw.editorUpdate(object)),
     remove: (id) => order(undefined, () => raw.editorRemove(id)),
     duplicate: (id) => order(-1, () => raw.editorDuplicate(id)),

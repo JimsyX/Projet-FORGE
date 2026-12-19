@@ -13,7 +13,8 @@ export type Route =
   | { name: 'controle' }
   | { name: 'synchronisation' }
   | { name: 'forge' }
-  | { name: 'moteur' };
+  | { name: 'moteur' }
+  | { name: 'conception'; id?: string };
 
 export function parse(hash: string): Route {
   const [, a, b, c] = hash.replace(/^#/, '').split('/');
@@ -42,6 +43,8 @@ export function parse(hash: string): Route {
       return { name: 'forge' };
     case 'moteur':
       return { name: 'moteur' };
+    case 'conception':
+      return b ? { name: 'conception', id: decodeURIComponent(b) } : { name: 'conception' };
     default:
       return { name: 'creer' };
   }
@@ -55,6 +58,8 @@ export function href(r: Route): string {
       return `#/projet/${encodeURIComponent(r.id)}${r.tab ? `/${r.tab}` : ''}`;
     case 'documentation':
       return `#/documentation${r.page ? `/${encodeURIComponent(r.page)}` : ''}`;
+    case 'conception':
+      return `#/conception${r.id ? `/${encodeURIComponent(r.id)}` : ''}`;
     default:
       return `#/${r.name}`;
   }
