@@ -23,6 +23,7 @@ const SyncView = lazy(() => import('./views/Sync.tsx'));
 const SelfForge = lazy(() => import('./views/SelfForge.tsx'));
 const EngineLab = lazy(() => import('./views/EngineLab.tsx'));
 const Conception = lazy(() => import('./views/Conception.tsx'));
+const ShapeLibrary = lazy(() => import('./views/ShapeLibrary.tsx'));
 
 /** Les onglets du téléphone, et ce qui est rangé dans la feuille « Plus ». */
 const TABS = PRIMARY.slice(0, 4);
@@ -151,6 +152,7 @@ export default function App() {
               {route.name === 'forge' && <SelfForge />}
               {route.name === 'moteur' && <EngineLab />}
               {route.name === 'conception' && <Conception id={route.id} />}
+              {route.name === 'formes' && <ShapeLibrary family={route.family} />}
             </Suspense>
           </div>
         )}

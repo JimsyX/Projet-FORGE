@@ -664,7 +664,50 @@ textarea.code { max-height: none; white-space: pre; }
 .memory-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.4rem 0.4rem 0.4rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
 .memory-list li span { min-width: 0; overflow-wrap: anywhere; }
 .toast { position: fixed; left: 50%; bottom: 1.5rem; z-index: 20; transform: translateX(-50%); display: flex; align-items: center; gap: 0.75rem; max-width: calc(100vw - 2rem); padding: 0.6rem 0.75rem 0.6rem 1rem; border-radius: 12px; border: 1px solid var(--border-strong); background: var(--surface-solid); box-shadow: 0 12px 32px rgb(0 0 0 / 0.45); }
+/* 14f-3 · Bibliothèque de formes */
+.page-head-actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.shape-heading { display: flex; align-items: center; gap: 0.5rem; font-size: 1.1rem; margin-top: 1.25rem; }
+.shape-cards { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.6rem; }
+.shape-card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.35rem 0.7rem; align-items: start; padding: 0.75rem 0.8rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.shape-card .creation-icon { font-size: 1.5rem; line-height: 1.2; }
+.shape-card-text { display: grid; gap: 0.15rem; min-width: 0; }
+.shape-card-text small { overflow-wrap: anywhere; }
+.shape-card-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.shape-name-form { display: grid; gap: 0.5rem; margin-top: 0.4rem; padding: 0.6rem 0.7rem; border: 1px solid var(--accent); border-radius: var(--radius-sm); background: var(--accent-soft); }
+.shape-name-form .conception-ask { flex-wrap: wrap; margin: 0; }
+.shape-top { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(18rem, 1fr); gap: 1rem; align-items: start; margin-bottom: 1rem; }
+.shape-issues { margin: 0; padding-left: 1.1rem; color: var(--warn); font-size: 0.86rem; display: grid; gap: 0.15rem; overflow-wrap: anywhere; }
+.shape-fields { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 5.5rem; gap: 0.55rem; }
+.shape-fields:disabled { opacity: 0.85; }
+.shape-tables { display: block; }
+.shape-field { display: grid; gap: 0.2rem; min-width: 0; }
+.shape-field-wide { grid-column: 1 / -1; }
+.shape-field label, .shape-label { font-size: 0.85rem; color: var(--muted); }
+.shape-field input { width: 100%; min-width: 0; }
+.shape-axes { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 0.4rem; }
+.shape-axes label { display: grid; gap: 0.15rem; font-size: 0.8rem; color: var(--muted); }
+.shape-axes select { width: 100%; min-width: 0; padding: 0.3rem 0.4rem; }
+.shape-section { margin-top: 0.75rem; }
+.table-scroll { position: relative; overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+.shape-table { min-width: 36rem; font-size: 0.85rem; }
+.shape-table td { padding: 0.3rem 0.3rem; vertical-align: middle; }
+.shape-table input:not([type='checkbox']):not([type='color']), .shape-table select { width: 100%; min-width: 5rem; padding: 0.3rem 0.4rem; font-size: 0.85rem; }
+.shape-table input[type='color'] { width: 2.4rem; height: 2rem; padding: 0.1rem; }
+.shape-parts { min-width: 44rem; }
+.shape-part + .shape-part tr:first-child td { border-top: 2px solid var(--border); }
+.shape-part tr:first-child td { border-bottom: 0; }
+.shape-part-number { color: var(--muted); font-variant-numeric: tabular-nums; width: 1.5rem; }
+.shape-geometry { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.4rem 0.75rem; }
+.shape-triple { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.2rem; }
+.shape-triple-label { grid-column: 1 / -1; font-size: 0.75rem; color: var(--muted); }
+.shape-table .shape-triple input { min-width: 0; }
+.shape-formula, .shape-id { font-family: var(--mono, ui-monospace, monospace); }
+.shape-num { width: 4.8rem; text-align: right; font-variant-numeric: tabular-nums; }
+.shape-table .shape-num { min-width: 4.2rem; }
+input[aria-invalid='true'] { border-color: var(--danger); }
+.shape-row-actions { display: flex; gap: 0.2rem; }
 @media (max-width: 760px) {
+  .shape-top { grid-template-columns: 1fr; }
   .conception-object { grid-template-columns: 1fr; }
   .conception-view { aspect-ratio: 1 / 1; }
   .conception-ask { flex-direction: column; }

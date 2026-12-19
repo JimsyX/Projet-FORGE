@@ -14,7 +14,8 @@ export type Route =
   | { name: 'synchronisation' }
   | { name: 'forge' }
   | { name: 'moteur' }
-  | { name: 'conception'; id?: string };
+  | { name: 'conception'; id?: string }
+  | { name: 'formes'; family?: string };
 
 export function parse(hash: string): Route {
   const [, a, b, c] = hash.replace(/^#/, '').split('/');
@@ -44,6 +45,8 @@ export function parse(hash: string): Route {
     case 'moteur':
       return { name: 'moteur' };
     case 'conception':
+      // La bibliothèque de formes de la Conception 3D (14f-3) : #/conception/formes[/<famille>].
+      if (b === 'formes') return c ? { name: 'formes', family: decodeURIComponent(c) } : { name: 'formes' };
       return b ? { name: 'conception', id: decodeURIComponent(b) } : { name: 'conception' };
     default:
       return { name: 'creer' };
@@ -60,6 +63,8 @@ export function href(r: Route): string {
       return `#/documentation${r.page ? `/${encodeURIComponent(r.page)}` : ''}`;
     case 'conception':
       return `#/conception${r.id ? `/${encodeURIComponent(r.id)}` : ''}`;
+    case 'formes':
+      return `#/conception/formes${r.family ? `/${encodeURIComponent(r.family)}` : ''}`;
     default:
       return `#/${r.name}`;
   }

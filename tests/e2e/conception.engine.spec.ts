@@ -166,6 +166,83 @@ test('Conception 3D : un mot inconnu est appris, et des réglages deviennent ceu
   expect(errors).toEqual([]);
 });
 
+test('Bibliothèque de formes : dupliquer la chaise, la modifier avec l’aperçu, la demander, l’exporter, la supprimer, la réimporter', async ({ page }) => {
+  const errors = watchErrors(page);
+  await open(page);
+  await page.getByTestId('conception-library').click();
+  await expect(page.getByRole('heading', { name: 'Bibliothèque de formes' })).toBeVisible();
+  await expect(page.getByTestId('shape-built-in').getByTestId('shape-card')).toHaveCount(12);
+
+  // Dupliquer : le nom sert aussi de mot pour la demander.
+  await page.getByTestId('shape-built-in').locator('[data-family="chaise"]').getByTestId('shape-duplicate').click();
+  await page.getByTestId('shape-new-name').fill('Chaise de comptoir');
+  await page.getByTestId('shape-create').click();
+  await expect(page).toHaveURL(/#\/conception\/formes\/chaise-de-comptoir$/);
+  await expect(page.getByTestId('shape-words')).toHaveValue('chaise de comptoir');
+  await expect(page.getByTestId('shape-status')).toContainText('Gardée');
+  await expect(page.getByTestId('shape-size')).toHaveText('44 × 44 × 85 cm', { timeout: 20_000 });
+
+  // Les cotes : l'aperçu suit en direct.
+  const param = (id: string) => page.locator(`[data-testid="param-row"][data-param="${id}"]`).getByLabel('Par défaut');
+  await param('hauteur').fill('105');
+  await param('hauteurAssise').fill('75');
+  await expect(page.getByTestId('shape-size')).toHaveText('44 × 44 × 105 cm');
+  // Une formule fautive est signalée, et la famille n'est pas gardée tant qu'elle n'est pas corrigée.
+  const assise = page.getByTestId('part-row').nth(1);
+  await assise.getByLabel('Taille Y').fill('epaisseur * deux');
+  await expect(page.getByTestId('shape-issues')).toContainText('« deux » n’est pas une cote connue');
+  await expect(page.getByTestId('shape-status')).toContainText('Pas encore gardé');
+  await assise.getByLabel('Taille Y').fill('epaisseur * 2');
+  await expect(page.getByTestId('shape-issues')).toHaveCount(0);
+  await expect(page.getByTestId('shape-status')).toContainText('Gardée');
+  await expect(view(page)).toHaveAttribute('data-preview', 'shown', { timeout: 20_000 });
+
+  // Une famille de départ se regarde, mais ne se modifie pas.
+  await page.goto('/#/conception/formes/chaise');
+  await expect(page.getByTestId('shape-name')).toBeDisabled();
+  await expect(page.getByTestId('shape-duplicate-this')).toBeVisible();
+
+  // Dans la Conception 3D, on la demande par son nom.
+  await page.goto('/#/conception');
+  await page.getByTestId('conception-phrase').fill('une chaise de comptoir en métal');
+  await page.getByTestId('conception-go').click();
+  await expect(page.getByTestId('conception-object')).toHaveAttribute('data-family', 'chaise-de-comptoir');
+  await expect(page.getByTestId('dim-hauteur')).toHaveText('105 cm');
+  await expect(page.getByTestId('param-hauteurAssise-value')).toHaveValue('75');
+  await expect(page.getByTestId('creation')).toHaveCount(1);
+
+  // Exporter mes familles : un fichier JSON relisible.
+  await page.getByTestId('conception-library').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('shape-export-all').click()]);
+  expect(download.suggestedFilename()).toBe('mes-familles.forge-formes.json');
+  const file = (await download.path())!;
+  const exported = JSON.parse(await readFile(file, 'utf8')) as { format: string; families: { id: string; params: { id: string; default: number }[]; parts: { size: unknown[] }[] }[] };
+  expect(exported.format).toBe('forge-shape-library');
+  expect(exported.families.map((f) => f.id)).toEqual(['chaise-de-comptoir']);
+  expect(exported.families[0]!.params.find((p) => p.id === 'hauteur')!.default).toBe(105);
+  expect(exported.families[0]!.parts[1]!.size[1]).toBe('epaisseur * 2');
+
+  // Supprimer la famille : sa création part avec elle, après confirmation.
+  const mine = page.getByTestId('shape-mine');
+  await mine.locator('[data-family="chaise-de-comptoir"]').getByTestId('shape-delete').click();
+  await expect(page.getByTestId('shape-delete-warning')).toContainText('et la création qui l’utilise');
+  await page.getByTestId('shape-confirm-delete').click();
+  await expect(page.getByTestId('shape-note')).toContainText('« Chaise de comptoir » est supprimée.');
+  await expect(mine).toHaveCount(0);
+
+  // La réimporter.
+  await page.getByTestId('shape-import-file').setInputFiles(file);
+  await expect(page.getByTestId('shape-note')).toContainText('1 famille importée : Chaise de comptoir.');
+  await expect(mine.locator('[data-family="chaise-de-comptoir"]')).toBeVisible();
+  // Un fichier qui n'est pas une bibliothèque est refusé, sans rien changer.
+  await page.getByTestId('shape-import-file').setInputFiles({ name: 'faux.json', mimeType: 'application/json', buffer: Buffer.from('{"format":"autre"}') });
+  await expect(page.getByTestId('shape-note')).toContainText('Ce fichier n’a pas été importé');
+  await expect(mine.getByTestId('shape-card')).toHaveCount(1);
+  await page.goto('/#/conception');
+  await expect(page.getByTestId('creation')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 const touchOf =
   (cdp: CDPSession) =>
   (type: 'touchStart' | 'touchMove' | 'touchEnd', points: { x: number; y: number }[]) =>

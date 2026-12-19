@@ -1,7 +1,8 @@
-import { build, checkPlan, defaultLibrary, design, readGlbPlan, toGlb, type Plan } from '@eco/architect';
+import { build, checkPlan, DEFAULT_LIBRARY_FILE, defaultLibrary, design, LibraryError, readGlbPlan, toGlb, type Plan } from '@eco/architect';
 import type { AssetFile, AssetInfo, EngineStats } from '@eco/engine';
 import { describe, expect, it } from 'vitest';
-import { COLLECTION_KEY, loadCollection, MAX_CREATIONS, putCreation, removeCreation, restoreCreation, saveCollection, type Creation } from '../src/views/conception/collection.ts';
+import { COLLECTION_KEY, countFamilyCreations, loadCollection, MAX_CREATIONS, purgeFamilyCreations, putCreation, removeCreation, restoreCreation, saveCollection, type Creation } from '../src/views/conception/collection.ts';
+import { checkFamily, conceptionLibrary, duplicateFamily, familyId, importLibrary, LIBRARY_KEY, libraryFile, loadMyFamilies, MAX_IMPORT_BYTES, mergeLibrary, saveMyFamilies, takenIds, tidyFamily, wordClashes } from '../src/views/conception/library.ts';
 import { EMPTY_MEMORY, forgetFamily, forgetWord, isFamilyDefault, keepPrefs, learnWord, loadMemory, MAX_LEARNED, MEMORY_KEY, prefsFromPlan, resetPrefs, saveMemory, usable } from '../src/views/conception/memory.ts';
 import { LongPress, LONG_PRESS_MS, PRESS_SLOP_PX, type Timer } from '../src/views/conception/press.ts';
 import { ModelPreview, type PreviewEngine } from '../src/views/conception/preview.ts';
@@ -407,5 +408,109 @@ describe('apprentissage (14f-3)', () => {
     mem = keepPrefs(mem, checkPlan({ ...planOf('une chaise'), params: { ...planOf('une chaise').params, hauteur: 99 } }, library), library);
     mem = forgetFamily(mem, 'chaise');
     expect(mem).toEqual({ words: { pouf: 'tabouret' }, prefs: {} });
+  });
+});
+
+describe('bibliothèque de formes (14f-3)', () => {
+  const chaise = () => structuredClone(DEFAULT_LIBRARY_FILE.families.find((f) => f.id === 'chaise')!);
+
+  it('dupliquer une famille : un nom libre, le nom sert de mot, les variantes restent à l’originale', () => {
+    const taken = takenIds([]);
+    const copy = duplicateFamily(chaise(), '  Chaises de comptoir ', taken);
+    expect(copy).toMatchObject({ id: 'chaises-de-comptoir', name: 'Chaises de comptoir', words: ['chaise de comptoir'] });
+    expect(copy.variants).toBeUndefined();
+    expect(checkFamily(copy)).toEqual([]);
+    expect(duplicateFamily(chaise(), 'Chaise', taken).id).toBe('chaise-2');
+    expect(familyId('123 !', taken)).toBe('famille-123');
+    expect(familyId('🪑', taken)).toBe('famille');
+    // Le mot « chaise » est déjà celui de la Chaise : on le signale.
+    expect(wordClashes({ ...copy, words: ['chaise', 'comptoir'] }, library)).toEqual([{ word: 'chaise', family: 'Chaise' }]);
+    expect(wordClashes({ ...copy, words: ['fauteuil'] }, library)).toEqual([{ word: 'fauteuil', family: 'Chaise' }]);
+    expect(wordClashes(copy, library)).toEqual([]);
+  });
+
+  it('tes familles sont gardées sur l’appareil et rejoignent la bibliothèque', () => {
+    const store = memory();
+    const copy = duplicateFamily(chaise(), 'Chaise de comptoir', takenIds([]));
+    copy.params.find((p) => p.id === 'hauteur')!.default = 105;
+    expect(saveMyFamilies([{ def: copy, issues: [] }], store)).toBe(true);
+    const mine = loadMyFamilies(store);
+    expect(mine).toEqual([{ def: copy, issues: [] }]);
+    const merged = mergeLibrary(mine);
+    expect(merged.families).toHaveLength(13);
+    const plan = design('une chaise de comptoir en métal', { library: merged }).plan!;
+    expect(plan.family).toBe('chaise-de-comptoir');
+    expect(plan.params.hauteur).toBe(105);
+    expect(plan.materials.assise!.material).toBe('metal');
+    // La chaise de départ ne change pas.
+    expect(design('une chaise', { library: merged }).plan!.params.hauteur).toBe(85);
+    expect(conceptionLibrary(store).family('chaise-de-comptoir')).toBeDefined();
+    expect(saveMyFamilies([], store)).toBe(true);
+    expect(store.data.has(LIBRARY_KEY)).toBe(false);
+    expect(saveMyFamilies([{ def: copy, issues: [] }], memory(true))).toBe(false);
+  });
+
+  it('une famille refusée est gardée telle quelle, avec ce qui ne va pas', () => {
+    const store = memory();
+    const bad = { ...duplicateFamily(chaise(), 'Bancale', takenIds([])), parts: [{ name: 'Pied', shape: 'box', role: 'structure', at: [0, 'inconnue', 0], size: [1, 1, 1] }] };
+    const evil = { ...duplicateFamily(chaise(), 'Piège', takenIds([])), parts: [{ name: 'Pied', shape: 'box', role: 'structure', at: [0, 'constructor.constructor("alert(1)")()', 0], size: [1, 1, 1] }] };
+    store.data.set(LIBRARY_KEY, JSON.stringify({ format: 'forge-shape-library', version: 1, families: [bad, evil, { ...chaise() }, 'pas une famille', bad] }));
+    const mine = loadMyFamilies(store);
+    expect(mine.map((f) => f.def.id)).toEqual(['bancale', 'piege', 'chaise']);
+    expect(mine[0]!.issues.join(' ')).toMatch(/« inconnue » n’est pas une cote connue/);
+    expect(mine[1]!.issues.length).toBeGreaterThan(0);
+    expect(mine[2]!.issues).toEqual(['porte le nom d’une famille de départ']);
+    // Seules les familles acceptées servent ; les autres restent gardées.
+    expect(mergeLibrary(mine).families).toHaveLength(12);
+    expect(saveMyFamilies(mine, store)).toBe(true);
+    expect(loadMyFamilies(store)).toHaveLength(3);
+    for (const text of ['{', '[]', JSON.stringify({ format: 'autre', version: 1, families: [] })]) {
+      store.data.set(LIBRARY_KEY, text);
+      expect(loadMyFamilies(store)).toEqual([]);
+    }
+  });
+
+  it('importer un fichier : vérifié en entier, les noms pris sont changés', () => {
+    const copy = duplicateFamily(chaise(), 'Chaise de comptoir', takenIds([]));
+    const text = JSON.stringify(libraryFile([copy, { ...chaise(), variants: [] }]));
+    const { families, notes } = importLibrary(text, [{ def: copy, issues: [] }]);
+    expect(families.map((f) => f.id)).toEqual(['chaise-de-comptoir-2', 'chaise-2']);
+    expect(notes).toHaveLength(2);
+    expect(() => importLibrary('{', [])).toThrow(LibraryError);
+    expect(() => importLibrary(JSON.stringify({ format: 'forge-shape-library', version: 1, families: [{ ...copy, parts: [] }] }), [])).toThrow(/pièces attendues/);
+    expect(() => importLibrary(' '.repeat(MAX_IMPORT_BYTES + 1), [])).toThrow(/trop gros/);
+    // L'export se relit à l'identique.
+    expect(importLibrary(JSON.stringify(libraryFile([copy])), []).families).toEqual([tidyFamily(copy)]);
+  });
+
+  it('les formules qui ne sont qu’un nombre redeviennent des nombres', () => {
+    const def = chaise();
+    def.parts[1]!.at = ['0', 'hauteurAssise - epaisseur / 2', ' 12.5 '];
+    def.parts[1]!.when = '1';
+    expect(tidyFamily(def).parts[1]).toMatchObject({ at: [0, 'hauteurAssise - epaisseur / 2', 12.5], when: 1 });
+  });
+
+  it('une création dont la famille manque est gardée, jusqu’à la suppression de la famille', () => {
+    const store = memory();
+    const copy = duplicateFamily(chaise(), 'Chaise de comptoir', takenIds([]));
+    const withCopy = mergeLibrary([{ def: copy, issues: [] }]);
+    const plan = design('une chaise de comptoir', { library: withCopy }).plan!;
+    let list = putCreation([], 'a', plan, 1);
+    list = putCreation(list, 'b', planOf('une table'), 2);
+    expect(saveCollection(list, store, withCopy)).toBe(true);
+    // La famille est refusée (bibliothèque abîmée) : la création n'est pas montrée, mais gardée.
+    const shown = loadCollection(library, store);
+    expect(shown.map((c) => c.id)).toEqual(['b']);
+    expect(saveCollection(shown, store, library)).toBe(true);
+    expect(countFamilyCreations('chaise-de-comptoir', store)).toBe(1);
+    expect(loadCollection(withCopy, store).map((c) => c.id)).toEqual(['b', 'a']);
+    // Sans la bibliothèque, on garde la liste telle quelle (comportement de 14f-2).
+    expect(saveCollection(shown, store)).toBe(true);
+    expect(countFamilyCreations('chaise-de-comptoir', store)).toBe(0);
+    expect(saveCollection([...shown, { id: 'a', plan, created: 1, updated: 1 }], store, withCopy)).toBe(true);
+    // Supprimer la famille efface ses créations, pour de bon.
+    expect(purgeFamilyCreations('chaise-de-comptoir', store)).toBe(true);
+    expect(countFamilyCreations('chaise-de-comptoir', store)).toBe(0);
+    expect(loadCollection(withCopy, store).map((c) => c.id)).toEqual(['b']);
   });
 });

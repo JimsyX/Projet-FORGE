@@ -47,7 +47,7 @@ export const ALL: readonly Destination[] = [...PRIMARY, ...SECONDARY];
 
 /** La destination dont la page est affichée (un projet ouvert compte comme « Projets », le questionnaire complet comme « Créer »). */
 export function isCurrent(d: Destination, current: Route): boolean {
-  return d.route.name === current.name || (d.route.name === 'projets' && current.name === 'projet') || (d.route.name === 'creer' && current.name === 'questions');
+  return d.route.name === current.name || (d.route.name === 'projets' && current.name === 'projet') || (d.route.name === 'creer' && current.name === 'questions') || (d.route.name === 'conception' && current.name === 'formes');
 }
 
 /** Minuscules, sans accents ni espaces superflus : « Éditeur » et « editeur » se retrouvent. */

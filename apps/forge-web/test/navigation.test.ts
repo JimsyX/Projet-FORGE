@@ -42,6 +42,12 @@ describe('navigation', () => {
     expect(parse('#/conception/abc-1')).toEqual({ name: 'conception', id: 'abc-1' });
     expect(href({ name: 'conception', id: 'abc 1' })).toBe('#/conception/abc%201');
     expect(isCurrent(PRIMARY[1]!, { name: 'conception', id: 'abc-1' })).toBe(true);
+    // La bibliothèque de formes (14f-3) reste dans l'onglet « Concevoir ».
+    expect(parse('#/conception/formes')).toEqual({ name: 'formes' });
+    expect(parse('#/conception/formes/chaise-de-bar')).toEqual({ name: 'formes', family: 'chaise-de-bar' });
+    expect(href({ name: 'formes', family: 'ma chaise' })).toBe('#/conception/formes/ma%20chaise');
+    expect(href({ name: 'formes' })).toBe('#/conception/formes');
+    expect(isCurrent(PRIMARY[1]!, { name: 'formes' })).toBe(true);
   });
 });
 

@@ -20,7 +20,7 @@ export interface Creation {
 }
 
 type Reader = Pick<Storage, 'getItem'> | undefined;
-type Writer = Pick<Storage, 'setItem' | 'removeItem'> | undefined;
+type Writer = (Pick<Storage, 'setItem' | 'removeItem'> & Partial<Pick<Storage, 'getItem'>>) | undefined;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const ID = /^[a-z0-9-]{1,64}$/;
@@ -32,23 +32,30 @@ export function newCreationId(random: () => number = Math.random, now: () => num
   return `${now().toString(36)}-${Math.floor(random() * 2 ** 32).toString(36)}`;
 }
 
-/**
- * Relit la collection. Chaque plan est revérifié avec la bibliothèque (cotes ramenées dans
- * leurs limites, matières inconnues remplacées) ; une création illisible est laissée de côté.
- */
-export function loadCollection(library: Library, storage: Reader = globalThis.localStorage): Creation[] {
+/** Les entrées gardées, telles quelles (format vérifié). */
+function storedItems(storage: Reader | Writer): unknown[] {
   let raw: unknown;
   try {
-    const text = storage?.getItem(COLLECTION_KEY);
+    const text = storage?.getItem?.(COLLECTION_KEY);
     if (!text) return [];
     raw = JSON.parse(text);
   } catch {
     return [];
   }
   if (!isObject(raw) || raw.format !== COLLECTION_FORMAT || raw.version !== COLLECTION_VERSION || !Array.isArray(raw.creations)) return [];
+  return raw.creations.slice(0, MAX_CREATIONS);
+}
+
+const familyOf = (item: unknown): string | null => (isObject(item) && typeof item.id === 'string' && ID.test(item.id) && isObject(item.plan) && typeof item.plan.family === 'string' ? item.plan.family : null);
+
+/**
+ * Relit la collection. Chaque plan est revérifié avec la bibliothèque (cotes ramenées dans
+ * leurs limites, matières inconnues remplacées) ; une création illisible est laissée de côté.
+ */
+export function loadCollection(library: Library, storage: Reader = globalThis.localStorage): Creation[] {
   const seen = new Set<string>();
   const out: Creation[] = [];
-  for (const item of raw.creations.slice(0, MAX_CREATIONS)) {
+  for (const item of storedItems(storage)) {
     if (!isObject(item) || typeof item.id !== 'string' || !ID.test(item.id) || seen.has(item.id)) continue;
     let plan: Plan;
     try {
@@ -63,11 +70,44 @@ export function loadCollection(library: Library, storage: Reader = globalThis.lo
   return out;
 }
 
-/** Garde la collection ; `false` si le stockage est plein ou refusé. */
-export function saveCollection(creations: readonly Creation[], storage: Writer = globalThis.localStorage): boolean {
+/**
+ * Garde la collection ; `false` si le stockage est plein ou refusé.
+ *
+ * Avec la bibliothèque : les créations gardées dont la famille y manque (une famille à toi
+ * refusée après une mise à jour, par exemple) sont gardées telles quelles, après les autres. Elles
+ * reviennent quand la famille revient ; seule la suppression de la famille les efface.
+ */
+export function saveCollection(creations: readonly Creation[], storage: Writer = globalThis.localStorage, library?: Library): boolean {
   try {
-    if (creations.length === 0) storage?.removeItem(COLLECTION_KEY);
-    else storage?.setItem(COLLECTION_KEY, JSON.stringify({ format: COLLECTION_FORMAT, version: COLLECTION_VERSION, creations: creations.slice(0, MAX_CREATIONS) }));
+    const ids = new Set(creations.map((c) => c.id));
+    const asleep = library
+      ? storedItems(storage).filter((item) => {
+          const family = familyOf(item);
+          return family !== null && !library.family(family) && !ids.has((item as { id: string }).id);
+        })
+      : [];
+    const all = [...creations, ...asleep].slice(0, MAX_CREATIONS);
+    if (all.length === 0) storage?.removeItem(COLLECTION_KEY);
+    else storage?.setItem(COLLECTION_KEY, JSON.stringify({ format: COLLECTION_FORMAT, version: COLLECTION_VERSION, creations: all }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Combien de créations gardées sont de cette famille. */
+export function countFamilyCreations(family: string, storage: Reader = globalThis.localStorage): number {
+  return storedItems(storage).filter((item) => familyOf(item) === family).length;
+}
+
+/** Efface pour de bon les créations d'une famille (on supprime la famille) ; `false` si le stockage refuse. */
+export function purgeFamilyCreations(family: string, storage: Writer = globalThis.localStorage): boolean {
+  const items = storedItems(storage);
+  const kept = items.filter((item) => familyOf(item) !== family);
+  if (kept.length === items.length) return true;
+  try {
+    if (kept.length === 0) storage?.removeItem(COLLECTION_KEY);
+    else storage?.setItem(COLLECTION_KEY, JSON.stringify({ format: COLLECTION_FORMAT, version: COLLECTION_VERSION, creations: kept }));
     return true;
   } catch {
     return false;

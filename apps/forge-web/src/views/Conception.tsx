@@ -1,16 +1,16 @@
 import { build, checkPlan, describeSize, design, materialById, MATERIALS, toGlb, type CheckedFamily, type Library, type Model, type ParamDef, type Plan } from '@eco/architect';
-import { EFFECTS, ENGINE_MESSAGES, followPage, startEngine, type AssetFile, type EffectId, type EngineHandle } from '@eco/engine';
+import { EFFECTS, type AssetFile, type EffectId } from '@eco/engine';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { Icon } from '../components/Icon.tsx';
 import { Badge } from '../components/ui.tsx';
+import { downloadFile } from './conception/download.ts';
 import { loadCollection, newCreationId, putCreation, removeCreation, restoreCreation, saveCollection, type Creation, type Removed } from './conception/collection.ts';
 import { conceptionLibrary } from './conception/library.ts';
 import { forgetWord, isFamilyDefault, keepPrefs, learnWord, loadMemory, resetPrefs, saveMemory, usable, type Memory } from './conception/memory.ts';
 import { LongPress } from './conception/press.ts';
-import { ModelPreview, type PreviewState } from './conception/preview.ts';
 import { glbName, queuePlacement } from './conception/scene-link.ts';
-import { attachOrbit, engineBuilt, loadEngine, mobileDevice } from '../engine.ts';
-import { navigate } from '../router.ts';
+import { Viewer } from './conception/Viewer.tsx';
+import { href, navigate } from '../router.ts';
 
 type Note = { ok: boolean; text: string };
 
@@ -35,96 +35,6 @@ function sizeOf(plan: Plan, library: Library): string {
     sizes.set(plan, text);
   }
   return text;
-}
-
-/* ------------------------------------------------------------------------------------------ */
-/* La vue 3D                                                                                   */
-/* ------------------------------------------------------------------------------------------ */
-
-/**
- * La vue 3D de l'objet : le moteur de Forge (scène « ressources ») en orbite, au doigt ou à la
- * souris. Il démarre à la première création et s'arrête quand on quitte la page.
- */
-function Viewer({ file, effect, intensity }: { file: AssetFile | null; effect: EffectId; intensity: number }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [engine, setEngine] = useState<EngineHandle>();
-  const [problem, setProblem] = useState<string>(() => (engineBuilt ? '' : ENGINE_MESSAGES['not-built']));
-  const [state, setState] = useState<PreviewState>('empty');
-  const preview = useRef<ModelPreview>(undefined);
-  const started = useRef(false);
-  const alive = useRef(true);
-
-  // Démarrage, une seule fois (React rejoue les effets au montage en mode développement).
-  useEffect(() => {
-    alive.current = true;
-    if (!started.current && engineBuilt && canvas.current) {
-      started.current = true;
-      startEngine(canvas.current, { load: loadEngine, mobile: mobileDevice, onError: (e) => (setProblem(e.message), setEngine(undefined)) }).then(
-        (handle) => {
-          if (!alive.current) return handle.stop();
-          handle.setScene('ressources');
-          setEngine(handle);
-        },
-        (e: unknown) => alive.current && setProblem(e instanceof Error ? e.message : String(e)),
-      );
-    }
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-
-  // Suivi de la page, caméra en orbite, aperçu ; tout s'arrête avec la page.
-  useEffect(() => {
-    const target = canvas.current;
-    if (!engine || !target) return;
-    const unfollow = followPage(engine, target);
-    const unorbit = attachOrbit(engine, target);
-    const shown = new ModelPreview(engine);
-    preview.current = shown;
-    const timer = setInterval(() => setState(shown.settle()), 150);
-    return () => {
-      clearInterval(timer);
-      unorbit();
-      unfollow();
-      shown.clear();
-      preview.current = undefined;
-      engine.stop();
-    };
-  }, [engine]);
-
-  // Un nouveau fichier (une correction) : il remplace l'ancien dès qu'il est prêt. Les corrections
-  // rapprochées (un curseur qu'on fait glisser) sont regroupées.
-  useEffect(() => {
-    const shown = preview.current;
-    if (!engine || !shown || !file) return;
-    const timer = setTimeout(() => {
-      try {
-        setState(shown.show(file));
-      } catch (e) {
-        setProblem(e instanceof Error ? e.message : String(e));
-      }
-    }, 60);
-    return () => clearTimeout(timer);
-  }, [engine, file]);
-
-  useEffect(() => engine?.setEffect(effect, intensity), [engine, effect, intensity]);
-
-  const overlay = problem ? '' : !engine ? 'Démarrage de la vue 3D…' : state === 'pending' || state === 'empty' ? 'Construction…' : '';
-  return (
-    <div className="engine-view conception-view" data-preview={state} data-testid="conception-view">
-      <canvas ref={canvas} className="engine-canvas engine-orbit" aria-label="Vue 3D de l’objet : glisser pour tourner, pincer ou molette pour zoomer" data-engine-api={engine?.info.api ?? ''} />
-      {overlay && <div className="engine-overlay">{overlay}</div>}
-      {problem && (
-        <div className="engine-overlay conception-problem" role="status">
-          <p>
-            {problem}
-            <br />
-            <small>Le plan, les mesures et l’export .glb restent disponibles.</small>
-          </p>
-        </div>
-      )}
-    </div>
-  );
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -240,7 +150,7 @@ export default function Conception({ id }: { id?: string }) {
       firstSave.current = false;
       return;
     }
-    if (!saveCollection(creations)) setNote({ ok: false, text: 'La collection n’a pas pu être gardée sur cet appareil (stockage plein ou refusé). Exporte tes objets en .glb pour les garder.' });
+    if (!saveCollection(creations, globalThis.localStorage, library)) setNote({ ok: false, text: 'La collection n’a pas pu être gardée sur cet appareil (stockage plein ou refusé). Exporte tes objets en .glb pour les garder.' });
   }, [creations]);
 
   // Ce que Forge apprend (mots, réglages par défaut) est gardé de la même façon.
@@ -400,12 +310,7 @@ export default function Conception({ id }: { id?: string }) {
 
   const exportGlb = () => {
     if (!file) return;
-    const url = URL.createObjectURL(new Blob([file.bytes as BlobPart], { type: 'model/gltf-binary' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = file.name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadFile(file.name, file.bytes, 'model/gltf-binary');
     setNote({ ok: true, text: `Objet exporté dans le fichier ${file.name}.` });
   };
 
@@ -480,7 +385,12 @@ export default function Conception({ id }: { id?: string }) {
           <h1>Conception 3D</h1>
           <p className="lead">Décris un objet en français : Forge le dessine en 3D, à ses vraies dimensions. Tout est calculé sur cet appareil, rien n’est envoyé.</p>
         </div>
-        <Badge tone="info">prototype</Badge>
+        <div className="page-head-actions">
+          <Badge tone="info">prototype</Badge>
+          <a className="btn btn-small" href={href({ name: 'formes' })} data-testid="conception-library">
+            Bibliothèque de formes
+          </a>
+        </div>
       </header>
 
       <form
