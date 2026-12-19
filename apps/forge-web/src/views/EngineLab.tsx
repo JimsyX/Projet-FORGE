@@ -1,8 +1,8 @@
-import { API_LABELS, ASSET_ACCEPT, ASSET_KIND_LABELS, ASSET_STATUS_LABELS, AssetLoadError, EFFECTS, ENGINE_MESSAGES, ENTITY_COUNTS, EngineError, followPage, formatBytes, pinchZoomFactor, probeGraphics, QUALITY_LABELS, SCENES, splitImport, startEngine, UPDATE_BUDGET_MS, webgpuSelfTest, wheelZoomFactor, type AssetInfo, type EffectId, type EngineHandle, type EnginePhoto, type EngineStats, type GraphicsSupport, type SceneId } from '@eco/engine';
+import { API_LABELS, ASSET_ACCEPT, ASSET_KIND_LABELS, ASSET_STATUS_LABELS, AssetLoadError, EFFECTS, ENGINE_MESSAGES, ENTITY_COUNTS, EngineError, followPage, formatBytes, probeGraphics, QUALITY_LABELS, SCENES, splitImport, startEngine, UPDATE_BUDGET_MS, webgpuSelfTest, type AssetInfo, type EffectId, type EngineHandle, type EnginePhoto, type EngineStats, type GraphicsSupport, type SceneId } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
 import { Badge, Card } from '../components/ui.tsx';
-import { engineBuilt, loadEngine } from '../engine.ts';
-import { isMobileApp } from '../platform.ts';
+import { attachOrbit, engineBuilt, loadEngine, mobileDevice as mobile } from '../engine.ts';
+import { hasPlacement } from './conception/scene-link.ts';
 import SceneEditor from './SceneEditor.tsx';
 
 const PHOTO = { width: 240, height: 150 };
@@ -12,7 +12,6 @@ function draw(target: HTMLCanvasElement | null, shot: EnginePhoto) {
   target?.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(shot.data), shot.width, shot.height), 0, 0);
 }
 const number = new Intl.NumberFormat('fr-FR');
-const mobile = isMobileApp || (typeof navigator !== 'undefined' && /Android|iPhone|iPad/i.test(navigator.userAgent));
 
 /** Les scènes où l'on peut tourner autour (glisser, molette, pincement). */
 const ORBIT_SCENES: readonly SceneId[] = ['objets', 'ressources'];
@@ -50,7 +49,10 @@ export default function EngineLab() {
   const [stats, setStats] = useState<EngineStats>();
   const [paused, setPaused] = useState(false);
   const [count, setCount] = useState<number>(ENTITY_COUNTS[0]);
-  const [sceneId, setSceneId] = useState<SceneId>('cubes');
+  // Un objet de la Conception 3D attend d'être placé : on ouvre directement l'éditeur de scène.
+  const [placingAtStart] = useState(hasPlacement);
+  const placing = useRef(placingAtStart);
+  const [sceneId, setSceneId] = useState<SceneId>(placingAtStart ? 'editeur' : 'cubes');
   const [effect, setEffect] = useState<EffectId>('aucun');
   const [intensity, setIntensity] = useState(1);
   const check = useRef<HTMLCanvasElement>(null);
@@ -82,47 +84,16 @@ export default function EngineLab() {
     };
   }, [engine]);
 
-  // Caméra en orbite : un doigt (ou la souris) tourne, deux doigts pincent pour zoomer, la
-  // molette zoome. Les gestes ne font rien dans les scènes sans orbite.
+  // Caméra en orbite (glisser, pincer, molette) ; dans l'éditeur, les gestes sont ceux de l'éditeur.
   useEffect(() => {
     const target = canvas.current;
     if (!engine || !target) return;
-    const pointers = new Map<number, { x: number; y: number }>();
-    const spread = () => {
-      const [a, b] = [...pointers.values()];
-      return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
-    };
-    const down = (e: PointerEvent) => {
-      if (editing.current) return;
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      target.setPointerCapture?.(e.pointerId);
-    };
-    const move = (e: PointerEvent) => {
-      const last = pointers.get(e.pointerId);
-      if (!last) return;
-      const before = spread();
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (pointers.size === 1) engine.orbit(e.clientX - last.x, e.clientY - last.y);
-      else if (pointers.size === 2) engine.zoom(pinchZoomFactor(before, spread()));
-    };
-    const up = (e: PointerEvent) => void pointers.delete(e.pointerId);
-    const wheel = (e: WheelEvent) => {
-      if (editing.current) return;
-      if (engine.zoom(wheelZoomFactor(e.deltaY))) e.preventDefault();
-    };
-    target.addEventListener('pointerdown', down);
-    target.addEventListener('pointermove', move);
-    target.addEventListener('pointerup', up);
-    target.addEventListener('pointercancel', up);
-    target.addEventListener('wheel', wheel, { passive: false });
-    return () => {
-      target.removeEventListener('pointerdown', down);
-      target.removeEventListener('pointermove', move);
-      target.removeEventListener('pointerup', up);
-      target.removeEventListener('pointercancel', up);
-      target.removeEventListener('wheel', wheel);
-    };
+    return attachOrbit(engine, target, () => !editing.current);
   }, [engine]);
+
+  // Les choix faits pendant le démarrage (scène, effet…) sont ceux appliqués au moteur démarré.
+  const choices = useRef({ count, sceneId, effect, intensity });
+  choices.current = { count, sceneId, effect, intensity };
 
   const start = async () => {
     if (!canvas.current || starting) return;
@@ -135,9 +106,10 @@ export default function EngineLab() {
         mobile,
         onError: (e) => (setError(e), setEngine(undefined)),
       });
-      handle.setEntityCount(count);
-      handle.setScene(sceneId);
-      handle.setEffect(effect, intensity);
+      const now = choices.current;
+      handle.setEntityCount(now.count);
+      handle.setScene(now.sceneId);
+      handle.setEffect(now.effect, now.intensity);
       setPaused(false);
       setEngine(handle);
     } catch (e) {
@@ -146,6 +118,13 @@ export default function EngineLab() {
       setStarting(false);
     }
   };
+
+  // … et le moteur démarre tout seul (une fois).
+  useEffect(() => {
+    if (!placing.current || !engineBuilt) return;
+    placing.current = false;
+    void start();
+  });
 
   const stop = () => {
     engine?.stop();

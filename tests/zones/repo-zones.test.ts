@@ -86,6 +86,8 @@ describe('Carte des zones du dépôt', () => {
       'packages/engine/package.json',
       'packages/engine/scripts/build.mjs',
       '.github/actions/engine/action.yml',
+      // 14f : la fiche du paquet de l'IA architecte reste Core, comme toutes les fiches.
+      'packages/architect/package.json',
       'apps/forge-desktop/src-tauri/Cargo.toml',
     ]) {
       expect(zone(p), p).toBe('core');
@@ -136,6 +138,19 @@ describe('Carte des zones du dépôt', () => {
       'apps/forge-web/src/engine.ts',
       'apps/forge-web/src/views/EngineLab.tsx',
       'docs/ENGINE.md',
+      // 14f : « ton IA architecte » et l'objet qu'elle écrit pour le moteur.
+      'packages/architect/src/understand.ts',
+      'packages/architect/src/families.ts',
+      'packages/architect/src/glb.ts',
+      'packages/architect/test/understand.test.ts',
+      'engine/crates/engine-assets/tests/data/architecte-chaise.glb',
+      // 14f-2 et 14f-3 : la page, sa collection, ce qu'elle apprend, la bibliothèque et la photo.
+      'apps/forge-web/src/views/Conception.tsx',
+      'apps/forge-web/src/views/ShapeLibrary.tsx',
+      'apps/forge-web/src/views/conception/memory.ts',
+      'apps/forge-web/src/views/conception/library.ts',
+      'apps/forge-web/src/views/conception/photo.ts',
+      'packages/architect/src/refine.ts',
     ]) {
       expect(zone(p), p).toBe('builder');
     }
@@ -155,7 +170,7 @@ describe('Le Core n’importe jamais Builder', () => {
   const SPEC = /(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+|\brequire\s*\(\s*)['"]([^'"]+)['"]/gm;
 
   it('les paquets Builder sont bien reconnus', () => {
-    expect([...builderNames].sort()).toEqual(['@eco/ai-agents', '@eco/code-studio', '@eco/engine', '@eco/forge', '@eco/visual-studio']);
+    expect([...builderNames].sort()).toEqual(['@eco/ai-agents', '@eco/architect', '@eco/code-studio', '@eco/engine', '@eco/forge', '@eco/visual-studio']);
     expect(coreDirs).toEqual(expect.arrayContaining(['core', 'packages/control', 'packages/evolution', 'sync', 'runtime/host', 'intelligence/hub']));
   });
 

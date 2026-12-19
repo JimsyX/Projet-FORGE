@@ -68,6 +68,9 @@ importers:
       '@eco/ai-providers':
         specifier: workspace:^
         version: link:../../intelligence/providers
+      '@eco/architect':
+        specifier: workspace:^
+        version: link:../../packages/architect
       '@eco/blueprint':
         specifier: workspace:^
         version: link:../../packages/blueprint
@@ -280,6 +283,8 @@ importers:
       '@eco/core':
         specifier: workspace:^
         version: link:../../core
+
+  packages/architect: {}
 
   packages/blueprint:
     dependencies:

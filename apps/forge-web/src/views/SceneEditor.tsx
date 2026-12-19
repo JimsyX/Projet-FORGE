@@ -21,10 +21,15 @@ import {
   type GestureTarget,
   type PointerInput,
 } from '@eco/engine';
+import { describeSize, type Plan } from '@eco/architect';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import { Badge } from '../components/ui.tsx';
+import { conceptionLibrary } from './conception/library.ts';
+import { glbFile, rememberSceneModel, sceneModelPlan, takePlacement } from './conception/scene-link.ts';
 
 type Note = { ok: boolean; text: string };
+/** Un modèle à placer dès qu'il sera prêt ; `plan` : un objet de la Conception 3D, posé à sa vraie taille. */
+type Placing = { id: number; plan?: Plan };
 
 const KIND_ICONS: Record<string, string> = { cube: '🟦', sphere: '⚪', cylinder: '🛢️', plane: '⬜', asset: '🏠' };
 
@@ -151,7 +156,7 @@ export default function SceneEditor({ engine, canvas, assets }: { engine: Engine
   const toolRef = useRef(tool);
   toolRef.current = tool;
   const savedRevision = useRef<number>(-1);
-  const pendingModel = useRef<number>(undefined);
+  const pendingModel = useRef<Placing>(undefined);
   const sceneInput = useRef<HTMLInputElement>(null);
   const modelInput = useRef<HTMLInputElement>(null);
 
@@ -182,8 +187,12 @@ export default function SceneEditor({ engine, canvas, assets }: { engine: Engine
     [refresh],
   );
 
-  // Au premier passage : la scène gardée sur l'appareil revient.
+  // Au premier passage : la scène gardée sur l'appareil revient. Les objets de la Conception 3D
+  // sont reconstruits d'après leur plan, puis l'objet qui attend d'être placé est posé.
+  const firstPass = useRef(true);
   useEffect(() => {
+    if (!firstPass.current) return;
+    firstPass.current = false;
     try {
       if (editor.state().objects.length === 0) {
         const saved = loadLocalScene();
@@ -192,9 +201,28 @@ export default function SceneEditor({ engine, canvas, assets }: { engine: Engine
     } catch (e) {
       setNote({ ok: false, text: `La scène gardée n’a pas pu être rouverte : ${toEditorError(e).message}` });
     }
+    const library = conceptionLibrary();
+    for (const key of editor.state().missing) {
+      const plan = sceneModelPlan(key, library);
+      if (!plan) continue;
+      try {
+        engine.loadAsset(glbFile(plan, library));
+      } catch {
+        // Le modèle reste en boîte grise ; le message « introuvable » le dit.
+      }
+    }
     const now = editor.state();
     savedRevision.current = now.revision;
     setState(now);
+    const plan = takePlacement(library);
+    if (plan) {
+      try {
+        placeModel(engine.loadAsset(glbFile(plan, library)), plan);
+      } catch (e) {
+        setNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    // Une seule fois, au premier passage (le moteur ne change pas tant que l’éditeur est ouvert).
   }, [editor]);
 
   // Les gestes sur le canvas.
@@ -293,32 +321,56 @@ export default function SceneEditor({ engine, canvas, assets }: { engine: Engine
     return () => window.removeEventListener('keydown', key);
   }, [act, editor]);
 
-  // Un modèle importé (ou l'exemple) est placé dès qu'il est prêt.
+  // Un modèle attendu (boîte grise) est peut-être arrivé avec les ressources : l'état est relu.
+  const waiting = state.missing.length > 0;
   useEffect(() => {
-    const id = pendingModel.current;
-    if (id === undefined) return;
-    const asset = assets.find((a) => a.id === id);
+    if (waiting) refresh();
+  }, [assets, waiting, refresh]);
+
+  /** Pose le modèle ; un objet de la Conception 3D garde ses vraies dimensions et son plan est retenu. */
+  const addModel = useCallback(
+    ({ id, plan }: Placing) => {
+      const placed = editor.addAsset(id, { realSize: Boolean(plan) });
+      setModel(id);
+      if (!plan) return setNote(undefined);
+      const object = editor.state().objects.find((o) => o.id === placed);
+      if (object?.asset) rememberSceneModel(object.asset, plan);
+      const size = object ? describeSize([object.size[0] / 10, object.size[1] / 10, object.size[2] / 10]) : '';
+      setNote({ ok: true, text: `« ${plan.name} » est posé dans la scène à sa vraie taille${size ? ` (${size})` : ''}.` });
+    },
+    [editor],
+  );
+
+  // Un modèle importé (ou l'exemple, ou un objet de la Conception 3D) est placé dès qu'il est prêt.
+  useEffect(() => {
+    const placing = pendingModel.current;
+    if (placing === undefined) return;
+    // Le moteur fait foi (la liste `assets` est relue deux fois par seconde seulement).
+    const asset = engine.assetInfo(placing.id);
     if (!asset || asset.status === 'failed') {
       pendingModel.current = undefined;
       setNote({ ok: false, text: asset?.error?.message ?? 'Le modèle n’a pas pu être chargé.' });
     } else if (asset.status === 'ready') {
       pendingModel.current = undefined;
-      setModel(id);
-      act(() => editor.addAsset(id));
+      try {
+        addModel(placing);
+      } catch (e) {
+        setNote({ ok: false, text: toEditorError(e).message });
+      } finally {
+        refresh();
+      }
     }
-  }, [assets, act, editor]);
+  }, [assets, engine, addModel, refresh]);
 
-  const placeModel = (id: number) => {
+  const placeModel = (id: number, plan?: Plan) => {
     try {
-      editor.addAsset(id);
-      setModel(id);
-      setNote(undefined);
+      addModel({ id, plan });
       refresh();
     } catch (e) {
       const error = toEditorError(e);
       if (error.code === 'not-ready') {
-        pendingModel.current = id;
-        setNote({ ok: true, text: 'Le modèle se charge : il sera placé dès qu’il sera prêt.' });
+        pendingModel.current = { id, plan };
+        setNote({ ok: true, text: plan ? `« ${plan.name} » se prépare : il sera posé dès qu’il sera prêt.` : 'Le modèle se charge : il sera placé dès qu’il sera prêt.' });
       } else setNote({ ok: false, text: error.message });
     }
   };

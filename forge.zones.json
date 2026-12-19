@@ -16,6 +16,7 @@
     "modules/",
     "engine/",
     "packages/engine/",
+    "packages/architect/",
     "apps/forge-web/src/engine.ts",
     "docs/ARCHITECTURE.md",
     "docs/ENGINE.md",

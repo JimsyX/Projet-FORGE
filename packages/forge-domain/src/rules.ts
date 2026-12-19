@@ -46,7 +46,7 @@ export const FORGE_RULES: Rule<Recommendation>[] = [
   { id: 'color', when: { tag: 'color-grading' }, because: 'Étalonnage demandé', then: [...tools('tool.color'), ...tech('webgpu')] },
 
   // 3D
-  { id: 'model3d', when: { tag: 'type:model3d' }, because: 'Conception 3D', then: [...tools('tool.modeler-3d', 'tool.scene-editor'), ...tech('threejs', 'gltf'), ...mods(M.render)] },
+  { id: 'model3d', when: { tag: 'type:model3d' }, because: 'Conception 3D', then: [...tools('tool.architect', 'tool.modeler-3d', 'tool.scene-editor'), ...tech('threejs', 'gltf'), ...mods(M.render)] },
   { id: 'print', when: { tag: 'print' }, because: 'Impression 3D', then: [...tools('tool.print-3d'), ...tech('stl'), ...publish('model-file')] },
   { id: 'vr', when: { tag: 'vr' }, because: 'Réalité virtuelle', then: [...tools('tool.xr'), ...tech('webxr')] },
 

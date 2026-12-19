@@ -629,7 +629,13 @@ impl Engine {
         self.hide();
         self.assets.retain(id);
         self.shown = Some(shown);
+        // Un modèle en remplace un autre (une cote corrigée dans la Conception 3D) : on garde
+        // le point de vue choisi au doigt ou à la souris.
+        let view = (self.demo == demo::Demo::Showcase).then(|| self.scene.camera());
         self.load(demo::Demo::Showcase);
+        if let Some(view) = view {
+            self.scene.set_camera(view);
+        }
         Ok(true)
     }
 

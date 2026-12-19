@@ -21,6 +21,17 @@ use crate::{Engine, fail, set};
 /// Taille (plus grande mesure) d'un modèle importé ajouté à la scène, en millimètres.
 pub const ASSET_SIZE_MM: f32 = 1600.0;
 
+/// Millimètres par unité du modèle : un fichier glTF compte en mètres. Sans `real_size`, la
+/// plus grande mesure est ramenée à [`ASSET_SIZE_MM`] (un modèle venu d'ailleurs a souvent une
+/// échelle fantaisiste).
+fn asset_scale(extent: Vec3, real_size: bool) -> f32 {
+    if real_size {
+        1000.0
+    } else {
+        ASSET_SIZE_MM / extent.max_element().max(1e-6)
+    }
+}
+
 /// Un modèle importé envoyé à la carte graphique pour l'éditeur.
 pub struct EditorModel {
     pub uploaded: UploadedModel,
@@ -331,14 +342,15 @@ impl Engine {
         Ok(id.0)
     }
 
-    /// Ajoute un modèle importé (prêt) au milieu de la vue, à 1,6 m pour sa plus grande mesure.
+    /// Ajoute un modèle importé (prêt) au milieu de la vue. Il est mis à 1,6 m pour sa plus
+    /// grande mesure, sauf avec `real_size` : il garde alors ses vraies dimensions (les mètres
+    /// du fichier), comme un objet de la Conception 3D (14f).
     #[wasm_bindgen(js_name = editorAddAsset)]
-    pub fn editor_add_asset(&mut self, asset: u32) -> Result<u32, JsError> {
+    pub fn editor_add_asset(&mut self, asset: u32, real_size: bool) -> Result<u32, JsError> {
         let key = self.upload_editor_model(AssetId(asset))?;
         let model = &self.models.0[&key];
         let extent = (model.max - model.min).max(Vec3::splat(1e-6));
-        let scale = ASSET_SIZE_MM / extent.max_element();
-        let size = (extent * scale)
+        let size = (extent * asset_scale(extent, real_size))
             .round()
             .as_ivec3()
             .clamp(IVec3::splat(MIN_SIZE_MM), IVec3::splat(MAX_SIZE_MM));

@@ -1,0 +1,11 @@
+{
+  "name": "@eco/architect",
+  "version": "0.1.0",
+  "description": "Ton IA architecte (Conception 3D) : une phrase devient un plan vérifié aux dimensions réelles, puis un objet 3D construit avec la bibliothèque de formes. Hors ligne, sans dépendance.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "license": "UNLICENSED"
+}

@@ -21,19 +21,33 @@ describe('adresses (phase 13a)', () => {
 });
 
 describe('navigation', () => {
-  it('quatre destinations principales, les autres rangées à part, aucune en double', () => {
-    expect(PRIMARY.map((d) => d.label)).toEqual(['Créer', 'Projets', 'Forge AI', 'Coulisses']);
+  it('cinq destinations principales (dont la Conception 3D), les autres rangées à part, aucune en double', () => {
+    expect(PRIMARY.map((d) => d.label)).toEqual(['Créer', 'Conception 3D', 'Projets', 'Forge AI', 'Coulisses']);
+    // Sur la barre d'onglets du téléphone, un nom court qui tient dans la place.
+    expect(PRIMARY[1]!.short).toBe('Concevoir');
     expect(SECONDARY.map((d) => d.label)).toContain('Contrôle');
     expect(new Set(ALL.map((d) => d.route.name)).size).toBe(ALL.length);
   });
   it('un projet ouvert compte comme « Projets »', () => {
-    const projets = PRIMARY[1]!;
+    const projets = PRIMARY[2]!;
     expect(isCurrent(projets, { name: 'projet', id: 'p1' })).toBe(true);
     expect(isCurrent(PRIMARY[0]!, { name: 'projet', id: 'p1' })).toBe(false);
   });
   it('le questionnaire complet compte comme « Créer »', () => {
     expect(isCurrent(PRIMARY[0]!, { name: 'questions' })).toBe(true);
-    expect(isCurrent(PRIMARY[1]!, { name: 'questions' })).toBe(false);
+    expect(isCurrent(PRIMARY[2]!, { name: 'questions' })).toBe(false);
+  });
+  it('une création ouverte garde son adresse (#/conception/…)', () => {
+    expect(parse('#/conception')).toEqual({ name: 'conception' });
+    expect(parse('#/conception/abc-1')).toEqual({ name: 'conception', id: 'abc-1' });
+    expect(href({ name: 'conception', id: 'abc 1' })).toBe('#/conception/abc%201');
+    expect(isCurrent(PRIMARY[1]!, { name: 'conception', id: 'abc-1' })).toBe(true);
+    // La bibliothèque de formes (14f-3) reste dans l'onglet « Concevoir ».
+    expect(parse('#/conception/formes')).toEqual({ name: 'formes' });
+    expect(parse('#/conception/formes/chaise-de-bar')).toEqual({ name: 'formes', family: 'chaise-de-bar' });
+    expect(href({ name: 'formes', family: 'ma chaise' })).toBe('#/conception/formes/ma%20chaise');
+    expect(href({ name: 'formes' })).toBe('#/conception/formes');
+    expect(isCurrent(PRIMARY[1]!, { name: 'formes' })).toBe(true);
   });
 });
 
@@ -58,7 +72,8 @@ describe('palette d’actions', () => {
   });
   it('le nom qui commence par la recherche passe devant', () => {
     const list = [...commands, { id: 'projet:1', label: 'Contes de fées', hint: 'Ouvrir le projet', icon: 'projects' as const, route: { name: 'projet' as const, id: '1' } }];
-    expect(searchCommands(list, 'con').map((c) => c.label).slice(0, 2)).toEqual(['Contrôle', 'Contes de fées']);
+    expect(searchCommands(list, 'cont').map((c) => c.label).slice(0, 2)).toEqual(['Contrôle', 'Contes de fées']);
+    expect(searchCommands(list, 'con').map((c) => c.label).slice(0, 3)).toEqual(['Conception 3D', 'Contrôle', 'Contes de fées']);
   });
 });
 

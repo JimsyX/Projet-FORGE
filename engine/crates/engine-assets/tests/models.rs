@@ -118,6 +118,44 @@ fn a_textured_model_brings_its_image_and_uvs() {
     assert_eq!((model.images[0].width, model.images[0].height), (4, 2));
 }
 
+/// La chaise de « ton IA architecte » (paquet @eco/architect, 14f), écrite en TypeScript :
+/// le moteur la lit à sa vraie taille, en mètres, une forme partagée par ses huit pièces.
+#[test]
+fn the_architect_chair_reads_at_real_size() {
+    let model = load(include_bytes!("data/architecte-chaise.glb")).unwrap();
+    assert_eq!(model.parts.len(), 1, "une seule boîte d'un mètre, partagée");
+    assert_eq!(
+        model.instances.len(),
+        8,
+        "4 pieds, l'assise, 2 montants, le dossier"
+    );
+    let near = |a: Vec3, b: Vec3| (a - b).abs().max_element() < 1e-4;
+    assert!(
+        near(model.bounds.min, Vec3::new(-0.22, 0.0, -0.22)),
+        "{:?}",
+        model.bounds
+    );
+    assert!(
+        near(model.bounds.max, Vec3::new(0.22, 0.85, 0.22)),
+        "{:?}",
+        model.bounds
+    );
+    // L'assise : 3 cm d'épaisseur, son dessus à 45 cm du sol.
+    let seat = model
+        .instances
+        .iter()
+        .map(|i| i.transform.to_scale_rotation_translation())
+        .find(|(scale, _, _)| (scale.y - 0.03).abs() < 1e-5)
+        .expect("l'assise");
+    assert!((seat.2.y + seat.0.y / 2.0 - 0.45).abs() < 1e-5);
+    let part = &model.parts[0];
+    assert_eq!((part.positions.len(), part.triangles()), (24, 12));
+    assert_eq!(part.material, Some(0));
+    let wood = model.materials[0];
+    assert_eq!((wood.metallic, wood.roughness), (0.0, 0.75));
+    assert!(wood.base_color[0] > wood.base_color[1] && wood.base_color[1] > wood.base_color[2]);
+}
+
 #[test]
 fn a_gltf_reads_only_the_files_given_with_it() {
     let json = triangle_json(

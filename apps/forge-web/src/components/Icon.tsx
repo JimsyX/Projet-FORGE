@@ -17,6 +17,9 @@ const PATHS = {
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
   close: 'M6 6l12 12M18 6L6 18',
   arrow: 'M5 12h14M13 6l6 6-6 6',
+  /** Une chaise de face : la Conception 3D. */
+  design: 'M8 3h8a1 1 0 0 1 1 1v7H7V4a1 1 0 0 1 1-1zM5 11h14v3H5zM7 14v7M17 14v7',
+  trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3',
 } as const;
 
 export type IconName = keyof typeof PATHS;

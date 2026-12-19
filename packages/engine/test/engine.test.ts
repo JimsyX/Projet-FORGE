@@ -46,8 +46,10 @@ function fakeRaw(overrides: Partial<RawEngine> = {}) {
       calls.editor.push(`add ${kind}`);
       return 7;
     },
-    editorAddAsset: () => {
-      throw new Error('not-a-model: seul un modèle 3D');
+    editorAddAsset: (asset, realSize) => {
+      if (asset === 1) throw new Error('not-a-model: seul un modèle 3D');
+      calls.editor.push(`add-asset ${asset} ${realSize}`);
+      return 8;
     },
     editorUpdate: (o) => void calls.editor.push(`update ${o.id}`),
     editorRemove: (id) => void calls.editor.push(`remove ${id}`),
@@ -381,6 +383,10 @@ describe('ressources importées', () => {
     // Un refus du moteur devient une erreur lisible ; le moteur continue.
     expect(() => ed.add('plein' as 'cube')).toThrow(EditorError);
     expect(() => ed.addAsset(1)).toThrow('Seul un modèle 3D');
+    // Un modèle de la Conception 3D garde ses vraies dimensions ; un modèle importé est ramené à 1,6 m.
+    expect(ed.addAsset(2, { realSize: true })).toBe(8);
+    expect(ed.addAsset(3)).toBe(8);
+    expect(calls.editor.slice(-2)).toEqual(['add-asset 2 true', 'add-asset 3 false']);
     expect(handle.stopped).toBe(false);
     handle.stop();
     expect(ed.state().objects).toEqual([]);

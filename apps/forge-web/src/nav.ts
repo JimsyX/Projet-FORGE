@@ -2,7 +2,8 @@ import type { IconName } from './components/Icon.tsx';
 import type { Route } from './router.ts';
 
 /**
- * Navigation de Forge (phase 13a). Quatre destinations principales, toujours visibles ; les autres
+ * Navigation de Forge (phase 13a). Cinq destinations principales, toujours visibles (dont la
+ * Conception 3D, 14f) ; sur téléphone, les quatre premières sont dans la barre d'onglets. Les autres
  * sont rangées dans « Plus » (téléphone) ou sous un séparateur (ordinateur), et toutes sont
  * accessibles depuis la palette d'actions (Ctrl K).
  */
@@ -10,6 +11,8 @@ export interface Destination {
   route: Route;
   label: string;
   icon: IconName;
+  /** Nom court pour la barre d'onglets du téléphone (sinon `label`). */
+  short?: string;
   /** Une phrase simple, montrée dans la palette et la feuille « Plus ». */
   hint: string;
   /** Mots qu'un débutant pourrait taper pour la trouver. */
@@ -18,6 +21,14 @@ export interface Destination {
 
 export const PRIMARY: readonly Destination[] = [
   { route: { name: 'creer' }, label: 'Créer', icon: 'create', hint: 'Lancer un nouveau projet', keywords: ['nouveau', 'projet', 'commencer', 'idée', 'accueil', 'modèle'] },
+  {
+    route: { name: 'conception' },
+    label: 'Conception 3D',
+    short: 'Concevoir',
+    icon: 'design',
+    hint: 'Décrire un objet : Forge le dessine en 3D, à ses vraies dimensions',
+    keywords: ['3d', 'objet', 'meuble', 'modèle', 'architecte', 'chaise', 'table', 'maison', 'glb', 'ia'],
+  },
   { route: { name: 'projets' }, label: 'Projets', icon: 'projects', hint: 'Retrouver et ouvrir tes projets', keywords: ['mes projets', 'ouvrir', 'liste'] },
   { route: { name: 'assistant' }, label: 'Forge AI', icon: 'ai', hint: 'Poser une question à l’assistant', keywords: ['ia', 'aide', 'question', 'assistant'] },
   { route: { name: 'coulisses' }, label: 'Coulisses', icon: 'backstage', hint: 'Modules, outils et état de Forge', keywords: ['atelier', 'modules', 'outils', 'état'] },
@@ -36,7 +47,7 @@ export const ALL: readonly Destination[] = [...PRIMARY, ...SECONDARY];
 
 /** La destination dont la page est affichée (un projet ouvert compte comme « Projets », le questionnaire complet comme « Créer »). */
 export function isCurrent(d: Destination, current: Route): boolean {
-  return d.route.name === current.name || (d.route.name === 'projets' && current.name === 'projet') || (d.route.name === 'creer' && current.name === 'questions');
+  return d.route.name === current.name || (d.route.name === 'projets' && current.name === 'projet') || (d.route.name === 'creer' && current.name === 'questions') || (d.route.name === 'conception' && current.name === 'formes');
 }
 
 /** Minuscules, sans accents ni espaces superflus : « Éditeur » et « editeur » se retrouvent. */
