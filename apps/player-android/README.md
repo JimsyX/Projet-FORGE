@@ -20,8 +20,16 @@ lecteur universel) dans une WebView. Elle sert deux fois :
 - Le pont `ForgeAndroid` ne propose que deux choses : savoir si un jeu est rangé dans l'APK, et ranger
   une photo PNG (8 Mo au plus) dans « Images/<nom de l'application> ».
 - Seules les lignes de la page qui commencent par `forge-lecteur:` vont dans le journal du téléphone
-  (et les erreurs).
+  (et les erreurs). Le lecteur y ajoute une seule ligne à lui : « activité recréée : page reprise »
+  (ou « rouverte ») quand Android recrée l'écran.
 - Pas de sauvegarde Google (`allowBackup=false`).
+
+## Recréation de l'écran
+
+Brancher un clavier ou une manette, tourner l'écran ou changer de thème ne recrée pas l'écran : la
+partie continue (`configChanges`). Si Android le recrée quand même, la page reprend où elle en était ;
+si elle n'avait pas encore commencé à s'ouvrir, elle est rouverte (avant 14i, l'écran restait alors
+vide : vu une fois sur l'émulateur, juste après le lancement).
 
 ## Construire
 
