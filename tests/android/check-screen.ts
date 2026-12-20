@@ -11,6 +11,7 @@
  * garde pas toujours les captures lisibles, et `rebuild-screen.ts` la refait à partir du journal.
  */
 import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import { decodePng } from '../e2e/png.ts';
 
 const MIN_RED = 0.015;
@@ -74,7 +75,7 @@ if (!ok && dump) {
   for (let y = 0; y < h; y++) {
     let hex = '';
     for (let x = 0; x < w; x++) for (const c of average(x * DUMP_STEP, y * DUMP_STEP, DUMP_STEP, DUMP_STEP)) hex += c.toString(16).padStart(2, '0');
-    console.log(`forge-image ${w}x${h} ${y} ${hex}`);
+    console.log(`forge-image ${basename(file)} ${w}x${h} ${y} ${hex}`);
   }
 }
 if (!ok) throw new Error(`le cube rouge et la boule bleue ne sont pas à l’écran (au moins ${MIN_RED * 100} % et ${MIN_BLUE * 100} % attendus)`);

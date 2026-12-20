@@ -220,11 +220,15 @@ pub async fn start_engine(
     let max_texture = device.limits().max_texture_dimension_2d;
     let (width, height) = caps::drawing_size(css_width, css_height, 1.0, quality, max_texture);
     let surface_caps = surface.get_capabilities(&adapter);
+    // Un format d'écran sans sRGB : la passe d'effets du moteur encode elle-même la couleur
+    // (`post.wgsl`), comme en WebGPU. En WebGL2, un format sRGB ferait ajouter à wgpu sa propre
+    // passe de copie vers la page, à chaque image : un dessin de plus ; et sur l'émulateur Android
+    // (WebView 113), rien n'apparaissait avec ce chemin (14h-3). Ici, une simple copie suffit.
     let format = surface_caps
         .formats
         .iter()
         .copied()
-        .find(|f| f.has_srgb_suffix())
+        .find(|f| !f.has_srgb_suffix())
         .or_else(|| surface_caps.formats.first().copied())
         .ok_or_else(|| fail("no-gpu", "aucun format d'image accepté par l'écran"))?;
     let config = wgpu::SurfaceConfiguration {

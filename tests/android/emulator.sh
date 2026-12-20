@@ -84,6 +84,37 @@ diagnose() {
 }
 trap diagnose ERR
 
+# 📷 Photo : touche le bouton (en bas à droite de l'image 16:9, au centre de la WebView), puis
+# récupère la photo rangée dans « Images/<nom du jeu> ». La photo est dessinée par le moteur hors
+# écran : elle montre ce que le moteur dessine, même si l'affichage à l'écran avait un défaut.
+take_photo() {
+  local shot=$1 bounds density x y file=""
+  adb shell rm -rf /sdcard/Pictures/* > /dev/null 2>&1 || true
+  adb shell uiautomator dump /sdcard/ecran.xml > /dev/null || return 1
+  bounds="$(adb shell cat /sdcard/ecran.xml | tr -d '\r' | grep -o 'class="android.webkit.WebView"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -c '0-9\n' ' ')"
+  density="$(adb shell wm density | tr -d '\r' | grep -oE '[0-9]+' | tail -1)"
+  [ -n "$bounds" ] && [ -n "$density" ] || { echo "WebView introuvable à l'écran."; return 1; }
+  # Bouton : 0,6 rem du bord, environ 44 × 32 px (CSS) ; un pixel CSS vaut densité/160 pixels.
+  read -r x y <<< "$(awk -v b="$bounds" -v d="$density" 'BEGIN {
+    gsub(/^ +| +$/, "", b); split(b, v, " +");
+    l = v[1]; t = v[2]; r = v[3]; bo = v[4]; w = r - l; h = bo - t; px = d / 160;
+    vw = (w < h * 16 / 9) ? w : h * 16 / 9; vh = vw * 9 / 16;
+    x0 = l + (w - vw) / 2; y0 = t + (h - vh) / 2;
+    printf "%d %d\n", x0 + vw - (9.6 + 22) * px, y0 + vh - (9.6 + 16) * px }')"
+  echo "📷 touché en $x,$y (WebView $bounds, densité $density)"
+  adb shell input tap "$x" "$y" || return 1
+  for _ in $(seq 1 30); do
+    file="$(adb shell "find /sdcard/Pictures -name '*.png'" 2> /dev/null | tr -d '\r' | head -1)"
+    [ -n "$file" ] && break
+    sleep 1
+  done
+  [ -n "$file" ] || { echo "Aucune photo dans Images."; return 1; }
+  echo "Photo : $file"
+  sleep 1
+  adb exec-out "cat '$file'" > "$shot" || return 1
+  node --experimental-transform-types tests/android/check-screen.ts "$shot" --dump
+}
+
 # Regarde l'écran du jeu (le rendu se fait sans carte graphique : on lui laisse un peu de temps).
 check_game_screen() {
   local shot=$1
@@ -111,7 +142,10 @@ wait_log "forge-lecteur: prêt"
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-jeu.txt"
 sleep 3
 focused
+photo_ok=1
+take_photo "$OUT/photo-1.2.3.png" || photo_ok=0
 check_game_screen "$OUT/jeu-1.2.3.png"
+if [ "$photo_ok" != 1 ]; then echo "La photo du jeu n'a pas pu être vérifiée."; false; fi
 
 echo "== 3. « Retour » ferme le jeu"
 adb shell input keyevent KEYCODE_BACK
