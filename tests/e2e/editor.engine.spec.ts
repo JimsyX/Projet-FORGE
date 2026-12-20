@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { test, expect, devices, type Browser, type CDPSession, type Page } from '@playwright/test';
 import { readGame, writeGame } from '../../packages/engine/src/game.ts';
 import { shapesGame as shapesGameBytes } from '../android/shapes-game.ts';
+import { androidBack, androidBridge, withoutWebgpu } from './android.ts';
 import { decodePng } from './png.ts';
 
 // Éditeur de scène (phase 14e). Le critère de sortie : une scène faite au doigt (téléphone
@@ -377,8 +378,8 @@ const samePixels = (a: ReturnType<typeof decodePng>, b: ReturnType<typeof decode
   return true;
 };
 
-/** Sans WebGPU : le lecteur passe tout seul à WebGL2 (Chromium sans écran ne relit pas un canvas WebGPU, voir engine.spec.ts). */
-const withoutWebgpu = (page: Page) => page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined, configurable: true }));
+// Sans WebGPU (`withoutWebgpu`) : le lecteur passe tout seul à WebGL2 (Chromium sans écran ne relit
+// pas un canvas WebGPU, voir engine.spec.ts).
 
 test('14g : ▶ Jouer lance la scène dans le lecteur universel, la même image à chaque fois, la caméra seule répond', async ({ page, browser }) => {
   test.setTimeout(120_000);
@@ -601,23 +602,6 @@ test('14g · critère de sortie : un jeu créé dans Forge se lance dans Boreal,
 /** Le petit jeu de formes simples des vérifications Android (le même que sur l'émulateur). */
 const shapesGame = () => Buffer.from(shapesGameBytes());
 
-/** Le pont que le lecteur Android de Forge ajoute à la page (MainActivity.java), imité ici. */
-async function androidBridge(page: Page, embedded: boolean) {
-  await page.addInitScript((hasGame) => {
-    const w = window as unknown as Record<string, unknown>;
-    w.ForgeAndroid = {
-      hasEmbeddedGame: () => hasGame,
-      saveImage: (base64: string, name: string) => {
-        w.__savedPhoto = { base64, name };
-        return 'Photo rangée dans Images/Boreal.';
-      },
-    };
-  }, embedded);
-}
-
-/** Le bouton « retour » d'Android, comme MainActivity l'envoie à la page. */
-const androidBack = (page: Page) => page.evaluate(() => (window as unknown as { forgeBack?: () => boolean }).forgeBack?.() ?? false);
-
 test('14h : un jeu rangé dans l’application Android se lance tout de suite, en plein écran, sans ludothèque', async ({ browser }) => {
   test.setTimeout(90_000);
   // Un téléphone tenu à l'horizontale (le lecteur se met en paysage).
@@ -636,6 +620,8 @@ test('14h : un jeu rangé dans l’application Android se lance tout de suite, e
   const player = page.getByTestId('player');
   await expect(player).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
   await expect(player).toHaveAttribute('data-player-api', 'webgl2');
+  // Un jeu sans règle (format v2) se visite : pas d'écran de jeu, pas de croix (14i).
+  await expect(page.getByTestId('play-hud')).toHaveCount(0);
   // Ni ludothèque ni bouton « ← Ludothèque » : le jeu seul.
   await expect(page.getByRole('heading', { name: 'Ludothèque' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '← Ludothèque' })).toHaveCount(0);

@@ -7,7 +7,7 @@ const ASSET: AssetInfo = { id: 42, name: 'maison.glb', kind: 'model', format: 'g
 
 function fakeRaw(overrides: Partial<RawEngine> = {}) {
   let frames = 0;
-  const calls = { loads: [] as [string, number, string[], number][], shown: [] as number[], released: [] as number[], resize: [] as number[][], freed: 0, counts: [] as number[], scenes: [] as string[], orbits: [] as number[][], zooms: [] as number[], effects: [] as [string, number][], editor: [] as string[] };
+  const calls = { loads: [] as [string, number, string[], number][], shown: [] as number[], released: [] as number[], resize: [] as number[][], freed: 0, counts: [] as number[], scenes: [] as string[], orbits: [] as number[][], zooms: [] as number[], effects: [] as [string, number][], editor: [] as string[], play: [] as string[] };
   const raw: RawEngine = {
     frame: () => void frames++,
     resize: (w, h, r) => void calls.resize.push([w, h, r]),
@@ -61,6 +61,16 @@ function fakeRaw(overrides: Partial<RawEngine> = {}) {
     editorState: () => ({ objects: [], selection: 5, canUndo: true, canRedo: false, snap: true, revision: 3, gesture: false, missing: [] }),
     editorLoad: (objects) => objects.length,
     editorProject: (x, y) => new Float32Array([x / 10, y / 10]),
+    playStart: (setup) => {
+      if (setup.rules.length > 1) throw new Error('unknown-group: Règle 2 : Aucun objet de la scène n’est dans ce groupe.');
+      calls.play.push(`start ${setup.rules.length}`);
+    },
+    playStop: () => void calls.play.push('stop'),
+    playRestart: () => void calls.play.push('restart'),
+    playInput: (dx, dy) => void calls.play.push(`input ${dx} ${dy}`),
+    playButton: () => void calls.play.push('button'),
+    playTap: (x) => (x > 0 ? 4 : -1),
+    playState: () => ({ steps: 3, counters: [], message: null, ended: null, overloaded: false, hero: false, revision: 1, fingerprint: '00' }),
     ...overrides,
   };
   return { raw, calls, frames: () => frames };
@@ -395,5 +405,30 @@ describe('ressources importées', () => {
     expect(ed.state().objects).toEqual([]);
     expect(ed.add('cube')).toBe(-1);
     expect(ed.pick({ x: -0.5, y: 0 })).toBeNull();
+  });
+});
+
+describe('mode jeu de la façade (14i)', () => {
+  it('relaie les ordres, borne la manette et traduit les refus', async () => {
+    const { raw, calls } = fakeRaw();
+    const module: EngineModule = { startEngine: async () => raw, webgpuSelfTest: async () => new Uint8Array(), engineVersion: () => '0.1.0' };
+    const handle = await startEngine({} as HTMLCanvasElement, { load: async () => module, scheduler: manualScheduler().scheduler, pixelRatio: () => 1 });
+    handle.play.start({ counters: [], rules: [{ when: { kind: 'start' }, actions: [{ kind: 'restart' }] }] });
+    handle.play.input(5, -0.4);
+    handle.play.input(Number.NaN, -1);
+    handle.play.button();
+    expect(handle.play.tap({ x: 0.5, y: 0 })).toBe(4);
+    expect(handle.play.tap({ x: -0.5, y: 0 })).toBeNull();
+    expect(handle.play.tap({ x: Number.NaN, y: 0 })).toBeNull();
+    expect(handle.play.state()).toMatchObject({ steps: 3, fingerprint: '00' });
+    handle.play.restart();
+    handle.play.stop();
+    expect(calls.play).toEqual(['start 1', 'input 1 0', 'input 0 -1', 'button', 'restart', 'stop']);
+    const two = { counters: [], rules: [{ when: { kind: 'start' as const }, actions: [{ kind: 'restart' as const }] }, { when: { kind: 'button' as const }, actions: [{ kind: 'restart' as const }] }] };
+    expect(() => handle.play.start(two)).toThrow(expect.objectContaining({ name: 'PlayError', code: 'unknown-group', rule: 1 }));
+    handle.stop();
+    expect(handle.play.state()).toBeNull();
+    handle.play.input(1, 1);
+    expect(calls.play).toHaveLength(6);
   });
 });
