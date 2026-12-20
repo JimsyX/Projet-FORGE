@@ -150,7 +150,7 @@ export default function App() {
               {route.name === 'controle' && <ControlView />}
               {route.name === 'synchronisation' && <SyncView />}
               {route.name === 'forge' && <SelfForge />}
-              {route.name === 'moteur' && <EngineLab />}
+              {route.name === 'moteur' && <EngineLab scene={route.scene} />}
               {route.name === 'conception' && <Conception id={route.id} />}
               {route.name === 'formes' && <ShapeLibrary family={route.family} />}
             </Suspense>

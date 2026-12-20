@@ -1,4 +1,4 @@
-import { API_LABELS, ASSET_ACCEPT, ASSET_KIND_LABELS, ASSET_STATUS_LABELS, AssetLoadError, EFFECTS, ENGINE_MESSAGES, ENTITY_COUNTS, EngineError, followPage, formatBytes, probeGraphics, QUALITY_LABELS, SCENES, splitImport, startEngine, UPDATE_BUDGET_MS, webgpuSelfTest, type AssetInfo, type EffectId, type EngineHandle, type EnginePhoto, type EngineStats, type GraphicsSupport, type SceneId } from '@eco/engine';
+import { API_LABELS, ASSET_ACCEPT, ASSET_KIND_LABELS, ASSET_STATUS_LABELS, AssetLoadError, EFFECTS, ENGINE_MESSAGES, ENTITY_COUNTS, EngineError, followPage, formatBytes, isSceneId, probeGraphics, QUALITY_LABELS, SCENES, splitImport, startEngine, UPDATE_BUDGET_MS, webgpuSelfTest, type AssetInfo, type EffectId, type EngineHandle, type EnginePhoto, type EngineStats, type GraphicsSupport, type SceneId } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
 import { Badge, Card } from '../components/ui.tsx';
 import { attachOrbit, engineBuilt, loadEngine, mobileDevice as mobile } from '../engine.ts';
@@ -37,7 +37,8 @@ function assetDetails(a: AssetInfo): string {
  * utilise WebGPU ou WebGL2, la qualité choisie, les images par seconde et le temps de mise à
  * jour. C'est la base des futurs éditeurs de scène et du lecteur Boreal.
  */
-export default function EngineLab() {
+/** `scene` : la scène ouverte au départ (adresse #/moteur/<scène>), par exemple l'éditeur depuis le plan d'un projet. */
+export default function EngineLab({ scene }: { scene?: string } = {}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const photo = useRef<HTMLCanvasElement>(null);
   const [hasPhoto, setHasPhoto] = useState(false);
@@ -52,7 +53,7 @@ export default function EngineLab() {
   // Un objet de la Conception 3D attend d'être placé : on ouvre directement l'éditeur de scène.
   const [placingAtStart] = useState(hasPlacement);
   const placing = useRef(placingAtStart);
-  const [sceneId, setSceneId] = useState<SceneId>(placingAtStart ? 'editeur' : 'cubes');
+  const [sceneId, setSceneId] = useState<SceneId>(placingAtStart ? 'editeur' : scene && isSceneId(scene) ? scene : 'cubes');
   const [effect, setEffect] = useState<EffectId>('aucun');
   const [intensity, setIntensity] = useState(1);
   const check = useRef<HTMLCanvasElement>(null);

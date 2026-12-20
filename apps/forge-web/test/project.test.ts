@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import type { Project } from '@eco/forge';
+import { canDoStep, REVIEW_STEP, stepView } from '../src/views/project/next-action.ts';
 import { AUTO_DONE, checkId, doneFor, progressOf, resetProgressCache, setDone, stepId } from '../src/views/project/progress.ts';
 import { DEFAULT_SECTION, isBeyond, LEGACY_SECTIONS, locate, sectionsFor, SPACES, spacesFor } from '../src/views/project/spaces.ts';
 
@@ -87,5 +89,81 @@ describe('progression (phase 13c)', () => {
     expect(doneFor('inconnu').size).toBe(0);
     // Même objet tant que rien ne change (évite de redessiner pour rien).
     expect(doneFor('p1')).toBe(doneFor('p1'));
+  });
+});
+
+// Un projet « Moteur graphique » réduit à ce que la prochaine étape regarde : ses outils.
+const LAB = 'Le moteur graphique de Forge (Rust + wgpu) : jusqu’à 10 000 objets…';
+const ENGINE = {
+  id: 'prj_moteur',
+  blueprint: {
+    tools: [
+      { item: { id: 'tool.engine-lab', name: 'Laboratoire moteur', description: LAB, maturity: 'prototype' } },
+      { item: { id: 'tool.shader-graph', name: 'Graphe de shaders', description: 'Créer des effets visuels en reliant des nœuds.', maturity: 'prévu' } },
+      { item: { id: 'tool.scene-editor', name: 'Éditeur de scène', description: 'Placer objets, lumières et caméras.', maturity: 'prévu' } },
+      { item: { id: 'tool.packager-mobile', name: 'Empaqueteur mobile', description: 'Paquets Android et iOS.', maturity: 'prévu' } },
+    ],
+  },
+} as unknown as Project;
+const ENGINE_PLAN = [
+  { id: 'prepare', title: 'Préparation', tasks: [{ title: 'Répondre au questionnaire' }, { title: 'Valider le plan et la vision', tool: 'Forge AI' }] },
+  { id: 'create', title: 'Création', tasks: [{ title: LAB, tool: 'Laboratoire moteur' }, { title: 'Créer des effets visuels en reliant des nœuds.', tool: 'Graphe de shaders' }, { title: 'Placer objets, lumières et caméras.', tool: 'Éditeur de scène' }] },
+  { id: 'verify', title: 'Vérification', tasks: [{ title: 'Dérouler le plan de tests', tool: 'Forge AI · Tests' }, { title: 'Écrire le mode d’emploi' }] },
+  { id: 'deliver', title: 'Livraison', tasks: [{ title: 'Paquets Android / iOS', tool: 'Empaqueteur mobile' }] },
+];
+const item = (stage: string, title: string, tool?: string) => ({ id: stepId(stage, title), title, group: stage, tool });
+
+describe('prochaine étape utile : on ne reste plus bloqué', () => {
+  it('« Valider le plan et la vision » se fait ici, sans IA externe', () => {
+    expect(REVIEW_STEP).toBe(stepId('prepare', 'Valider le plan et la vision'));
+    expect(stepView(item('prepare', 'Valider le plan et la vision', 'Forge AI'), ENGINE).action).toEqual({ kind: 'review' });
+  });
+
+  it('une étape qui n’est que la description d’un outil prend son nom court, et ouvre l’outil', () => {
+    const v = stepView(item('create', LAB, 'Laboratoire moteur'), ENGINE);
+    expect(v.title).toBe('Laboratoire moteur');
+    expect(v.detail).toBe(LAB);
+    expect(v.action).toEqual({ kind: 'open', href: '#/moteur', label: 'Ouvrir le Laboratoire moteur' });
+    // L'éditeur de scène existe dans le Laboratoire depuis 14e : il s'ouvre directement.
+    expect(stepView(item('create', 'Placer objets, lumières et caméras.', 'Éditeur de scène'), ENGINE).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur' });
+    // Les étapes générales mènent à la section du projet où elles se font.
+    expect(stepView(item('verify', 'Dérouler le plan de tests', 'Forge AI · Tests'), ENGINE).action).toMatchObject({ kind: 'open', href: '#/projet/prj_moteur/tests' });
+    expect(stepView(item('verify', 'Écrire le mode d’emploi'), ENGINE).action).toEqual({ kind: 'check' });
+  });
+
+  it('un outil pas encore construit dit quand il arrive', () => {
+    expect(stepView(item('create', 'Créer des effets visuels en reliant des nœuds.', 'Graphe de shaders'), ENGINE).action).toEqual({ kind: 'later', tool: 'Graphe de shaders', phase: '14k' });
+    expect(stepView(item('deliver', 'Paquets Android / iOS', 'Empaqueteur mobile'), ENGINE).action).toMatchObject({ kind: 'later', phase: '14h' });
+  });
+
+  it('la prochaine étape saute celles qui attendent un outil, sans les cocher ni les retirer du compte', () => {
+    const canDo = canDoStep(ENGINE);
+    const done = new Set([REVIEW_STEP, stepId('create', LAB)]);
+    const p = progressOf(ENGINE_PLAN, [], done, canDo);
+    expect(p.next?.title).toBe('Placer objets, lumières et caméras.');
+    expect(p.waiting.map((w) => w.tool)).toEqual(['Graphe de shaders', 'Empaqueteur mobile']);
+    expect(p).toMatchObject({ done: 3, total: 8 });
+    // Tout ce qui est faisable est fait : plus de prochaine étape, mais pas 100 %.
+    const all = new Set([...done, stepId('create', 'Placer objets, lumières et caméras.'), stepId('verify', 'Dérouler le plan de tests'), stepId('verify', 'Écrire le mode d’emploi')]);
+    const q = progressOf(ENGINE_PLAN, [], all, canDo);
+    expect(q.next).toBeUndefined();
+    expect(q.waiting).toHaveLength(2);
+    expect(q.ratio).toBeCloseTo(6 / 8);
+  });
+
+  it('cocher dit si l’appareil a pu le garder', () => {
+    resetProgressCache();
+    expect(setDone('p3', 'a', true)).toBe(true);
+    const storage = globalThis.localStorage;
+    const full = { getItem: () => null, setItem: () => { throw new Error('QuotaExceededError'); } } as unknown as Storage;
+    Object.defineProperty(globalThis, 'localStorage', { value: full, configurable: true });
+    try {
+      expect(setDone('p3', 'b', true)).toBe(false);
+      // La case reste cochée pour la session.
+      expect(doneFor('p3').has('b')).toBe(true);
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
+      resetProgressCache();
+    }
   });
 });
