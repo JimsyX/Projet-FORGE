@@ -152,7 +152,8 @@ jobs:
       # oubliée aussitôt (aucun secret utilisé). L'APK distribué reste signé comme avant.
       - name: Signature par Forge, vérifiée par apksigner
         run: |
-          FORGE_APK_IN=apps/forge-desktop/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk \
+          # Chemins absolus : les tests Rust tournent depuis le dossier de leur bibliothèque.
+          FORGE_APK_IN="$GITHUB_WORKSPACE/apps/forge-desktop/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk" \
           FORGE_APK_OUT="$RUNNER_TEMP/signe-par-forge.apk" \
             cargo test --locked --manifest-path apps/forge-desktop/src-tauri/Cargo.toml -p forge-apk --test sign -- --ignored --exact vrai_apk --nocapture
           "$ANDROID_BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 24 "$RUNNER_TEMP/signe-par-forge.apk" | tee "$RUNNER_TEMP/apksigner.txt"
