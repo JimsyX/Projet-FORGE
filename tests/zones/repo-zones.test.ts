@@ -101,6 +101,14 @@ describe('Carte des zones du dépôt', () => {
       'apps/forge-desktop/src-tauri/forge-apk/src/key.rs',
       'apps/forge-desktop/src-tauri/forge-apk/tests/sign.rs',
       '.github/workflows/android.yml',
+      // 14h-2 : publier un jeu (manifeste, ressources), le lecteur Android et son pont, le jeu d'essai.
+      'apps/forge-desktop/src-tauri/forge-apk/src/publish.rs',
+      'apps/forge-desktop/src-tauri/forge-apk/src/res.rs',
+      'apps/player-android/app/build.gradle.kts',
+      'apps/player-android/app/src/main/java/app/forge/lecteur/MainActivity.java',
+      'apps/player-android/app/src/main/AndroidManifest.xml',
+      'brands/boreal/apps/boreal-home/src/android.ts',
+      'tests/android/shapes-game.ts',
     ]) {
       expect(zone(p), p).toBe('core');
     }

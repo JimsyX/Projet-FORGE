@@ -8,15 +8,19 @@
 //! - [`verify_apk`] : vérifie la signature et le contenu ; Forge vérifie toujours ce qu'il vient de
 //!   signer avant de le donner.
 //! - [`SigningKey`] : la clé de publication (créée seulement à la demande de l'auteur).
+//! - [`publish_game`] : le lecteur modèle + un jeu → l'APK du jeu, signé (voir [`publish`]).
 //!
 //! Sécurité : rien n'est exécuté ; la clé privée n'est jamais affichée ni écrite dans un journal ;
 //! aucune connexion réseau.
 
 mod key;
+pub mod publish;
+mod res;
 mod v2;
 pub mod zip;
 
 pub use key::{SigningKey, MAX_OWNER_CHARS, VALIDITY_YEARS};
+pub use publish::{app_id_for, publish_game, version_code, GameApp};
 pub use v2::Signer;
 pub use zip::{Entry, Item, MAX_APK_BYTES};
 

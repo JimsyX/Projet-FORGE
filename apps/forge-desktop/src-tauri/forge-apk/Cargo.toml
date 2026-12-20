@@ -7,7 +7,9 @@ rust-version = "1.77.2"
 publish = false
 
 # Aucune nouvelle bibliothèque : ring (signature ECDSA P-256, empreintes SHA-256, hasard du
-# système) et crc32fast sont déjà utilisés par Forge (connexions HTTPS, images).
+# système), crc32fast et flate2 (relire le manifeste compressé du lecteur modèle) sont déjà
+# utilisés par Forge (connexions HTTPS, images).
 [dependencies]
 ring = "0.17"
 crc32fast = "1"
+flate2 = "1"
