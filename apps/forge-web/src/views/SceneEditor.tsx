@@ -174,12 +174,15 @@ export default function SceneEditor({
   assets,
   sceneKey = SCENE_STORAGE_KEY,
   game = LAB_GAME,
+  playHref,
 }: {
   engine: EngineHandle;
   canvas: RefObject<HTMLCanvasElement | null>;
   assets: AssetInfo[];
   sceneKey?: string;
   game?: SceneGame;
+  /** L'adresse de « ▶ Jouer » pour cette scène (14g). */
+  playHref?: string;
 }) {
   const editor = engine.editor;
   const shelf = modelShelf();
@@ -697,7 +700,12 @@ export default function SceneEditor({
       </div>
 
       <div className="row editor-files">
-        <button className="btn btn-small btn-primary" onClick={() => void exportGameFile()} disabled={state.objects.length === 0 || busy} data-testid="editor-export-game">
+        {playHref && state.objects.length > 0 && (
+          <a className="btn btn-small btn-primary" href={playHref} onClick={() => act(() => editor.select(null))} data-testid="editor-play">
+            ▶ Jouer
+          </a>
+        )}
+        <button className="btn btn-small" onClick={() => void exportGameFile()} disabled={state.objects.length === 0 || busy} data-testid="editor-export-game">
           🎮 Exporter le jeu
         </button>
         <button className="btn btn-small" onClick={() => void saveFile()} disabled={state.objects.length === 0} data-testid="editor-save">

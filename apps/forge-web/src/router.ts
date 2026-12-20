@@ -14,6 +14,7 @@ export type Route =
   | { name: 'synchronisation' }
   | { name: 'forge' }
   | { name: 'moteur'; scene?: string; project?: string }
+  | { name: 'jouer'; project?: string }
   | { name: 'conception'; id?: string }
   | { name: 'formes'; family?: string };
 
@@ -47,6 +48,9 @@ export function parse(hash: string): Route {
       // projet (14g) : #/moteur/editeur/<projet>.
       if (b === 'editeur' && c) return { name: 'moteur', scene: 'editeur', project: decodeURIComponent(c) };
       return b ? { name: 'moteur', scene: decodeURIComponent(b) } : { name: 'moteur' };
+    case 'jouer':
+      // ▶ Jouer (14g) : la scène du Laboratoire (#/jouer) ou celle d'un projet (#/jouer/<projet>).
+      return b ? { name: 'jouer', project: decodeURIComponent(b) } : { name: 'jouer' };
     case 'conception':
       // La bibliothèque de formes de la Conception 3D (14f-3) : #/conception/formes[/<famille>].
       if (b === 'formes') return c ? { name: 'formes', family: decodeURIComponent(c) } : { name: 'formes' };
@@ -71,6 +75,8 @@ export function href(r: Route): string {
     case 'moteur':
       if (r.project) return `#/moteur/editeur/${encodeURIComponent(r.project)}`;
       return `#/moteur${r.scene ? `/${encodeURIComponent(r.scene)}` : ''}`;
+    case 'jouer':
+      return `#/jouer${r.project ? `/${encodeURIComponent(r.project)}` : ''}`;
     default:
       return `#/${r.name}`;
   }

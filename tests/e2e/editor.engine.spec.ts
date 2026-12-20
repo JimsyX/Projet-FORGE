@@ -346,3 +346,139 @@ test('14g : le modèle placé revient après un rechargement, et la scène devie
   expect(errors).toEqual([]);
   expect(otherErrors).toEqual([]);
 });
+
+/** La photo du jeu (📷), lue pixel par pixel. */
+async function playerPhoto(page: Page) {
+  const download = page.waitForEvent('download');
+  await page.getByTestId('player-photo').click();
+  return decodePng(await readFile(await (await download).path()));
+}
+const bricks = (shot: ReturnType<typeof decodePng>) => {
+  let n = 0;
+  for (let y = 0; y < shot.height; y += 2)
+    for (let x = 0; x < shot.width; x += 2) {
+      const [r, g, b] = shot.pixel(x, y);
+      if (r > 110 && r > g * 1.5 && r > b * 1.6) n++;
+    }
+  return n;
+};
+const samePixels = (a: ReturnType<typeof decodePng>, b: ReturnType<typeof decodePng>) => {
+  if (a.width !== b.width || a.height !== b.height) return false;
+  for (let y = 0; y < a.height; y++) for (let x = 0; x < a.width; x++) if (a.pixel(x, y).join() !== b.pixel(x, y).join()) return false;
+  return true;
+};
+
+/** Sans WebGPU : le lecteur passe tout seul à WebGL2 (Chromium sans écran ne relit pas un canvas WebGPU, voir engine.spec.ts). */
+const withoutWebgpu = (page: Page) => page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined, configurable: true }));
+
+test('14g : ▶ Jouer lance la scène dans le lecteur de Boreal, la même image à chaque fois, la caméra seule répond', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  await withoutWebgpu(page);
+  const errors = await openEditor(page);
+  await expect(page.getByTestId('editor-play')).toHaveCount(0);
+  await page.getByTestId('editor-sample').click();
+  await expect(editor(page)).toHaveAttribute('data-editor-objects', '1');
+  await page.getByTestId('editor-play').click();
+  await expect(page).toHaveURL(/#\/jouer$/);
+  const player = page.getByTestId('player');
+  await expect(player).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
+  await expect(player).toHaveAttribute('data-player-models', '1');
+  await expect(player).toHaveAttribute('data-player-api', 'webgl2');
+  await expect(page.getByTestId('player-missing')).toHaveCount(0);
+
+  // La maison est là, cadrée ; et la même scène donne la même image, au pixel près.
+  const first = await playerPhoto(page);
+  expect(first.width).toBe(960);
+  expect(bricks(first)).toBeGreaterThan(400);
+  await page.reload();
+  await expect(player).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
+  expect(samePixels(first, await playerPhoto(page))).toBe(true);
+
+  // Glisser tourne autour de la maison ; rien n'est choisi ni déplacé.
+  const box = (await page.locator('canvas.player-canvas').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(box.x + box.width / 2 + i * 12, box.y + box.height / 2);
+  await page.mouse.up();
+  const turned = await playerPhoto(page);
+  expect(samePixels(first, turned)).toBe(false);
+  expect(bricks(turned)).toBeGreaterThan(400);
+  const doc = await saved(page);
+  await page.getByRole('link', { name: '← Retour à la scène' }).click();
+  await expect(page).toHaveURL(/#\/moteur\/editeur$/);
+  expect(await saved(page)).toBe(doc);
+
+  // Sur un téléphone : une scène faite au doigt se joue aussi (repli WebGL2 si besoin).
+  const { context, page: mobile } = await phone(browser);
+  await withoutWebgpu(mobile);
+  const mobileErrors = await openEditor(mobile);
+  await mobile.getByTestId('editor-add-cube').tap();
+  await mobile.getByTestId('editor-play').tap();
+  await expect(mobile.getByTestId('player')).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
+  const view = (await mobile.getByTestId('player').boundingBox())!;
+  expect(Math.round((view.width / view.height) * 100)).toBe(178);
+  expect(await mobile.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(412);
+  await context.close();
+
+  // Une scène vide le dit, avec le chemin pour la remplir.
+  await page.evaluate((key) => localStorage.removeItem(key), STORAGE_KEY);
+  await page.goto('/#/jouer');
+  await expect(page.getByTestId('player-blocked')).toContainText('La scène est vide');
+  expect(errors).toEqual([]);
+  expect(mobileErrors).toEqual([]);
+});
+
+/** Crée un projet « Moteur graphique » (comme un débutant : l'idée, puis les choix proposés) ; renvoie son numéro et son nom. */
+async function createEngineProject(page: Page) {
+  await page.goto('/');
+  await page.getByLabel('Ton idée').fill('Créer un moteur de jeu 3D sur des jeux en version mobiles sur cellulaire Android');
+  await page.keyboard.press('Enter');
+  while (await page.getByText(/Question \d sur 3 au plus/).isVisible()) {
+    const question = page.locator('.question');
+    const go = question.getByRole('button', { name: /Continuer/ });
+    if (await go.count()) {
+      if (await go.isDisabled()) await question.locator('.choice').first().click();
+      await go.click();
+    } else await question.locator('.choice').first().click();
+  }
+  await page.getByRole('button', { name: /^Forger/ }).click();
+  await page.getByRole('link', { name: /Ouvrir mon projet/ }).click();
+  await expect(page.locator('.project-head .eyebrow')).toContainText('Moteur graphique');
+  const id = decodeURIComponent(/#\/projet\/([^/]+)/.exec(page.url())![1]!);
+  const name = (await page.locator('.project-head h1').innerText()).replace(/\s*v\d.*$/s, '').trim();
+  return { id, name };
+}
+
+test('14g : un projet a sa scène ; ▶ Jouer la lance sous le nom du projet, depuis la scène et depuis le projet', async ({ page }) => {
+  test.setTimeout(120_000);
+  await withoutWebgpu(page);
+  const errors: string[] = [];
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const { id, name } = await createEngineProject(page);
+  // Pas encore de scène : pas de ▶ Jouer sur la page du projet.
+  await expect(page.getByTestId('project-play')).toHaveCount(0);
+
+  // La scène du projet s'ouvre, moteur démarré ; elle est gardée à part de celle du Laboratoire.
+  await page.goto(`/#/moteur/editeur/${encodeURIComponent(id)}`);
+  await expect(page.getByTestId('engine-project').locator('h1')).toHaveText(`Scène du projet « ${name} »`);
+  await expect(page.getByTestId('editor')).toBeVisible({ timeout: 20_000 });
+  await page.getByTestId('editor-sample').click();
+  await expect(editor(page)).toHaveAttribute('data-editor-objects', '1');
+  const projectScene = await page.evaluate((key) => localStorage.getItem(key), `${STORAGE_KEY}:${id}`);
+  expect(JSON.parse(projectScene!).objects.map((o: { kind: string }) => o.kind)).toEqual(['asset']);
+  expect(await saved(page)).toBeNull();
+
+  // ▶ Jouer depuis la scène : le jeu porte le nom du projet.
+  await page.getByTestId('editor-play').click();
+  await expect(page).toHaveURL(new RegExp(`#/jouer/${encodeURIComponent(id)}$`));
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(`▶ ${name}`);
+  await expect(page.getByTestId('player')).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
+  expect(bricks(await playerPhoto(page))).toBeGreaterThan(400);
+
+  // … et depuis la page du projet.
+  await page.goto(`/#/projet/${encodeURIComponent(id)}`);
+  await page.getByTestId('project-play').click();
+  await expect(page.getByTestId('player')).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
+  expect(errors).toEqual([]);
+});

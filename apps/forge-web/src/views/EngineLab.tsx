@@ -359,8 +359,10 @@ export default function EngineLab({ scene, project }: { scene?: string; project?
               </label>
             )}
           </div>
-          {engine && sceneId === 'editeur' && !project && <SceneEditor engine={engine} canvas={canvas} assets={assets} />}
-          {engine && sceneId === 'editeur' && projectInfo && <SceneEditor engine={engine} canvas={canvas} assets={assets} sceneKey={projectSceneKey(projectInfo.id)} game={{ name: projectInfo.name, version: projectInfo.version }} />}
+          {engine && sceneId === 'editeur' && !project && <SceneEditor engine={engine} canvas={canvas} assets={assets} playHref={href({ name: 'jouer' })} />}
+          {engine && sceneId === 'editeur' && projectInfo && (
+            <SceneEditor engine={engine} canvas={canvas} assets={assets} sceneKey={projectSceneKey(projectInfo.id)} game={{ name: projectInfo.name, version: projectInfo.version }} playHref={href({ name: 'jouer', project: projectInfo.id })} />
+          )}
           {engine && sceneId === 'ressources' && (
             <div className="engine-assets" aria-label="Ressources importées">
               <div className="row">

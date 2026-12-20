@@ -734,3 +734,5 @@ export * from './game.ts';
 export { sha256Hex } from './sha256.ts';
 export { ZipError } from './zip.ts';
 export * from './device-store.ts';
+// Le lecteur universel (14g) : le même dans Forge (« ▶ Jouer ») et dans Boreal.
+export * from './player.ts';

@@ -22,6 +22,7 @@ const ControlView = lazy(() => import('./views/Control.tsx'));
 const SyncView = lazy(() => import('./views/Sync.tsx'));
 const SelfForge = lazy(() => import('./views/SelfForge.tsx'));
 const EngineLab = lazy(() => import('./views/EngineLab.tsx'));
+const Play = lazy(() => import('./views/Play.tsx'));
 const Conception = lazy(() => import('./views/Conception.tsx'));
 const ShapeLibrary = lazy(() => import('./views/ShapeLibrary.tsx'));
 
@@ -31,7 +32,7 @@ const SHEET = [...PRIMARY.slice(4), ...SECONDARY];
 
 /** Clé d'une page : change quand on change de page (pas d'onglet), pour rejouer l'entrée en douceur. */
 // Chaque projet a sa page, et sa scène dans le Laboratoire moteur (14g) : changer de projet relance la page.
-const pageKey = (r: Route) => (r.name === 'projet' ? `projet:${r.id}` : r.name === 'moteur' && r.project ? `moteur:${r.project}` : r.name);
+const pageKey = (r: Route) => (r.name === 'projet' ? `projet:${r.id}` : (r.name === 'moteur' || r.name === 'jouer') && r.project ? `${r.name}:${r.project}` : r.name);
 
 export default function App() {
   const route = useRoute();
@@ -152,6 +153,7 @@ export default function App() {
               {route.name === 'synchronisation' && <SyncView />}
               {route.name === 'forge' && <SelfForge />}
               {route.name === 'moteur' && <EngineLab scene={route.scene} project={route.project} />}
+              {route.name === 'jouer' && <Play project={route.project} />}
               {route.name === 'conception' && <Conception id={route.id} />}
               {route.name === 'formes' && <ShapeLibrary family={route.family} />}
             </Suspense>
