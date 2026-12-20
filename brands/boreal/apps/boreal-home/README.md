@@ -31,10 +31,15 @@ pnpm dev:boreal    # http://localhost:3100
 - Données dans l'espace `eco:boreal:library:*` (format versionné du cerveau commun).
 - Identité visuelle propre (nuit polaire et aurores), aucune ressource externe, CSP stricte : seul le
   WebAssembly du moteur est permis (`'wasm-unsafe-eval'`).
+- **Boreal pour Android** (phase 14h, `boreal-android.apk`) : cette page dans le lecteur Android
+  (`apps/player-android`), sans aucune permission ; « retour » ferme d'abord le jeu en cours, 📷 Photo
+  range l'image dans « Images/Boreal ». Le **même lecteur**, avec un jeu rangé dedans, devient l'APK d'un
+  jeu publié par Forge : la page lance alors ce jeu tout de suite, en plein écran, sans ludothèque
+  (`src/android.ts`).
 
 ## Ce qui n'existe pas encore
 
-- Règles du jeu (14i), physique et sons (14j), APK de Boreal (14h).
+- Règles du jeu (14i), physique et sons (14j).
 - Comptes, partage, catalogue en ligne.
 
 ## Fichiers

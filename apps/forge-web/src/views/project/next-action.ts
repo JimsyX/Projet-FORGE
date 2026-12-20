@@ -37,6 +37,8 @@ const TOOL_PAGES: Record<string, { route: (p: Project) => Route; label: string }
   'tool.data-studio': { route: (p) => ({ name: 'projet', id: p.id, tab: 'donnees' }), label: 'Ouvrir les données' },
   'tool.blueprint': { route: (p) => ({ name: 'projet', id: p.id, tab: 'plan' }), label: 'Ouvrir le plan détaillé' },
   'tool.publisher': { route: (p) => ({ name: 'projet', id: p.id, tab: 'diffuser' }), label: 'Ouvrir Publier' },
+  // 14h : « 📦 Publier en APK » est dans la scène du projet.
+  'tool.packager-mobile': { route: (p) => ({ name: 'moteur', scene: 'editeur', project: p.id }), label: 'Ouvrir la scène (📦 Publier en APK)' },
 };
 
 /** Les étapes générales du plan et la section du projet où elles se font. */
@@ -50,7 +52,6 @@ const SECTION_OF: Record<string, { tab: string; label: string }> = {
 
 /** Les outils prévus et la phase de la feuille de route qui les apporte (docs/ROADMAP.md). */
 export const PLANNED_PHASE: Readonly<Record<string, string>> = {
-  'tool.packager-mobile': '14h',
   'tool.game-logic': '14i',
   'tool.physics': '14j',
   'tool.audio-studio': '14j',

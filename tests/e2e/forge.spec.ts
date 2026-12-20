@@ -436,7 +436,8 @@ test('projet Moteur graphique sur téléphone : chaque prochaine étape mène qu
   await expect(card.getByRole('link', { name: /Ouvrir le Laboratoire moteur/ })).toHaveAttribute('href', '#/moteur');
   // Les étapes dont l'outil n'existe pas encore ne bloquent plus : elles disent quand il arrive.
   await expect(card.getByTestId('next-waiting')).toContainText('Graphe de shaders (14k)');
-  await expect(card.getByTestId('next-waiting')).toContainText('Empaqueteur mobile (14h)');
+  // 14h : l'Empaqueteur mobile est arrivé (« 📦 Publier en APK » dans la scène) : il n'attend plus.
+  await expect(card.getByTestId('next-waiting')).not.toContainText('Empaqueteur mobile');
   await card.getByRole('button', { name: /C’est fait/ }).click();
 
   // 3. L'éditeur s'ouvre directement sur la scène du projet (14g : une scène par projet).
