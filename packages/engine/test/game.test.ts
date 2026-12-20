@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { COIN_OBJECTS, COIN_PLAY } from './coins.ts';
 import { GAME_LIMITS, gameFileName, GameFileError, missingAssets, readGame, sha256Hex, writeGame, type EditorObject, type Game } from '../src/index.ts';
 import { crc32, isSafePath, readZip, writeZip, ZipError } from '../src/zip.ts';
 
@@ -129,7 +130,7 @@ describe('jeu .forgejeu (format v2)', () => {
     expect(() => readGame(rezip(entries.filter((e) => e.path !== 'cover.png')))).toThrow(/introuvable/);
     // Un champ inconnu dans la fiche, une autre version, un autre format.
     expect(() => readGame(editManifest((m) => (m.run = 'code')))).toThrow(/champ inconnu/);
-    expect(() => readGame(editManifest((m) => (m.version = 3)))).toThrow(/format 3/);
+    expect(() => readGame(editManifest((m) => (m.version = 4)))).toThrow(/format 4/);
     expect(() => readGame(editManifest((m) => (m.format = 'autre')))).toThrow(/format inconnu/);
     // Un objet de la scène désigne un modèle qui n'est pas dans le jeu.
     const scene = JSON.parse(dec.decode(entries.find((e) => e.path === 'scenes/main.forge-scene.json')!.bytes));
@@ -154,5 +155,31 @@ describe('jeu .forgejeu (format v2)', () => {
         expect(e).toBeInstanceOf(GameFileError);
       }
     }
+  });
+});
+
+describe('jeu .forgejeu v3 (14i) : les règles voyagent avec le jeu', () => {
+  const COINS: Game = { name: 'Pièces', version: '1.0.0', entry: 'main', scenes: [{ id: 'main', name: 'Le parc', objects: COIN_OBJECTS, play: COIN_PLAY }], assets: [] };
+  const manifestOf = (bytes: Uint8Array) => JSON.parse(dec.decode(readZip(bytes, { maxEntries: 50, maxTotalBytes: GAME_LIMITS.maxBytes, maxPathChars: 180 })[0]!.bytes));
+
+  it('un jeu avec des règles s’écrit en version 3 et se relit à l’identique', () => {
+    const bytes = writeGame(COINS);
+    expect(manifestOf(bytes).version).toBe(3);
+    expect(readGame(bytes)).toEqual(COINS);
+    expect(writeGame(readGame(bytes))).toEqual(bytes);
+  });
+
+  it('un jeu sans règle reste en version 2 (lisible par un Boreal plus ancien)', () => {
+    expect(manifestOf(writeGame(GAME)).version).toBe(2);
+    expect(manifestOf(writeGame({ ...COINS, scenes: [{ ...COINS.scenes[0]!, objects: [object(1)], play: { counters: [], rules: [] } }] })).version).toBe(2);
+  });
+
+  it('refuse des règles fausses à l’écriture, et une scène v2 dans un jeu v2', () => {
+    expect(() => writeGame({ ...COINS, scenes: [{ ...COINS.scenes[0]!, objects: [object(1)] }] })).toThrow(/les règles de la scène « Le parc »/);
+    const entries = readZip(writeGame(COINS), { maxEntries: 50, maxTotalBytes: GAME_LIMITS.maxBytes, maxPathChars: 180 });
+    const m = JSON.parse(dec.decode(entries[0]!.bytes));
+    m.version = 2;
+    const swapped = writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], { maxEntries: 50, maxTotalBytes: GAME_LIMITS.maxBytes, maxPathChars: 180 });
+    expect(() => readGame(swapped)).toThrow(/trop récente/);
   });
 });

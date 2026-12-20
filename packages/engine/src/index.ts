@@ -9,6 +9,7 @@
  * Il ne dépend pas de Vite : l'application fournit `load` (voir apps/forge-web/src/engine.ts).
  */
 import { toEditorError, type EditorObject, type EditorShape, type EditorState, type GestureTarget, type NdcPoint } from './editor.ts';
+import { toPlayError, type PlaySetup, type PlayState } from './play.ts';
 
 /** Identifiants partagés avec engine-core (GraphicsApi::id). */
 export type GraphicsApiId = 'webgpu' | 'webgl2' | 'vulkan' | 'metal' | 'dx12' | 'opengl' | 'autre';
@@ -265,6 +266,13 @@ export interface RawEngine {
   editorState(): EditorState;
   editorLoad(objects: EditorObject[]): number;
   editorProject(x: number, y: number, z: number): Float32Array | undefined;
+  playStart(setup: PlaySetup): void;
+  playStop(): void;
+  playRestart(): void;
+  playInput(dx: number, dy: number): void;
+  playButton(): void;
+  playTap(x: number, y: number): number;
+  playState(): PlayState | null;
   loadAsset(name: string, bytes: Uint8Array, fileNames: string[], files: Uint8Array[]): number;
   loadSampleAsset(): number;
   sampleModelBytes(): Uint8Array;
@@ -406,6 +414,8 @@ export interface EngineHandle {
   releaseAsset(id: number): void;
   /** L'éditeur de scène (scène « editeur »). Les ordres refusés lèvent {@link EditorError}. */
   readonly editor: EditorApi;
+  /** Le mode jeu (14i) : la scène de l'éditeur prend vie d'après ses règles. */
+  readonly play: PlayApi;
   /** Arrête la boucle et libère la mémoire du moteur. Sans effet la deuxième fois. */
   stop(): void;
 }
@@ -430,6 +440,24 @@ export interface EditorApi extends GestureTarget {
   load(objects: readonly EditorObject[]): number;
   /** Où un point de la scène (en mètres) apparaît à l'écran (`null` s'il est derrière la caméra). */
   project(x: number, y: number, z: number): NdcPoint | null;
+}
+
+/** Le mode jeu (14i). Les points de l'écran sont normalisés (de -1 à 1, Y vers le haut). */
+export interface PlayApi {
+  /** Lance une partie de la scène de l'éditeur. Des règles refusées lèvent une {@link PlayError}. */
+  start(setup: PlaySetup): void;
+  /** Arrête la partie : la scène et la caméra reviennent telles qu'avant. */
+  stop(): void;
+  /** La partie repart du début. */
+  restart(): void;
+  /** La manette : `dx` (-1 à gauche, 1 à droite), `dy` (1 vers le haut de l'écran). */
+  input(dx: number, dy: number): void;
+  /** Le bouton d'action. */
+  button(): void;
+  /** Le joueur touche l'écran ici : l'objet touché (`null` : aucun). */
+  tap(p: NdcPoint): number | null;
+  /** L'état de la partie à afficher, `null` hors partie. */
+  state(): PlayState | null;
 }
 
 export interface AddAssetOptions {
@@ -523,9 +551,32 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
     },
   };
 
+  const unit = (v: number) => (Number.isFinite(v) ? Math.max(-1, Math.min(1, Math.round(v))) : 0);
+  const play: PlayApi = {
+    start: (setup) => {
+      if (stopped) return;
+      try {
+        raw.playStart(setup);
+      } catch (e) {
+        throw toPlayError(e);
+      }
+    },
+    stop: () => void (stopped || raw.playStop()),
+    restart: () => void (stopped || raw.playRestart()),
+    input: (dx, dy) => void (stopped || raw.playInput(unit(dx), unit(dy))),
+    button: () => void (stopped || raw.playButton()),
+    tap: (p) => {
+      if (stopped || !finite(p)) return null;
+      const id = raw.playTap(p.x, p.y);
+      return id >= 0 ? id : null;
+    },
+    state: () => (stopped ? null : raw.playState()),
+  };
+
   const handle: EngineHandle = {
     info,
     editor,
+    play,
     get running() {
       return frameId !== null;
     },
@@ -736,3 +787,5 @@ export { ZipError } from './zip.ts';
 export * from './device-store.ts';
 // Le lecteur universel (14g) : le même dans Forge (« ▶ Jouer ») et dans Boreal.
 export * from './player.ts';
+export * from './play.ts';
+export { ACTION_SIZE, attachPlayOverlay, counterText, PAD_SIZE, type PlayOverlayOptions } from './play-ui.ts';

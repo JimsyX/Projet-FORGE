@@ -1,6 +1,7 @@
 import {
   ASSET_ACCEPT,
   AssetLoadError,
+  cleanName,
   EDITOR_LIMITS,
   EDITOR_SHAPES,
   EDITOR_TOOLS,
@@ -9,8 +10,10 @@ import {
   GAME_LIMITS,
   GameFileError,
   gameFileName,
-  loadLocalScene,
-  readSceneFile,
+  hasPlay,
+  loadLocalSceneData,
+  playProblems,
+  readScene,
   saveLocalScene,
   SCENE_FILE_EXTENSION,
   SCENE_FILE_MAX_BYTES,
@@ -24,10 +27,11 @@ import {
   type EditorTool,
   type EngineHandle,
   type GestureTarget,
+  type PlaySetup,
   type PointerInput,
 } from '@eco/engine';
 import { describeSize, type Plan } from '@eco/architect';
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import { Badge } from '../components/ui.tsx';
 import { saveBytes } from '../platform.ts';
 import { conceptionLibrary } from './conception/library.ts';
@@ -36,6 +40,8 @@ import { coverFromPhoto, exportGame, importGame } from './engine/game-export.ts'
 import PublishApk from './PublishApk.tsx';
 import { modelShelf } from './engine/models.ts';
 import { loadWithSource, sourceOf } from './engine/sources.ts';
+import RulesEditor from './engine/RulesEditor.tsx';
+import { EMPTY_PLAY, sceneGroups } from './engine/rules.ts';
 
 type Note = { ok: boolean; text: string };
 /** Un modèle à placer dès qu'il sera prêt ; `plan` : un objet de la Conception 3D, posé à sa vraie taille. */
@@ -65,12 +71,14 @@ function parseCm(text: string): number | null {
 
 /** Un champ numérique qui n'envoie sa valeur qu'à la fin de la saisie (une seule étape d'historique). */
 function NumberField({ label, value, unit, onCommit, testId }: { label: string; value: string; unit: string; onCommit: (text: string) => void; testId: string }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  // Une saisie refusée (ou illisible) revient à la valeur de l'objet.
+  // `null` : rien en cours de saisie, le champ montre la valeur de l'objet. Une saisie refusée (ou
+  // illisible) y revient ; une saisie gardée s'y voit aussitôt (pas l'ancienne valeur un instant,
+  // qu'un champ quitté juste après aurait remise).
+  const [draft, setDraft] = useState<string | null>(null);
   const commit = () => {
+    if (draft === null) return;
     if (draft !== value) onCommit(draft);
-    setDraft(value);
+    setDraft(null);
   };
   return (
     <label className="editor-field">
@@ -78,12 +86,12 @@ function NumberField({ label, value, unit, onCommit, testId }: { label: string; 
       <span className="editor-input">
         <input
           inputMode="decimal"
-          value={draft}
+          value={draft ?? value}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === 'Enter') commit();
-            if (e.key === 'Escape') setDraft(value);
+            if (e.key === 'Escape') setDraft(null);
           }}
           data-testid={testId}
         />
@@ -93,10 +101,12 @@ function NumberField({ label, value, unit, onCommit, testId }: { label: string; 
   );
 }
 
-/** Le panneau des propriétés de l'objet choisi : nom, position, rotation, taille, couleur. */
-function Properties({ object, onChange }: { object: EditorObject; onChange: (next: EditorObject) => void }) {
+/** Le panneau des propriétés de l'objet choisi : nom, groupe, position, rotation, taille, couleur. */
+function Properties({ object, groups, onChange }: { object: EditorObject; groups: readonly string[]; onChange: (next: EditorObject) => void }) {
   const [name, setName] = useState(object.name);
   useEffect(() => setName(object.name), [object.name]);
+  const [group, setGroup] = useState(object.group ?? '');
+  useEffect(() => setGroup(object.group ?? ''), [object.group]);
   const color = useRef<HTMLInputElement>(null);
   // La couleur n'est envoyée qu'une fois choisie (événement « change »), pas à chaque nuance survolée.
   useEffect(() => {
@@ -121,11 +131,32 @@ function Properties({ object, onChange }: { object: EditorObject; onChange: (nex
     if (name.trim() && name !== object.name) onChange({ ...object, name: name.trim() });
     else setName(object.name);
   };
+  // Le groupe (14i) : les objets d'un même groupe obéissent ensemble à une règle. Vide : aucun.
+  const commitGroup = () => {
+    const next = group.trim();
+    if (next === (object.group ?? '')) return setGroup(next);
+    if (next === '') {
+      const { group: _gone, ...rest } = object;
+      onChange(rest);
+    } else if (cleanName(next, EDITOR_LIMITS.maxGroupChars)) onChange({ ...object, group: next });
+    else setGroup(object.group ?? '');
+  };
   return (
     <div className="editor-props" data-testid="editor-properties" data-object-id={object.id}>
       <label className="editor-field editor-wide">
         <span>Nom</span>
         <input value={name} maxLength={EDITOR_LIMITS.maxNameChars} onChange={(e) => setName(e.target.value)} onBlur={commitName} onKeyDown={(e) => e.key === 'Enter' && commitName()} data-testid="editor-name" />
+      </label>
+      <label className="editor-field editor-wide">
+        <span>
+          Groupe <small className="muted">(une règle vise tout le groupe : « Pièce », « Mur »…)</small>
+        </span>
+        <input value={group} list="editor-groups" placeholder="aucun" maxLength={EDITOR_LIMITS.maxGroupChars} onChange={(e) => setGroup(e.target.value)} onBlur={commitGroup} onKeyDown={(e) => e.key === 'Enter' && commitGroup()} data-testid="editor-group" />
+        <datalist id="editor-groups">
+          {groups.map((g) => (
+            <option key={g} value={g} />
+          ))}
+        </datalist>
       </label>
       <fieldset className="editor-group">
         <legend>Position</legend>
@@ -170,6 +201,10 @@ const isEditable = (el: EventTarget | null) => el instanceof HTMLElement && (el.
  *
  * 14g : chaque modèle placé est gardé sur l'appareil (il revient à la réouverture), et la scène
  * peut devenir un jeu `.forgejeu`, que Boreal sait lancer.
+ *
+ * 14i : les règles du jeu (héros, compteurs, « Quand … alors … ») sont gardées avec la scène. Elles
+ * ne sont pas dans l'historique des objets : supprimer un objet visé par une règle ne la supprime
+ * pas, l'éditeur dit ce qu'il faut y reprendre (et « Annuler » rend l'objet, donc la règle marche).
  */
 export default function SceneEditor({
   engine,
@@ -197,6 +232,8 @@ export default function SceneEditor({
   const [note, setNote] = useState<Note>();
   const [sheetOpen, setSheetOpen] = useState(true);
   const [model, setModel] = useState<number>();
+  const [play, setPlayState] = useState<PlaySetup>(EMPTY_PLAY);
+  const playRef = useRef(play);
   const toolRef = useRef(tool);
   toolRef.current = tool;
   const savedRevision = useRef<number>(-1);
@@ -211,15 +248,33 @@ export default function SceneEditor({
     [],
   );
 
+  /** Garde la scène et ses règles sur l'appareil. */
+  const keepScene = useCallback(
+    (objects: readonly EditorObject[], rules: PlaySetup) => {
+      if (!saveLocalScene(objects, undefined, sceneKey, rules)) setNote({ ok: false, text: 'La scène n’a pas pu être gardée sur cet appareil (stockage plein ou refusé). Enregistre-la dans un fichier.' });
+    },
+    [sceneKey],
+  );
+
   /** Relit l'état du moteur et garde la scène sur l'appareil si elle a changé. */
   const refresh = useCallback(() => {
     const next = editor.state();
     setState(next);
     if (!next.gesture && next.revision !== savedRevision.current) {
       savedRevision.current = next.revision;
-      if (!saveLocalScene(next.objects, undefined, sceneKey)) setNote({ ok: false, text: 'La scène n’a pas pu être gardée sur cet appareil (stockage plein ou refusé). Enregistre-la dans un fichier.' });
+      keepScene(next.objects, playRef.current);
     }
-  }, [editor, sceneKey]);
+  }, [editor, keepScene]);
+
+  /** Change les règles du jeu (14i) et les garde tout de suite avec la scène. */
+  const setPlay = useCallback(
+    (next: PlaySetup, keep = true) => {
+      playRef.current = next;
+      setPlayState(next);
+      if (keep) keepScene(editor.state().objects, next);
+    },
+    [editor, keepScene],
+  );
 
   /** Lance un ordre ; un refus du moteur devient un message clair. */
   const act = useCallback(
@@ -246,10 +301,10 @@ export default function SceneEditor({
     if (!firstPass.current) return;
     firstPass.current = false;
     try {
-      if (editor.state().objects.length === 0) {
-        const saved = loadLocalScene(undefined, sceneKey);
-        if (saved.length) editor.load(saved);
-      }
+      // Les règles reviennent comme un brouillon : une règle à reprendre ne fait rien perdre.
+      const saved = loadLocalSceneData(undefined, sceneKey);
+      if (editor.state().objects.length === 0 && saved.objects.length) editor.load(saved.objects);
+      if (saved.play) setPlay(saved.play, false);
     } catch (e) {
       setNote({ ok: false, text: `La scène gardée n’a pas pu être rouverte : ${toEditorError(e).message}` });
     }
@@ -372,6 +427,8 @@ export default function SceneEditor({
 
   const selected = state.objects.find((o) => o.id === state.selection);
   const models = assets.filter((a) => a.kind === 'model' && a.status === 'ready');
+  const groups = useMemo(() => sceneGroups(state.objects), [state.objects]);
+  const problems = useMemo(() => playProblems(play, state.objects), [play, state.objects]);
 
   const remove = () => selected && act(() => editor.remove(selected.id));
   const duplicate = () => selected && act(() => editor.duplicate(selected.id));
@@ -483,12 +540,13 @@ export default function SceneEditor({
   };
 
   // Ouvrir ou vider remplace la scène et son historique : on demande d'abord.
-  const confirmReplace = (what: string) => state.objects.length === 0 || window.confirm(`${what} La scène actuelle (${state.objects.length} objet(s)) sera remplacée, et l’historique effacé.`);
+  const confirmReplace = (what: string) =>
+    (state.objects.length === 0 && !hasPlay(play)) || window.confirm(`${what} La scène actuelle (${state.objects.length} objet(s)${hasPlay(play) ? `, ${play.rules.length} règle(s)` : ''}) sera remplacée, et l’historique effacé.`);
 
   const saveFile = async () => {
     const name = `scene${SCENE_FILE_EXTENSION}`;
     try {
-      if (await saveBytes(name, writeSceneFile(state.objects), 'application/json')) setNote({ ok: true, text: `Scène enregistrée dans le fichier ${name}.` });
+      if (await saveBytes(name, writeSceneFile(state.objects, play), 'application/json')) setNote({ ok: true, text: `Scène enregistrée dans le fichier ${name}${hasPlay(play) ? ', avec ses règles' : ''}.` });
     } catch (e) {
       setNote({ ok: false, text: `La scène n’a pas pu être enregistrée : ${e instanceof Error ? e.message : String(e)}` });
     }
@@ -501,7 +559,7 @@ export default function SceneEditor({
       .capture(480, 270)
       .then(coverFromPhoto)
       .catch(() => undefined);
-    return exportGame({ name: game.name, version, objects: editor.state().objects, ...(cover ? { cover } : {}) });
+    return exportGame({ name: game.name, version, objects: editor.state().objects, ...(hasPlay(playRef.current) ? { play: playRef.current } : {}), ...(cover ? { cover } : {}) });
   };
 
   /** La scène devient un jeu `.forgejeu` : la scène, ses modèles et une image de couverture. */
@@ -542,6 +600,7 @@ export default function SceneEditor({
     }
     const n = act(() => editor.load(opened.objects));
     if (n === undefined) return;
+    setPlay(opened.play ?? EMPTY_PLAY);
     setNote(
       opened.refused
         ? { ok: false, text: `${n} objet(s) ouverts depuis ${file.name}, mais ${opened.refused} modèle(s) n’ont pas pu être gardés sur l’appareil (place ou stockage).` }
@@ -558,21 +617,24 @@ export default function SceneEditor({
       setNote({ ok: false, text: 'Ce fichier est trop lourd pour être une scène.' });
       return;
     }
-    let objects: EditorObject[];
+    let opened: { objects: EditorObject[]; play?: PlaySetup };
     try {
-      objects = readSceneFile(await file.text());
+      opened = readScene(await file.text(), { strict: false });
     } catch (e) {
       setNote({ ok: false, text: toEditorError(e).message });
       return;
     }
     if (!confirmReplace('Ouvrir ce fichier ?')) return;
-    const n = act(() => editor.load(objects));
-    if (n !== undefined) setNote({ ok: true, text: `${n} objet(s) ouvert(s) depuis ${file.name}.` });
+    const n = act(() => editor.load(opened.objects));
+    if (n === undefined) return;
+    setPlay(opened.play ?? EMPTY_PLAY);
+    setNote({ ok: true, text: `${n} objet(s) ouvert(s) depuis ${file.name}${opened.play ? `, et ${opened.play.rules.length} règle(s)` : ''}.` });
   };
 
   const clear = () => {
     if (!confirmReplace('Commencer une nouvelle scène ?')) return;
     act(() => editor.load([]));
+    setPlay(EMPTY_PLAY);
   };
 
   const tidy = async () => {
@@ -703,10 +765,12 @@ export default function SceneEditor({
           </button>
           <div className="editor-sheet-body">
             <h3>Propriétés</h3>
-            {selected ? <Properties key={selected.id} object={selected} onChange={commit} /> : <p className="muted"><small>Touche un objet (ou choisis-le dans la liste) pour voir et changer ses mesures.</small></p>}
+            {selected ? <Properties key={selected.id} object={selected} groups={groups} onChange={commit} /> : <p className="muted"><small>Touche un objet (ou choisis-le dans la liste) pour voir et changer ses mesures.</small></p>}
           </div>
         </section>
       </div>
+
+      <RulesEditor objects={state.objects} setup={play} problems={problems} onChange={setPlay} />
 
       <div className="row editor-files">
         {playHref && state.objects.length > 0 && (
@@ -728,7 +792,7 @@ export default function SceneEditor({
         <button className="btn btn-small" onClick={() => sceneInput.current?.click()} data-testid="editor-open">
           📂 Ouvrir
         </button>
-        <button className="btn btn-small" onClick={clear} disabled={state.objects.length === 0} data-testid="editor-new">
+        <button className="btn btn-small" onClick={clear} disabled={state.objects.length === 0 && !hasPlay(play)} data-testid="editor-new">
           Nouvelle scène
         </button>
         <input ref={sceneInput} type="file" accept={`${SCENE_FILE_EXTENSION},.json,application/json,${GAME_EXTENSION}`} hidden onChange={(e) => void openFile(e.target.files)} data-testid="editor-open-input" />

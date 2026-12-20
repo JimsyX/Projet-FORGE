@@ -39,6 +39,8 @@ const TOOL_PAGES: Record<string, { route: (p: Project) => Route; label: string }
   'tool.publisher': { route: (p) => ({ name: 'projet', id: p.id, tab: 'diffuser' }), label: 'Ouvrir Publier' },
   // 14h : « 📦 Publier en APK » est dans la scène du projet.
   'tool.packager-mobile': { route: (p) => ({ name: 'moteur', scene: 'editeur', project: p.id }), label: 'Ouvrir la scène (📦 Publier en APK)' },
+  // 14i : « 🎮 Règles du jeu » est sous la scène du projet.
+  'tool.game-logic': { route: (p) => ({ name: 'moteur', scene: 'editeur', project: p.id }), label: 'Ouvrir la scène (🎮 Règles du jeu)' },
 };
 
 /** Les étapes générales du plan et la section du projet où elles se font. */
@@ -52,7 +54,6 @@ const SECTION_OF: Record<string, { tab: string; label: string }> = {
 
 /** Les outils prévus et la phase de la feuille de route qui les apporte (docs/ROADMAP.md). */
 export const PLANNED_PHASE: Readonly<Record<string, string>> = {
-  'tool.game-logic': '14i',
   'tool.physics': '14j',
   'tool.audio-studio': '14j',
   'tool.shader-graph': '14k',

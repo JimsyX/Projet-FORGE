@@ -3,13 +3,19 @@
 //! il donne le même résultat en WebGPU et en WebGL2, sur tous les appareils.
 
 use engine_core::camera::Ray;
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 
 use super::doc::{Object, ObjectId, ObjectKind, SceneDoc};
 
 /// La distance (le long du rayon) à laquelle le rayon touche l'objet, ou `None`.
 pub fn hit(object: &Object, ray: &Ray) -> Option<f32> {
-    let inverse = object.placement().inverse();
+    hit_placed(&object.kind, object.placement(), ray)
+}
+
+/// Comme [`hit`], pour une forme mise à cette place (`placement` : voir [`Object::placement`]).
+/// Sert au mode jeu, où les objets bougent entre deux millimètres.
+pub fn hit_placed(kind: &ObjectKind, placement: Mat4, ray: &Ray) -> Option<f32> {
+    let inverse = placement.inverse();
     if !inverse.is_finite() {
         return None;
     }
@@ -17,7 +23,7 @@ pub fn hit(object: &Object, ray: &Ray) -> Option<f32> {
     // affine) : la direction n'est simplement plus de longueur 1.
     let o = inverse.transform_point3(ray.origin);
     let d = inverse.transform_vector3(ray.direction);
-    match object.kind {
+    match kind {
         ObjectKind::Sphere => sphere(o - Vec3::new(0.0, 0.5, 0.0), d, 0.5),
         ObjectKind::Cylinder => cylinder(o, d),
         ObjectKind::Cube | ObjectKind::Plane | ObjectKind::Asset { .. } => {
@@ -121,6 +127,7 @@ mod tests {
             yaw: 0,
             size: IVec3::splat(1000),
             color: [255; 3],
+            group: String::new(),
         }
     }
 

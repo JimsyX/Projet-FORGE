@@ -1,4 +1,21 @@
-import { ENGINE_MESSAGES, EngineError, GameFileError, loadLocalScene, projectSceneKey, readGame, SCENE_STORAGE_KEY, startPlayer, type Player, type PlayerReport } from '@eco/engine';
+import {
+  ENGINE_MESSAGES,
+  EngineError,
+  GameFileError,
+  hasPlay,
+  loadLocalSceneData,
+  PlayError,
+  playerHelp,
+  playProblems,
+  playSummary,
+  projectSceneKey,
+  readGame,
+  SCENE_STORAGE_KEY,
+  startPlayer,
+  type Player,
+  type PlayerReport,
+  type PlaySetup,
+} from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
 import { Badge } from '../components/ui.tsx';
 import { engineBuilt, loadEngine, mobileDevice as mobile } from '../engine.ts';
@@ -15,13 +32,13 @@ type Stage =
   | { kind: 'preparing' }
   | { kind: 'playing'; report?: PlayerReport }
   | { kind: 'blocked'; text: string; fix?: { href: string; label: string } }
-  | { kind: 'failed'; error: EngineError };
+  | { kind: 'failed'; error: EngineError | PlayError };
 
 /**
  * ▶ Jouer (14g) : la scène devient un jeu `.forgejeu`, relu puis lancé par le lecteur universel,
- * exactement comme Boreal le lancera. En 14g, jouer veut dire visiter la scène (tourner autour,
- * s'approcher) ; les règles du jeu viendront en 14i. `project` : la scène de ce projet (celle du
- * Laboratoire sinon).
+ * exactement comme Boreal le lancera. Sans règle, jouer veut dire visiter la scène (tourner autour,
+ * s'approcher) ; avec des règles (14i), c'est une partie : héros, compteurs, « Gagné ! ».
+ * `project` : la scène de ce projet (celle du Laboratoire sinon).
  */
 export default function Play({ project }: { project?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -31,6 +48,8 @@ export default function Play({ project }: { project?: string }) {
   const [title, setTitle] = useState(project ? '' : 'Ma scène');
   const [forceWebgl2, setForceWebgl2] = useState(false);
   const [note, setNote] = useState<string>();
+  const [rules, setRules] = useState<PlaySetup>();
+  const [summary, setSummary] = useState<string>();
   const sceneHref = project ? href({ name: 'moteur', scene: 'editeur', project }) : href({ name: 'moteur', scene: 'editeur' });
 
   useEffect(() => {
@@ -46,12 +65,19 @@ export default function Play({ project }: { project?: string }) {
       }
       if (cancelled) return;
       setTitle(name);
-      const objects = loadLocalScene(undefined, project ? projectSceneKey(project) : SCENE_STORAGE_KEY);
+      const { objects, play } = loadLocalSceneData(undefined, project ? projectSceneKey(project) : SCENE_STORAGE_KEY);
       if (objects.length === 0) return setStage({ kind: 'blocked', text: 'La scène est vide : place d’abord des objets, puis reviens jouer.', fix: { href: sceneHref, label: 'Ouvrir la scène' } });
+      const setup = hasPlay(play) ? play : undefined;
+      const problems = setup ? playProblems(setup, objects) : [];
+      if (problems.length) {
+        const list = problems.slice(0, 3).map((p) => p.message).join(' ; ');
+        return setStage({ kind: 'blocked', text: `Les règles du jeu sont à reprendre avant de jouer : ${list}${problems.length > 3 ? '…' : ''}`, fix: { href: sceneHref, label: 'Ouvrir la scène' } });
+      }
+      setRules(setup);
       let game;
       try {
         // Le même chemin que Boreal : le fichier .forgejeu est écrit, puis relu et vérifié.
-        game = readGame(await exportGame({ name, version, objects }, modelShelf()));
+        game = readGame(await exportGame({ name, version, objects, ...(setup ? { play: setup } : {}) }, modelShelf()));
       } catch (e) {
         return setStage({ kind: 'blocked', text: e instanceof GameFileError ? e.message : String(e), fix: { href: sceneHref, label: 'Ouvrir la scène' } });
       }
@@ -63,9 +89,10 @@ export default function Play({ project }: { project?: string }) {
           mobile,
           forceWebgl2,
           onError: (error) => !cancelled && setStage({ kind: 'failed', error }),
+          onPlayState: (state) => !cancelled && setSummary(playSummary(state)),
         });
       } catch (e) {
-        if (!cancelled) setStage({ kind: 'failed', error: e instanceof EngineError ? e : new EngineError('crashed', String(e)) });
+        if (!cancelled) setStage({ kind: 'failed', error: e instanceof EngineError || e instanceof PlayError ? e : new EngineError('crashed', String(e)) });
         return;
       }
       if (cancelled) return started.stop();
@@ -106,9 +133,11 @@ export default function Play({ project }: { project?: string }) {
             ← Retour à la scène
           </a>
           <h1>▶ {title || 'Jeu'}</h1>
-          <p className="lead">Glisse pour tourner autour, pince (ou la molette) pour t’approcher. C’est le lecteur de Boreal : ton jeu s’y lancera exactement comme ici.</p>
+          <p className="lead" data-testid="player-help">
+            {playerHelp(rules)} C’est le lecteur de Boreal : ton jeu s’y lancera exactement comme ici.
+          </p>
         </div>
-        <Badge tone="info">visite · règles en 14i</Badge>
+        <Badge tone="info">{rules ? `jeu · ${rules.rules.length} règle(s)` : 'visite'}</Badge>
       </header>
 
       {stage.kind === 'blocked' ? (
@@ -122,7 +151,15 @@ export default function Play({ project }: { project?: string }) {
         </div>
       ) : (
         <>
-          <div ref={view} className="player-view" data-testid="player" data-player-state={stage.kind === 'playing' ? (report ? 'ready' : 'loading') : stage.kind} data-player-models={report?.ready ?? ''} data-player-api={player.current?.engine.info.api ?? ''}>
+          <div
+            ref={view}
+            className="player-view"
+            data-testid="player"
+            data-player-state={stage.kind === 'playing' ? (report ? 'ready' : 'loading') : stage.kind}
+            data-player-models={report?.ready ?? ''}
+            data-player-api={player.current?.engine.info.api ?? ''}
+            data-play-summary={summary ?? ''}
+          >
             {/* Un canvas neuf pour réessayer en WebGL2 (un canvas ne change pas de type de dessin). */}
             <canvas key={String(forceWebgl2)} ref={canvas} className="player-canvas" aria-label="Le jeu" />
             {stage.kind !== 'playing' || !report ? (
@@ -133,8 +170,8 @@ export default function Play({ project }: { project?: string }) {
           </div>
           {stage.kind === 'failed' && (
             <div className="alert alert-danger" role="alert" data-testid="player-error">
-              <p>{ENGINE_MESSAGES[stage.error.code] ?? stage.error.message}</p>
-              {!forceWebgl2 && stage.error.code !== 'not-built' && (
+              <p>{stage.error instanceof PlayError ? `Les règles de ce jeu sont refusées : ${stage.error.message}` : (ENGINE_MESSAGES[stage.error.code] ?? stage.error.message)}</p>
+              {!forceWebgl2 && stage.error instanceof EngineError && stage.error.code !== 'not-built' && (
                 <button
                   className="btn"
                   onClick={() => {

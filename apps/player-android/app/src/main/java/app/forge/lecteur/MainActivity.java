@@ -20,6 +20,7 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebBackForwardList;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -118,8 +119,13 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
         }
-        if (saved == null) web.loadUrl(ORIGIN + "index.html");
-        else web.restoreState(saved);
+        // Activité recréée par Android : la page reprend où elle en était. Si elle n'avait pas encore
+        // commencé à s'ouvrir (recréation juste après le lancement), il n'y a rien à reprendre : on
+        // l'ouvre, sinon l'écran resterait vide pour toujours (vu sur l'émulateur, 14i).
+        WebBackForwardList restored = saved == null ? null : web.restoreState(saved);
+        boolean resumed = restored != null && restored.getSize() > 0;
+        if (!resumed) web.loadUrl(ORIGIN + "index.html");
+        if (saved != null) Log.i(TAG, "activité recréée : page " + (resumed ? "reprise" : "rouverte"));
     }
 
     @Override

@@ -1,4 +1,4 @@
-import { ENGINE_MESSAGES, EngineError, startPlayer, type Game, type Player, type PlayerReport } from '@eco/engine';
+import { ENGINE_MESSAGES, EngineError, hasPlay, PlayError, playerHelp, playSummary, startPlayer, type Game, type Player, type PlayerReport } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
 import { android, logForAndroid, toBase64 } from './android.ts';
 import { engineBuilt, loadEngine, mobileDevice as mobile } from './engine.ts';
@@ -6,7 +6,7 @@ import { engineBuilt, loadEngine, mobileDevice as mobile } from './engine.ts';
 /** La taille des photos du jeu (16:9, comme la vue ; la même que dans Forge). */
 const PHOTO = { width: 960, height: 540 } as const;
 
-type Stage = { kind: 'starting' } | { kind: 'playing'; report?: PlayerReport } | { kind: 'failed'; error: EngineError };
+type Stage = { kind: 'starting' } | { kind: 'playing'; report?: PlayerReport } | { kind: 'failed'; error: EngineError | PlayError };
 
 /** Les pixels d'une photo du moteur → un fichier PNG. */
 async function toPng(photo: { width: number; height: number; data: Uint8Array }): Promise<Blob | null> {
@@ -19,8 +19,8 @@ async function toPng(photo: { width: number; height: number; data: Uint8Array })
 
 /**
  * Le jeu, lancé par le lecteur universel de l'écosystème (le même que « ▶ Jouer » dans Forge) : même
- * jeu, même écran, même image. En 14g, on visite la scène (glisser pour tourner, pincer ou molette
- * pour s'approcher) ; les règles du jeu viendront avec Forge 14i.
+ * jeu, même écran, même image. Une scène sans règle se visite (glisser pour tourner, pincer ou
+ * molette pour s'approcher) ; avec des règles (14i), elle se joue.
  *
  * `onClose` absent (14h) : le jeu est seul dans son application Android ; il prend tout l'écran,
  * sans retour à la ludothèque (le bouton « retour » d'Android ferme l'application).
@@ -33,10 +33,12 @@ export function GamePlayer({ game, onClose }: { game: Game; onClose?: () => void
   const [stage, setStage] = useState<Stage>({ kind: 'starting' });
   const [forceWebgl2, setForceWebgl2] = useState(false);
   const [note, setNote] = useState<string>();
+  const entry = game.scenes.find((s) => s.id === game.entry);
+  const rules = hasPlay(entry?.play);
 
   useEffect(() => {
     let cancelled = false;
-    const fail = (error: EngineError) => {
+    const fail = (error: EngineError | PlayError) => {
       setStage({ kind: 'failed', error });
       logForAndroid(`échec (${error.code})`);
     };
@@ -45,9 +47,9 @@ export function GamePlayer({ game, onClose }: { game: Game; onClose?: () => void
       if (!canvas.current) return;
       let started: Player;
       try {
-        started = await startPlayer(canvas.current, game, { load: loadEngine, mobile, forceWebgl2, onError: (error) => !cancelled && fail(error) });
+        started = await startPlayer(canvas.current, game, { load: loadEngine, mobile, forceWebgl2, onError: (error) => !cancelled && fail(error), onPlayState: (state) => logForAndroid(playSummary(state)) });
       } catch (e) {
-        if (!cancelled) fail(e instanceof EngineError ? e : new EngineError('crashed', String(e)));
+        if (!cancelled) fail(e instanceof EngineError || e instanceof PlayError ? e : new EngineError('crashed', String(e)));
         return;
       }
       if (cancelled) return started.stop();
@@ -98,8 +100,8 @@ export function GamePlayer({ game, onClose }: { game: Game; onClose?: () => void
   const report = stage.kind === 'playing' ? stage.report : undefined;
   const failed = stage.kind === 'failed' && (
     <div className="notice error" role="alert" data-testid="player-error">
-      <span>{ENGINE_MESSAGES[stage.error.code] ?? stage.error.message}</span>
-      {!forceWebgl2 && stage.error.code !== 'not-built' && (
+      <span>{stage.error instanceof PlayError ? `Les règles de ce jeu sont refusées. ${stage.error.message}` : (ENGINE_MESSAGES[stage.error.code] ?? stage.error.message)}</span>
+      {stage.error instanceof EngineError && !forceWebgl2 && stage.error.code !== 'not-built' && (
         <button
           className="btn small"
           onClick={() => {
@@ -170,7 +172,9 @@ export function GamePlayer({ game, onClose }: { game: Game; onClose?: () => void
       {screen}
       {failed}
       {missing}
-      <p className="muted">Glisse pour tourner autour, pince (ou la molette) pour t’approcher. Les règles du jeu arriveront avec Forge (étape 14i).</p>
+      <p className="muted" data-testid="player-help">
+        {playerHelp(rules ? entry?.play : undefined)}
+      </p>
       <div className="actions">
         <button className="btn" onClick={() => void photo()} disabled={!report} data-testid="player-photo">
           📷 Photo

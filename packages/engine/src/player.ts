@@ -2,12 +2,16 @@
  * Le lecteur universel (14g) : il lance un jeu `.forgejeu` dans un canvas, et c'est le même dans
  * Forge (« ▶ Jouer ») et dans Boreal. Même jeu, même taille d'écran : même image, au pixel près.
  *
- * En 14g, jouer veut dire visiter la scène : glisser tourne autour, pincer (ou la molette)
- * rapproche. Rien ne se choisit ni ne se déplace. Les règles du jeu viendront en 14i.
+ * Une scène sans règle se visite : glisser tourne autour, pincer (ou la molette) rapproche. Une
+ * scène avec des règles (14i) se joue : le héros suit le clavier ou la croix à l'écran, la caméra le
+ * suit, un toucher sur un objet peut déclencher une règle, et l'écran de jeu montre les compteurs,
+ * les textes et la fin de partie.
  */
-import { EditorGestures, type EditorObject, type GestureTarget, type PointerInput } from './editor.ts';
+import { EditorGestures, type EditorObject, type GestureTarget, type NdcPoint, type PointerInput } from './editor.ts';
 import type { Game } from './game.ts';
-import { followPage, startEngine, type EditorApi, type EngineHandle, type StartOptions } from './index.ts';
+import { followPage, startEngine, type EditorApi, type EngineHandle, type PlayApi, type StartOptions } from './index.ts';
+import { hasPlay, type PlayState } from './play.ts';
+import { attachPlayOverlay } from './play-ui.ts';
 
 /** Le cadre où toute la scène doit tenir au départ (1 = le bord de l'image). */
 export const FRAME_MARGIN = 0.9;
@@ -33,6 +37,22 @@ export function viewOnly(camera: Pick<GestureTarget, 'orbit' | 'zoom'>): Gesture
     orbit: (dx, dy) => camera.orbit(dx, dy),
     zoom: (factor) => camera.zoom(factor),
     selection: () => null,
+  };
+}
+
+/** Les gestes d'une partie : un toucher sans glisser touche l'objet visé ; glisser et pincer, la caméra. */
+export function playGestures(camera: Pick<GestureTarget, 'orbit' | 'zoom'>, play: Pick<PlayApi, 'tap'>): GestureTarget {
+  let down: NdcPoint | null = null;
+  return {
+    ...viewOnly(camera),
+    pick: (p) => {
+      down = p;
+      return null;
+    },
+    select: () => {
+      if (down) play.tap(down);
+      down = null;
+    },
   };
 }
 
@@ -93,6 +113,8 @@ export interface PlayerOptions extends StartOptions {
   timeoutMs?: number;
   /** Attente entre deux regards sur les modèles (pour les essais). */
   wait?: (ms: number) => Promise<void>;
+  /** Pendant une partie (14i) : appelé chaque fois que les compteurs, le texte ou la fin changent. */
+  onPlayState?: (state: PlayState) => void;
 }
 
 export interface Player {
@@ -100,14 +122,19 @@ export interface Player {
   readonly game: Game;
   /** Tous les modèles sont prêts (ou refusés) : l'image est complète. */
   readonly ready: Promise<PlayerReport>;
+  /** La scène se joue avec des règles (14i), au lieu de se visiter. */
+  readonly playing: boolean;
   /** Arrête le jeu et libère le moteur. Sans effet la deuxième fois. */
   stop(): void;
 }
 
-/** Écoute les gestes du canvas : la caméra seulement. Renvoie de quoi arrêter d'écouter. */
-export function attachPlayerGestures(engine: EngineHandle, canvas: HTMLCanvasElement): () => void {
+/**
+ * Écoute les gestes du canvas : la caméra seulement, et pendant une partie, les touchers sur les
+ * objets. Renvoie de quoi arrêter d'écouter.
+ */
+export function attachPlayerGestures(engine: EngineHandle, canvas: HTMLCanvasElement, playing = false): () => void {
   const gestures = new EditorGestures(
-    viewOnly(engine.editor),
+    playing ? playGestures(engine.editor, engine.play) : viewOnly(engine.editor),
     () => ({ width: canvas.clientWidth, height: canvas.clientHeight }),
     () => 'move',
   );
@@ -171,6 +198,9 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
   const failed: string[] = [];
   const loaded: { id: number; name: string }[] = [];
   let detach: () => void = () => undefined;
+  let unplay: () => void = () => undefined;
+  const setup = hasPlay(scene.play) ? scene.play : undefined;
+  const playing = setup !== undefined;
   try {
     engine.setScene('editeur');
     for (const asset of game.assets) {
@@ -188,13 +218,20 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
     engine.resize(FRAME_VIEW.width, FRAME_VIEW.height);
     frameScene(engine.editor, scene.objects);
     engine.resize(canvas.clientWidth, canvas.clientHeight);
+    // Les règles : la partie commence une fois la vue cadrée (« vers la droite » suit la caméra).
+    if (setup) {
+      engine.play.start(setup);
+      unplay = attachPlayOverlay(canvas.parentElement ?? canvas, engine, setup, { onState: options.onPlayState });
+    }
     const unfollow = followPage(engine, canvas);
-    const ungesture = attachPlayerGestures(engine, canvas);
+    const ungesture = attachPlayerGestures(engine, canvas, playing);
     detach = () => {
       unfollow();
       ungesture();
+      unplay();
     };
   } catch (e) {
+    unplay();
     engine.stop();
     throw e;
   }
@@ -205,6 +242,7 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
     engine,
     game,
     ready,
+    playing,
     stop() {
       if (stopped) return;
       stopped = true;

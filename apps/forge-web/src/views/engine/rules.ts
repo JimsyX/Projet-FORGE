@@ -1,0 +1,300 @@
+/**
+ * L'éditeur de règles de Forge (14i), sans React : les choix proposés dans les listes, les règles
+ * neuves, et la phrase qui dit chaque règle en français (« Quand le héros touche un objet du groupe
+ * « Pièce » → cacher celui-ci, ajouter 1 à Score »).
+ *
+ * Les règles restent des données (@eco/engine : play.ts) : on choisit dans des listes, on n'écrit
+ * jamais de code.
+ */
+import { PLAY_LIMITS, type EditorObject, type PlayAction, type PlayCompare, type PlayCounter, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
+
+export const EMPTY_PLAY: PlaySetup = { counters: [], rules: [] };
+
+/** La vitesse du héros proposée, en mm/s (2 m/s : un pas tranquille). */
+export const DEFAULT_HERO_SPEED = 2000;
+
+type Choice<T extends string> = { id: T; label: string };
+
+export const WHEN_KINDS: readonly Choice<PlayWhen['kind']>[] = [
+  { id: 'start', label: 'la partie commence' },
+  { id: 'touch', label: 'un objet en touche un autre' },
+  { id: 'tap', label: 'on touche un objet du doigt' },
+  { id: 'button', label: 'on appuie sur le bouton A' },
+  { id: 'counter', label: 'un compteur atteint une valeur' },
+  { id: 'every', label: 'toutes les … secondes' },
+  { id: 'after', label: 'au bout de … secondes' },
+];
+
+export const ACTION_KINDS: readonly Choice<PlayAction['kind']>[] = [
+  { id: 'hide', label: 'cacher' },
+  { id: 'show', label: 'montrer' },
+  { id: 'count', label: 'compter' },
+  { id: 'say', label: 'afficher un texte' },
+  { id: 'end', label: 'finir la partie' },
+  { id: 'move', label: 'faire avancer' },
+  { id: 'spin', label: 'faire tourner' },
+  { id: 'return', label: 'remettre à sa place' },
+  { id: 'color', label: 'changer la couleur de' },
+  { id: 'restart', label: 'recommencer la partie' },
+];
+
+export const COMPARES: readonly Choice<PlayCompare>[] = [
+  { id: 'atLeast', label: 'atteint au moins' },
+  { id: 'equal', label: 'vaut exactement' },
+  { id: 'atMost', label: 'descend à' },
+];
+
+/** Les directions d'un déplacement (axes de la scène : X, hauteur, Z, comme dans les propriétés). */
+export const MOVE_DIRECTIONS: readonly (Choice<string> & { axis: [number, number, number] })[] = [
+  { id: 'x+', label: 'vers X +', axis: [1, 0, 0] },
+  { id: 'x-', label: 'vers X −', axis: [-1, 0, 0] },
+  { id: 'z+', label: 'vers Z +', axis: [0, 0, 1] },
+  { id: 'z-', label: 'vers Z −', axis: [0, 0, -1] },
+  { id: 'y+', label: 'vers le haut', axis: [0, 1, 0] },
+  { id: 'y-', label: 'vers le bas', axis: [0, -1, 0] },
+  { id: 'stop', label: 'arrêter', axis: [0, 0, 0] },
+];
+
+/** Une cible de règle → la valeur de sa liste (« hero », « it », « o:12 », « g:Pièce »). */
+export function targetKey(target: PlayTarget): string {
+  switch (target.kind) {
+    case 'hero':
+    case 'it':
+      return target.kind;
+    case 'object':
+      return `o:${target.id}`;
+    case 'group':
+      return `g:${target.name}`;
+  }
+}
+
+/** La valeur d'une liste → la cible (voir {@link targetKey}). */
+export function targetFromKey(key: string): PlayTarget {
+  if (key === 'hero' || key === 'it') return { kind: key };
+  if (key.startsWith('g:')) return { kind: 'group', name: key.slice(2) };
+  return { kind: 'object', id: Number(key.slice(2)) };
+}
+
+/** Les groupes de la scène, dans l'ordre alphabétique. */
+export const sceneGroups = (objects: readonly EditorObject[]) => [...new Set(objects.flatMap((o) => (o.group ? [o.group] : [])))].sort((a, b) => a.localeCompare(b, 'fr'));
+
+/** Qui est « celui-ci » dans une règle déclenchée ainsi (sinon `undefined` : on ne peut pas le dire). */
+export const itAllowed = (when: PlayWhen) => when.kind === 'tap' || when.kind === 'touch';
+
+/** Ce que désigne une cible, en français (« le héros », « un objet du groupe « Pièce » », « « Cube 2 » »). */
+export function targetLabel(target: PlayTarget, objects: readonly EditorObject[]): string {
+  switch (target.kind) {
+    case 'hero':
+      return 'le héros';
+    case 'it':
+      return 'celui-ci (l’objet touché)';
+    case 'group':
+      return `un objet du groupe « ${target.name} »`;
+    case 'object': {
+      const o = objects.find((x) => x.id === target.id);
+      return o ? `« ${o.name} »` : 'un objet supprimé';
+    }
+  }
+}
+
+/**
+ * Les cibles proposées dans une liste : le héros (s'il y en a un), « celui-ci » (si la règle le
+ * permet), les groupes, puis les objets. La cible actuelle est toujours proposée, même si elle ne
+ * convient plus (l'éditeur dit alors pourquoi) : rien ne change sans qu'on le choisisse.
+ */
+export function targetOptions(objects: readonly EditorObject[], setup: PlaySetup, withIt: boolean, current?: PlayTarget): { value: string; label: string }[] {
+  const options: PlayTarget[] = [];
+  if (setup.hero) options.push({ kind: 'hero' });
+  if (withIt) options.push({ kind: 'it' });
+  for (const name of sceneGroups(objects)) options.push({ kind: 'group', name });
+  for (const o of objects) options.push({ kind: 'object', id: o.id });
+  const list = options.map((t) => ({ value: targetKey(t), label: targetLabel(t, objects) }));
+  if (current && !list.some((o) => o.value === targetKey(current))) list.unshift({ value: targetKey(current), label: `${targetLabel(current, objects)} ⚠` });
+  return list;
+}
+
+/** La cible proposée d'abord pour une règle neuve : le héros, sinon un groupe, sinon le premier objet. */
+function firstTarget(objects: readonly EditorObject[], setup: PlaySetup): PlayTarget {
+  if (setup.hero) return { kind: 'hero' };
+  const group = sceneGroups(objects)[0];
+  if (group) return { kind: 'group', name: group };
+  return { kind: 'object', id: objects[0]?.id ?? 0 };
+}
+
+/** Une autre cible que `not` (pour « … touche … ») : un groupe, sinon un autre objet que le héros. */
+function otherTarget(objects: readonly EditorObject[], setup: PlaySetup, not: PlayTarget): PlayTarget {
+  const group = sceneGroups(objects)[0];
+  if (group && !(not.kind === 'group' && not.name === group)) return { kind: 'group', name: group };
+  const taken = not.kind === 'object' ? not.id : not.kind === 'hero' ? setup.hero?.object : undefined;
+  const other = objects.find((o) => o.id !== taken);
+  return { kind: 'object', id: (other ?? objects[0])?.id ?? 0 };
+}
+
+/** Un déclencheur neuf de cette sorte, avec des valeurs qui marchent tout de suite. */
+export function newWhen(kind: PlayWhen['kind'], objects: readonly EditorObject[], setup: PlaySetup): PlayWhen {
+  switch (kind) {
+    case 'start':
+    case 'button':
+      return { kind };
+    case 'every':
+    case 'after':
+      return { kind, ms: 1000 };
+    case 'tap':
+      return { kind, target: firstTarget(objects, setup) };
+    case 'touch': {
+      const a = firstTarget(objects, setup);
+      return { kind, a, b: otherTarget(objects, setup, a) };
+    }
+    case 'counter':
+      return { kind, counter: setup.counters[0]?.id ?? 1, cmp: 'atLeast', value: 3 };
+  }
+}
+
+/** Une action neuve de cette sorte ; dans une règle « … touche … », elle vise d'abord « celui-ci ». */
+export function newAction(kind: PlayAction['kind'], objects: readonly EditorObject[], setup: PlaySetup, when: PlayWhen): PlayAction {
+  const target: PlayTarget = itAllowed(when) ? { kind: 'it' } : firstTarget(objects, setup);
+  switch (kind) {
+    case 'hide':
+    case 'show':
+    case 'return':
+      return { kind, target };
+    case 'move':
+      return { kind, target, velocity: [1000, 0, 0] };
+    case 'spin':
+      return { kind, target, speed: 90 };
+    case 'color':
+      return { kind, target, color: '#4ea8de' };
+    case 'count':
+      return { kind, counter: setup.counters[0]?.id ?? 1, op: 'add', value: 1 };
+    case 'say':
+      return { kind, text: 'Bravo !', ms: 2000 };
+    case 'end':
+      return { kind, win: true, text: 'Gagné !' };
+    case 'restart':
+      return { kind };
+  }
+}
+
+/** Une règle neuve : « Quand la partie commence → afficher « Bravo ! » ». */
+export function newRule(objects: readonly EditorObject[], setup: PlaySetup): PlayRule {
+  const when = newWhen('start', objects, setup);
+  return { when, actions: [newAction('say', objects, setup, when)] };
+}
+
+/** Le numéro du prochain compteur (de 1 à 16), ou `undefined` s'il y en a déjà 16. */
+export function nextCounterId(counters: readonly PlayCounter[]): number | undefined {
+  for (let id = 1; id <= PLAY_LIMITS.maxCounters; id++) if (!counters.some((c) => c.id === id)) return id;
+  return undefined;
+}
+
+/** Un nom de compteur libre : « Score », puis « Compteur 2 »… */
+export function newCounterName(counters: readonly PlayCounter[]): string {
+  if (!counters.some((c) => c.name === 'Score')) return 'Score';
+  for (let n = counters.length + 1; ; n++) if (!counters.some((c) => c.name === `Compteur ${n}`)) return `Compteur ${n}`;
+}
+
+/** Des millièmes → l'unité affichée (1500 ms → « 1,5 » s ; 2000 mm/s → « 2 » m/s). */
+export const thousandths = (n: number) => String(n / 1000).replace('.', ',');
+
+/** Texte dans l'unité (secondes, m/s) → millièmes entiers (`null` s'il n'est pas lisible). */
+export function parseThousandths(text: string): number | null {
+  const n = Number(text.trim().replace(',', '.'));
+  return Number.isFinite(n) && text.trim() !== '' ? Math.round(n * 1000) : null;
+}
+
+/** Texte → nombre entier (`null` s'il n'est pas lisible). */
+export function parseInteger(text: string): number | null {
+  const n = Number(text.trim().replace(',', '.'));
+  return Number.isFinite(n) && text.trim() !== '' ? Math.round(n) : null;
+}
+
+/** Un déplacement : sa direction dans {@link MOVE_DIRECTIONS} (ou « autre ») et sa vitesse en mm/s. */
+export function moveParts(velocity: readonly [number, number, number]): { direction: string; speed: number } {
+  if (velocity.every((v) => v === 0)) return { direction: 'stop', speed: 0 };
+  const nonZero = velocity.filter((v) => v !== 0);
+  if (nonZero.length === 1) {
+    const speed = Math.abs(nonZero[0]!);
+    const found = MOVE_DIRECTIONS.find((d) => d.axis.every((a, i) => a * speed === velocity[i]));
+    if (found) return { direction: found.id, speed };
+  }
+  return { direction: 'other', speed: Math.round(Math.hypot(...velocity)) };
+}
+
+/** Une direction et une vitesse (mm/s) → la vitesse sur chaque axe. */
+export function moveVelocity(direction: string, speed: number): [number, number, number] {
+  const d = MOVE_DIRECTIONS.find((x) => x.id === direction) ?? MOVE_DIRECTIONS[0]!;
+  // `|| 0` : pas de « -0 » (zéro négatif) dans les fichiers.
+  return [d.axis[0] * speed || 0, d.axis[1] * speed || 0, d.axis[2] * speed || 0];
+}
+
+const counterName = (setup: PlaySetup, id: number) => setup.counters.find((c) => c.id === id)?.name ?? 'un compteur supprimé';
+const quoted = (text: string) => `« ${text} »`;
+
+/** Le déclencheur en français, après « Quand ». */
+export function whenSentence(when: PlayWhen, objects: readonly EditorObject[], setup: PlaySetup): string {
+  switch (when.kind) {
+    case 'start':
+      return 'la partie commence';
+    case 'button':
+      return 'on appuie sur le bouton A';
+    case 'every':
+      return `toutes les ${thousandths(when.ms)} s`;
+    case 'after':
+      return `au bout de ${thousandths(when.ms)} s`;
+    case 'tap':
+      return `on touche ${targetLabel(when.target, objects)}`;
+    case 'touch':
+      return `${targetLabel(when.a, objects)} touche ${targetLabel(when.b, objects)}`;
+    case 'counter':
+      return `${counterName(setup, when.counter)} ${COMPARES.find((c) => c.id === when.cmp)!.label} ${when.value}`;
+  }
+}
+
+/** Une action en français. */
+export function actionSentence(action: PlayAction, objects: readonly EditorObject[], setup: PlaySetup): string {
+  const t = (target: PlayTarget) => (target.kind === 'it' ? 'celui-ci' : targetLabel(target, objects));
+  switch (action.kind) {
+    case 'hide':
+      return `cacher ${t(action.target)}`;
+    case 'show':
+      return `montrer ${t(action.target)}`;
+    case 'return':
+      return `remettre ${t(action.target)} à sa place`;
+    case 'move': {
+      const { direction, speed } = moveParts(action.velocity);
+      if (direction === 'stop') return `arrêter ${t(action.target)}`;
+      const label = MOVE_DIRECTIONS.find((d) => d.id === direction)?.label ?? 'en biais';
+      return `faire avancer ${t(action.target)} ${label} à ${thousandths(speed)} m/s`;
+    }
+    case 'spin':
+      return action.speed === 0 ? `arrêter de faire tourner ${t(action.target)}` : `faire tourner ${t(action.target)} (${action.speed} °/s)`;
+    case 'color':
+      return `peindre ${t(action.target)} en ${action.color}`;
+    case 'count':
+      return action.op === 'add' ? `${action.value < 0 ? `retirer ${-action.value} à` : `ajouter ${action.value} à`} ${counterName(setup, action.counter)}` : `mettre ${counterName(setup, action.counter)} à ${action.value}`;
+    case 'say':
+      return `afficher ${quoted(action.text)}${action.ms ? ` (${thousandths(action.ms)} s)` : ''}`;
+    case 'end':
+      return `finir la partie : ${action.win ? 'gagné' : 'perdu'}${action.text ? ` (${quoted(action.text)})` : ''}`;
+    case 'restart':
+      return 'recommencer la partie';
+  }
+}
+
+/** Toute la règle en une phrase : « Quand … → …, … ». */
+export function ruleSentence(rule: PlayRule, objects: readonly EditorObject[], setup: PlaySetup): string {
+  return `Quand ${whenSentence(rule.when, objects, setup)} → ${rule.actions.map((a) => actionSentence(a, objects, setup)).join(', ') || 'rien'}`;
+}
+
+/** Remplace l'élément `index` d'une liste (sans toucher à l'original). */
+export const replaceAt = <T>(list: readonly T[], index: number, item: T): T[] => list.map((x, i) => (i === index ? item : x));
+/** Retire l'élément `index` d'une liste. */
+export const removeAt = <T>(list: readonly T[], index: number): T[] => list.filter((_, i) => i !== index);
+/** Échange l'élément `index` avec son voisin (`by` = -1 : au-dessus, 1 : en dessous). */
+export function moveAt<T>(list: readonly T[], index: number, by: -1 | 1): T[] {
+  const to = index + by;
+  if (to < 0 || to >= list.length) return [...list];
+  const next = [...list];
+  [next[index], next[to]] = [next[to]!, next[index]!];
+  return next;
+}

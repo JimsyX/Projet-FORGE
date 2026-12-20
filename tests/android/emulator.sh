@@ -10,6 +10,9 @@
 # 4. Une nouvelle version, publiée avec la même clé (gardée dans un fichier, comme dans le
 #    coffre-fort), s'installe par-dessus la première.
 # 5. Boreal pour Android s'installe et ouvre sa ludothèque.
+# 6. 14i · critère de sortie : le jeu des trois pièces (des règles, sans code), publié en mise à
+#    jour 1.3.0, se gagne au doigt sur la croix : le journal dit le même score et la même fin que
+#    dans le navigateur (« partie : Score=3 · fin : gagné (Gagné !) »).
 #
 # Variables : FORGE_TEST_BIN (l'essai de publication compilé pour Android), LECTEUR (le lecteur
 # modèle), JEU (le jeu .forgejeu), BOREAL_APK, OUT (dossier des captures et journaux),
@@ -27,16 +30,19 @@ adb shell "rm -rf $dev && mkdir -p $dev"
 adb push "$FORGE_TEST_BIN" "$dev/publier" > /dev/null
 adb push "$LECTEUR" "$dev/lecteur-modele.apk" > /dev/null
 adb push "$JEU" "$dev/jeu.forgejeu" > /dev/null
+node --experimental-transform-types tests/android/make-game.ts "$OUT/pieces.forgejeu" pieces
+adb push "$OUT/pieces.forgejeu" "$dev/pieces.forgejeu" > /dev/null
 adb shell chmod 755 "$dev/publier"
 # La première fois qu'une application passe en plein écran, Android montre une fois le message
 # « Affichage en plein écran — balayez vers le bas pour quitter » (le joueur appuie sur « OK ») ; ici
 # il cacherait le jeu sur la capture : on le dit déjà vu.
 adb shell settings put secure immersive_mode_confirmations confirmed
 
-# Publie le jeu sur l'appareil (version $1) ; l'APK reste dans $dev/jeu-$1.apk.
+# Publie le jeu sur l'appareil (version $1, jeu $2, par défaut celui des formes) ; l'APK reste
+# dans $dev/jeu-$1.apk.
 publish() {
-  local version=$1 log="$OUT/publication-$1.txt"
-  adb shell "cd $dev && FORGE_CLE=$dev/cle-essai FORGE_VERSION=$version FORGE_LECTEUR_IN=$dev/lecteur-modele.apk FORGE_JEU_IN=$dev/jeu.forgejeu FORGE_APK_OUT=$dev/jeu-$version.apk ./publier --ignored --exact vrai_lecteur --nocapture" | tr -d '\r' | tee "$log"
+  local version=$1 game=${2:-$dev/jeu.forgejeu} log="$OUT/publication-$1.txt"
+  adb shell "cd $dev && FORGE_CLE=$dev/cle-essai FORGE_VERSION=$version FORGE_LECTEUR_IN=$dev/lecteur-modele.apk FORGE_JEU_IN=$game FORGE_APK_OUT=$dev/jeu-$version.apk ./publier --ignored --exact vrai_lecteur --nocapture" | tr -d '\r' | tee "$log"
   grep "test result: ok. 1 passed" "$log" > /dev/null
   adb pull "$dev/jeu-$version.apk" "$OUT/jeu-$version.apk" > /dev/null
   # Les outils officiels d'Android vérifient l'APK fait sur le téléphone.
@@ -115,6 +121,24 @@ take_photo() {
   node --experimental-transform-types tests/android/check-screen.ts "$shot" --dump
 }
 
+# Le point de la croix (14i) où poser le doigt : à droite, à 90 % du rayon. La page ne se voit pas
+# d'ici : comme pour 📷, on part de l'image 16:9 au centre de la WebView ; la croix (132 px CSS) est
+# à 16 px CSS du coin bas gauche de l'image (packages/engine/src/play-ui.ts). Le même calcul est
+# vérifié dans le navigateur (tests/e2e/play.engine.spec.ts).
+pad_point() {
+  local bounds density
+  adb shell uiautomator dump /sdcard/ecran.xml > /dev/null || return 1
+  bounds="$(adb shell cat /sdcard/ecran.xml | tr -d '\r' | grep -o 'class="android.webkit.WebView"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -c '0-9\n' ' ')"
+  density="$(adb shell wm density | tr -d '\r' | grep -oE '[0-9]+' | tail -1)"
+  [ -n "$bounds" ] && [ -n "$density" ] || { echo "WebView introuvable à l'écran." >&2; return 1; }
+  awk -v b="$bounds" -v d="$density" 'BEGIN {
+    gsub(/^ +| +$/, "", b); split(b, v, " +");
+    l = v[1]; t = v[2]; r = v[3]; bo = v[4]; w = r - l; h = bo - t; px = d / 160;
+    vw = (w < h * 16 / 9) ? w : h * 16 / 9; vh = vw * 9 / 16;
+    x0 = l + (w - vw) / 2; y0 = t + (h - vh) / 2;
+    printf "%d %d\n", x0 + (16 + 66 + 0.9 * 66) * px, y0 + vh - (16 + 66) * px }'
+}
+
 # Regarde l'écran du jeu (le rendu se fait sans carte graphique : on lui laisse un peu de temps).
 check_game_screen() {
   local shot=$1
@@ -166,6 +190,24 @@ launch app.ecosysteme.boreal
 wait_log "forge-lecteur: ludothèque prête"
 sleep 2
 adb exec-out screencap -p > "$OUT/boreal.png"
+
+echo "== 6. 14i : le jeu des trois pièces, mis à jour en 1.3.0, se gagne au doigt"
+publish 1.3.0 "$dev/pieces.forgejeu"
+grep -F "package=$package " "$OUT/publication-1.3.0.txt" > /dev/null
+adb shell pm install -r "$dev/jeu-1.3.0.apk"
+adb shell dumpsys package "$package" | tr -d '\r' | grep "versionName=1.3.0"
+launch "$package"
+wait_log "forge-lecteur: partie : Score=0"
+sleep 2
+read -r x y <<< "$(pad_point)"
+echo "Doigt posé sur la croix en $x,$y, gardé 30 s au plus"
+# Un appui long (glisser sur place) : le héros avance tant que le doigt reste posé.
+adb shell input swipe "$x" "$y" "$x" "$y" 30000 &
+finger=$!
+wait_log "forge-lecteur: partie : Score=3 · fin : gagné (Gagné !)"
+adb exec-out screencap -p > "$OUT/pieces-gagne.png"
+wait "$finger" || true
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-pieces.txt"
 
 # La clé d'essai ne quitte pas l'émulateur, et on l'efface.
 adb shell "rm -f $dev/cle-essai"

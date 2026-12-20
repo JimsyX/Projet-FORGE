@@ -18,7 +18,7 @@ engine-assets = { path = "crates/engine-assets" }
 engine-core = { path = "crates/engine-core" }
 engine-render = { path = "crates/engine-render" }
 engine-scene = { path = "crates/engine-scene" }
-glam = { version = "0.34", default-features = false, features = ["std", "bytemuck", "i32"] }
+glam = { version = "0.34", default-features = false, features = ["std", "bytemuck", "i32", "i64", "f64"] }
 bytemuck = { version = "1", features = ["derive"] }
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
 naga = { version = "31", features = ["wgsl-in", "glsl-out"] }

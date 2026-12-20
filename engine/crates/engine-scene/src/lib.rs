@@ -15,6 +15,7 @@ mod components;
 pub mod demo;
 pub mod editor;
 mod model;
+pub mod play;
 mod scene;
 
 pub use components::{Light, Material, Shape, Spin, Sprite, SpriteShape, Text, Transform};

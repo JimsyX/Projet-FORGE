@@ -1,24 +1,29 @@
 /**
- * Le format v2 des jeux (14g) : un seul fichier `.forgejeu`, lu par le lecteur universel
- * (Forge, Boreal, et plus tard les APK de 14h).
+ * Le format des jeux (v2 en 14g, v3 en 14i) : un seul fichier `.forgejeu`, lu par le lecteur
+ * universel (Forge, Boreal et les APK de 14h). La version 3 ajoute les règles du jeu et les groupes
+ * d'objets ; un jeu sans règle s'écrit toujours en version 2 (une version plus ancienne le lit encore).
  *
  * En clair : c'est une boîte (un ZIP sans compression, voir `zip.ts`) qui contient
  * - `game.json` : la fiche du jeu (nom, version, scène de départ, liste de tout ce qu'il y a dedans) ;
- * - `scenes/<id>.forge-scene.json` : les scènes, au format de l'éditeur (14e) ;
+ * - `scenes/<id>.forge-scene.json` : les scènes, au format de l'éditeur (14e), avec leurs règles (14i) ;
  * - `assets/<clé>/<fichier>` : les modèles, images et sons, chacun avec son empreinte SHA-256 ;
  * - `plans/<clé>.json` : le plan d'un objet de la Conception 3D (pour le retoucher plus tard) ;
  * - `cover.png` : une image du jeu (facultative).
  *
  * La lecture vérifie **tout** (fiche, scènes, empreintes, et qu'aucun fichier n'est caché) ou ne prend
- * **rien**. Un jeu ne contient aucun code : il n'y a rien à exécuter (la logique de jeu viendra en 14i,
- * dans la bulle isolée). L'écriture est déterministe : le même jeu donne le même fichier.
+ * **rien**. Un jeu ne contient aucun code : il n'y a rien à exécuter. Ses règles (14i) sont des données
+ * vérifiées, appliquées par le moteur. L'écriture est déterministe : le même jeu donne le même fichier.
  */
-import { readSceneFile, SCENE_FILE_MAX_BYTES, writeSceneFile, type EditorObject } from './editor.ts';
+import { readScene, SCENE_FILE_MAX_BYTES, sceneFileVersion, writeSceneFile, type EditorObject } from './editor.ts';
+import { checkPlay, type PlaySetup } from './play.ts';
 import { sha256Hex } from './sha256.ts';
 import { isSafePath, readZip, writeZip, ZipError, type ZipEntry } from './zip.ts';
 
 export const GAME_FORMAT = 'forge-game';
-export const GAME_VERSION = 2;
+/** La version écrite quand le jeu a des règles (sinon {@link GAME_VERSION_PLAIN}). */
+export const GAME_VERSION = 3;
+/** La version d'un jeu sans règle ni groupe (14g), toujours lue. */
+export const GAME_VERSION_PLAIN = 2;
 export const GAME_EXTENSION = '.forgejeu';
 
 const MIB = 1024 * 1024;
@@ -68,6 +73,8 @@ export interface GameScene {
   id: string;
   name: string;
   objects: EditorObject[];
+  /** Les règles du jeu dans cette scène (14i). */
+  play?: PlaySetup;
 }
 
 export interface Game {
@@ -144,6 +151,13 @@ function checkGame(game: Game): void {
   for (const s of game.scenes) {
     if (!SCENE_ID.test(s.id) || ids.has(s.id)) throw fail(`numéro de scène refusé : ${s.id}`);
     if (!isText(s.name, GAME_LIMITS.maxNameChars)) throw fail('chaque scène a un nom de 1 à 80 caractères');
+    if (s.play !== undefined) {
+      try {
+        checkPlay(s.play, s.objects);
+      } catch (e) {
+        throw fail(`les règles de la scène « ${s.name} » : ${(e instanceof Error ? e.message : String(e)).replace(/\.$/, '')}`);
+      }
+    }
     ids.add(s.id);
   }
   if (!ids.has(game.entry)) throw fail('la scène de départ n’existe pas');
@@ -177,7 +191,7 @@ export function writeGame(game: Game): Uint8Array {
   const entries: ZipEntry[] = [];
   const manifest = {
     format: GAME_FORMAT,
-    version: GAME_VERSION,
+    version: scenes.some((s) => sceneFileVersion(s.objects, s.play) === 2) ? GAME_VERSION : GAME_VERSION_PLAIN,
     name: game.name,
     gameVersion: game.version,
     ...(game.madeWith ? { madeWith: game.madeWith } : {}),
@@ -193,7 +207,7 @@ export function writeGame(game: Game): Uint8Array {
   };
   entries.push({ path: 'game.json', bytes: encoder.encode(JSON.stringify(manifest, null, 2) + '\n') });
   if (game.cover) entries.push({ path: 'cover.png', bytes: game.cover });
-  for (const s of scenes) entries.push({ path: scenePath(s.id), bytes: encoder.encode(writeSceneFile(s.objects)) });
+  for (const s of scenes) entries.push({ path: scenePath(s.id), bytes: encoder.encode(writeSceneFile(s.objects, s.play)) });
   for (const a of assets) for (const f of a.files) entries.push({ path: `assets/${a.key}/${f.name}`, bytes: f.bytes });
   for (const a of assets) {
     if (a.plan === undefined) continue;
@@ -261,7 +275,9 @@ export function readGame(bytes: Uint8Array): Game {
   if (!isObject(m)) throw bad('fiche inattendue');
   onlyKeys(m, ['format', 'version', 'name', 'gameVersion', 'madeWith', 'entry', 'scenes', 'assets', 'cover'], 'la fiche');
   if (m.format !== GAME_FORMAT) throw bad('format inconnu');
-  if (m.version !== GAME_VERSION) throw new GameFileError('bad-file', `${NOT_A_GAME} que cette version sait lire (format ${String(m.version)}, attendu ${GAME_VERSION}).`);
+  if (m.version !== GAME_VERSION && m.version !== GAME_VERSION_PLAIN) {
+    throw new GameFileError('bad-file', `${NOT_A_GAME} que cette version sait lire (format ${String(m.version)}, attendu ${GAME_VERSION_PLAIN} ou ${GAME_VERSION}).`);
+  }
   if (!isText(m.name, GAME_LIMITS.maxNameChars)) throw bad('nom du jeu invalide');
   if (typeof m.gameVersion !== 'string' || !VERSION.test(m.gameVersion)) throw bad('version du jeu invalide');
   if (m.madeWith !== undefined && !isText(m.madeWith, 60)) throw bad('« fait avec » invalide');
@@ -277,14 +293,16 @@ export function readGame(bytes: Uint8Array): Game {
     if (raw.path !== scenePath(raw.id)) throw bad(`chemin de la scène n°${i + 1} inattendu`);
     const content = take(raw.path, `la scène « ${raw.name} »`);
     if (content.length > SCENE_FILE_MAX_BYTES) throw bad(`la scène « ${raw.name} » est trop lourde`);
-    let objects: EditorObject[];
+    let scene: ReturnType<typeof readScene>;
     try {
-      objects = readSceneFile(text(content, `la scène « ${raw.name} »`));
+      scene = readScene(text(content, `la scène « ${raw.name} »`));
     } catch (e) {
       if (e instanceof GameFileError) throw e;
       throw bad(`la scène « ${raw.name} » : ${e instanceof Error ? e.message : String(e)}`);
     }
-    scenes.push({ id: raw.id, name: raw.name, objects });
+    // Un jeu de version 2 ne connaît ni les règles ni les groupes.
+    if (m.version === GAME_VERSION_PLAIN && scene.version !== 1) throw bad(`la scène « ${raw.name} » est trop récente pour ce format de jeu`);
+    scenes.push({ id: raw.id, name: raw.name, objects: scene.objects, ...(scene.play ? { play: scene.play } : {}) });
   }
   if (!scenes.some((s) => s.id === m.entry)) throw bad('la scène de départ n’existe pas');
 

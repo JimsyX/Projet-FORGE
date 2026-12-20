@@ -205,6 +205,7 @@ fn the_document_has_a_limit() {
             yaw: 0,
             size: IVec3::splat(100),
             color: [0; 3],
+            group: String::new(),
         })
         .collect();
     let mut e = Editor::new();

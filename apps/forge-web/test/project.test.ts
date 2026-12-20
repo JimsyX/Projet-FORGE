@@ -135,6 +135,9 @@ describe('prochaine étape utile : on ne reste plus bloqué', () => {
     expect(stepView(item('create', 'Créer des effets visuels en reliant des nœuds.', 'Graphe de shaders'), ENGINE).action).toEqual({ kind: 'later', tool: 'Graphe de shaders', phase: '14k' });
     // 14h : la publication en APK est arrivée, dans la scène du projet.
     expect(stepView(item('deliver', 'Paquets Android / iOS', 'Empaqueteur mobile'), ENGINE).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur/prj_moteur', label: 'Ouvrir la scène (📦 Publier en APK)' });
+    // 14i : les règles du jeu se font sous la scène du projet.
+    const game = { ...ENGINE, blueprint: { tools: [{ item: { id: 'tool.game-logic', name: 'Logique visuelle', description: 'Règles du jeu.', maturity: 'prototype' } }] } } as unknown as typeof ENGINE;
+    expect(stepView(item('create', 'Règles du jeu.', 'Logique visuelle'), game).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur/prj_moteur', label: 'Ouvrir la scène (🎮 Règles du jeu)' });
   });
 
   it('la prochaine étape saute celles qui attendent un outil, sans les cocher ni les retirer du compte', () => {

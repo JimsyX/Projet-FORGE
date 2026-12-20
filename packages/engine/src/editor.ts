@@ -8,6 +8,7 @@
  * calculs de position se font dans le moteur, en mètres : la même scène sort, au doigt comme à
  * la souris, sur un téléphone comme sur un grand écran.
  */
+import { checkPlay, cleanName, hasPlay, type CheckPlayOptions, type PlaySetup } from './play.ts';
 
 /** Les formes de base (engine-scene : ObjectKind). */
 export type EditorShape = 'cube' | 'sphere' | 'cylinder' | 'plane';
@@ -41,6 +42,8 @@ export interface EditorObject {
   size: [number, number, number];
   /** Couleur `#rrggbb`. */
   color: string;
+  /** Le groupe de l'objet (14i) : une règle peut viser « toutes les pièces » d'un coup. */
+  group?: string;
 }
 
 export interface EditorState {
@@ -60,6 +63,7 @@ export const EDITOR_LIMITS = {
   maxObjects: 2000,
   maxNameChars: 60,
   maxAssetKey: 64,
+  maxGroupChars: 40,
   maxPositionMm: 500_000,
   minSizeMm: 10,
   maxSizeMm: 100_000,
@@ -73,6 +77,7 @@ export const EDITOR_MESSAGES: Record<string, string> = {
   'invalid-size': 'Les dimensions vont de 1 cm à 100 m.',
   'invalid-angle': 'L’angle va de 0 à 359 degrés.',
   'invalid-asset': 'Le modèle désigné n’est pas valable.',
+  'invalid-group': 'Le nom du groupe doit faire de 1 à 40 caractères, sans espace au début ni à la fin.',
   'duplicate-id': 'Deux objets ont le même numéro.',
   'unknown-object': 'Cet objet n’existe plus.',
   'invalid-object': 'Un objet de la scène est illisible.',
@@ -104,9 +109,13 @@ export function toEditorError(error: unknown): EditorError {
 /* Fichier de scène                                                                           */
 /* ------------------------------------------------------------------------------------------ */
 
-/** Le format du fichier (première version ; deviendra le format v2 des projets en 14g). */
+/**
+ * Le format du fichier de scène. Version 2 (14i) : les groupes des objets et les règles du jeu. Une
+ * scène sans groupe ni règle s'écrit toujours en version 1 (une version plus ancienne de Forge ou de
+ * Boreal la lit encore).
+ */
 export const SCENE_FILE_FORMAT = 'forge-scene';
-export const SCENE_FILE_VERSION = 1;
+export const SCENE_FILE_VERSION = 2;
 export const SCENE_FILE_EXTENSION = '.forge-scene.json';
 /** Où la scène est gardée sur l'appareil (jamais synchronisée). */
 export const SCENE_STORAGE_KEY = 'forge.engine.scene.v1';
@@ -115,16 +124,27 @@ export const SCENE_FILE_MAX_BYTES = 2 * 1024 * 1024;
 
 export interface SceneFile {
   format: typeof SCENE_FILE_FORMAT;
-  version: typeof SCENE_FILE_VERSION;
+  version: 1 | 2;
   objects: EditorObject[];
+  play?: PlaySetup;
+}
+
+/** Une scène lue : ses objets, ses règles (s'il y en a) et la version de son fichier. */
+export interface SceneData {
+  objects: EditorObject[];
+  play?: PlaySetup;
+  version: 1 | 2;
 }
 
 const isInt = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 
 const isTriple = (v: unknown, min: number, max: number): v is [number, number, number] => Array.isArray(v) && v.length === 3 && v.every((n) => isInt(n, min, max));
 
-/** Vérifie un objet comme le moteur le fera (le moteur revérifie quand même tout). */
-export function checkObject(value: unknown): EditorObject | null {
+/**
+ * Vérifie un objet comme le moteur le fera (le moteur revérifie quand même tout). `allowGroup` :
+ * faux pour un fichier de version 1, qui n'en a pas.
+ */
+export function checkObject(value: unknown, allowGroup = true): EditorObject | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const o = value as Record<string, unknown>;
   const L = EDITOR_LIMITS;
@@ -142,6 +162,7 @@ export function checkObject(value: unknown): EditorObject | null {
   if (!isTriple(o.size, L.minSizeMm, L.maxSizeMm)) return null;
   if (!isInt(o.yaw, 0, 359)) return null;
   if (typeof o.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(o.color)) return null;
+  if (o.group !== undefined && (!allowGroup || !cleanName(o.group, L.maxGroupChars))) return null;
   const object: EditorObject = {
     id: o.id,
     name: o.name,
@@ -152,21 +173,36 @@ export function checkObject(value: unknown): EditorObject | null {
     color: o.color.toLowerCase(),
   };
   if (o.kind === 'asset') object.asset = o.asset as string;
+  if (typeof o.group === 'string') object.group = o.group;
   return object;
 }
 
+/** Les règles à garder avec la scène (rien s'il n'y a ni héros, ni compteur, ni règle). */
+const keptPlay = (play: PlaySetup | undefined) => (hasPlay(play) ? play : undefined);
+
+/** La version de fichier qu'il faut pour cette scène : 2 seulement avec des groupes ou des règles. */
+export function sceneFileVersion(objects: readonly EditorObject[], play?: PlaySetup): 1 | 2 {
+  return keptPlay(play) || objects.some((o) => o.group !== undefined) ? 2 : 1;
+}
+
 /** Le texte d'un fichier de scène (objets rangés par numéro : le même document donne le même texte). */
-export function writeSceneFile(objects: readonly EditorObject[]): string {
+export function writeSceneFile(objects: readonly EditorObject[], play?: PlaySetup): string {
+  const kept = keptPlay(play);
   const file: SceneFile = {
     format: SCENE_FILE_FORMAT,
-    version: SCENE_FILE_VERSION,
+    version: sceneFileVersion(objects, play),
     objects: [...objects].sort((a, b) => a.id - b.id),
+    ...(kept ? { play: kept } : {}),
   };
   return JSON.stringify(file, null, 2) + '\n';
 }
 
-/** Lit un fichier de scène : tout est vérifié, ou rien n'est pris. */
-export function readSceneFile(text: string): EditorObject[] {
+/**
+ * Lit un fichier de scène (version 1 ou 2) : tout est vérifié, règles comprises, ou rien n'est pris.
+ * `strict: false` : les règles sont lues comme un brouillon (voir {@link CheckPlayOptions}), pour
+ * l'éditeur, qui montre ce qu'il faut y reprendre au lieu de refuser toute la scène.
+ */
+export function readScene(text: string, options: CheckPlayOptions = {}): SceneData {
   const bad = (why: string) => new EditorError('bad-file', `${EDITOR_MESSAGES['bad-file']} (${why})`);
   if (text.length > SCENE_FILE_MAX_BYTES) throw bad('fichier trop lourd');
   let data: unknown;
@@ -178,43 +214,71 @@ export function readSceneFile(text: string): EditorObject[] {
   if (typeof data !== 'object' || data === null) throw bad('contenu inattendu');
   const file = data as Record<string, unknown>;
   if (file.format !== SCENE_FILE_FORMAT) throw bad('format inconnu');
-  if (file.version !== SCENE_FILE_VERSION) throw bad(`version ${String(file.version)} non prise en charge`);
+  if (file.version !== 1 && file.version !== 2) throw bad(`version ${String(file.version)} non prise en charge`);
+  const version = file.version;
   if (!Array.isArray(file.objects)) throw bad('liste d’objets absente');
   if (file.objects.length > EDITOR_LIMITS.maxObjects) throw new EditorError('too-many-objects', EDITOR_MESSAGES['too-many-objects']!);
   const objects: EditorObject[] = [];
   const ids = new Set<number>();
   for (const [i, raw] of file.objects.entries()) {
-    const object = checkObject(raw);
+    const object = checkObject(raw, version >= 2);
     if (!object) throw bad(`objet n°${i + 1} invalide`);
     if (ids.has(object.id)) throw new EditorError('duplicate-id', EDITOR_MESSAGES['duplicate-id']!);
     ids.add(object.id);
     objects.push(object);
   }
-  return objects;
+  if (file.play === undefined) return { objects, version };
+  if (version < 2) throw bad('des règles dans un fichier de version 1');
+  let play: PlaySetup;
+  try {
+    play = checkPlay(file.play, objects, options);
+  } catch (e) {
+    throw bad(e instanceof Error ? e.message : String(e));
+  }
+  return { objects, version, ...(hasPlay(play) ? { play } : {}) };
+}
+
+/** Lit les objets d'un fichier de scène (version 1 ou 2) ; voir {@link readScene}. */
+export function readSceneFile(text: string): EditorObject[] {
+  return readScene(text).objects;
 }
 
 /** Où est gardée la scène d'un projet (14g : une scène par projet de jeu ou de moteur). */
 export const projectSceneKey = (projectId: string) => `${SCENE_STORAGE_KEY}:${projectId}`;
 
-/** Garde la scène sur l'appareil (sous `key`). Renvoie `false` si le stockage est plein ou refusé. */
-export function saveLocalScene(objects: readonly EditorObject[], storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined = globalThis.localStorage, key: string = SCENE_STORAGE_KEY): boolean {
+/**
+ * Garde la scène sur l'appareil (sous `key`), avec ses règles (14i). Renvoie `false` si le
+ * stockage est plein ou refusé.
+ */
+export function saveLocalScene(objects: readonly EditorObject[], storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined = globalThis.localStorage, key: string = SCENE_STORAGE_KEY, play?: PlaySetup): boolean {
   try {
-    if (objects.length === 0) storage?.removeItem(key);
-    else storage?.setItem(key, writeSceneFile(objects));
+    if (objects.length === 0 && !hasPlay(play)) storage?.removeItem(key);
+    else storage?.setItem(key, writeSceneFile(objects, play));
     return storage !== undefined;
   } catch {
     return false;
   }
 }
 
-/** Retrouve la scène gardée sur l'appareil (`[]` s'il n'y en a pas ou si elle est abîmée). */
-export function loadLocalScene(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage, key: string = SCENE_STORAGE_KEY): EditorObject[] {
+/**
+ * Retrouve la scène gardée sur l'appareil et ses règles (vide s'il n'y en a pas ou si elle est
+ * abîmée). Les règles sont un brouillon : une règle qui vise un objet supprimé depuis ne fait pas
+ * perdre la scène (voir {@link playProblems}).
+ */
+export function loadLocalSceneData(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage, key: string = SCENE_STORAGE_KEY): Omit<SceneData, 'version'> {
   try {
     const text = storage?.getItem(key);
-    return text ? readSceneFile(text) : [];
+    if (!text) return { objects: [] };
+    const { objects, play } = readScene(text, { strict: false });
+    return play ? { objects, play } : { objects };
   } catch {
-    return [];
+    return { objects: [] };
   }
+}
+
+/** Retrouve les objets de la scène gardée sur l'appareil (`[]` s'il n'y en a pas ou si elle est abîmée). */
+export function loadLocalScene(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage, key: string = SCENE_STORAGE_KEY): EditorObject[] {
+  return loadLocalSceneData(storage, key).objects;
 }
 
 /**

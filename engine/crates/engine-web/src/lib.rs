@@ -19,6 +19,7 @@
 #![cfg(target_arch = "wasm32")]
 
 mod editor;
+mod play;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -277,6 +278,7 @@ pub async fn start_engine(
         editor: engine_scene::editor::Editor::new(),
         editor_view: engine_scene::editor::EditorView::new(),
         models: editor::EditorModels::default(),
+        playing: None,
         frame: FrameData::default(),
         update_ms: Smoothed::default(),
         performance: web_sys::window().and_then(|w| w.performance()),
@@ -498,6 +500,8 @@ pub struct Engine {
     editor_view: engine_scene::editor::EditorView,
     /// Les modèles importés placés avec l'éditeur, envoyés à la carte graphique.
     models: editor::EditorModels,
+    /// La partie en cours (14i), jouée dans la scène « éditeur ».
+    playing: Option<play::Playing>,
 }
 
 impl Engine {
@@ -512,6 +516,8 @@ impl Engine {
 
     fn load(&mut self, which: demo::Demo) -> u32 {
         self.demo = which;
+        // Changer de scène arrête la partie (ses objets disparaissent avec la scène).
+        self.playing = None;
         demo::load(&mut self.scene, which);
         // La scène a été vidée : la vue de l'éditeur repart de zéro.
         self.editor_view = engine_scene::editor::EditorView::new();
@@ -688,7 +694,11 @@ impl Engine {
             let start = self.now();
             for _ in 0..steps {
                 self.scene.fixed_update();
+                if let Some(p) = &mut self.playing {
+                    p.play.step();
+                }
             }
+            self.sync_play(false);
             self.update_ms.push(self.now() - start);
             self.collect();
         }
@@ -778,8 +788,13 @@ impl Engine {
     }
 
     /// Tourne la caméra en orbite autour de la scène (angles en radians : à gauche/droite, en
-    /// haut/bas). Renvoie `false` si la scène n'a pas de caméra en orbite.
+    /// haut/bas). Renvoie `false` si la scène n'a pas de caméra en orbite, ou pendant une partie
+    /// avec un héros (la caméra le suit).
     pub fn orbit(&mut self, d_yaw: f32, d_pitch: f32) -> bool {
+        // Avec un héros, « vers la droite » dépend de la caméra : elle reste où elle est.
+        if self.camera_locked() {
+            return false;
+        }
         let moved = self.scene.orbit(d_yaw, d_pitch);
         if moved {
             self.collect();

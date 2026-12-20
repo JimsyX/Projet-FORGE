@@ -25,8 +25,10 @@ pnpm dev:boreal    # http://localhost:3100
   récente : mise à jour ; plus ancienne : refusée.
 - **▶ Jouer** : le jeu est relu, revérifié, puis lancé par le **lecteur universel** du moteur de Forge
   (`@eco/engine`, chargé seulement au premier lancement) : tourner autour, s'approcher, 📷 Photo,
-  plein écran, « Réessayer en WebGL2 », Échap pour revenir. Dans 14g, jouer = **visiter** la scène ;
-  les règles du jeu arrivent en 14i.
+  plein écran, « Réessayer en WebGL2 », Échap pour revenir. Un jeu sans règles se **visite** ; un jeu
+  avec ses règles (phase 14i) se **joue** : héros aux flèches, ZQSD ou à la croix, bouton A, objets à
+  toucher, compteurs affichés et écran de fin (« Gagné ! » ou « Perdu »). La même partie que dans Forge
+  et dans l'APK : le moteur avance au pas fixe, en nombres entiers.
 - Favoris, retrait avec « Annuler » (le jeu jouable revient avec ses fichiers).
 - Données dans l'espace `eco:boreal:library:*` (format versionné du cerveau commun).
 - Identité visuelle propre (nuit polaire et aurores), aucune ressource externe, CSP stricte : seul le
@@ -39,7 +41,7 @@ pnpm dev:boreal    # http://localhost:3100
 
 ## Ce qui n'existe pas encore
 
-- Règles du jeu (14i), physique et sons (14j).
+- Physique et sons (14j).
 - Comptes, partage, catalogue en ligne.
 
 ## Fichiers

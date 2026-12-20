@@ -14,6 +14,8 @@ use glam::{IVec3, Mat4, Quat, Vec3};
 pub const MAX_OBJECTS: usize = 2_000;
 /// Longueur maximale d'un nom, en caractères.
 pub const MAX_NAME_CHARS: usize = 60;
+/// Longueur maximale du nom d'un groupe (« Pièce », « Ennemi »…), en caractères.
+pub const MAX_GROUP_CHARS: usize = 40;
 /// Longueur maximale de la clé d'une ressource importée.
 pub const MAX_ASSET_KEY: usize = 64;
 /// Une position reste à moins de 500 m de l'origine, sur chaque axe.
@@ -91,6 +93,9 @@ pub struct Object {
     pub size: IVec3,
     /// Couleur sRGB (comme dans un sélecteur de couleur).
     pub color: [u8; 3],
+    /// Le groupe de l'objet (14i), vide s'il n'en a pas : une règle peut viser « toutes les
+    /// pièces » d'un coup.
+    pub group: String,
 }
 
 /// Ce qui ne va pas dans un objet ou un document.
@@ -102,6 +107,7 @@ pub enum DocError {
     InvalidSize,
     InvalidAngle,
     InvalidAsset,
+    InvalidGroup,
     DuplicateId,
     UnknownObject,
 }
@@ -116,6 +122,7 @@ impl DocError {
             DocError::InvalidSize => "invalid-size",
             DocError::InvalidAngle => "invalid-angle",
             DocError::InvalidAsset => "invalid-asset",
+            DocError::InvalidGroup => "invalid-group",
             DocError::DuplicateId => "duplicate-id",
             DocError::UnknownObject => "unknown-object",
         }
@@ -135,6 +142,10 @@ impl std::fmt::Display for DocError {
             DocError::InvalidSize => "Les dimensions doivent aller de 1 cm à 100 m.",
             DocError::InvalidAngle => "L'angle doit aller de 0 à 359 degrés.",
             DocError::InvalidAsset => "La ressource désignée n'est pas valable.",
+            DocError::InvalidGroup => {
+                "Le nom du groupe est trop long (40 caractères au plus), commence ou finit par une \
+                 espace, ou contient des caractères de contrôle."
+            }
             DocError::DuplicateId => "Deux objets ont le même identifiant.",
             DocError::UnknownObject => "Cet objet n'existe pas.",
         })
@@ -161,6 +172,12 @@ impl Object {
         }
         if !(0..360).contains(&self.yaw) {
             return Err(DocError::InvalidAngle);
+        }
+        if self.group.chars().count() > MAX_GROUP_CHARS
+            || self.group.chars().any(char::is_control)
+            || self.group.trim() != self.group
+        {
+            return Err(DocError::InvalidGroup);
         }
         if let ObjectKind::Asset { key } = &self.kind {
             let ok = !key.is_empty()
@@ -296,6 +313,7 @@ mod tests {
             yaw: 0,
             size: IVec3::splat(1000),
             color: [200, 200, 200],
+            group: String::new(),
         }
     }
 
@@ -316,6 +334,13 @@ mod tests {
         assert_eq!(bad(|o| o.size.x = 100_001), DocError::InvalidSize);
         assert_eq!(bad(|o| o.yaw = 360), DocError::InvalidAngle);
         assert_eq!(bad(|o| o.yaw = -1), DocError::InvalidAngle);
+        assert_eq!(bad(|o| o.group = "a".repeat(41)), DocError::InvalidGroup);
+        assert_eq!(bad(|o| o.group = " Pièce".into()), DocError::InvalidGroup);
+        assert_eq!(bad(|o| o.group = "Pièce\t".into()), DocError::InvalidGroup);
+        assert_eq!(bad(|o| o.group = "a\u{7}b".into()), DocError::InvalidGroup);
+        let mut grouped = cube(0);
+        grouped.group = "Pièce d'or".into();
+        assert_eq!(grouped.validate(), Ok(()));
         for key in ["", "A1", "../x", &"a".repeat(65)] {
             let mut o = cube(0);
             o.kind = ObjectKind::Asset { key: key.into() };

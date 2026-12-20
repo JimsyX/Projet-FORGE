@@ -1,4 +1,4 @@
-# Lecteur Android (phase 14h)
+# Lecteur Android (phases 14h et 14i)
 
 Une petite application Android qui ne fait qu'une chose : afficher la page de **Boreal** (et son
 lecteur universel) dans une WebView. Elle sert deux fois :
@@ -20,8 +20,16 @@ lecteur universel) dans une WebView. Elle sert deux fois :
 - Le pont `ForgeAndroid` ne propose que deux choses : savoir si un jeu est rangé dans l'APK, et ranger
   une photo PNG (8 Mo au plus) dans « Images/<nom de l'application> ».
 - Seules les lignes de la page qui commencent par `forge-lecteur:` vont dans le journal du téléphone
-  (et les erreurs).
+  (et les erreurs). Le lecteur y ajoute une seule ligne à lui : « activité recréée : page reprise »
+  (ou « rouverte ») quand Android recrée l'écran.
 - Pas de sauvegarde Google (`allowBackup=false`).
+
+## Recréation de l'écran
+
+Brancher un clavier ou une manette, tourner l'écran ou changer de thème ne recrée pas l'écran : la
+partie continue (`configChanges`). Si Android le recrée quand même, la page reprend où elle en était ;
+si elle n'avait pas encore commencé à s'ouvrir, elle est rouverte (avant 14i, l'écran restait alors
+vide : vu une fois sur l'émulateur, juste après le lancement).
 
 ## Construire
 
@@ -36,3 +44,8 @@ cd apps/player-android
 La CI (`.github/workflows/android.yml`) construit les deux, vérifie le lecteur modèle (`aapt2` :
 textes provisoires, aucune permission, aucun code natif), publie un jeu d'essai avec le code de
 Forge, et vérifie le tout sur un **émulateur Android** (`tests/android/emulator.sh`).
+
+Depuis 14i, l'émulateur joue aussi une vraie partie : le jeu des trois pièces est publié en mise à jour
+(1.3.0), le doigt reste appuyé sur la croix, et le journal du téléphone doit montrer
+`forge-lecteur: partie : Score=3 · fin : gagné (Gagné !)` : le même score et la même fin que dans le
+navigateur (`tests/e2e/rules.engine.spec.ts`).

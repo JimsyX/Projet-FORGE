@@ -604,6 +604,23 @@ textarea.code { max-height: none; white-space: pre; }
 .publish-apk { margin-top: 0.75rem; }
 .publish-apk .row .field { margin-bottom: 0.5rem; max-width: 12rem; }
 .publish-backup { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--border); max-width: 26rem; }
+/* 14i : les règles du jeu, des phrases « Quand … alors … » choisies dans des listes. */
+.rules { display: grid; gap: 0.6rem; padding: 0.75rem; border: 1px solid var(--border); border-radius: 12px; }
+.rules h3 { margin: 0; font-size: 0.95rem; }
+.rules p { margin: 0; }
+.rules-row { display: flex; flex-wrap: wrap; gap: 0.4rem 0.6rem; align-items: end; }
+.rules-row .editor-field { flex: 0 1 auto; min-width: 7rem; }
+.rules-row .editor-field select { max-width: 100%; }
+.rules-row .rules-wide { flex: 1 1 12rem; }
+.rules-row .check { display: flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; }
+.rules-row .check input { width: auto; }
+.rules-counters { display: grid; gap: 0.4rem; }
+.rules-list { display: grid; gap: 0.6rem; margin: 0; padding: 0; list-style: none; }
+.rule { display: grid; gap: 0.45rem; padding: 0.6rem 0.7rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.rule.rule-problem { border-color: var(--warn); }
+.rule-sentence { font-weight: 600; overflow-wrap: anywhere; }
+.rule-actions { display: grid; gap: 0.4rem; margin: 0; padding: 0 0 0 0.9rem; list-style: none; border-left: 2px solid var(--border); }
+.rule-tools { gap: 0.35rem; }
 @media (max-width: 760px) {
   /* Plus de place pour les doigts : la vue de l'éditeur est carrée sur téléphone. */
   .engine-view:has(.engine-edit) { aspect-ratio: 1 / 1; }

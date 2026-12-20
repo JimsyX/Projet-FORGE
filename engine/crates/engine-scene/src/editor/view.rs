@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use engine_core::frame::ModelPiece;
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Quat, Vec3};
 
 use super::Editor;
 use super::doc::{Object, ObjectId, ObjectKind};
@@ -125,7 +125,7 @@ impl EditorView {
     }
 }
 
-fn despawn(scene: &mut Scene, entities: &[EntityId]) {
+pub(crate) fn despawn(scene: &mut Scene, entities: &[EntityId]) {
     for e in entities {
         scene.despawn(*e);
     }
@@ -141,11 +141,37 @@ pub fn unit_fit(min: Vec3, max: Vec3) -> Mat4 {
 }
 
 fn spawn(scene: &mut Scene, object: &Object, assets: &dyn AssetSource) -> Shown {
-    let placement = object.placement();
-    let tint = object.linear_color();
-    let mut entities = Vec::new();
+    let (descs, placeholder) = object_entities(
+        &object.kind,
+        object.placement(),
+        object.rotation(),
+        object.size_m(),
+        object.color,
+        assets,
+    );
+    Shown {
+        object: object.clone(),
+        entities: descs.into_iter().filter_map(|d| scene.spawn(d)).collect(),
+        placeholder,
+    }
+}
+
+/// Ce qu'il faut ajouter à la scène pour montrer un objet de cette forme, à cette place
+/// (`placement` : voir [`Object::placement`]), tourné de `rotation`, de ces dimensions (en mètres)
+/// et de cette couleur. Le
+/// booléen dit si c'est la boîte grise d'un modèle encore absent. Sert à l'éditeur et au mode jeu.
+pub(crate) fn object_entities(
+    kind: &ObjectKind,
+    placement: Mat4,
+    rotation: Quat,
+    size_m: Vec3,
+    color: [u8; 3],
+    assets: &dyn AssetSource,
+) -> (Vec<EntityDesc>, bool) {
+    let tint = Vec3::from(color.map(super::srgb_to_linear));
+    let mut descs = Vec::new();
     let mut placeholder = false;
-    let builtin = match &object.kind {
+    let builtin = match kind {
         ObjectKind::Cube => Some(Shape::Cube),
         ObjectKind::Sphere => Some(Shape::Sphere),
         ObjectKind::Cylinder => Some(Shape::Cylinder),
@@ -162,7 +188,7 @@ fn spawn(scene: &mut Scene, object: &Object, assets: &dyn AssetSource) -> Shown 
                     }
                     let mut material = piece.material;
                     material.color *= tint;
-                    let desc = EntityDesc::shape(
+                    descs.push(EntityDesc::shape(
                         Shape::Loaded(piece.mesh),
                         Transform {
                             translation,
@@ -170,8 +196,7 @@ fn spawn(scene: &mut Scene, object: &Object, assets: &dyn AssetSource) -> Shown 
                             scale,
                         },
                         Material(material),
-                    );
-                    entities.extend(scene.spawn(desc));
+                    ));
                 }
                 None
             }
@@ -183,11 +208,10 @@ fn spawn(scene: &mut Scene, object: &Object, assets: &dyn AssetSource) -> Shown 
     };
     if let Some(shape) = builtin {
         // Les formes de base sont centrées sur leur milieu : on les remonte d'une demi-hauteur.
-        let size = object.size_m();
         let transform = Transform {
             translation: placement.transform_point3(Vec3::new(0.0, 0.5, 0.0)),
-            rotation: object.rotation(),
-            scale: size,
+            rotation,
+            scale: size_m,
         };
         let color = if placeholder {
             Vec3::from(PLACEHOLDER.map(super::srgb_to_linear))
@@ -195,11 +219,7 @@ fn spawn(scene: &mut Scene, object: &Object, assets: &dyn AssetSource) -> Shown 
             tint
         };
         let material = Material::glossy(color, 0.2, 32.0);
-        entities.extend(scene.spawn(EntityDesc::shape(shape, transform, material)));
+        descs.push(EntityDesc::shape(shape, transform, material));
     }
-    Shown {
-        object: object.clone(),
-        entities,
-        placeholder,
-    }
+    (descs, placeholder)
 }

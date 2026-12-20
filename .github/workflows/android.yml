@@ -287,7 +287,8 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  # 14h · critère de sortie : « Un APK publié depuis Android s'installe et se lance ». Sur un
+  # 14h · critère de sortie : « Un APK publié depuis Android s'installe et se lance ». Et 14i : le
+  # jeu des trois pièces, publié en mise à jour, se gagne au doigt (même score, même fin). Sur un
   # émulateur Android (x86_64, accélération KVM du serveur de GitHub), le code de publication de
   # Forge (forge-apk, en Rust) tourne sur l'appareil même ; l'APK du jeu est installé, lancé,
   # regardé au pixel, puis mis à jour avec la même clé (tests/android/emulator.sh). Boreal aussi.
@@ -368,13 +369,16 @@ jobs:
         if: always()
         run: |
           {
-            echo "## Émulateur Android (14h)"
+            echo "## Émulateur Android (14h, 14i)"
             echo
             if [ -f "$RUNNER_TEMP/emulateur/boreal.png" ]; then
               echo "- Un jeu publié **sur l'appareil** par le code de Forge s'installe, se lance (cube rouge et boule bleue vus à l'écran), se ferme avec « retour », et se met à jour avec la même clé."
               echo "- Boreal pour Android s'installe et ouvre sa ludothèque."
             else
               echo "- La vérification n'est pas allée au bout : voir le journal et l'artefact « emulateur-android »."
+            fi
+            if grep -a -F "partie : Score=3 · fin : gagné (Gagné !)" "$RUNNER_TEMP/emulateur/journal-pieces.txt" > /dev/null 2>&1; then
+              echo "- 14i : le jeu des trois pièces (des règles, sans code), publié en mise à jour, **se gagne au doigt** : « partie : Score=3 · fin : gagné (Gagné !) », comme dans le navigateur."
             fi
             echo "- Captures d'écran et journaux : artefact « emulateur-android »."
           } >> "$GITHUB_STEP_SUMMARY"

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { checkObject, EDITOR_LIMITS, EditorError, EditorGestures, loadLocalScene, projectSceneKey, readSceneFile, saveLocalScene, sceneModelKeys, SCENE_STORAGE_KEY, TAP_SLOP_PX, toEditorError, writeSceneFile, type EditorObject, type EditorTool, type GestureTarget, type NdcPoint } from '../src/index.ts';
+import { COIN_OBJECTS, COIN_PLAY } from './coins.ts';
+import { checkObject, EDITOR_LIMITS, loadLocalSceneData, readScene, sceneFileVersion, EditorError, EditorGestures, loadLocalScene, projectSceneKey, readSceneFile, saveLocalScene, sceneModelKeys, SCENE_STORAGE_KEY, TAP_SLOP_PX, toEditorError, writeSceneFile, type EditorObject, type EditorTool, type GestureTarget, type NdcPoint } from '../src/index.ts';
 
 const cube = (id: number, extra: Partial<EditorObject> = {}): EditorObject => ({
   id,
@@ -10,6 +11,57 @@ const cube = (id: number, extra: Partial<EditorObject> = {}): EditorObject => ({
   size: [1000, 1000, 1000],
   color: '#e07a5f',
   ...extra,
+});
+
+describe('fichier de scène v2 (14i) : groupes et règles', () => {
+  it('une scène sans groupe ni règle s’écrit toujours en version 1', () => {
+    expect(sceneFileVersion([cube(1)])).toBe(1);
+    expect(sceneFileVersion([cube(1)], { counters: [], rules: [] })).toBe(1);
+    expect(JSON.parse(writeSceneFile([cube(1)], { counters: [], rules: [] }))).toEqual({ format: 'forge-scene', version: 1, objects: [cube(1)] });
+  });
+
+  it('les groupes et les règles passent en version 2, et se relisent à l’identique', () => {
+    expect(sceneFileVersion(COIN_OBJECTS)).toBe(2);
+    const text = writeSceneFile(COIN_OBJECTS, COIN_PLAY);
+    expect(JSON.parse(text)).toMatchObject({ version: 2, play: COIN_PLAY });
+    const back = readScene(text);
+    expect(back).toEqual({ objects: COIN_OBJECTS, play: COIN_PLAY, version: 2 });
+    expect(writeSceneFile(back.objects, back.play)).toBe(text);
+    expect(readSceneFile(text)).toEqual(COIN_OBJECTS);
+    expect(readScene(writeSceneFile([cube(1, { group: 'Mur' })]))).toEqual({ objects: [cube(1, { group: 'Mur' })], version: 2 });
+  });
+
+  it('la scène gardée sur l’appareil garde aussi ses règles', () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+    expect(saveLocalScene(COIN_OBJECTS, storage, 'k', COIN_PLAY)).toBe(true);
+    expect(loadLocalSceneData(storage, 'k')).toEqual({ objects: COIN_OBJECTS, play: COIN_PLAY });
+    expect(loadLocalScene(storage, 'k')).toEqual(COIN_OBJECTS);
+    expect(saveLocalScene([], storage, 'k')).toBe(true);
+    expect(store.has('k')).toBe(false);
+    store.set('k', '{abîmé');
+    expect(loadLocalSceneData(storage, 'k')).toEqual({ objects: [] });
+    // Une pièce supprimée alors qu'une règle la vise : la scène gardée revient quand même, règles comprises.
+    const draft: typeof COIN_PLAY = { ...COIN_PLAY, rules: [...COIN_PLAY.rules, { when: { kind: 'tap', target: { kind: 'object', id: 3 } }, actions: [{ kind: 'restart' }] }] };
+    const left = COIN_OBJECTS.filter((o) => o.id !== 3);
+    expect(saveLocalScene(left, storage, 'k', draft)).toBe(true);
+    expect(loadLocalSceneData(storage, 'k')).toEqual({ objects: left, play: draft });
+    expect(() => readScene(store.get('k')!)).toThrow(/Cet objet n’est plus dans la scène/);
+    expect(readScene(store.get('k')!, { strict: false }).play).toEqual(draft);
+  });
+
+  it('refuse un groupe ou des règles dans un fichier de version 1, et des règles fausses', () => {
+    const v1 = (objects: unknown, extra = {}) => JSON.stringify({ format: 'forge-scene', version: 1, objects, ...extra });
+    expect(() => readScene(v1([cube(1, { group: 'Mur' })]))).toThrow(/objet n°1 invalide/);
+    expect(() => readScene(v1([cube(1)], { play: { counters: [], rules: [] } }))).toThrow(/version 1/);
+    const bad = JSON.parse(writeSceneFile(COIN_OBJECTS, COIN_PLAY));
+    bad.play.rules[0].when.b.name = 'Clé';
+    expect(() => readScene(JSON.stringify(bad))).toThrow(/Règle 1 : Aucun objet de la scène n’est dans ce groupe/);
+    for (const group of ['', ' Mur', 'a'.repeat(41), 'a\tb', 3]) {
+      expect(checkObject({ ...cube(1), group })).toBeNull();
+    }
+    expect(checkObject({ ...cube(1), group: 'Pièce d’or' })).toMatchObject({ group: 'Pièce d’or' });
+  });
 });
 
 describe('fichier de scène', () => {
@@ -36,7 +88,7 @@ describe('fichier de scène', () => {
     };
     expect(refused('{')).toBe('bad-file');
     expect(refused(JSON.stringify({ format: 'autre', version: 1, objects: [] }))).toBe('bad-file');
-    expect(refused(JSON.stringify({ format: 'forge-scene', version: 2, objects: [] }))).toBe('bad-file');
+    expect(refused(JSON.stringify({ format: 'forge-scene', version: 3, objects: [] }))).toBe('bad-file');
     expect(refused(wrap([cube(1), cube(1)]))).toBe('duplicate-id');
     expect(refused(wrap(Array.from({ length: EDITOR_LIMITS.maxObjects + 1 }, (_, i) => cube(i))))).toBe('too-many-objects');
     for (const bad of [
