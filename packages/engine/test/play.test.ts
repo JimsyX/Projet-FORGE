@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { checkPlay, counterText, GRAVITIES, hasPlay, playerHelp, playProblems, keysDirection, padDirection, PAD_DEAD_ZONE, PlayError, playGestures, PLAY_LIMITS, playSummary, toPlayError, usesButton } from '../src/index.ts';
-import { COIN_OBJECTS, COIN_PLAY } from './coins.ts';
+import { checkPlay, counterText, GRAVITIES, hasPlay, playerHelp, playProblems, keysDirection, padDirection, PAD_DEAD_ZONE, PlayError, playGestures, PLAY_LIMITS, playSoundKeys, playSummary, soundKeyOk, toPlayError, usesButton, usesPhysicsOrSound } from '../src/index.ts';
+import { COIN_OBJECTS, COIN_PLAY, SOUND_PLAY } from './coins.ts';
 import { PHYSICS_OBJECTS, PHYSICS_PLAY } from './physics.ts';
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -223,5 +223,56 @@ describe('physique (14j)', () => {
   it('une erreur de physique du moteur garde son code', () => {
     expect(toPlayError(new Error('no-gravity: Règle 2 : « Sauter » demande la gravité : allumez la physique du jeu, avec une gravité.'))).toMatchObject({ code: 'no-gravity', rule: 1 });
     expect(toPlayError(new Error('too-many-mobile: Un jeu a au plus 300 objets mobiles.')).message).toBe('Un jeu a au plus 300 objets mobiles.');
+  });
+});
+
+describe('sons (14j)', () => {
+  const check = (edit: (p: any) => void, strict = true) => {
+    const p = clone(SOUND_PLAY) as any;
+    edit(p);
+    try {
+      checkPlay(p, COIN_OBJECTS, { strict });
+      return 'accepté';
+    } catch (e) {
+      expect(e).toBeInstanceOf(PlayError);
+      const err = e as PlayError;
+      return err.rule === undefined ? err.code : `${err.code} @${err.rule}`;
+    }
+  };
+
+  it('le jeu des pièces avec des sons est accepté tel quel, et dit quels sons il joue', () => {
+    expect(checkPlay(clone(SOUND_PLAY), COIN_OBJECTS)).toEqual(SOUND_PLAY);
+    expect(playSoundKeys(SOUND_PLAY)).toEqual(['air-0a1b', 'ding', 'fanfare']);
+    expect(playSoundKeys(COIN_PLAY)).toEqual([]);
+    expect(playSoundKeys(undefined)).toEqual([]);
+    expect(usesPhysicsOrSound(SOUND_PLAY)).toBe(true);
+    expect(usesPhysicsOrSound(COIN_PLAY)).toBe(false);
+  });
+
+  it('une clé de son fausse est refusée, comme dans le moteur ; la cible est vérifiée d’abord', () => {
+    for (const key of ['', 'Ding', 'son ding', 'a'.repeat(65), 'ding.wav', 3]) {
+      expect(soundKeyOk(key)).toBe(false);
+      expect(check((p) => (p.rules[0].actions[2].sound = key))).toBe('invalid-sound @0');
+      expect(check((p) => (p.rules[2].actions[0].sound = key))).toBe('invalid-sound @2');
+    }
+    expect(soundKeyOk('a'.repeat(64))).toBe(true);
+    expect(check((p) => delete p.rules[0].actions[2].sound)).toBe('invalid-sound @0');
+    expect(check((p) => delete p.rules[0].actions[2].target)).toBe('accepté');
+    expect(check((p) => (p.rules[0].actions[2].volume = 1))).toBe('invalid-rules');
+    expect(check((p) => (p.rules[2].actions[0].loop = true))).toBe('invalid-rules');
+    // La cible d'abord : « celui-ci » hors d'une règle « … touche … », même avec une clé fausse.
+    expect(check((p) => (p.rules[2].actions = [{ kind: 'sound', sound: 'Faux', target: { kind: 'it' } }]))).toBe('it-outside-trigger @2');
+    expect(check((p) => (p.rules[2].actions = [{ kind: 'sound', sound: 'ding', target: { kind: 'object', id: 99 } }]))).toBe('unknown-object @2');
+  });
+
+  it('un brouillon garde un son pas encore choisi, et le dit dans sa règle ; jamais une clé fausse', () => {
+    const draft = clone(SOUND_PLAY);
+    (draft.rules[0]!.actions[2] as { sound: string }).sound = '';
+    expect(check((p) => (p.rules[0].actions[2].sound = ''), false)).toBe('accepté');
+    expect(playProblems(draft, COIN_OBJECTS).map((p) => [p.code, p.rule])).toEqual([['invalid-sound', 0]]);
+    expect(check((p) => (p.rules[0].actions[2].sound = 'Faux'), false)).toBe('invalid-sound @0');
+    // La musique sans son, c'est « arrêter la musique » : une clé vide n'y a pas de sens.
+    expect(check((p) => (p.rules[2].actions[0].sound = ''), false)).toBe('invalid-sound @2');
+    expect(toPlayError(new Error('invalid-sound: Règle 3 : Le son choisi n’est pas valable.'))).toMatchObject({ code: 'invalid-sound', rule: 2 });
   });
 });

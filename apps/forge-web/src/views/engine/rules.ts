@@ -150,8 +150,11 @@ export function newWhen(kind: PlayWhen['kind'], objects: readonly EditorObject[]
   }
 }
 
-/** Une action neuve de cette sorte ; dans une règle « … touche … », elle vise d'abord « celui-ci ». */
-export function newAction(kind: PlayAction['kind'], objects: readonly EditorObject[], setup: PlaySetup, when: PlayWhen): PlayAction {
+/**
+ * Une action neuve de cette sorte ; dans une règle « … touche … », elle vise d'abord « celui-ci ».
+ * Un son (14j) prend d'abord le premier des sons du jeu (`sounds`, leurs clés).
+ */
+export function newAction(kind: PlayAction['kind'], objects: readonly EditorObject[], setup: PlaySetup, when: PlayWhen, sounds: readonly string[] = []): PlayAction {
   const target: PlayTarget = itAllowed(when) ? { kind: 'it' } : firstTarget(objects, setup);
   switch (kind) {
     case 'hide':
@@ -172,6 +175,10 @@ export function newAction(kind: PlayAction['kind'], objects: readonly EditorObje
       return { kind, win: true, text: 'Gagné !' };
     case 'restart':
       return { kind };
+    case 'sound':
+      return { kind, sound: sounds[0] ?? '' };
+    case 'music':
+      return sounds[0] === undefined ? { kind } : { kind, sound: sounds[0] };
     case 'jump':
       // Le héros d'abord : c'est lui qui saute, le plus souvent.
       return { kind, target: setup.hero ? { kind: 'hero' } : target, height: 1000 };
@@ -283,6 +290,10 @@ export function actionSentence(action: PlayAction, objects: readonly EditorObjec
       return 'recommencer la partie';
     case 'jump':
       return `faire sauter ${t(action.target)} de ${thousandths(action.height)} m`;
+    case 'sound':
+      return `jouer le son ${quoted(action.sound)}${action.target ? ` depuis ${t(action.target)}` : ''}`;
+    case 'music':
+      return action.sound === undefined ? 'arrêter la musique' : `lancer la musique ${quoted(action.sound)}`;
   }
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COIN_OBJECTS, COIN_PLAY } from './coins.ts';
+import { COIN_OBJECTS, COIN_PLAY, SOUND_PLAY } from './coins.ts';
 import { PHYSICS_OBJECTS, PHYSICS_PLAY } from './physics.ts';
 import { checkObject, EDITOR_LIMITS, loadLocalSceneData, readScene, sceneFileVersion, EditorError, EditorGestures, loadLocalScene, projectSceneKey, readSceneFile, saveLocalScene, sceneModelKeys, SCENE_STORAGE_KEY, TAP_SLOP_PX, toEditorError, writeSceneFile, type EditorObject, type EditorTool, type GestureTarget, type NdcPoint } from '../src/index.ts';
 
@@ -91,6 +91,17 @@ describe('fichier de scène v3 (14j) : la physique', () => {
     expect(() => readScene(v2([cube(1, { body: 'mobile' })]))).toThrow(/objet n°1 invalide/);
     expect(() => readScene(v2([cube(1, { bounce: 50 })]))).toThrow(/objet n°1 invalide/);
     expect(() => readScene(v2([cube(1)], { play: { physics: { gravity: 9810 }, counters: [], rules: [] } }))).toThrow(/version 2/);
+  });
+
+  it('sauter, jouer un son ou une musique passent aussi en version 3, refusés dans une version 2', () => {
+    expect(sceneFileVersion(COIN_OBJECTS, SOUND_PLAY)).toBe(3);
+    const text = writeSceneFile(COIN_OBJECTS, SOUND_PLAY);
+    expect(readScene(text)).toEqual({ objects: COIN_OBJECTS, play: SOUND_PLAY, version: 3 });
+    const jump = { ...COIN_PLAY, rules: [{ when: { kind: 'button' }, actions: [{ kind: 'jump', target: { kind: 'hero' }, height: 500 }] }] } as const;
+    expect(sceneFileVersion(COIN_OBJECTS, jump as never)).toBe(3);
+    const v2 = JSON.parse(text);
+    v2.version = 2;
+    expect(() => readScene(JSON.stringify(v2))).toThrow(/version 2/);
   });
 });
 

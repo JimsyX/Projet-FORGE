@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use glam::IVec3;
 
-use crate::editor::{BodyKind, MAX_GROUP_CHARS, ObjectId, SceneDoc};
+use crate::editor::{BodyKind, MAX_ASSET_KEY, MAX_GROUP_CHARS, ObjectId, SceneDoc};
 
 /// Au plus tant de règles dans un jeu.
 pub const MAX_RULES: usize = 200;
@@ -215,6 +215,14 @@ pub enum Action {
         target: Target,
         height: i32,
     },
+    /// Joue ce son (14j, la clé de son fichier dans le jeu), depuis chacun de ces objets (on
+    /// l'entend du côté où il est) ; sans objet, il s'entend partout pareil.
+    Sound {
+        sound: String,
+        at: Option<Target>,
+    },
+    /// Lance cette musique de fond, en boucle (une seule à la fois) ; `None` : l'arrête.
+    Music(Option<String>),
 }
 
 /// Ce qui ne va pas dans les règles.
@@ -242,6 +250,7 @@ pub enum RuleProblem {
     TooManyMobile,
     BadJump,
     NoGravity,
+    BadSound,
 }
 
 /// Une erreur dans les règles : laquelle (numérotée à partir de 1 pour la page) et pourquoi.
@@ -282,6 +291,7 @@ impl RuleError {
             RuleProblem::TooManyMobile => "too-many-mobile",
             RuleProblem::BadJump => "invalid-jump",
             RuleProblem::NoGravity => "no-gravity",
+            RuleProblem::BadSound => "invalid-sound",
         }
     }
 }
@@ -327,6 +337,7 @@ impl std::fmt::Display for RuleError {
             RuleProblem::NoGravity => {
                 "« Sauter » demande la gravité : allumez la physique du jeu, avec une gravité."
             }
+            RuleProblem::BadSound => "Le son choisi n'est pas valable.",
         })
     }
 }
@@ -339,6 +350,15 @@ pub(crate) fn clean_name(name: &str, max: usize) -> bool {
 
 fn clean_text(text: &str) -> bool {
     text.chars().count() <= MAX_TEXT_CHARS && !text.chars().any(char::is_control)
+}
+
+/// Une clé de son : comme celle d'un modèle, de 1 à 64 caractères (chiffres, minuscules, tirets).
+pub fn sound_key_ok(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= MAX_ASSET_KEY
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase() || b == b'-')
 }
 
 fn timer_ok(ms: u32) -> bool {
@@ -471,6 +491,20 @@ impl Check<'_> {
                 }
             }
             Action::Restart => Ok(()),
+            Action::Sound { sound, at } => {
+                if let Some(at) = at {
+                    self.target(at, it_allowed)?;
+                }
+                if sound_key_ok(sound) {
+                    Ok(())
+                } else {
+                    Err(RuleProblem::BadSound)
+                }
+            }
+            Action::Music(sound) => match sound {
+                Some(key) if !sound_key_ok(key) => Err(RuleProblem::BadSound),
+                _ => Ok(()),
+            },
             Action::Jump { target, height } => {
                 self.target(target, it_allowed)?;
                 if !(MIN_JUMP_MM..=MAX_JUMP_MM).contains(height) {

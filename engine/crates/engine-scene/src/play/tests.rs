@@ -735,3 +735,140 @@ fn the_view_follows_the_game() {
     view.clear(&mut scene);
     assert!(scene.is_empty());
 }
+
+/// Le jeu des trois pièces, avec des sons (14j) : un « ding » depuis chaque pièce ramassée, une
+/// musique dès le départ, et « fanfare » (sans lieu) à la fin.
+fn coins_with_sounds() -> PlaySetup {
+    let mut setup = coins_setup();
+    setup.rules[0].actions.push(Action::Sound {
+        sound: "ding".into(),
+        at: Some(Target::It),
+    });
+    setup.rules[1].actions.insert(
+        0,
+        Action::Sound {
+            sound: "fanfare".into(),
+            at: None,
+        },
+    );
+    setup.rules[1].actions.insert(0, Action::Music(None));
+    setup.rules.push(Rule {
+        when: When::Start,
+        actions: vec![Action::Music(Some("air-0a1b".into()))],
+    });
+    setup
+}
+
+#[test]
+fn sounds_are_played_at_the_right_step_and_place() {
+    let mut play = Play::new(&coins_doc(), &coins_with_sounds(), 0).unwrap();
+    assert_eq!(play.music(), None);
+    play.step();
+    assert_eq!(play.music(), Some("air-0a1b"));
+    assert!(play.take_sounds().is_empty());
+    play.set_input(1, 0);
+    let mut heard = Vec::new();
+    for _ in 0..200 {
+        if play.ending().is_some() {
+            break;
+        }
+        play.step();
+        heard.extend(play.take_sounds());
+    }
+    assert_eq!(play.steps(), 78);
+    let dings: Vec<(u64, Vec3)> = heard
+        .iter()
+        .filter(|c| c.sound == "ding")
+        .map(|c| (c.step, c.at.unwrap()))
+        .collect();
+    // Chaque pièce sonne depuis son milieu (x = 1, 2, 3 m ; 25 cm de haut), au pas où elle est
+    // touchée : après le pas de départ, le bord droit du héros (0,25 m) rejoint son bord gauche en
+    // 15, 45 et 75 pas (à 2 m/s), et le contact compte au pas suivant, comme sans son.
+    assert_eq!(dings.len(), 3);
+    for ((step, at), x) in dings.iter().zip([1.0f32, 2.0, 3.0]) {
+        assert!(
+            (at.x - x).abs() < 1e-6 && (at.y - 0.25).abs() < 1e-6 && at.z == 0.0,
+            "{at}"
+        );
+        assert_eq!(*step, ((x - 0.5) * 30.0).round() as u64 + 1, "pièce {x}");
+    }
+    let fanfare: Vec<&SoundCue> = heard.iter().filter(|c| c.sound == "fanfare").collect();
+    assert_eq!(fanfare.len(), 1);
+    assert_eq!(fanfare[0].at, None);
+    assert_eq!(fanfare[0].step, 77);
+    // La fin arrête la musique ; « recommencer » aussi, jusqu'à ce que la règle de départ la relance.
+    assert_eq!(play.music(), None);
+    play.restart();
+    assert_eq!(play.music(), None);
+    play.step();
+    assert_eq!(play.music(), Some("air-0a1b"));
+    // Les sons ne changent pas l'empreinte de la partie.
+    let mut silent = Play::new(&coins_doc(), &coins_setup(), 0).unwrap();
+    let mut loud = Play::new(&coins_doc(), &coins_with_sounds(), 0).unwrap();
+    for p in [&mut silent, &mut loud] {
+        p.set_input(1, 0);
+        run_until_end(p, 200);
+    }
+    assert_eq!(silent.fingerprint(), loud.fingerprint());
+}
+
+#[test]
+fn sounds_wait_for_the_page_but_not_forever() {
+    let mut setup = coins_setup();
+    setup.rules = vec![Rule {
+        when: When::Every { ms: 100 },
+        actions: vec![Action::Sound {
+            sound: "tic".into(),
+            at: Some(Target::Group("Pièce".into())),
+        }],
+    }];
+    let mut play = Play::new(&coins_doc(), &setup, 0).unwrap();
+    for _ in 0..600 {
+        play.step();
+    }
+    // Trois pièces, 10 fois par seconde pendant 10 s : la page n'a rien pris, 32 sons attendent.
+    let cues = play.take_sounds();
+    assert_eq!(cues.len(), MAX_SOUND_CUES);
+    assert_eq!(cues[0].step, 6);
+    assert!(play.take_sounds().is_empty());
+}
+
+#[test]
+fn sounds_are_checked() {
+    let with = |action: Action| {
+        let mut setup = coins_setup();
+        setup.rules[0].actions = vec![action];
+        Play::new(&coins_doc(), &setup, 0).err().map(|e| e.problem)
+    };
+    let sound = |key: &str, at: Option<Target>| Action::Sound {
+        sound: key.into(),
+        at,
+    };
+    assert_eq!(with(sound("ding", Some(Target::It))), None);
+    assert_eq!(with(sound(&"a".repeat(64), None)), None);
+    for bad in ["", "Ding", "ding.wav", "dé", &"a".repeat(65)] {
+        assert_eq!(
+            with(sound(bad, None)),
+            Some(RuleProblem::BadSound),
+            "{bad:?}"
+        );
+        assert_eq!(
+            with(Action::Music(Some(bad.into()))),
+            Some(RuleProblem::BadSound),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(with(Action::Music(None)), None);
+    assert_eq!(
+        with(sound("ding", Some(Target::Object(ObjectId(99))))),
+        Some(RuleProblem::UnknownObject)
+    );
+    // « Celui-ci » seulement dans une règle de toucher.
+    let mut setup = coins_setup();
+    setup.rules[1].actions = vec![sound("ding", Some(Target::It))];
+    assert_eq!(
+        Play::new(&coins_doc(), &setup, 0).unwrap_err().problem,
+        RuleProblem::ItOutsideTrigger
+    );
+    assert!(sound_key_ok("0f3a-ding"));
+}

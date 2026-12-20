@@ -1,7 +1,7 @@
 /**
  * Le format des jeux (v2 en 14g, v3 en 14i, v4 en 14j) : un seul fichier `.forgejeu`, lu par le
  * lecteur universel (Forge, Boreal et les APK de 14h). La version 3 ajoute les règles du jeu et les
- * groupes d'objets, la version 4 la physique. Un jeu s'écrit toujours dans la plus petite version
+ * groupes d'objets, la version 4 la physique et les sons des règles. Un jeu s'écrit toujours dans la plus petite version
  * qui lui suffit (une version plus ancienne de Forge ou de Boreal le lit encore).
  *
  * En clair : c'est une boîte (un ZIP sans compression, voir `zip.ts`) qui contient
@@ -16,7 +16,7 @@
  * vérifiées, appliquées par le moteur. L'écriture est déterministe : le même jeu donne le même fichier.
  */
 import { readScene, SCENE_FILE_MAX_BYTES, sceneFileVersion, writeSceneFile, type EditorObject, type SceneFileVersion } from './editor.ts';
-import { checkPlay, type PlaySetup } from './play.ts';
+import { checkPlay, playSoundKeys, type PlaySetup } from './play.ts';
 import { sha256Hex } from './sha256.ts';
 import { isSafePath, readZip, writeZip, ZipError, type ZipEntry } from './zip.ts';
 
@@ -141,6 +141,14 @@ export function missingAssets(scenes: readonly Pick<GameScene, 'objects'>[], ass
   return [...missing].sort();
 }
 
+/** Les sons que des règles jouent (14j) mais que le jeu ne contient pas. */
+export function missingSounds(scenes: readonly Pick<GameScene, 'play'>[], assets: readonly Pick<GameAsset, 'key' | 'kind'>[]): string[] {
+  const sounds = new Set(assets.filter((a) => a.kind === 'sound').map((a) => a.key));
+  const missing = new Set<string>();
+  for (const s of scenes) for (const key of playSoundKeys(s.play)) if (!sounds.has(key)) missing.add(key);
+  return [...missing].sort();
+}
+
 /** Un nom de fichier sûr tiré du nom du jeu (« BoréalFX » → « BoréalFX.forgejeu »). */
 export function gameFileName(name: string): string {
   const clean = name
@@ -189,6 +197,8 @@ function checkGame(game: Game): void {
   if (game.cover && (game.cover.length > GAME_LIMITS.maxCoverBytes || !isPng(game.cover))) throw fail('l’image du jeu doit être un PNG de 1 Mo au plus');
   const missing = missingAssets(game.scenes, game.assets);
   if (missing.length) throw new GameFileError('incomplete', `Le jeu ne peut pas être enregistré : ${missing.length === 1 ? 'un modèle de la scène est introuvable' : `${missing.length} modèles de la scène sont introuvables`} sur cet appareil.`);
+  const silent = missingSounds(game.scenes, game.assets);
+  if (silent.length) throw new GameFileError('incomplete', `Le jeu ne peut pas être enregistré : ${silent.length === 1 ? 'un son des règles est introuvable' : `${silent.length} sons des règles sont introuvables`} sur cet appareil.`);
 }
 
 const scenePath = (id: string) => `scenes/${id}.forge-scene.json`;
@@ -364,6 +374,8 @@ export function readGame(bytes: Uint8Array): Game {
   if (extra) throw bad(`fichier inattendu : ${extra.path.slice(0, 80)}`);
   const missing = missingAssets(scenes, assets);
   if (missing.length) throw new GameFileError('incomplete', `${NOT_A_GAME} complet : ${missing.length} modèle(s) de la scène manque(nt).`);
+  const silent = missingSounds(scenes, assets);
+  if (silent.length) throw new GameFileError('incomplete', `${NOT_A_GAME} complet : ${silent.length} son(s) des règles manque(nt).`);
 
   return { name: m.name, version: m.gameVersion, ...(m.madeWith !== undefined ? { madeWith: m.madeWith as string } : {}), entry: m.entry, scenes, assets, ...(cover ? { cover } : {}) };
 }

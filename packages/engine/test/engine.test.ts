@@ -71,6 +71,8 @@ function fakeRaw(overrides: Partial<RawEngine> = {}) {
     playButton: () => void calls.play.push('button'),
     playTap: (x) => (x > 0 ? 4 : -1),
     playState: () => ({ steps: 3, counters: [], message: null, ended: null, overloaded: false, hero: false, physics: false, revision: 1, fingerprint: '00' }),
+    playSounds: () => ({ listener: [0, 1, 5, 0, 0, -1], music: null, sounds: [{ sound: 'ding', at: [1, 0, 0], step: 2 }], step: 3 }),
+    assetSound: (id) => (id === 42 ? { sampleRate: 8000, channels: 1, samples: new Float32Array([0, 0.5, -0.5]) } : null),
     ...overrides,
   };
   return { raw, calls, frames: () => frames };
@@ -353,6 +355,9 @@ describe('ressources importées', () => {
     }
     expect(handle.loadSampleAsset()).toBe(42);
     expect(handle.assetInfo(42)?.name).toBe('maison.glb');
+    // Un son décodé par le moteur (14j) : ses échantillons, pour Web Audio.
+    expect(handle.assetSound(42)).toMatchObject({ sampleRate: 8000, channels: 1 });
+    expect(handle.assetSound(7)).toBeNull();
     // Les octets de l'exemple, pour le garder sur l'appareil et le mettre dans un jeu (14g).
     expect(handle.sampleModel()).toEqual({ name: SAMPLE_MODEL_NAME, bytes: new Uint8Array([0x67, 0x6c, 0x54, 0x46]) });
     expect(handle.assets()).toHaveLength(1);
@@ -366,6 +371,7 @@ describe('ressources importées', () => {
     handle.stop();
     expect(handle.assets()).toEqual([]);
     expect(handle.assetInfo(42)).toBeNull();
+    expect(handle.assetSound(42)).toBeNull();
     expect(() => handle.loadSampleAsset()).toThrow(AssetLoadError);
     handle.releaseAsset(42);
     expect(calls.released).toEqual([42]);
@@ -421,6 +427,8 @@ describe('mode jeu de la façade (14i)', () => {
     expect(handle.play.tap({ x: -0.5, y: 0 })).toBeNull();
     expect(handle.play.tap({ x: Number.NaN, y: 0 })).toBeNull();
     expect(handle.play.state()).toMatchObject({ steps: 3, fingerprint: '00' });
+    // Les sons du moment (14j), tels que le moteur les donne.
+    expect(handle.play.sounds()).toEqual({ listener: [0, 1, 5, 0, 0, -1], music: null, sounds: [{ sound: 'ding', at: [1, 0, 0], step: 2 }], step: 3 });
     handle.play.restart();
     handle.play.stop();
     expect(calls.play).toEqual(['start 1', 'input 1 0', 'input 0 -1', 'button', 'restart', 'stop']);
@@ -428,6 +436,7 @@ describe('mode jeu de la façade (14i)', () => {
     expect(() => handle.play.start(two)).toThrow(expect.objectContaining({ name: 'PlayError', code: 'unknown-group', rule: 1 }));
     handle.stop();
     expect(handle.play.state()).toBeNull();
+    expect(handle.play.sounds()).toBeNull();
     handle.play.input(1, 1);
     expect(calls.play).toHaveLength(6);
   });

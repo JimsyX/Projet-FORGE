@@ -8,7 +8,7 @@
  * calculs de position se font dans le moteur, en mètres : la même scène sort, au doigt comme à
  * la souris, sur un téléphone comme sur un grand écran.
  */
-import { checkPlay, cleanName, hasPlay, type CheckPlayOptions, type PlaySetup } from './play.ts';
+import { checkPlay, cleanName, hasPlay, usesPhysicsOrSound, type CheckPlayOptions, type PlaySetup } from './play.ts';
 
 /** Les formes de base (engine-scene : ObjectKind). */
 export type EditorShape = 'cube' | 'sphere' | 'cylinder' | 'plane';
@@ -209,11 +209,12 @@ const keptPlay = (play: PlaySetup | undefined) => (hasPlay(play) ? play : undefi
 
 /**
  * La version de fichier qu'il faut pour cette scène : 3 avec de la physique (gravité, corps ou
- * rebond), 2 avec des groupes ou des règles, 1 sinon.
+ * rebond) ou des actions de 14j (sauter, jouer un son, musique), 2 avec des groupes ou des règles,
+ * 1 sinon.
  */
 export function sceneFileVersion(objects: readonly EditorObject[], play?: PlaySetup): SceneFileVersion {
   const kept = keptPlay(play);
-  if (kept?.physics || objects.some((o) => o.body !== undefined || o.bounce !== undefined)) return 3;
+  if (usesPhysicsOrSound(kept) || objects.some((o) => o.body !== undefined || o.bounce !== undefined)) return 3;
   return kept || objects.some((o) => o.group !== undefined) ? 2 : 1;
 }
 
@@ -268,6 +269,7 @@ export function readScene(text: string, options: CheckPlayOptions = {}): SceneDa
   } catch (e) {
     throw bad(e instanceof Error ? e.message : String(e));
   }
+  if (version < 3 && usesPhysicsOrSound(play)) throw bad('des actions de la version 3 dans un fichier de version 2');
   return { objects, version, ...(hasPlay(play) ? { play } : {}) };
 }
 

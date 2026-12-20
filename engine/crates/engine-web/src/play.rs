@@ -162,6 +162,18 @@ fn action(js: &JsValue) -> Result<Action, JsError> {
             target: t()?,
             height: int(js, "height")?,
         },
+        // Les sons (14j) : `target` et `sound` sont facultatifs (sans lieu ; arrêter la musique).
+        "sound" => Action::Sound {
+            sound: text(js, "sound")?,
+            at: match get(js, "target") {
+                v if v.is_undefined() || v.is_null() => None,
+                v => Some(target(&v)?),
+            },
+        },
+        "music" => Action::Music(match get(js, "sound") {
+            v if v.is_undefined() || v.is_null() => None,
+            v => Some(v.as_string().ok_or_else(|| bad("sound"))?),
+        }),
         _ => return Err(bad("action")),
     })
 }
@@ -322,6 +334,55 @@ impl Engine {
             .as_mut()
             .and_then(|p| p.play.tap(&ray))
             .map_or(-1, |id| id.0 as i32)
+    }
+
+    /// Les sons à jouer depuis le dernier appel, et de quoi les placer (14j), ou `null` hors partie :
+    /// `{ listener: [x, y, z, avant x, y, z], music: clé | null, sounds: [{ sound, at: [x, y, z] |
+    /// null, step }], step: pas actuel }`, en mètres. La page appelle ceci à chaque image (un son
+    /// resté trop longtemps en attente, page cachée par exemple, n'est plus joué).
+    #[wasm_bindgen(js_name = playSounds)]
+    pub fn play_sounds(&mut self) -> JsValue {
+        let camera = self.scene.camera().camera();
+        let Some(p) = &mut self.playing else {
+            return JsValue::NULL;
+        };
+        let o = JsObject::new();
+        let forward = (camera.target - camera.eye).normalize_or(engine_core::glam::Vec3::NEG_Z);
+        let listener: Array = [camera.eye, forward]
+            .iter()
+            .flat_map(|v| v.to_array())
+            .map(|n| JsValue::from(f64::from(n)))
+            .collect();
+        set(&o, "listener", listener);
+        match p.play.music() {
+            Some(m) => set(&o, "music", m),
+            None => set(&o, "music", JsValue::NULL),
+        }
+        let sounds: Array = p
+            .play
+            .take_sounds()
+            .into_iter()
+            .map(|cue| {
+                let js = JsObject::new();
+                set(&js, "sound", cue.sound.as_str());
+                match cue.at {
+                    Some(at) => {
+                        let a: Array = at
+                            .to_array()
+                            .iter()
+                            .map(|n| JsValue::from(f64::from(*n)))
+                            .collect();
+                        set(&js, "at", a);
+                    }
+                    None => set(&js, "at", JsValue::NULL),
+                }
+                set(&js, "step", cue.step as f64);
+                JsValue::from(js)
+            })
+            .collect();
+        set(&o, "sounds", sounds);
+        set(&o, "step", p.play.steps() as f64);
+        o.into()
     }
 
     /// L'état de la partie à afficher, ou `null` hors partie : `{ steps, counters: [{ id, name,

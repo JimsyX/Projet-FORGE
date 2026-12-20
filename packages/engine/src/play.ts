@@ -39,7 +39,14 @@ export type PlayAction =
   | { kind: 'end'; win: boolean; text: string }
   | { kind: 'restart' }
   /** Saute de cette hauteur, en mm (14j) : le héros s'il est posé, un objet mobile à tout moment. */
-  | { kind: 'jump'; target: PlayTarget; height: number };
+  | { kind: 'jump'; target: PlayTarget; height: number }
+  /**
+   * Joue un son du jeu (14j, la clé de son fichier) depuis ces objets (on l'entend du côté où ils
+   * sont) ; sans `target`, il s'entend partout pareil.
+   */
+  | { kind: 'sound'; sound: string; target?: PlayTarget }
+  /** Lance cette musique de fond en boucle (14j) ; sans `sound`, l'arrête. */
+  | { kind: 'music'; sound?: string };
 
 export interface PlayRule {
   when: PlayWhen;
@@ -73,6 +80,33 @@ export interface PlaySetup {
   physics?: PlayPhysics;
   counters: PlayCounter[];
   rules: PlayRule[];
+}
+
+/** Un son à jouer (14j), venu du moteur. */
+export interface PlaySoundCue {
+  sound: string;
+  /** D'où il vient, en mètres ; `null` : partout pareil. */
+  at: [number, number, number] | null;
+  /** Le pas de la partie où il a été joué. */
+  step: number;
+}
+
+/** Ce que la page doit faire entendre maintenant (14j). */
+export interface PlaySounds {
+  /** La caméra : où elle est, puis vers où elle regarde (en mètres). */
+  listener: [number, number, number, number, number, number];
+  /** La musique de fond (sa clé), ou `null`. */
+  music: string | null;
+  sounds: PlaySoundCue[];
+  /** Le pas actuel de la partie (un son trop en retard n'est plus joué). */
+  step: number;
+}
+
+/** Les échantillons d'un son décodé par le moteur (entrelacés, de -1 à 1). */
+export interface SoundSamples {
+  sampleRate: number;
+  channels: number;
+  samples: Float32Array;
 }
 
 /** L'état d'une partie, à afficher. */
@@ -144,6 +178,8 @@ export const PLAY_MESSAGES: Record<string, string> = {
   'too-many-mobile': `Un jeu a au plus ${PLAY_LIMITS.maxMobile} objets mobiles.`,
   'invalid-jump': 'Un saut va de 1 cm à 10 m de haut.',
   'no-gravity': '« Sauter » demande la gravité : allumez la physique du jeu, avec une gravité.',
+  'invalid-sound': 'Le son choisi n’est pas valable.',
+  'unknown-sound': 'Ce son n’est plus dans le jeu.',
   'invalid-rules': 'Les règles du jeu sont illisibles.',
   'not-editing': 'Une partie se joue dans la scène « éditeur ».',
 };
@@ -184,6 +220,8 @@ export function cleanName(name: unknown, max: number): name is string {
 const cleanText = (text: unknown): text is string => typeof text === 'string' && [...text].length <= PLAY_LIMITS.maxTextChars && !CONTROL.test(text);
 const isInt = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** Une clé de son (14j) : comme celle d'un modèle, de 1 à 64 chiffres, minuscules et tirets. */
+export const soundKeyOk = (key: unknown): key is string => typeof key === 'string' && /^[0-9a-z-]{1,64}$/.test(key);
 const timerOk = (ms: unknown): ms is number => isInt(ms, PLAY_LIMITS.minTimerMs, PLAY_LIMITS.maxTimerMs);
 const valueOk = (v: unknown): v is number => isInt(v, -PLAY_LIMITS.maxCount, PLAY_LIMITS.maxCount);
 
@@ -194,6 +232,18 @@ const valueOk = (v: unknown): v is number => isInt(v, -PLAY_LIMITS.maxCount, PLA
 export function hasPlay(setup: PlaySetup | undefined): setup is PlaySetup {
   return setup !== undefined && (setup.rules.length > 0 || setup.counters.length > 0 || setup.hero !== undefined || setup.physics !== undefined);
 }
+
+/** Les sons que les règles jouent (14j) : leurs clés, chacune une fois, rangées. */
+export function playSoundKeys(setup: PlaySetup | undefined): string[] {
+  const keys = new Set<string>();
+  for (const rule of setup?.rules ?? []) {
+    for (const a of rule.actions) if ((a.kind === 'sound' || a.kind === 'music') && a.sound !== undefined) keys.add(a.sound);
+  }
+  return [...keys].sort();
+}
+
+/** Les actions venues avec 14j : une scène qui en a s'écrit en version 3. */
+export const usesPhysicsOrSound = (setup: PlaySetup | undefined) => setup?.physics !== undefined || (setup?.rules ?? []).some((r) => r.actions.some((a) => a.kind === 'jump' || a.kind === 'sound' || a.kind === 'music'));
 
 /** Le jeu a-t-il une règle « quand on appuie sur le bouton » ? */
 export const usesButton = (setup: PlaySetup) => setup.rules.some((r) => r.when.kind === 'button');
@@ -383,6 +433,17 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
         case 'restart':
           only(a, ['kind'], 'une action');
           return { kind: 'restart' };
+        case 'sound': {
+          only(a, ['kind', 'sound', 'target'], 'une action');
+          const t = a.target === undefined ? undefined : target(a.target, itAllowed);
+          // Un brouillon peut attendre qu'on choisisse le son (« ») ; une clé fausse, jamais.
+          if (!soundKeyOk(a.sound) && (strict || a.sound !== '')) throw fail('invalid-sound');
+          return { kind: 'sound', sound: a.sound, ...(t ? { target: t } : {}) };
+        }
+        case 'music':
+          only(a, ['kind', 'sound'], 'une action');
+          if (a.sound !== undefined && !soundKeyOk(a.sound)) throw fail('invalid-sound');
+          return a.sound === undefined ? { kind: 'music' } : { kind: 'music', sound: a.sound };
         case 'jump': {
           only(a, ['kind', 'target', 'height'], 'une action');
           const t = target(a.target, itAllowed);

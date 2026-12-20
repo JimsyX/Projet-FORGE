@@ -34,7 +34,7 @@ pub use rules::{
     Action, Compare, CountOp, Counter, EARTH_GRAVITY, Hero, MAX_ACTIONS, MAX_COUNT,
     MAX_COUNTER_NAME_CHARS, MAX_COUNTERS, MAX_GRAVITY, MAX_HERO_SPEED, MAX_JUMP_MM, MAX_MOBILE,
     MAX_RULES, MAX_SPIN, MAX_TEXT_CHARS, MAX_TIMER_MS, MAX_VELOCITY, MIN_HERO_SPEED, MIN_JUMP_MM,
-    MIN_TIMER_MS, Physics, PlaySetup, Rule, RuleError, RuleProblem, Target, When,
+    MIN_TIMER_MS, Physics, PlaySetup, Rule, RuleError, RuleProblem, Target, When, sound_key_ok,
 };
 pub use view::PlayView;
 
@@ -58,6 +58,9 @@ pub const MAX_EFFECTS_PER_STEP: usize = 20_000;
 pub const MAX_FIRINGS_PER_STEP: usize = 4_096;
 /// Appuis et touchers gardés en attente du pas suivant.
 const MAX_QUEUED: usize = 8;
+/// Sons gardés en attente que la page les prenne (au-delà, les suivants sont oubliés : la page
+/// les prend à chaque image, il n'y en a jamais autant).
+pub const MAX_SOUND_CUES: usize = 32;
 const FULL_TURN: i64 = 360 * FINE;
 const LIMIT: i64 = MAX_POSITION_MM as i64 * FINE;
 
@@ -173,6 +176,10 @@ enum Effect {
     Restart,
     /// Saute de tant de millimètres.
     Jump(Sel, i32),
+    /// Joue le son n° (dans `Tables::sounds`), depuis ces objets ou sans lieu.
+    Sound(u16, Option<Sel>),
+    /// Lance la musique n°, ou l'arrête.
+    Music(Option<u16>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,6 +207,8 @@ struct Tables {
     gravity: Option<i32>,
     /// Les corps qu'une règle peut faire avancer, tourner ou revenir.
     movable: Vec<bool>,
+    /// Les clés des sons que les règles jouent (14j), rangées.
+    sounds: Vec<String>,
 }
 
 impl Tables {
@@ -236,6 +245,8 @@ struct State {
     /// Avec la physique : la vitesse du héros vers le haut (µm/s), et s'il est posé.
     hero_vy: i64,
     grounded: bool,
+    /// La musique de fond (n° dans `Tables::sounds`).
+    music: Option<u16>,
 }
 
 impl State {
@@ -252,6 +263,7 @@ impl State {
             overloaded: false,
             hero_vy: 0,
             grounded: false,
+            music: None,
         }
     }
 }
@@ -266,8 +278,22 @@ pub struct Play {
     input: (i8, i8),
     presses: u8,
     taps: Vec<usize>,
+    /// Les sons joués depuis la dernière fois que la page les a pris (14j).
+    cues: Vec<SoundCue>,
     revision: u64,
     hud_revision: u64,
+}
+
+/// Un son à faire entendre (14j). Le moteur ne joue rien lui-même : la page prend ces sons à
+/// chaque image et les joue (Web Audio), du côté où ils sont.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SoundCue {
+    /// La clé du son dans le jeu.
+    pub sound: String,
+    /// D'où il vient, en mètres (le milieu de l'objet) ; `None` : il s'entend partout pareil.
+    pub at: Option<Vec3>,
+    /// Le pas de la partie où il a été joué.
+    pub step: u64,
 }
 
 /// Le déplacement du héros par pas pour chaque position de la manette (`dx`, `dy` de -1 à 1 ;
@@ -356,6 +382,23 @@ impl Play {
                 Target::It => Sel::It,
             }
         };
+        // Les sons que les règles jouent, chacun une fois, rangés.
+        let sounds: Vec<String> = setup
+            .rules
+            .iter()
+            .flat_map(|r| &r.actions)
+            .filter_map(|a| match a {
+                Action::Sound { sound, .. } | Action::Music(Some(sound)) => Some(sound.clone()),
+                _ => None,
+            })
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let sound = |key: &str| {
+            sounds
+                .binary_search_by(|k| k.as_str().cmp(key))
+                .unwrap_or_default() as u16
+        };
         let counter = |id: u8| {
             setup
                 .counters
@@ -403,6 +446,10 @@ impl Play {
                         Action::End { win, text } => Effect::End(*win, text.clone()),
                         Action::Restart => Effect::Restart,
                         Action::Jump { target, height } => Effect::Jump(sel(target), *height),
+                        Action::Sound { sound: key, at } => {
+                            Effect::Sound(sound(key), at.as_ref().map(sel))
+                        }
+                        Action::Music(key) => Effect::Music(key.as_deref().map(sound)),
                     })
                     .collect(),
             })
@@ -418,6 +465,7 @@ impl Play {
             rules,
             gravity: setup.physics.map(|p| p.gravity),
             movable: Vec::new(),
+            sounds,
         };
         let mut watched = vec![false; tables.start.len()];
         for rule in &tables.rules {
@@ -461,6 +509,7 @@ impl Play {
             input: (0, 0),
             presses: 0,
             taps: Vec::new(),
+            cues: Vec::new(),
             revision: 0,
             hud_revision: 0,
         })
@@ -632,6 +681,38 @@ impl Play {
         let mut restart = false;
         'firings: for (r, it) in firings {
             for effect in &t.rules[r].effects {
+                if let Effect::Sound(sound, at) = effect {
+                    // Un son par objet visé (même caché : « cacher celui-ci, puis jouer un son
+                    // depuis celui-ci »), un seul sans lieu.
+                    let targets = at.map_or(&[][..], |sel| t.targets(sel, it));
+                    effects += targets.len().max(1);
+                    if effects > MAX_EFFECTS_PER_STEP {
+                        s.overloaded = true;
+                        break 'firings;
+                    }
+                    let key = &t.sounds[usize::from(*sound)];
+                    let places: Vec<Option<Vec3>> = match at {
+                        None => vec![None],
+                        Some(_) => targets
+                            .iter()
+                            .map(|&i| Some(s.bodies[i].center_m()))
+                            .collect(),
+                    };
+                    for at in places {
+                        if self.cues.len() < MAX_SOUND_CUES {
+                            self.cues.push(SoundCue {
+                                sound: key.clone(),
+                                at,
+                                step: k,
+                            });
+                        }
+                    }
+                    continue;
+                }
+                if let Effect::Music(music) = effect {
+                    s.music = *music;
+                    continue;
+                }
                 let targets = match effect {
                     Effect::Hide(sel)
                     | Effect::Show(sel)
@@ -805,6 +886,18 @@ impl Play {
 
     pub fn ending(&self) -> Option<&Ending> {
         self.state.ended.as_ref()
+    }
+
+    /// Les sons joués depuis le dernier appel (14j), dans l'ordre.
+    pub fn take_sounds(&mut self) -> Vec<SoundCue> {
+        std::mem::take(&mut self.cues)
+    }
+
+    /// La musique de fond en ce moment (sa clé), s'il y en a une.
+    pub fn music(&self) -> Option<&str> {
+        self.state
+            .music
+            .map(|m| self.tables.sounds[usize::from(m)].as_str())
     }
 
     /// Un pas a dû laisser des actions de côté (trop d'objets visés à la fois).

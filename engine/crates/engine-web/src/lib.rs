@@ -905,6 +905,24 @@ impl Engine {
         asset_object(&info, self.assets.peek(id).as_ref())
     }
 
+    /// Les échantillons d'un son prêt (14j), décodé par le moteur (WAV, Ogg Vorbis), pour que la
+    /// page le joue : `{ sampleRate, channels, samples }` (entrelacés, de -1 à 1), ou `null`.
+    #[wasm_bindgen(js_name = assetSound)]
+    pub fn asset_sound(&self, id: u32) -> JsValue {
+        let Some(Asset::Sound(sound)) = self.assets.peek(AssetId(id)) else {
+            return JsValue::NULL;
+        };
+        let o = Object::new();
+        set(&o, "sampleRate", sound.sample_rate);
+        set(&o, "channels", u32::from(sound.channels));
+        set(
+            &o,
+            "samples",
+            js_sys::Float32Array::from(sound.samples.as_slice()),
+        );
+        o.into()
+    }
+
     /// Toutes les ressources, dans l'ordre d'arrivée.
     #[wasm_bindgen(js_name = assetList)]
     pub fn asset_list(&self) -> Array {
