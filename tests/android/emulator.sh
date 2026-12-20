@@ -14,7 +14,7 @@
 # Variables : FORGE_TEST_BIN (l'essai de publication compilé pour Android), LECTEUR (le lecteur
 # modèle), JEU (le jeu .forgejeu), BOREAL_APK, OUT (dossier des captures et journaux),
 # ANDROID_BUILD_TOOLS (apksigner, aapt2).
-set -euo pipefail
+set -Eeuo pipefail
 # Avec pipefail, « … | grep -q » peut échouer alors que grep a trouvé (le premier programme est
 # coupé) : ici, grep lit toujours tout (> /dev/null) au lieu de -q.
 : "${FORGE_TEST_BIN:?}" "${LECTEUR:?}" "${JEU:?}" "${BOREAL_APK:?}" "${OUT:?}" "${ANDROID_BUILD_TOOLS:?}"
@@ -66,6 +66,34 @@ launch() {
 
 focused() { adb shell dumpsys activity activities | tr -d '\r' | grep -m1 -E "topResumedActivity|mResumedActivity" || true; }
 
+# En cas d'échec : ce qui est devant, les textes à l'écran, et les messages de la WebView.
+diagnose() {
+  trap - ERR
+  echo "== Diagnostic"
+  focused
+  adb shell dumpsys window | tr -d '\r' | grep -m2 -E "mCurrentFocus|mFocusedApp" || true
+  if adb shell uiautomator dump /sdcard/ecran.xml > /dev/null 2>&1; then
+    adb shell cat /sdcard/ecran.xml | tr -d '\r' > "$OUT/ecran.xml" || true
+    grep -oE '(text|content-desc|class|package)="[^"]+"' "$OUT/ecran.xml" | sort | uniq -c | sort -rn | head -40 || true
+  fi
+  adb logcat -d | tr -d '\r' | grep -a -iE "ForgeLecteur|chromium|cr_|webgl|gpu|AndroidRuntime|FATAL" | tail -80 || true
+}
+trap diagnose ERR
+
+# Regarde l'écran du jeu (le rendu se fait sans carte graphique : on lui laisse un peu de temps).
+check_game_screen() {
+  local shot=$1
+  for attempt in 1 2 3 4; do
+    adb exec-out screencap -p > "$shot"
+    if [ "$attempt" = 4 ]; then
+      node --experimental-transform-types tests/android/check-screen.ts "$shot" --dump
+      return
+    fi
+    if node --experimental-transform-types tests/android/check-screen.ts "$shot"; then return 0; fi
+    sleep 5
+  done
+}
+
 echo "== 1. Publication sur l'appareil (version 1.2.3)"
 publish 1.2.3
 package="$(sed -n 's/^forge-apk: package=\([^ ]*\) .*/\1/p' "$OUT/publication-1.2.3.txt")"
@@ -78,9 +106,8 @@ launch "$package"
 wait_log "forge-lecteur: prêt"
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-jeu.txt"
 sleep 3
-adb exec-out screencap -p > "$OUT/jeu-1.2.3.png"
-adb shell dumpsys window displays | tr -d '\r' | grep -m1 -oE "mCurrentRotation=[^ ]+|cur=[0-9]+x[0-9]+" || true
-node --experimental-transform-types tests/android/check-screen.ts "$OUT/jeu-1.2.3.png"
+focused
+check_game_screen "$OUT/jeu-1.2.3.png"
 
 echo "== 3. « Retour » ferme le jeu"
 adb shell input keyevent KEYCODE_BACK
