@@ -28,6 +28,10 @@ adb push "$FORGE_TEST_BIN" "$dev/publier" > /dev/null
 adb push "$LECTEUR" "$dev/lecteur-modele.apk" > /dev/null
 adb push "$JEU" "$dev/jeu.forgejeu" > /dev/null
 adb shell chmod 755 "$dev/publier"
+# La première fois qu'une application passe en plein écran, Android montre une fois le message
+# « Affichage en plein écran — balayez vers le bas pour quitter » (le joueur appuie sur « OK ») ; ici
+# il cacherait le jeu sur la capture : on le dit déjà vu.
+adb shell settings put secure immersive_mode_confirmations confirmed
 
 # Publie le jeu sur l'appareil (version $1) ; l'APK reste dans $dev/jeu-$1.apk.
 publish() {
@@ -76,7 +80,7 @@ diagnose() {
     adb shell cat /sdcard/ecran.xml | tr -d '\r' > "$OUT/ecran.xml" || true
     grep -oE '(text|content-desc|class|package)="[^"]+"' "$OUT/ecran.xml" | sort | uniq -c | sort -rn | head -40 || true
   fi
-  adb logcat -d | tr -d '\r' | grep -a -iE "ForgeLecteur|chromium|cr_|webgl|gpu|AndroidRuntime|FATAL" | tail -80 || true
+  adb logcat -d | tr -d '\r' | grep -a -E "ForgeLecteur|chromium|cr_Aw|AndroidRuntime|FATAL" | grep -a -v Cronet | tail -80 || true
 }
 trap diagnose ERR
 
