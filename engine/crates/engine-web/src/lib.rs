@@ -432,6 +432,9 @@ fn asset_object(info: &AssetInfo, asset: Option<&Asset>) -> JsValue {
     set(&o, "status", info.status.id());
     set(&o, "progress", info.progress);
     set(&o, "bytes", info.bytes as f64);
+    // L'empreinte du contenu : les scènes désignent les modèles par elle (14e), et Forge garde les
+    // fichiers d'origine sous cette clé pour les retrouver et les mettre dans un jeu (14g).
+    set(&o, "key", info.key.as_str());
     if let Status::Failed(error) = &info.status {
         set(&o, "error", asset_error(error.code(), error));
     }
@@ -864,6 +867,13 @@ impl Engine {
             )
             .map(|id| id.0)
             .map_err(|e| fail(e.code(), e))
+    }
+
+    /// Les octets du modèle d'exemple, tels que [`Engine::load_sample_asset`] les charge : Forge les
+    /// garde sur l'appareil et les met dans un jeu comme ceux d'un modèle importé (14g).
+    #[wasm_bindgen(js_name = sampleModelBytes)]
+    pub fn sample_model_bytes(&self) -> Vec<u8> {
+        engine_assets::sample::house_glb()
     }
 
     /// Où en est une ressource (`null` si inconnue).

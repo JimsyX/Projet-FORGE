@@ -160,6 +160,8 @@ export interface AssetInfo {
   progress: number;
   /** Mémoire occupée une fois prête. */
   bytes: number;
+  /** Empreinte du contenu (celle que les objets de la scène désignent) ; la même d'une visite à l'autre. */
+  key: string;
   error?: AssetProblem;
   // Image
   width?: number;
@@ -174,6 +176,9 @@ export interface AssetInfo {
   channels?: number;
   sampleRate?: number;
 }
+
+/** Le nom du fichier du modèle d'exemple (une maison en briques). */
+export const SAMPLE_MODEL_NAME = 'maison.glb';
 
 /** Un fichier à importer. */
 export interface AssetFile {
@@ -262,6 +267,7 @@ export interface RawEngine {
   editorProject(x: number, y: number, z: number): Float32Array | undefined;
   loadAsset(name: string, bytes: Uint8Array, fileNames: string[], files: Uint8Array[]): number;
   loadSampleAsset(): number;
+  sampleModelBytes(): Uint8Array;
   assetInfo(id: number): AssetInfo | null;
   assetList(): AssetInfo[];
   showAsset(id: number): boolean;
@@ -386,6 +392,8 @@ export interface EngineHandle {
   loadAsset(file: AssetFile, extra?: readonly AssetFile[]): number;
   /** Importe le modèle d'exemple (une maison en briques fabriquée par le moteur). */
   loadSampleAsset(): number;
+  /** Le fichier du modèle d'exemple (le même que {@link EngineHandle.loadSampleAsset} charge). */
+  sampleModel(): AssetFile;
   assetInfo(id: number): AssetInfo | null;
   /** Les ressources importées, dans l'ordre d'arrivée. */
   assets(): AssetInfo[];
@@ -621,6 +629,9 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
         throw toAssetLoadError(e);
       }
     },
+    sampleModel() {
+      return { name: SAMPLE_MODEL_NAME, bytes: raw.sampleModelBytes() };
+    },
     assetInfo(id) {
       return stopped ? null : raw.assetInfo(id);
     },
@@ -718,3 +729,8 @@ export const QUALITY_LABELS: Record<QualityProfile, string> = {
 };
 
 export * from './editor.ts';
+// Le format v2 des jeux (14g) : un seul fichier .forgejeu, lu par le lecteur universel.
+export * from './game.ts';
+export { sha256Hex } from './sha256.ts';
+export { ZipError } from './zip.ts';
+export * from './device-store.ts';

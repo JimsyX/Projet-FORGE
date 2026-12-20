@@ -5,11 +5,16 @@ import {
   EDITOR_SHAPES,
   EDITOR_TOOLS,
   EditorGestures,
+  GAME_EXTENSION,
+  GAME_LIMITS,
+  GameFileError,
+  gameFileName,
   loadLocalScene,
   readSceneFile,
   saveLocalScene,
   SCENE_FILE_EXTENSION,
   SCENE_FILE_MAX_BYTES,
+  SCENE_STORAGE_KEY,
   splitImport,
   toEditorError,
   writeSceneFile,
@@ -24,14 +29,28 @@ import {
 import { describeSize, type Plan } from '@eco/architect';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import { Badge } from '../components/ui.tsx';
+import { saveBytes } from '../platform.ts';
 import { conceptionLibrary } from './conception/library.ts';
 import { glbFile, rememberSceneModel, sceneModelPlan, takePlacement } from './conception/scene-link.ts';
+import { coverFromPhoto, exportGame, importGame } from './engine/game-export.ts';
+import { modelShelf } from './engine/models.ts';
+import { loadWithSource, sourceOf } from './engine/sources.ts';
 
 type Note = { ok: boolean; text: string };
 /** Un modèle à placer dès qu'il sera prêt ; `plan` : un objet de la Conception 3D, posé à sa vraie taille. */
 type Placing = { id: number; plan?: Plan };
 
 const KIND_ICONS: Record<string, string> = { cube: '🟦', sphere: '⚪', cylinder: '🛢️', plane: '⬜', asset: '🏠' };
+
+/** Le nom et la version du jeu que la scène devient (« 🎮 Exporter le jeu »). */
+export interface SceneGame {
+  name: string;
+  version: string;
+}
+const LAB_GAME: SceneGame = { name: 'Ma scène', version: '0.1.0' };
+
+/** Octets → « 3,4 Mo ». */
+const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} Mo`;
 
 /** Millimètres → centimètres affichés (« 12,5 »). */
 const cm = (mm: number) => String(mm / 10).replace('.', ',');
@@ -143,11 +162,29 @@ const isEditable = (el: EventTarget | null) => el instanceof HTMLElement && (el.
 /**
  * L'éditeur de scène (phase 14e) : la barre d'outils, la liste des objets et les propriétés. Les
  * gestes sur le canvas passent par {@link EditorGestures} : souris, doigt et stylet donnent les
- * mêmes ordres au moteur. La scène est gardée sur l'appareil à chaque étape, et peut être
- * enregistrée dans un fichier ou rouverte.
+ * mêmes ordres au moteur. La scène est gardée sur l'appareil à chaque étape (sous `sceneKey` : une
+ * scène par projet), et peut être enregistrée dans un fichier ou rouverte.
+ *
+ * 14g : chaque modèle placé est gardé sur l'appareil (il revient à la réouverture), et la scène
+ * peut devenir un jeu `.forgejeu`, que Boreal sait lancer.
  */
-export default function SceneEditor({ engine, canvas, assets }: { engine: EngineHandle; canvas: RefObject<HTMLCanvasElement | null>; assets: AssetInfo[] }) {
+export default function SceneEditor({
+  engine,
+  canvas,
+  assets,
+  sceneKey = SCENE_STORAGE_KEY,
+  game = LAB_GAME,
+}: {
+  engine: EngineHandle;
+  canvas: RefObject<HTMLCanvasElement | null>;
+  assets: AssetInfo[];
+  sceneKey?: string;
+  game?: SceneGame;
+}) {
   const editor = engine.editor;
+  const shelf = modelShelf();
+  const [shelfUsage, setShelfUsage] = useState(() => shelf.usage());
+  const [busy, setBusy] = useState(false);
   const [state, setState] = useState<EditorState>(() => editor.state());
   const [tool, setTool] = useState<EditorTool>('move');
   const [note, setNote] = useState<Note>();
@@ -159,6 +196,13 @@ export default function SceneEditor({ engine, canvas, assets }: { engine: Engine
   const pendingModel = useRef<Placing>(undefined);
   const sceneInput = useRef<HTMLInputElement>(null);
   const modelInput = useRef<HTMLInputElement>(null);
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
 
   /** Relit l'état du moteur et garde la scène sur l'appareil si elle a changé. */
   const refresh = useCallback(() => {
@@ -166,9 +210,9 @@ export default function SceneEditor({ engine, canvas, assets }: { engine: Engine
     setState(next);
     if (!next.gesture && next.revision !== savedRevision.current) {
       savedRevision.current = next.revision;
-      if (!saveLocalScene(next.objects)) setNote({ ok: false, text: 'La scène n’a pas pu être gardée sur cet appareil (stockage plein ou refusé). Enregistre-la dans un fichier.' });
+      if (!saveLocalScene(next.objects, undefined, sceneKey)) setNote({ ok: false, text: 'La scène n’a pas pu être gardée sur cet appareil (stockage plein ou refusé). Enregistre-la dans un fichier.' });
     }
-  }, [editor]);
+  }, [editor, sceneKey]);
 
   /** Lance un ordre ; un refus du moteur devient un message clair. */
   const act = useCallback(
@@ -187,43 +231,70 @@ export default function SceneEditor({ engine, canvas, assets }: { engine: Engine
     [refresh],
   );
 
-  // Au premier passage : la scène gardée sur l'appareil revient. Les objets de la Conception 3D
-  // sont reconstruits d'après leur plan, puis l'objet qui attend d'être placé est posé.
+  // Au premier passage : la scène gardée sur l'appareil revient, avec ses modèles gardés (14g). Un
+  // objet de la Conception 3D dont le modèle manque est reconstruit d'après son plan ; puis l'objet
+  // qui attend d'être placé est posé.
   const firstPass = useRef(true);
   useEffect(() => {
     if (!firstPass.current) return;
     firstPass.current = false;
     try {
       if (editor.state().objects.length === 0) {
-        const saved = loadLocalScene();
+        const saved = loadLocalScene(undefined, sceneKey);
         if (saved.length) editor.load(saved);
       }
     } catch (e) {
       setNote({ ok: false, text: `La scène gardée n’a pas pu être rouverte : ${toEditorError(e).message}` });
     }
     const library = conceptionLibrary();
-    for (const key of editor.state().missing) {
-      const plan = sceneModelPlan(key, library);
-      if (!plan) continue;
-      try {
-        engine.loadAsset(glbFile(plan, library));
-      } catch {
-        // Le modèle reste en boîte grise ; le message « introuvable » le dit.
-      }
-    }
     const now = editor.state();
     savedRevision.current = now.revision;
     setState(now);
     const plan = takePlacement(library);
     if (plan) {
       try {
-        placeModel(engine.loadAsset(glbFile(plan, library)), plan);
+        placeModel(loadWithSource(engine, { files: [glbFile(plan, library)], plan }), plan);
       } catch (e) {
         setNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
       }
     }
+    void restoreModels(now.missing, library);
     // Une seule fois, au premier passage (le moteur ne change pas tant que l’éditeur est ouvert).
   }, [editor]);
+
+  /** Recharge les modèles qui manquent : d'abord ceux gardés sur l'appareil, sinon d'après leur plan. */
+  const restoreModels = async (missing: readonly string[], library = conceptionLibrary()) => {
+    for (const key of missing) {
+      const kept = await shelf.get(key);
+      if (!mounted.current) return;
+      try {
+        if (kept) {
+          loadWithSource(engine, kept);
+          continue;
+        }
+        const plan = sceneModelPlan(key, library);
+        if (!plan) continue;
+        const id = loadWithSource(engine, { files: [glbFile(plan, library)], plan });
+        // Le même plan donne le même fichier : s'il retrouve bien sa clé, il est gardé pour la suite.
+        if (engine.assetInfo(id)?.key === key) void keepModel(id);
+      } catch {
+        // Le modèle reste en boîte grise ; le message « introuvable » le dit.
+      }
+    }
+    if (mounted.current) refresh();
+  };
+
+  /** Garde sur l'appareil les fichiers d'origine du modèle `id` (s'ils sont connus). */
+  const keepModel = async (id: number): Promise<string | undefined> => {
+    const key = engine.assetInfo(id)?.key;
+    const source = sourceOf(engine, id);
+    if (!key || !source) return undefined;
+    const result = await shelf.keep({ key, files: source.files, ...(source.plan !== undefined ? { plan: source.plan } : {}) });
+    if (mounted.current) setShelfUsage(shelf.usage());
+    if (result === 'full') return `Il n’y a plus de place pour garder ce modèle sur l’appareil (${mb(shelf.usage().bytes)} déjà pris) : il sera en boîte grise à la réouverture. « Retirer ceux qui ne servent plus » libère de la place.`;
+    if (result === 'failed') return 'Ce modèle n’a pas pu être gardé sur l’appareil (stockage refusé) : il sera en boîte grise à la réouverture.';
+    return undefined;
+  };
 
   // Les gestes sur le canvas.
   useEffect(() => {
@@ -327,17 +398,21 @@ export default function SceneEditor({ engine, canvas, assets }: { engine: Engine
     if (waiting) refresh();
   }, [assets, waiting, refresh]);
 
-  /** Pose le modèle ; un objet de la Conception 3D garde ses vraies dimensions et son plan est retenu. */
+  /**
+   * Pose le modèle et le garde sur l'appareil ; un objet de la Conception 3D garde ses vraies
+   * dimensions et son plan est retenu.
+   */
   const addModel = useCallback(
     ({ id, plan }: Placing) => {
       const placed = editor.addAsset(id, { realSize: Boolean(plan) });
       setModel(id);
-      if (!plan) return setNote(undefined);
       const object = editor.state().objects.find((o) => o.id === placed);
-      if (object?.asset) rememberSceneModel(object.asset, plan);
-      const size = object ? describeSize([object.size[0] / 10, object.size[1] / 10, object.size[2] / 10]) : '';
-      setNote({ ok: true, text: `« ${plan.name} » est posé dans la scène à sa vraie taille${size ? ` (${size})` : ''}.` });
+      if (plan && object?.asset) rememberSceneModel(object.asset, plan);
+      const size = plan && object ? describeSize([object.size[0] / 10, object.size[1] / 10, object.size[2] / 10]) : '';
+      setNote(plan ? { ok: true, text: `« ${plan.name} » est posé dans la scène à sa vraie taille${size ? ` (${size})` : ''}.` } : undefined);
+      void keepModel(id).then((warning) => warning && mounted.current && setNote({ ok: false, text: warning }));
     },
+    // keepModel ne lit que le moteur et l'armoire, qui ne changent pas.
     [editor],
   );
 
@@ -384,7 +459,7 @@ export default function SceneEditor({ engine, canvas, assets }: { engine: Engine
         return;
       }
       const read = async (f: File) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
-      placeModel(engine.loadAsset(await read(picked.main), await Promise.all(picked.extra.map(read))));
+      placeModel(loadWithSource(engine, { files: [await read(picked.main), ...(await Promise.all(picked.extra.map(read)))] }));
     } catch (e) {
       setNote({ ok: false, text: e instanceof AssetLoadError ? e.message : String(e) });
     } finally {
@@ -394,7 +469,7 @@ export default function SceneEditor({ engine, canvas, assets }: { engine: Engine
 
   const sample = () => {
     try {
-      placeModel(engine.loadSampleAsset());
+      placeModel(loadWithSource(engine, { files: [engine.sampleModel()] }));
     } catch (e) {
       setNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
     }
@@ -403,21 +478,70 @@ export default function SceneEditor({ engine, canvas, assets }: { engine: Engine
   // Ouvrir ou vider remplace la scène et son historique : on demande d'abord.
   const confirmReplace = (what: string) => state.objects.length === 0 || window.confirm(`${what} La scène actuelle (${state.objects.length} objet(s)) sera remplacée, et l’historique effacé.`);
 
-  const saveFile = () => {
-    const blob = new Blob([writeSceneFile(state.objects)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `scene${SCENE_FILE_EXTENSION}`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setNote({ ok: true, text: `Scène enregistrée dans le fichier scene${SCENE_FILE_EXTENSION}.` });
+  const saveFile = async () => {
+    const name = `scene${SCENE_FILE_EXTENSION}`;
+    try {
+      if (await saveBytes(name, writeSceneFile(state.objects), 'application/json')) setNote({ ok: true, text: `Scène enregistrée dans le fichier ${name}.` });
+    } catch (e) {
+      setNote({ ok: false, text: `La scène n’a pas pu être enregistrée : ${e instanceof Error ? e.message : String(e)}` });
+    }
+  };
+
+  /** La scène devient un jeu `.forgejeu` : la scène, ses modèles et une image de couverture. */
+  const exportGameFile = async () => {
+    setBusy(true);
+    try {
+      act(() => editor.select(null));
+      const cover = await engine
+        .capture(480, 270)
+        .then(coverFromPhoto)
+        .catch(() => undefined);
+      const bytes = await exportGame({ name: game.name, version: game.version, objects: editor.state().objects, ...(cover ? { cover } : {}) });
+      const name = gameFileName(game.name);
+      if (await saveBytes(name, bytes, 'application/zip')) setNote({ ok: true, text: `Jeu enregistré dans ${name} (${mb(bytes.length)}). Ouvre-le dans Boreal pour y jouer.` });
+    } catch (e) {
+      setNote({ ok: false, text: e instanceof GameFileError ? e.message : `Le jeu n’a pas pu être fait : ${e instanceof Error ? e.message : String(e)}` });
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  };
+
+  /** Ouvre un jeu `.forgejeu` : ses modèles sont gardés sur l'appareil, puis sa scène est chargée. */
+  const openGame = async (file: File) => {
+    if (file.size > GAME_LIMITS.maxBytes) {
+      setNote({ ok: false, text: 'Ce jeu est trop lourd pour être ouvert ici.' });
+      return;
+    }
+    let opened: Awaited<ReturnType<typeof importGame>>;
+    try {
+      opened = await importGame(new Uint8Array(await file.arrayBuffer()), shelf);
+    } catch (e) {
+      setNote({ ok: false, text: e instanceof GameFileError ? e.message : `Ce jeu n’a pas pu être ouvert : ${e instanceof Error ? e.message : String(e)}` });
+      return;
+    }
+    setShelfUsage(shelf.usage());
+    if (!confirmReplace(`Ouvrir le jeu « ${opened.game.name} » ?`)) return;
+    for (const asset of opened.game.assets) {
+      try {
+        loadWithSource(engine, { files: asset.files, ...(asset.plan !== undefined ? { plan: asset.plan } : {}) });
+      } catch {
+        // Le modèle refusé par le moteur reste en boîte grise ; le message « introuvable » le dit.
+      }
+    }
+    const n = act(() => editor.load(opened.objects));
+    if (n === undefined) return;
+    setNote(
+      opened.refused
+        ? { ok: false, text: `${n} objet(s) ouverts depuis ${file.name}, mais ${opened.refused} modèle(s) n’ont pas pu être gardés sur l’appareil (place ou stockage).` }
+        : { ok: true, text: `Jeu « ${opened.game.name} » ouvert : ${n} objet(s).` },
+    );
   };
 
   const openFile = async (list: FileList | null) => {
     const file = list?.[0];
     if (sceneInput.current) sceneInput.current.value = '';
     if (!file) return;
+    if (file.name.toLowerCase().endsWith(GAME_EXTENSION)) return openGame(file);
     if (file.size > SCENE_FILE_MAX_BYTES) {
       setNote({ ok: false, text: 'Ce fichier est trop lourd pour être une scène.' });
       return;
@@ -437,6 +561,21 @@ export default function SceneEditor({ engine, canvas, assets }: { engine: Engine
   const clear = () => {
     if (!confirmReplace('Commencer une nouvelle scène ?')) return;
     act(() => editor.load([]));
+  };
+
+  const tidy = async () => {
+    if (!window.confirm('Retirer de cet appareil les modèles qu’aucune scène gardée n’utilise ? Ceux de tes scènes restent.')) return;
+    let n: number;
+    try {
+      n = await shelf.tidy();
+    } catch {
+      // Une scène gardée est illisible : on ne sait pas quels modèles elle utilise.
+      setNote({ ok: false, text: 'Une scène gardée sur l’appareil est illisible : aucun modèle n’a été retiré, pour ne rien perdre.' });
+      return;
+    }
+    if (!mounted.current) return;
+    setShelfUsage(shelf.usage());
+    setNote({ ok: true, text: n ? `${n} modèle(s) retiré(s) de l’appareil.` : 'Tous les modèles gardés servent encore.' });
   };
 
   const commit = useCallback((next: EditorObject) => act(() => editor.update(next)), [act, editor]);
@@ -558,7 +697,10 @@ export default function SceneEditor({ engine, canvas, assets }: { engine: Engine
       </div>
 
       <div className="row editor-files">
-        <button className="btn btn-small" onClick={saveFile} disabled={state.objects.length === 0} data-testid="editor-save">
+        <button className="btn btn-small btn-primary" onClick={() => void exportGameFile()} disabled={state.objects.length === 0 || busy} data-testid="editor-export-game">
+          🎮 Exporter le jeu
+        </button>
+        <button className="btn btn-small" onClick={() => void saveFile()} disabled={state.objects.length === 0} data-testid="editor-save">
           💾 Enregistrer
         </button>
         <button className="btn btn-small" onClick={() => sceneInput.current?.click()} data-testid="editor-open">
@@ -567,10 +709,23 @@ export default function SceneEditor({ engine, canvas, assets }: { engine: Engine
         <button className="btn btn-small" onClick={clear} disabled={state.objects.length === 0} data-testid="editor-new">
           Nouvelle scène
         </button>
-        <input ref={sceneInput} type="file" accept={`${SCENE_FILE_EXTENSION},.json,application/json`} hidden onChange={(e) => void openFile(e.target.files)} data-testid="editor-open-input" />
+        <input ref={sceneInput} type="file" accept={`${SCENE_FILE_EXTENSION},.json,application/json,${GAME_EXTENSION}`} hidden onChange={(e) => void openFile(e.target.files)} data-testid="editor-open-input" />
       </div>
       <p className="muted">
-        <small>La scène est gardée sur cet appareil à chaque étape, sans jamais être envoyée ailleurs. « Enregistrer » en fait un fichier pour la garder ou la passer à un autre appareil.</small>
+        <small>
+          La scène est gardée sur cet appareil à chaque étape, avec ses modèles, sans jamais être envoyée ailleurs. « Enregistrer » en fait un fichier pour la garder ou la passer à un autre appareil ; « Exporter le jeu » en fait un jeu
+          {` ${GAME_EXTENSION}`} qui se lance dans Boreal.
+        </small>
+      </p>
+      <p className="muted editor-shelf" data-testid="editor-shelf" data-shelf-count={shelfUsage.count}>
+        <small>
+          Modèles gardés sur cet appareil : {shelfUsage.count} ({mb(shelfUsage.bytes)}).
+        </small>{' '}
+        {shelfUsage.count > 0 && (
+          <button className="btn btn-small btn-ghost" onClick={() => void tidy()} data-testid="editor-shelf-tidy">
+            Retirer ceux qui ne servent plus
+          </button>
+        )}
       </p>
     </div>
   );

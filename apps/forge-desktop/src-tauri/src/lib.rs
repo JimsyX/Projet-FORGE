@@ -284,6 +284,66 @@ async fn export_file(
     .await
 }
 
+/// Décode un nom passé dans un en-tête (« %C3%A9 » → « é ») ; `None` s'il est mal formé.
+pub fn percent_decode(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = text.get(i + 1..i + 3)?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// Comme [`export_file`], pour un contenu binaire (un jeu `.forgejeu`, un modèle `.glb`…) : les
+/// octets arrivent tels quels (corps brut de l'appel), le nom dans l'en-tête `x-forge-file-name`.
+/// Sur Android, c'est le seul moyen d'enregistrer un fichier : la page ne peut pas télécharger.
+#[tauri::command]
+async fn export_binary_file(
+    app: AppHandle,
+    state: State<'_, Shared>,
+    request: tauri::ipc::Request<'_>,
+) -> CmdResult<Option<String>> {
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
+        return Err(Refusal::Invalid("contenu binaire attendu".into()));
+    };
+    let name = request
+        .headers()
+        .get("x-forge-file-name")
+        .and_then(|v| v.to_str().ok())
+        .and_then(percent_decode)
+        .ok_or_else(|| Refusal::Invalid("nom de fichier absent".into()))?;
+    let name = safe_file_name(&name)?;
+    if data.len() > MAX_EXPORT_BYTES {
+        return Err(Refusal::Invalid("fichier trop volumineux".into()));
+    }
+    let data = data.clone();
+    let b = state.inner().clone();
+    blocking(move || {
+        let Some(chosen) = app
+            .dialog()
+            .file()
+            .set_title("Enregistrer")
+            .set_file_name(&name)
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let saved = write_chosen_file(&app, chosen, &name, &data)?;
+        b.control
+            .append("export", "humain:local", None, Some(&saved), None)?;
+        Ok(Some(saved))
+    })
+    .await
+}
+
 // ---------------------------------------------------------------- Intelligence Hub
 
 /// Moteur local (Ollama, llama.cpp) : uniquement cette machine et les chemins permis.
@@ -584,6 +644,7 @@ pub fn run() {
             secret_exists,
             secret_delete,
             export_file,
+            export_binary_file,
             ai_local,
             ai_cloud_list,
             ai_cloud_save,
@@ -734,5 +795,31 @@ mod tests {
         for bad in ["", "../x", "a/b", "a\\b", ".bashrc", "c:x", "a\nb"] {
             assert!(safe_file_name(bad).is_err(), "{bad:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod file_name_tests {
+    use super::{percent_decode, safe_file_name};
+
+    #[test]
+    fn a_file_name_sent_in_a_header_is_decoded_then_checked() {
+        assert_eq!(
+            percent_decode("Bor%C3%A9alFX.forgejeu").as_deref(),
+            Some("BoréalFX.forgejeu")
+        );
+        assert_eq!(
+            percent_decode("ma%20sc%C3%A8ne.glb").as_deref(),
+            Some("ma scène.glb")
+        );
+        // Mal formé : refusé.
+        assert_eq!(percent_decode("a%2"), None);
+        assert_eq!(percent_decode("a%zz"), None);
+        assert_eq!(percent_decode("%FF%FE"), None);
+        // Décodé, un nom qui sort du dossier reste refusé.
+        let sneaky = percent_decode("..%2Fsecret").unwrap();
+        assert!(safe_file_name(&sneaky).is_err());
+        assert!(safe_file_name(&percent_decode("jeu%00.forgejeu").unwrap()).is_err());
+        assert!(safe_file_name("BoréalFX.forgejeu").is_ok());
     }
 }

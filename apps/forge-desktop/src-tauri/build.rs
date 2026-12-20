@@ -16,6 +16,7 @@ fn main() {
             "secret_exists",
             "secret_delete",
             "export_file",
+            "export_binary_file",
             "ai_local",
             "ai_cloud_list",
             "ai_cloud_save",

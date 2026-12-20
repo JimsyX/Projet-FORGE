@@ -17,6 +17,7 @@
     "allow-secret-exists",
     "allow-secret-delete",
     "allow-export-file",
+    "allow-export-binary-file",
     "allow-ai-local",
     "allow-ai-cloud-list",
     "allow-ai-cloud-save",

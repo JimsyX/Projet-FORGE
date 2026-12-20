@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect, devices, type Browser, type CDPSession, type Page } from '@playwright/test';
+import { readGame } from '../../packages/engine/src/game.ts';
 import { decodePng } from './png.ts';
 
 // Éditeur de scène (phase 14e). Le critère de sortie : une scène faite au doigt (téléphone
@@ -287,4 +288,61 @@ test('Éditeur : contour de sélection, raccourcis clavier, propriétés et fich
   await expect(page.getByTestId('editor-note')).toContainText('n’est pas une scène de Forge');
   await expect(editor(page)).toHaveAttribute('data-editor-objects', '1');
   expect(errors).toEqual([]);
+});
+
+test('14g : le modèle placé revient après un rechargement, et la scène devient un jeu .forgejeu', async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  const errors = await openEditor(page);
+  await expect(page.getByTestId('editor-shelf')).toHaveAttribute('data-shelf-count', '0');
+  // La maison d'exemple est posée, et gardée sur l'appareil avec la scène.
+  await page.getByTestId('editor-sample').click();
+  await expect(editor(page)).toHaveAttribute('data-editor-objects', '1');
+  await expect(page.getByTestId('editor-shelf')).toHaveAttribute('data-shelf-count', '1');
+
+  // Après un rechargement, la maison revient d'elle-même : plus de boîte grise (avant 14g, il fallait la réimporter).
+  await page.reload();
+  await openEditor(page);
+  await expect(editor(page)).toHaveAttribute('data-editor-objects', '1');
+  await expect.poll(async () => (await page.getByTestId('editor-missing').count()) === 0, { timeout: 15_000 }).toBe(true);
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId('editor-missing')).toHaveCount(0);
+
+  // « Exporter le jeu » : un .forgejeu qui contient la scène, la maison et une image de couverture.
+  const download = page.waitForEvent('download');
+  await page.getByTestId('editor-export-game').click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('Ma scène.forgejeu');
+  const bytes = new Uint8Array(await readFile(await file.path()));
+  const game = readGame(bytes);
+  expect(game).toMatchObject({ name: 'Ma scène', version: '0.1.0', madeWith: 'Forge', entry: 'main' });
+  expect(game.scenes[0]?.objects).toHaveLength(1);
+  expect(game.assets).toHaveLength(1);
+  expect(game.assets[0]?.files[0]?.name).toBe('maison.glb');
+  expect(game.scenes[0]?.objects[0]?.asset).toBe(game.assets[0]?.key);
+  expect(game.cover && Array.from(game.cover.slice(1, 4))).toEqual([0x50, 0x4e, 0x47]);
+  await expect(page.getByTestId('editor-note')).toContainText('Jeu enregistré dans Ma scène.forgejeu');
+
+  // Sur un autre appareil (stockage vide) : le jeu s'ouvre avec sa maison, sans boîte grise.
+  const context = await browser.newContext({ ...devices['Pixel 7'], baseURL: 'http://localhost:4173/' });
+  const other = await context.newPage();
+  const otherErrors = await openEditor(other);
+  await other.getByTestId('editor-open-input').setInputFiles({ name: 'Ma scène.forgejeu', mimeType: 'application/zip', buffer: Buffer.from(bytes) });
+  await expect(editor(other)).toHaveAttribute('data-editor-objects', '1');
+  await expect(other.getByTestId('editor-note')).toContainText('Jeu « Ma scène » ouvert');
+  await expect(other.getByTestId('editor-shelf')).toHaveAttribute('data-shelf-count', '1');
+  await other.waitForTimeout(1500);
+  await expect(other.getByTestId('editor-missing')).toHaveCount(0);
+  // Un jeu abîmé est refusé, sans toucher à la scène.
+  const broken = Buffer.from(bytes);
+  broken[broken.length - 30] = broken[broken.length - 30]! ^ 0xff;
+  await other.getByTestId('editor-open-input').setInputFiles({ name: 'abime.forgejeu', mimeType: 'application/zip', buffer: broken });
+  await expect(other.getByTestId('editor-note')).toHaveAttribute('role', 'alert');
+  await expect(editor(other)).toHaveAttribute('data-editor-objects', '1');
+  await context.close();
+
+  // Une scène de projet inconnue le dit, au lieu d'ouvrir une scène vide.
+  await page.goto('/#/moteur/editeur/prj_inconnu');
+  await expect(page.getByText('Ce projet n’existe pas (ou plus) sur cet appareil.')).toBeVisible();
+  expect(errors).toEqual([]);
+  expect(otherErrors).toEqual([]);
 });

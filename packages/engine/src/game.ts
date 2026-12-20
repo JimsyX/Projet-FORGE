@@ -1,0 +1,339 @@
+/**
+ * Le format v2 des jeux (14g) : un seul fichier `.forgejeu`, lu par le lecteur universel
+ * (Forge, Boreal, et plus tard les APK de 14h).
+ *
+ * En clair : c'est une boîte (un ZIP sans compression, voir `zip.ts`) qui contient
+ * - `game.json` : la fiche du jeu (nom, version, scène de départ, liste de tout ce qu'il y a dedans) ;
+ * - `scenes/<id>.forge-scene.json` : les scènes, au format de l'éditeur (14e) ;
+ * - `assets/<clé>/<fichier>` : les modèles, images et sons, chacun avec son empreinte SHA-256 ;
+ * - `plans/<clé>.json` : le plan d'un objet de la Conception 3D (pour le retoucher plus tard) ;
+ * - `cover.png` : une image du jeu (facultative).
+ *
+ * La lecture vérifie **tout** (fiche, scènes, empreintes, et qu'aucun fichier n'est caché) ou ne prend
+ * **rien**. Un jeu ne contient aucun code : il n'y a rien à exécuter (la logique de jeu viendra en 14i,
+ * dans la bulle isolée). L'écriture est déterministe : le même jeu donne le même fichier.
+ */
+import { readSceneFile, SCENE_FILE_MAX_BYTES, writeSceneFile, type EditorObject } from './editor.ts';
+import { sha256Hex } from './sha256.ts';
+import { isSafePath, readZip, writeZip, ZipError, type ZipEntry } from './zip.ts';
+
+export const GAME_FORMAT = 'forge-game';
+export const GAME_VERSION = 2;
+export const GAME_EXTENSION = '.forgejeu';
+
+const MIB = 1024 * 1024;
+export const GAME_LIMITS = {
+  /** Le fichier entier. */
+  maxBytes: 64 * MIB,
+  maxEntries: 600,
+  maxPathChars: 180,
+  maxScenes: 16,
+  maxAssets: 256,
+  /** Un modèle `.gltf` peut venir avec ses fichiers `.bin` et ses images. */
+  maxFilesPerAsset: 33,
+  maxNameChars: 80,
+  maxFileNameChars: 120,
+  maxManifestBytes: 256 * 1024,
+  maxPlanBytes: 64 * 1024,
+  maxCoverBytes: 1 * MIB,
+} as const;
+
+export type GameAssetKind = 'model' | 'image' | 'sound';
+export const GAME_ASSET_KINDS: readonly GameAssetKind[] = ['model', 'image', 'sound'];
+
+/** Les extensions acceptées pour le fichier principal d'une ressource. */
+const MAIN_EXTENSIONS: Record<GameAssetKind, RegExp> = {
+  model: /\.(glb|gltf)$/i,
+  image: /\.(png|jpe?g)$/i,
+  sound: /\.(wav|ogg)$/i,
+};
+
+export interface GameFile {
+  /** Nom du fichier d'origine (un `.gltf` désigne ses fichiers par leur nom). */
+  name: string;
+  bytes: Uint8Array;
+}
+
+export interface GameAsset {
+  /** Clé de contenu du moteur (celle que les objets de la scène désignent). */
+  key: string;
+  kind: GameAssetKind;
+  /** Le fichier principal en premier, puis ceux qui l'accompagnent. */
+  files: GameFile[];
+  /** Le plan d'un objet de la Conception 3D (vérifié par Forge quand il s'en sert). */
+  plan?: unknown;
+}
+
+export interface GameScene {
+  id: string;
+  name: string;
+  objects: EditorObject[];
+}
+
+export interface Game {
+  name: string;
+  /** Version du jeu (ex. `0.1.0`). */
+  version: string;
+  /** Avec quoi le jeu a été fait (ex. `Forge 0.22.0`). */
+  madeWith?: string;
+  /** La scène de départ. */
+  entry: string;
+  scenes: GameScene[];
+  assets: GameAsset[];
+  /** Une image PNG du jeu. */
+  cover?: Uint8Array;
+}
+
+export type GameErrorCode = 'bad-file' | 'too-big' | 'incomplete' | 'bad-game';
+
+export class GameFileError extends Error {
+  constructor(
+    readonly code: GameErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'GameFileError';
+  }
+}
+
+const NOT_A_GAME = 'Ce fichier n’est pas un jeu de Forge';
+const bad = (why: string) => new GameFileError('bad-file', `${NOT_A_GAME} (${why}).`);
+
+const ZIP_LIMITS = { maxEntries: GAME_LIMITS.maxEntries, maxTotalBytes: GAME_LIMITS.maxBytes, maxPathChars: GAME_LIMITS.maxPathChars };
+const KEY = /^[0-9a-z-]{1,64}$/;
+const SCENE_ID = /^[a-z0-9-]{1,40}$/;
+const SHA = /^[0-9a-f]{64}$/;
+const VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/;
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder('utf-8', { fatal: true });
+
+const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim().length > 0 && [...v].length <= max && !CONTROL.test(v) && v.trim() === v;
+const isPng = (b: Uint8Array) => PNG.every((x, i) => b[i] === x);
+const isFileName = (name: unknown): name is string => typeof name === 'string' && !name.includes('/') && isSafePath(name, GAME_LIMITS.maxFileNameChars);
+
+/** Les modèles que des objets désignent mais que le jeu ne contient pas. */
+export function missingAssets(scenes: readonly Pick<GameScene, 'objects'>[], assets: readonly Pick<GameAsset, 'key' | 'kind'>[]): string[] {
+  const models = new Set(assets.filter((a) => a.kind === 'model').map((a) => a.key));
+  const missing = new Set<string>();
+  for (const s of scenes) for (const o of s.objects) if (o.kind === 'asset' && o.asset && !models.has(o.asset)) missing.add(o.asset);
+  return [...missing].sort();
+}
+
+/** Un nom de fichier sûr tiré du nom du jeu (« BoréalFX » → « BoréalFX.forgejeu »). */
+export function gameFileName(name: string): string {
+  const clean = name
+    .replace(/[\\/:*?"<>|\p{Cc}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60);
+  return `${clean || 'Mon jeu'}${GAME_EXTENSION}`;
+}
+
+/** Vérifie la description d'un jeu avant de l'écrire (mêmes règles qu'à la lecture). */
+function checkGame(game: Game): void {
+  const fail = (why: string) => new GameFileError('bad-game', `Le jeu ne peut pas être enregistré : ${why}.`);
+  if (!isText(game.name, GAME_LIMITS.maxNameChars)) throw fail('le nom doit faire de 1 à 80 caractères');
+  if (!VERSION.test(game.version)) throw fail('la version doit ressembler à 1.0.0');
+  if (game.madeWith !== undefined && !isText(game.madeWith, 60)) throw fail('« fait avec » est illisible');
+  if (game.scenes.length < 1 || game.scenes.length > GAME_LIMITS.maxScenes) throw fail(`il faut de 1 à ${GAME_LIMITS.maxScenes} scènes`);
+  const ids = new Set<string>();
+  for (const s of game.scenes) {
+    if (!SCENE_ID.test(s.id) || ids.has(s.id)) throw fail(`numéro de scène refusé : ${s.id}`);
+    if (!isText(s.name, GAME_LIMITS.maxNameChars)) throw fail('chaque scène a un nom de 1 à 80 caractères');
+    ids.add(s.id);
+  }
+  if (!ids.has(game.entry)) throw fail('la scène de départ n’existe pas');
+  if (game.assets.length > GAME_LIMITS.maxAssets) throw fail(`${GAME_LIMITS.maxAssets} ressources au plus`);
+  const keys = new Set<string>();
+  for (const a of game.assets) {
+    if (!KEY.test(a.key) || keys.has(a.key)) throw fail(`clé de ressource refusée : ${a.key}`);
+    keys.add(a.key);
+    if (!GAME_ASSET_KINDS.includes(a.kind)) throw fail(`sorte de ressource inconnue : ${String(a.kind)}`);
+    if (a.files.length < 1 || a.files.length > GAME_LIMITS.maxFilesPerAsset) throw fail(`une ressource a de 1 à ${GAME_LIMITS.maxFilesPerAsset} fichiers`);
+    const names = new Set<string>();
+    for (const f of a.files) {
+      if (!isFileName(f.name) || names.has(f.name.toLowerCase())) throw fail(`nom de fichier refusé : ${f.name}`);
+      names.add(f.name.toLowerCase());
+    }
+    if (!MAIN_EXTENSIONS[a.kind].test(a.files[0]!.name)) throw fail(`« ${a.files[0]!.name} » n’est pas un fichier de cette sorte (${a.kind})`);
+  }
+  if (game.cover && (game.cover.length > GAME_LIMITS.maxCoverBytes || !isPng(game.cover))) throw fail('l’image du jeu doit être un PNG de 1 Mo au plus');
+  const missing = missingAssets(game.scenes, game.assets);
+  if (missing.length) throw new GameFileError('incomplete', `Le jeu ne peut pas être enregistré : ${missing.length === 1 ? 'un modèle de la scène est introuvable' : `${missing.length} modèles de la scène sont introuvables`} sur cet appareil.`);
+}
+
+const scenePath = (id: string) => `scenes/${id}.forge-scene.json`;
+const planPath = (key: string) => `plans/${key}.json`;
+
+/** Écrit un jeu dans un fichier `.forgejeu` (mêmes octets pour le même jeu). */
+export function writeGame(game: Game): Uint8Array {
+  checkGame(game);
+  const scenes = [...game.scenes].sort((a, b) => a.id.localeCompare(b.id));
+  const assets = [...game.assets].sort((a, b) => a.key.localeCompare(b.key));
+  const entries: ZipEntry[] = [];
+  const manifest = {
+    format: GAME_FORMAT,
+    version: GAME_VERSION,
+    name: game.name,
+    gameVersion: game.version,
+    ...(game.madeWith ? { madeWith: game.madeWith } : {}),
+    entry: game.entry,
+    scenes: scenes.map((s) => ({ id: s.id, name: s.name, path: scenePath(s.id) })),
+    assets: assets.map((a) => ({
+      key: a.key,
+      kind: a.kind,
+      files: a.files.map((f) => ({ name: f.name, path: `assets/${a.key}/${f.name}`, bytes: f.bytes.length, sha256: sha256Hex(f.bytes) })),
+      ...(a.plan !== undefined ? { plan: planPath(a.key) } : {}),
+    })),
+    ...(game.cover ? { cover: { path: 'cover.png', bytes: game.cover.length, sha256: sha256Hex(game.cover) } } : {}),
+  };
+  entries.push({ path: 'game.json', bytes: encoder.encode(JSON.stringify(manifest, null, 2) + '\n') });
+  if (game.cover) entries.push({ path: 'cover.png', bytes: game.cover });
+  for (const s of scenes) entries.push({ path: scenePath(s.id), bytes: encoder.encode(writeSceneFile(s.objects)) });
+  for (const a of assets) for (const f of a.files) entries.push({ path: `assets/${a.key}/${f.name}`, bytes: f.bytes });
+  for (const a of assets) {
+    if (a.plan === undefined) continue;
+    const text = JSON.stringify(a.plan);
+    if (text.length > GAME_LIMITS.maxPlanBytes) throw new GameFileError('bad-game', 'Le jeu ne peut pas être enregistré : un plan de la Conception 3D est trop long.');
+    entries.push({ path: planPath(a.key), bytes: encoder.encode(text) });
+  }
+  try {
+    return writeZip(entries, ZIP_LIMITS);
+  } catch (e) {
+    throw new GameFileError('too-big', `Le jeu ne peut pas être enregistré : ${e instanceof Error ? e.message : String(e)}.`);
+  }
+}
+
+type Json = Record<string, unknown>;
+const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** Refuse tout champ inconnu : rien de caché dans la fiche. */
+function onlyKeys(o: Json, allowed: readonly string[], where: string): void {
+  for (const k of Object.keys(o)) if (!allowed.includes(k)) throw bad(`champ inconnu « ${k.slice(0, 40)} » dans ${where}`);
+}
+
+/** Lit un fichier `.forgejeu` : tout est vérifié, ou {@link GameFileError} est levée et rien n'est pris. */
+export function readGame(bytes: Uint8Array): Game {
+  if (bytes.length > GAME_LIMITS.maxBytes) throw new GameFileError('too-big', `Ce jeu est trop lourd (${GAME_LIMITS.maxBytes / MIB} Mo au plus).`);
+  let entries: ZipEntry[];
+  try {
+    entries = readZip(bytes, ZIP_LIMITS);
+  } catch (e) {
+    throw bad(e instanceof ZipError ? e.message : 'boîte illisible');
+  }
+  const files = new Map(entries.map((e) => [e.path, e.bytes]));
+  const used = new Set<string>();
+  const take = (path: unknown, what: string): Uint8Array => {
+    if (typeof path !== 'string') throw bad(`${what} : chemin absent`);
+    const content = files.get(path);
+    if (!content) throw bad(`${what} introuvable : ${path.slice(0, 80)}`);
+    if (used.has(path)) throw bad(`fichier désigné deux fois : ${path.slice(0, 80)}`);
+    used.add(path);
+    return content;
+  };
+  const text = (content: Uint8Array, what: string): string => {
+    try {
+      return decoder.decode(content);
+    } catch {
+      throw bad(`${what} : texte illisible`);
+    }
+  };
+  const json = (content: Uint8Array, what: string): unknown => {
+    try {
+      return JSON.parse(text(content, what));
+    } catch (e) {
+      if (e instanceof GameFileError) throw e;
+      throw bad(`${what} : JSON illisible`);
+    }
+  };
+  const checkSum = (content: Uint8Array, declared: Json, what: string) => {
+    if (declared.bytes !== content.length) throw bad(`${what} : taille différente de celle annoncée`);
+    if (typeof declared.sha256 !== 'string' || !SHA.test(declared.sha256)) throw bad(`${what} : empreinte absente`);
+    if (sha256Hex(content) !== declared.sha256) throw bad(`${what} : contenu abîmé ou modifié (empreinte différente)`);
+  };
+
+  const rawManifest = take('game.json', 'la fiche game.json');
+  if (rawManifest.length > GAME_LIMITS.maxManifestBytes) throw bad('fiche trop longue');
+  const m = json(rawManifest, 'game.json');
+  if (!isObject(m)) throw bad('fiche inattendue');
+  onlyKeys(m, ['format', 'version', 'name', 'gameVersion', 'madeWith', 'entry', 'scenes', 'assets', 'cover'], 'la fiche');
+  if (m.format !== GAME_FORMAT) throw bad('format inconnu');
+  if (m.version !== GAME_VERSION) throw new GameFileError('bad-file', `${NOT_A_GAME} que cette version sait lire (format ${String(m.version)}, attendu ${GAME_VERSION}).`);
+  if (!isText(m.name, GAME_LIMITS.maxNameChars)) throw bad('nom du jeu invalide');
+  if (typeof m.gameVersion !== 'string' || !VERSION.test(m.gameVersion)) throw bad('version du jeu invalide');
+  if (m.madeWith !== undefined && !isText(m.madeWith, 60)) throw bad('« fait avec » invalide');
+  if (typeof m.entry !== 'string' || !SCENE_ID.test(m.entry)) throw bad('scène de départ invalide');
+
+  if (!Array.isArray(m.scenes) || m.scenes.length < 1 || m.scenes.length > GAME_LIMITS.maxScenes) throw bad(`il faut de 1 à ${GAME_LIMITS.maxScenes} scènes`);
+  const scenes: GameScene[] = [];
+  for (const [i, raw] of m.scenes.entries()) {
+    if (!isObject(raw)) throw bad(`scène n°${i + 1} illisible`);
+    onlyKeys(raw, ['id', 'name', 'path'], `la scène n°${i + 1}`);
+    if (typeof raw.id !== 'string' || !SCENE_ID.test(raw.id) || scenes.some((s) => s.id === raw.id)) throw bad(`numéro de scène refusé (n°${i + 1})`);
+    if (!isText(raw.name, GAME_LIMITS.maxNameChars)) throw bad(`nom de la scène n°${i + 1} invalide`);
+    if (raw.path !== scenePath(raw.id)) throw bad(`chemin de la scène n°${i + 1} inattendu`);
+    const content = take(raw.path, `la scène « ${raw.name} »`);
+    if (content.length > SCENE_FILE_MAX_BYTES) throw bad(`la scène « ${raw.name} » est trop lourde`);
+    let objects: EditorObject[];
+    try {
+      objects = readSceneFile(text(content, `la scène « ${raw.name} »`));
+    } catch (e) {
+      if (e instanceof GameFileError) throw e;
+      throw bad(`la scène « ${raw.name} » : ${e instanceof Error ? e.message : String(e)}`);
+    }
+    scenes.push({ id: raw.id, name: raw.name, objects });
+  }
+  if (!scenes.some((s) => s.id === m.entry)) throw bad('la scène de départ n’existe pas');
+
+  if (!Array.isArray(m.assets) || m.assets.length > GAME_LIMITS.maxAssets) throw bad(`${GAME_LIMITS.maxAssets} ressources au plus`);
+  const assets: GameAsset[] = [];
+  for (const [i, raw] of m.assets.entries()) {
+    const where = `la ressource n°${i + 1}`;
+    if (!isObject(raw)) throw bad(`${where} illisible`);
+    onlyKeys(raw, ['key', 'kind', 'files', 'plan'], where);
+    if (typeof raw.key !== 'string' || !KEY.test(raw.key) || assets.some((a) => a.key === raw.key)) throw bad(`${where} : clé refusée`);
+    const kind = raw.kind as GameAssetKind;
+    if (!GAME_ASSET_KINDS.includes(kind)) throw bad(`${where} : sorte inconnue`);
+    if (!Array.isArray(raw.files) || raw.files.length < 1 || raw.files.length > GAME_LIMITS.maxFilesPerAsset) throw bad(`${where} : de 1 à ${GAME_LIMITS.maxFilesPerAsset} fichiers`);
+    const list: GameFile[] = [];
+    for (const f of raw.files) {
+      if (!isObject(f)) throw bad(`${where} : fichier illisible`);
+      onlyKeys(f, ['name', 'path', 'bytes', 'sha256'], where);
+      if (!isFileName(f.name) || list.some((x) => x.name.toLowerCase() === (f.name as string).toLowerCase())) throw bad(`${where} : nom de fichier refusé`);
+      if (f.path !== `assets/${raw.key}/${f.name}`) throw bad(`${where} : chemin inattendu`);
+      const content = take(f.path, `le fichier « ${f.name} »`);
+      checkSum(content, f, `le fichier « ${f.name} »`);
+      list.push({ name: f.name, bytes: content });
+    }
+    if (!MAIN_EXTENSIONS[kind].test(list[0]!.name)) throw bad(`« ${list[0]!.name} » n’est pas un fichier de cette sorte`);
+    const asset: GameAsset = { key: raw.key, kind, files: list };
+    if (raw.plan !== undefined) {
+      if (raw.plan !== planPath(raw.key)) throw bad(`${where} : chemin du plan inattendu`);
+      const content = take(raw.plan, 'un plan de la Conception 3D');
+      if (content.length > GAME_LIMITS.maxPlanBytes) throw bad('un plan de la Conception 3D est trop long');
+      asset.plan = json(content, 'un plan de la Conception 3D');
+    }
+    assets.push(asset);
+  }
+
+  let cover: Uint8Array | undefined;
+  if (m.cover !== undefined) {
+    if (!isObject(m.cover)) throw bad('image du jeu illisible');
+    onlyKeys(m.cover, ['path', 'bytes', 'sha256'], 'l’image du jeu');
+    if (m.cover.path !== 'cover.png') throw bad('image du jeu : chemin inattendu');
+    cover = take(m.cover.path, 'l’image du jeu');
+    checkSum(cover, m.cover, 'l’image du jeu');
+    if (cover.length > GAME_LIMITS.maxCoverBytes || !isPng(cover)) throw bad('l’image du jeu doit être un PNG de 1 Mo au plus');
+  }
+
+  // Rien de caché : chaque fichier de la boîte est annoncé dans la fiche.
+  const extra = entries.find((e) => !used.has(e.path));
+  if (extra) throw bad(`fichier inattendu : ${extra.path.slice(0, 80)}`);
+  const missing = missingAssets(scenes, assets);
+  if (missing.length) throw new GameFileError('incomplete', `${NOT_A_GAME} complet : ${missing.length} modèle(s) de la scène manque(nt).`);
+
+  return { name: m.name, version: m.gameVersion, ...(m.madeWith !== undefined ? { madeWith: m.madeWith as string } : {}), entry: m.entry, scenes, assets, ...(cover ? { cover } : {}) };
+}

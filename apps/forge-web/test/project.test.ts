@@ -125,7 +125,7 @@ describe('prochaine étape utile : on ne reste plus bloqué', () => {
     expect(v.detail).toBe(LAB);
     expect(v.action).toEqual({ kind: 'open', href: '#/moteur', label: 'Ouvrir le Laboratoire moteur' });
     // L'éditeur de scène existe dans le Laboratoire depuis 14e : il s'ouvre directement.
-    expect(stepView(item('create', 'Placer objets, lumières et caméras.', 'Éditeur de scène'), ENGINE).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur' });
+    expect(stepView(item('create', 'Placer objets, lumières et caméras.', 'Éditeur de scène'), ENGINE).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur/prj_moteur', label: 'Ouvrir la scène du projet' });
     // Les étapes générales mènent à la section du projet où elles se font.
     expect(stepView(item('verify', 'Dérouler le plan de tests', 'Forge AI · Tests'), ENGINE).action).toMatchObject({ kind: 'open', href: '#/projet/prj_moteur/tests' });
     expect(stepView(item('verify', 'Écrire le mode d’emploi'), ENGINE).action).toEqual({ kind: 'check' });

@@ -139,6 +139,18 @@ export const removeCloudProvider = (id: string, actor: Actor = LOCAL_USER) => ca
 /** « Enregistrer sous » du système. Renvoie le nom du fichier écrit, ou null si annulé. */
 export const exportFile = (name: string, contents: string) => call<string | null>('export_file', { name, contents });
 
+/**
+ * « Enregistrer sous » pour un contenu binaire (jeu `.forgejeu`, modèle `.glb`) : les octets partent
+ * tels quels (corps brut), le nom dans un en-tête. Sur Android, la page ne peut pas télécharger.
+ */
+export async function exportBinaryFile(name: string, bytes: Uint8Array): Promise<string | null> {
+  try {
+    return await invoke<string | null>('export_binary_file', bytes, { headers: { 'x-forge-file-name': encodeURIComponent(name) } });
+  } catch (e) {
+    throw new Error(errorText(e));
+  }
+}
+
 // ---------------------------------------------------------------- Code de Forge (dogfooding)
 
 /**

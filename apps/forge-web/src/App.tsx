@@ -30,7 +30,8 @@ const TABS = PRIMARY.slice(0, 4);
 const SHEET = [...PRIMARY.slice(4), ...SECONDARY];
 
 /** Clé d'une page : change quand on change de page (pas d'onglet), pour rejouer l'entrée en douceur. */
-const pageKey = (r: Route) => (r.name === 'projet' ? `projet:${r.id}` : r.name);
+// Chaque projet a sa page, et sa scène dans le Laboratoire moteur (14g) : changer de projet relance la page.
+const pageKey = (r: Route) => (r.name === 'projet' ? `projet:${r.id}` : r.name === 'moteur' && r.project ? `moteur:${r.project}` : r.name);
 
 export default function App() {
   const route = useRoute();
@@ -150,7 +151,7 @@ export default function App() {
               {route.name === 'controle' && <ControlView />}
               {route.name === 'synchronisation' && <SyncView />}
               {route.name === 'forge' && <SelfForge />}
-              {route.name === 'moteur' && <EngineLab scene={route.scene} />}
+              {route.name === 'moteur' && <EngineLab scene={route.scene} project={route.project} />}
               {route.name === 'conception' && <Conception id={route.id} />}
               {route.name === 'formes' && <ShapeLibrary family={route.family} />}
             </Suspense>

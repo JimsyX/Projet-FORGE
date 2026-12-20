@@ -329,10 +329,9 @@ export default function Conception({ id }: { id?: string }) {
     navigate({ name: 'moteur' });
   };
 
-  const exportGlb = () => {
+  const exportGlb = async () => {
     if (!file) return;
-    downloadFile(file.name, file.bytes, 'model/gltf-binary');
-    setNote({ ok: true, text: `Objet exporté dans le fichier ${file.name}.` });
+    if (await downloadFile(file.name, file.bytes, 'model/gltf-binary')) setNote({ ok: true, text: `Objet exporté dans le fichier ${file.name}.` });
   };
 
   // L'appui long sur une création fait apparaître sa corbeille.
