@@ -1,6 +1,7 @@
 import type { Game } from '@eco/engine';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { BorealLibrary, ImportRefusedError, type LibraryGame } from './library.ts';
+import { embeddedGameBytes, logForAndroid, singleGame } from './android.ts';
+import { BorealLibrary, ImportRefusedError, readGameFile, type LibraryGame } from './library.ts';
 
 // Le lecteur (et le moteur) ne sont chargés qu'au lancement d'un jeu.
 const GamePlayer = lazy(() => import('./GamePlayer.tsx').then((m) => ({ default: m.GamePlayer })));
@@ -12,12 +13,46 @@ function dataUrl(png: Uint8Array): string {
   return `data:image/png;base64,${btoa(text)}`;
 }
 
-/** Ludothèque de Boreal, dans l'espace de données de la marque BOREAL. */
-const library = new BorealLibrary();
+/** Ludothèque de Boreal, dans l'espace de données de la marque BOREAL (pas utilisée pour un jeu seul). */
+const library = singleGame ? undefined : new BorealLibrary();
+
+/**
+ * Un jeu publié par Forge en application Android (14h) : le jeu rangé dans l'application, lu avec
+ * les mêmes contrôles qu'un fichier ajouté à la ludothèque, se lance tout de suite.
+ */
+function SingleGame() {
+  const [game, setGame] = useState<Game>();
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    embeddedGameBytes()
+      .then((bytes) => setGame(readGameFile(bytes).game))
+      .catch((e: unknown) => {
+        setError(e instanceof ImportRefusedError ? e.message : `Ce jeu ne peut pas être lancé : ${String((e as Error)?.message ?? e)}`);
+        logForAndroid('échec (lecture du jeu)');
+      });
+  }, []);
+  if (error)
+    return (
+      <div className="notice error single-error" role="alert">
+        {error}
+      </div>
+    );
+  return game ? (
+    <Suspense fallback={<p className="muted single-wait">Le jeu se charge…</p>}>
+      <GamePlayer game={game} />
+    </Suspense>
+  ) : (
+    <p className="muted single-wait">Le jeu se charge…</p>
+  );
+}
+
+export function App() {
+  return singleGame ? <SingleGame /> : <Library lib={library!} />;
+}
 
 type Notice = { tone: 'ok' | 'error'; text: string; undo?: LibraryGame };
 
-export function App() {
+function Library({ lib: library }: { lib: BorealLibrary }) {
   const [games, setGames] = useState<LibraryGame[]>();
   const [notice, setNotice] = useState<Notice>();
   const [busy, setBusy] = useState(false);
@@ -36,7 +71,11 @@ export function App() {
     setCovers(next);
   };
   useEffect(() => {
-    void refresh();
+    // Sur Android, une ligne dans le journal du téléphone (vérifiée sur émulateur par la CI, 14h).
+    void refresh().then(
+      () => logForAndroid('ludothèque prête'),
+      () => logForAndroid('échec (ludothèque)'),
+    );
   }, []);
 
   async function importFile(file: File) {
@@ -88,6 +127,18 @@ export function App() {
     }
   }
   const stopPlaying = useCallback(() => setPlaying(undefined), []);
+
+  // Le bouton « retour » d'Android (Boreal pour Android) : d'abord fermer le jeu, puis l'application.
+  useEffect(() => {
+    window.forgeBack = () => {
+      if (!playing) return false;
+      setPlaying(undefined);
+      return true;
+    };
+    return () => {
+      window.forgeBack = undefined;
+    };
+  }, [playing]);
 
   return (
     <div className="shell">

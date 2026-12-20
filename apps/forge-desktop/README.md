@@ -13,14 +13,15 @@ La même interface que Forge web (`apps/forge-web`), dans une application pour W
 |---|---|---|
 | Stockage | `src-tauri/src/storage.rs` | SQLite local (`forge.sqlite` dans le dossier de données de l'application). Les données de l'ancienne version navigateur sont reprises une fois, sans rien écraser. Le journal et les règles sont dans des tables que l'interface ne peut pas écrire. |
 | Forge Control | `src-tauri/src/control.rs` | Même politique que le web. Action inconnue refusée. Demandes affichées dans une fenêtre du système. Autorisations à usage unique, liées à une action et une cible, qui expirent (2 min). Journal chaîné SHA-256, secrets masqués. Changer une règle se confirme aussi dans une fenêtre du système. |
-| Coffre-fort | `src-tauri/src/secrets.rs` | Trousseau du système (macOS, Windows, Secret Service sous Linux). Une valeur n'est jamais renvoyée à l'interface. Les secrets de Hope et de Boreal sont refusés. Pas de repli « en clair » si le trousseau est indisponible. Remplacer ou supprimer un secret est demandé. |
+| Coffre-fort | `src-tauri/src/secrets.rs` | Trousseau du système (macOS, Windows, Secret Service sous Linux) ; sur **Android**, Keystore du téléphone (greffon Kotlin `gen/android/…/VaultPlugin.kt` : clé AES-256-GCM non exportable, fichiers chiffrés hors sauvegarde ; appelé seulement par le backend). Une valeur n'est jamais renvoyée à l'interface. Les secrets de Hope et de Boreal sont refusés. Pas de repli « en clair » si le coffre est indisponible. Remplacer ou supprimer un secret est demandé. |
+| Publication en APK (14h) | `src-tauri/src/publication.rs`, crate `src-tauri/forge-apk` | Clé de publication créée seulement à ta demande, gardée au coffre-fort, jamais renvoyée à la page (auteur, date, empreinte) ; copie de secours `.forgecle` chiffrée par ton mot de passe ; publier = lecteur modèle (rangé dans Forge) + jeu, signé v2 et revérifié. Permission `app.publish` (toi seulement, à chaque fois), tout est journalisé. |
 | IA | `src-tauri/src/ai.rs` | Moteurs locaux (Ollama `127.0.0.1:11434`, llama.cpp `127.0.0.1:8080`, réglables par `FORGE_OLLAMA_URL` / `FORGE_LLAMACPP_URL`, adresses locales uniquement) : seulement la liste des modèles et la conversation. IA distantes : HTTPS obligatoire, clé lue dans le trousseau et ajoutée par le backend, seuls les champs utiles transmis. Le contenu est reclassé en Rust : secret → refusé ; données personnelles → accord nécessaire (jeton à usage unique de Control, sinon fenêtre du système). Journal sans contenu. |
 | Fichiers | `export_file` (`src-tauri/src/lib.rs`) | Écriture uniquement à l'endroit choisi dans « Enregistrer sous » ; nom de fichier contrôlé ; journalisé. |
 
 Sécurité de la fenêtre :
 - CSP stricte : aucune ressource externe, aucun script en ligne, `eval()` refusé. Seule exception : `'wasm-unsafe-eval'`, qui permet de compiler le moteur WebAssembly du Runtime (phase 9, ADR-050).
 - `freezePrototype` est activé.
-- Seules les 19 commandes de Forge sont permises (`capabilities/main.json`, liste fermée dans `build.rs`). Aucun accès direct au système, aux fichiers ou aux fenêtres de dialogue depuis la page.
+- Seules les 31 commandes de Forge sont permises (`capabilities/main.json`, liste fermée dans `build.rs`). Aucun accès direct au système, aux fichiers ou aux fenêtres de dialogue depuis la page.
 
 Côté interface, `apps/forge-web/src/platform.ts` détecte le desktop. Il charge alors `desktop.ts`, un fichier séparé jamais chargé dans un navigateur, qui branche quatre choses sur le backend : le stockage, la porte d'autorisation, l'export et l'IA (moteurs locaux et distants).
 
@@ -103,6 +104,19 @@ lancées depuis une copie (« fork ») du dépôt.
 Si la construction s'arrête à l'étape « Signature », son message dit quel secret corriger (mot de
 passe refusé, nom de clé inconnu, valeur base64 illisible). Les espaces et retours à la ligne
 ajoutés par un copier-coller autour d'un secret sont ignorés.
+
+**Lecteur modèle (14h)** : « 📦 Publier en APK » a besoin du lecteur modèle rangé dans Forge
+(`lecteur/lecteur-modele.apk`). La CI le construit (`apps/player-android`, Gradle) et le copie dans
+`apps/forge-web/public/lecteur/` avant de construire Forge. Pour une construction locale, fais de même :
+
+```bash
+pnpm --filter @eco/boreal build
+(cd apps/player-android && ./gradlew assembleRelease)
+mkdir -p apps/forge-web/public/lecteur
+cp apps/player-android/app/build/outputs/apk/release/app-release-unsigned.apk apps/forge-web/public/lecteur/lecteur-modele.apk
+```
+
+Sans lui, Forge fonctionne, et « Publier » explique que le lecteur n'est pas dans cette version.
 
 **iOS** : `tauri ios init` puis `tauri ios build` sur un **Mac avec Xcode** (impossible sous Linux).
 

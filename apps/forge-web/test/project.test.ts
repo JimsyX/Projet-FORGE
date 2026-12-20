@@ -101,7 +101,7 @@ const ENGINE = {
       { item: { id: 'tool.engine-lab', name: 'Laboratoire moteur', description: LAB, maturity: 'prototype' } },
       { item: { id: 'tool.shader-graph', name: 'Graphe de shaders', description: 'Créer des effets visuels en reliant des nœuds.', maturity: 'prévu' } },
       { item: { id: 'tool.scene-editor', name: 'Éditeur de scène', description: 'Placer objets, lumières et caméras.', maturity: 'prévu' } },
-      { item: { id: 'tool.packager-mobile', name: 'Empaqueteur mobile', description: 'Paquets Android et iOS.', maturity: 'prévu' } },
+      { item: { id: 'tool.packager-mobile', name: 'Empaqueteur mobile', description: 'Paquets Android et iOS.', maturity: 'prototype' } },
     ],
   },
 } as unknown as Project;
@@ -133,7 +133,8 @@ describe('prochaine étape utile : on ne reste plus bloqué', () => {
 
   it('un outil pas encore construit dit quand il arrive', () => {
     expect(stepView(item('create', 'Créer des effets visuels en reliant des nœuds.', 'Graphe de shaders'), ENGINE).action).toEqual({ kind: 'later', tool: 'Graphe de shaders', phase: '14k' });
-    expect(stepView(item('deliver', 'Paquets Android / iOS', 'Empaqueteur mobile'), ENGINE).action).toMatchObject({ kind: 'later', phase: '14h' });
+    // 14h : la publication en APK est arrivée, dans la scène du projet.
+    expect(stepView(item('deliver', 'Paquets Android / iOS', 'Empaqueteur mobile'), ENGINE).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur/prj_moteur', label: 'Ouvrir la scène (📦 Publier en APK)' });
   });
 
   it('la prochaine étape saute celles qui attendent un outil, sans les cocher ni les retirer du compte', () => {
@@ -141,14 +142,14 @@ describe('prochaine étape utile : on ne reste plus bloqué', () => {
     const done = new Set([REVIEW_STEP, stepId('create', LAB)]);
     const p = progressOf(ENGINE_PLAN, [], done, canDo);
     expect(p.next?.title).toBe('Placer objets, lumières et caméras.');
-    expect(p.waiting.map((w) => w.tool)).toEqual(['Graphe de shaders', 'Empaqueteur mobile']);
+    expect(p.waiting.map((w) => w.tool)).toEqual(['Graphe de shaders']);
     expect(p).toMatchObject({ done: 3, total: 8 });
     // Tout ce qui est faisable est fait : plus de prochaine étape, mais pas 100 %.
-    const all = new Set([...done, stepId('create', 'Placer objets, lumières et caméras.'), stepId('verify', 'Dérouler le plan de tests'), stepId('verify', 'Écrire le mode d’emploi')]);
+    const all = new Set([...done, stepId('create', 'Placer objets, lumières et caméras.'), stepId('verify', 'Dérouler le plan de tests'), stepId('verify', 'Écrire le mode d’emploi'), stepId('deliver', 'Paquets Android / iOS')]);
     const q = progressOf(ENGINE_PLAN, [], all, canDo);
     expect(q.next).toBeUndefined();
-    expect(q.waiting).toHaveLength(2);
-    expect(q.ratio).toBeCloseTo(6 / 8);
+    expect(q.waiting).toHaveLength(1);
+    expect(q.ratio).toBeCloseTo(7 / 8);
   });
 
   it('cocher dit si l’appareil a pu le garder', () => {

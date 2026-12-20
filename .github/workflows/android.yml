@@ -1,4 +1,6 @@
-# Construit l'application Android de Forge (APK à installer sur un téléphone).
+# Construit l'application Android de Forge (APK à installer sur un téléphone), et depuis 14h
+# Boreal pour Android et le lecteur modèle (apps/player-android) que Forge range en lui-même pour
+# publier les jeux en APK, sans Internet.
 #
 # Se lance tout seul à chaque envoi sur la branche principale ou sur une branche « claude/… »
 # (sauf si seule la documentation change), et à la main depuis l'onglet « Actions »
@@ -7,6 +9,7 @@
 # Sur la branche principale, avec la clé permanente, l'APK est aussi publié en lien direct
 # (à ouvrir depuis le téléphone, sans compte) :
 #   https://github.com/JimsyX/Projet-FORGE/releases/download/android-latest/forge-android.apk
+#   https://github.com/JimsyX/Projet-FORGE/releases/download/android-latest/boreal-android.apk
 # Le numéro de version Android augmente à chaque construction : le téléphone propose la mise à jour.
 #
 # Signature : avec les secrets ANDROID_KEYSTORE_BASE64 et ANDROID_KEYSTORE_PASSWORD
@@ -62,6 +65,7 @@ jobs:
           cache-dependency-path: |
             apps/forge-desktop/src-tauri/gen/android/**/*.gradle*
             apps/forge-desktop/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties
+            apps/player-android/**/*.gradle*
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -87,6 +91,46 @@ jobs:
         id: version
         run: echo "code=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
 
+      # 14h : le lecteur Android (apps/player-android), une page web (Boreal et le moteur) dans une
+      # petite application, sans code natif ni permission. D'abord le lecteur modèle : ses textes
+      # provisoires (identifiant, nom, version) sont remplacés par Forge en publiant un jeu.
+      - name: Boreal (page web du lecteur)
+        run: pnpm --filter @eco/boreal build
+
+      - name: Lecteur modèle (Gradle)
+        working-directory: apps/player-android
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon assembleRelease; then break; fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            echo "::warning::Essai $attempt échoué ; nouvel essai dans 60 s."
+            sleep 60
+          done
+          model="$RUNNER_TEMP/lecteur/lecteur-modele.apk"
+          mkdir -p "$RUNNER_TEMP/lecteur" ../forge-web/public/lecteur
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "$model"
+          # Rangé dans l'interface de Forge (qui l'emporte dans l'application) : publier sans Internet.
+          cp "$model" ../forge-web/public/lecteur/lecteur-modele.apk
+          badging="$("$ANDROID_BUILD_TOOLS/aapt2" dump badging "$model")"
+          echo "$badging" | head -5
+          echo "$badging" | grep -E "^package: name='app.forge.jeu.p0000000000000000' versionCode='1' versionName='0000000000.0000000000.0000000000'"
+          echo "$badging" | grep -E "^application-label:'FORGE_NOM_DU_JEU_{84}'$"
+          if echo "$badging" | grep -E '^(uses-permission|native-code):'; then
+            echo "::error::Le lecteur ne doit demander aucune permission ni contenir de code natif."
+            exit 1
+          fi
+          echo "Lecteur modèle : $(du -h "$model" | cut -f1)"
+
+      - name: Boreal pour Android (Gradle)
+        working-directory: apps/player-android
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          version="$(node -p "require('../../brands/boreal/apps/boreal-home/package.json').version")"
+          ./gradlew --no-daemon assembleRelease -Plecteur.id=app.ecosysteme.boreal -Plecteur.nom=Boreal \
+            -Plecteur.versionCode="$VERSION_CODE" -Plecteur.versionName="$version"
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/lecteur/boreal-non-signe.apk"
+
       - name: Construction (interface web + Rust + Gradle)
         working-directory: apps/forge-desktop
         env:
@@ -103,6 +147,41 @@ jobs:
           done
           exit 1
 
+      # 14h-1 : Forge signe lui-même un APK (en Rust, bibliothèque forge-apk), et l'outil officiel
+      # d'Android vérifie le résultat. Sur le vrai APK, avec une clé jetable créée pour ce test et
+      # oubliée aussitôt (aucun secret utilisé). L'APK distribué reste signé comme avant.
+      - name: Signature par Forge, vérifiée par apksigner
+        run: |
+          # Chemins absolus : les tests Rust tournent depuis le dossier de leur bibliothèque.
+          FORGE_APK_IN="$GITHUB_WORKSPACE/apps/forge-desktop/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk" \
+          FORGE_APK_OUT="$RUNNER_TEMP/signe-par-forge.apk" \
+            cargo test --locked --manifest-path apps/forge-desktop/src-tauri/Cargo.toml -p forge-apk --test sign -- --ignored --exact vrai_apk --nocapture
+          "$ANDROID_BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 24 "$RUNNER_TEMP/signe-par-forge.apk" | tee "$RUNNER_TEMP/apksigner.txt"
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" "$RUNNER_TEMP/apksigner.txt"
+          "$ANDROID_BUILD_TOOLS/zipalign" -c -P 16 4 "$RUNNER_TEMP/signe-par-forge.apk"
+          rm -f "$RUNNER_TEMP/signe-par-forge.apk"
+
+      # 14h-2 : Forge fait l'APK d'un jeu à partir du lecteur modèle (identifiant, nom, version, le
+      # jeu rangé dedans), le signe (clé jetable) ; les outils officiels d'Android vérifient le tout.
+      - name: Publication d'un jeu par Forge, vérifiée par apksigner et aapt2
+        run: |
+          set -o pipefail
+          dir="$RUNNER_TEMP/lecteur"
+          node --experimental-transform-types tests/android/make-game.ts "$dir/aurore.forgejeu"
+          FORGE_LECTEUR_IN="$dir/lecteur-modele.apk" FORGE_JEU_IN="$dir/aurore.forgejeu" FORGE_APK_OUT="$dir/jeu-essai.apk" \
+            cargo test --locked --manifest-path apps/forge-desktop/src-tauri/Cargo.toml -p forge-apk --test publish -- --ignored --exact vrai_lecteur --nocapture \
+            | tee "$dir/publication.txt"
+          apk="$dir/jeu-essai.apk"
+          "$ANDROID_BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 24 "$apk" | tee "$dir/apksigner.txt"
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" "$dir/apksigner.txt"
+          "$ANDROID_BUILD_TOOLS/zipalign" -c -P 16 4 "$apk"
+          package="$(sed -n 's/^forge-apk: package=\([^ ]*\) .*/\1/p' "$dir/publication.txt")"
+          badging="$("$ANDROID_BUILD_TOOLS/aapt2" dump badging "$apk")"
+          echo "$badging" | head -5
+          echo "$badging" | grep -E "^package: name='${package}' versionCode='1002003' versionName='1.2.3'"
+          echo "$badging" | grep -F "application-label:'Aurore boréale'"
+          unzip -l "$apk" | grep -F "assets/web/jeu.forgejeu"
+
       - name: Signature
         id: sign
         env:
@@ -115,6 +194,16 @@ jobs:
             apps/forge-desktop/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk \
             dist/forge-android.apk
           cd dist && sha256sum forge-android.apk > forge-android.apk.sha256
+
+      - name: Signature de Boreal
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          bash apps/forge-desktop/scripts/sign-android.sh "$RUNNER_TEMP/lecteur/boreal-non-signe.apk" dist/boreal-android.apk
+          cd dist && sha256sum boreal-android.apk > boreal-android.apk.sha256
 
       - name: Vérification du contenu de l'APK
         env:
@@ -129,6 +218,23 @@ jobs:
           # permission interne qu'AndroidX déclare au nom de l'application elle-même (aucun accès).
           others="$(echo "$perms" | grep -v -e "name='android.permission.INTERNET'" -e "name='app.ecosysteme.forge.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'" || true)"
           if [ -n "$others" ]; then echo "Permissions inattendues :"; echo "$others"; exit 1; fi
+          # Boreal : son identifiant, son nom, et aucune permission (ni Internet) ni code natif.
+          boreal="$("$ANDROID_BUILD_TOOLS/aapt2" dump badging dist/boreal-android.apk)"
+          echo "$boreal" | head -5
+          echo "$boreal" | grep -E "^package: name='app.ecosysteme.boreal' versionCode='${VERSION_CODE}'"
+          echo "$boreal" | grep -E "^application-label:'Boreal'$"
+          if echo "$boreal" | grep -E '^(uses-permission|native-code):'; then echo "Boreal ne doit rien demander."; exit 1; fi
+          # 14h : Forge emporte le lecteur modèle (publier sans Internet) et le coffre-fort du téléphone
+          # (greffon VaultPlugin, gardé sous son vrai nom par R8 : Tauri le cherche par ce nom).
+          unzip -p dist/forge-android.apk 'lib/arm64-v8a/*.so' | grep -a -q -F "lecteur/lecteur-modele.apk"
+          dex="$RUNNER_TEMP/forge-dex"
+          rm -rf "$dex" && mkdir -p "$dex"
+          unzip -q -o dist/forge-android.apk 'classes*.dex' -d "$dex"
+          "$ANDROID_BUILD_TOOLS/dexdump" "$dex"/classes*.dex > "$dex/dump.txt"
+          awk "/Class descriptor  : 'Lapp\/ecosysteme\/forge\/VaultPlugin;'/{on=1} on&&/^Class #/{exit} on" "$dex/dump.txt" > "$dex/coffre.txt"
+          for m in set read exists delete; do
+            grep -q "name *: '$m'" "$dex/coffre.txt" || { echo "VaultPlugin.$m absent de Forge"; exit 1; }
+          done
 
       - name: Résumé
         env:
@@ -142,6 +248,8 @@ jobs:
             echo "- Empreinte SHA-256 : \`$(cut -d' ' -f1 dist/forge-android.apk.sha256)\`"
             echo "- Téléphones : processeurs ARM 64 bits et 32 bits, Android 7 ou plus récent."
             echo "- Numéro de version Android : ${VERSION_CODE}."
+            echo "- **Boreal pour Android** : boreal-android.apk ($(du -h dist/boreal-android.apk | cut -f1)), aucune permission demandée."
+            echo "- Lecteur modèle rangé dans Forge : $(du -h "$RUNNER_TEMP/lecteur/lecteur-modele.apk" | cut -f1) ; un jeu d'essai publié par Forge est vérifié par apksigner et aapt2."
             if [ "$MODE" = "permanente" ]; then
               echo "- Signature : clé permanente. Cette version peut remplacer la précédente."
             else
@@ -159,6 +267,126 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boreal-android
+          path: |
+            dist/boreal-android.apk
+            dist/boreal-android.apk.sha256
+          retention-days: 30
+          if-no-files-found: error
+
+      # Pour la vérification sur émulateur : le lecteur modèle (non signé) et le jeu d'essai publié.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lecteur-android
+          path: |
+            ${{ runner.temp }}/lecteur/lecteur-modele.apk
+            ${{ runner.temp }}/lecteur/jeu-essai.apk
+            ${{ runner.temp }}/lecteur/aurore.forgejeu
+          retention-days: 7
+          if-no-files-found: error
+
+  # 14h · critère de sortie : « Un APK publié depuis Android s'installe et se lance ». Sur un
+  # émulateur Android (x86_64, accélération KVM du serveur de GitHub), le code de publication de
+  # Forge (forge-apk, en Rust) tourne sur l'appareil même ; l'APK du jeu est installé, lancé,
+  # regardé au pixel, puis mis à jour avec la même clé (tests/android/emulator.sh). Boreal aussi.
+  # Aucun secret ici : la clé de l'essai est jetable et ne quitte pas l'émulateur.
+  emulateur:
+    name: Émulateur Android (publier sur l'appareil, installer, lancer)
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      NDK_VERSION: 28.2.13676358
+      BUILD_TOOLS_VERSION: 36.0.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/forge-desktop/src-tauri
+          key: emulateur
+
+      - name: Outils Android (NDK, build-tools)
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" --install "ndk;$NDK_VERSION" "build-tools;$BUILD_TOOLS_VERSION" > /dev/null
+          echo "ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION" >> "$GITHUB_ENV"
+
+      # L'essai de publication de forge-apk, compilé pour Android (x86_64, comme l'émulateur).
+      - name: Publication de Forge, compilée pour Android
+        working-directory: apps/forge-desktop/src-tauri
+        run: |
+          bin="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$bin/x86_64-linux-android24-clang"
+          export CC_x86_64_linux_android="$bin/x86_64-linux-android24-clang"
+          export AR_x86_64_linux_android="$bin/llvm-ar"
+          exe="$(cargo test --locked -p forge-apk --test publish --target x86_64-linux-android --no-run --message-format=json \
+            | jq -r 'select(.reason == "compiler-artifact" and .executable != null) | .executable' | tail -1)"
+          test -x "$exe"
+          echo "FORGE_TEST_BIN=$exe" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: lecteur-android
+          path: ${{ runner.temp }}/lecteur
+      - uses: actions/download-artifact@v4
+        with:
+          name: boreal-android
+          path: ${{ runner.temp }}/boreal
+
+      - name: Accélération de l'émulateur (KVM)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Sur l'émulateur
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          LECTEUR: ${{ runner.temp }}/lecteur/lecteur-modele.apk
+          JEU: ${{ runner.temp }}/lecteur/aurore.forgejeu
+          BOREAL_APK: ${{ runner.temp }}/boreal/boreal-android.apk
+          OUT: ${{ runner.temp }}/emulateur
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash tests/android/emulator.sh
+
+      - name: Résumé
+        if: always()
+        run: |
+          {
+            echo "## Émulateur Android (14h)"
+            echo
+            if [ -f "$RUNNER_TEMP/emulateur/boreal.png" ]; then
+              echo "- Un jeu publié **sur l'appareil** par le code de Forge s'installe, se lance (cube rouge et boule bleue vus à l'écran), se ferme avec « retour », et se met à jour avec la même clé."
+              echo "- Boreal pour Android s'installe et ouvre sa ludothèque."
+            else
+              echo "- La vérification n'est pas allée au bout : voir le journal et l'artefact « emulateur-android »."
+            fi
+            echo "- Captures d'écran et journaux : artefact « emulateur-android »."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulateur-android
+          path: ${{ runner.temp }}/emulateur
+          retention-days: 7
+          if-no-files-found: warn
+
   # Lien de téléchargement direct. Tâche séparée : c'est la seule qui peut écrire dans le dépôt,
   # et elle n'exécute aucun code du projet. Seulement sur la branche principale, et jamais un APK
   # signé avec une clé temporaire (il ne pourrait pas être mis à jour).
@@ -173,6 +401,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: forge-android
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: boreal-android
           path: dist
       - name: Publication « android-latest »
         env:
@@ -190,8 +422,12 @@ jobs:
           - Numéro de version Android : ${VERSION_CODE}
           - Téléphones ARM 64 et 32 bits, Android 7 ou plus récent
           - Empreinte SHA-256 : \`${sha}\`
+
+          **Boreal pour Android** (\`boreal-android.apk\`) : la ludothèque des jeux créés avec Forge.
+          Aucune permission demandée. Empreinte SHA-256 : \`$(cut -d' ' -f1 dist/boreal-android.apk.sha256)\`
           NOTES
           gh release delete android-latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create android-latest dist/forge-android.apk dist/forge-android.apk.sha256 \
+            dist/boreal-android.apk dist/boreal-android.apk.sha256 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "Forge pour Android (dernière version)" --notes-file notes.md

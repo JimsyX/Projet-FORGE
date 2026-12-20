@@ -1,0 +1,172 @@
+#!/usr/bin/env bash
+# 14h · critère de sortie, sur un émulateur Android (CI, .github/workflows/android.yml) :
+# « Un APK publié depuis Android s'installe et se lance ».
+#
+# 1. Le code de publication de Forge (forge-apk, en Rust, compilé pour Android) tourne sur
+#    l'appareil même : il range le jeu d'essai dans le lecteur modèle et signe l'APK.
+# 2. L'APK est installé et lancé ; le journal du téléphone dit « prêt », et la capture d'écran
+#    montre le cube rouge et la boule bleue du jeu.
+# 3. « Retour » ferme le jeu.
+# 4. Une nouvelle version, publiée avec la même clé (gardée dans un fichier, comme dans le
+#    coffre-fort), s'installe par-dessus la première.
+# 5. Boreal pour Android s'installe et ouvre sa ludothèque.
+#
+# Variables : FORGE_TEST_BIN (l'essai de publication compilé pour Android), LECTEUR (le lecteur
+# modèle), JEU (le jeu .forgejeu), BOREAL_APK, OUT (dossier des captures et journaux),
+# ANDROID_BUILD_TOOLS (apksigner, aapt2).
+set -Eeuo pipefail
+# Avec pipefail, « … | grep -q » peut échouer alors que grep a trouvé (le premier programme est
+# coupé) : ici, grep lit toujours tout (> /dev/null) au lieu de -q.
+: "${FORGE_TEST_BIN:?}" "${LECTEUR:?}" "${JEU:?}" "${BOREAL_APK:?}" "${OUT:?}" "${ANDROID_BUILD_TOOLS:?}"
+mkdir -p "$OUT"
+dev=/data/local/tmp/forge
+
+adb wait-for-device
+adb shell getprop ro.build.version.release | sed 's/^/Android /'
+adb shell "rm -rf $dev && mkdir -p $dev"
+adb push "$FORGE_TEST_BIN" "$dev/publier" > /dev/null
+adb push "$LECTEUR" "$dev/lecteur-modele.apk" > /dev/null
+adb push "$JEU" "$dev/jeu.forgejeu" > /dev/null
+adb shell chmod 755 "$dev/publier"
+# La première fois qu'une application passe en plein écran, Android montre une fois le message
+# « Affichage en plein écran — balayez vers le bas pour quitter » (le joueur appuie sur « OK ») ; ici
+# il cacherait le jeu sur la capture : on le dit déjà vu.
+adb shell settings put secure immersive_mode_confirmations confirmed
+
+# Publie le jeu sur l'appareil (version $1) ; l'APK reste dans $dev/jeu-$1.apk.
+publish() {
+  local version=$1 log="$OUT/publication-$1.txt"
+  adb shell "cd $dev && FORGE_CLE=$dev/cle-essai FORGE_VERSION=$version FORGE_LECTEUR_IN=$dev/lecteur-modele.apk FORGE_JEU_IN=$dev/jeu.forgejeu FORGE_APK_OUT=$dev/jeu-$version.apk ./publier --ignored --exact vrai_lecteur --nocapture" | tr -d '\r' | tee "$log"
+  grep "test result: ok. 1 passed" "$log" > /dev/null
+  adb pull "$dev/jeu-$version.apk" "$OUT/jeu-$version.apk" > /dev/null
+  # Les outils officiels d'Android vérifient l'APK fait sur le téléphone.
+  "$ANDROID_BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 24 "$OUT/jeu-$version.apk" > "$OUT/apksigner-$version.txt"
+  grep "Verified using v2 scheme (APK Signature Scheme v2): true" "$OUT/apksigner-$version.txt" > /dev/null
+  "$ANDROID_BUILD_TOOLS/zipalign" -c -P 16 4 "$OUT/jeu-$version.apk"
+}
+
+# Attend une ligne du journal du lecteur (étiquette ForgeLecteur), 90 secondes au plus.
+wait_log() {
+  local text=$1
+  local log
+  for _ in $(seq 1 90); do
+    log="$(adb logcat -d -s ForgeLecteur:V | tr -d '\r')"
+    if grep -a -F "$text" <<< "$log" > /dev/null; then return 0; fi
+    if grep -a -F "forge-lecteur: échec" <<< "$log" > /dev/null; then break; fi
+    sleep 1
+  done
+  adb logcat -d -s ForgeLecteur:V chromium:V | tail -50
+  echo "Ligne attendue absente du journal : $text"
+  return 1
+}
+
+launch() {
+  local package=$1
+  adb logcat -c
+  activity="$(adb shell cmd package resolve-activity --brief "$package" | tr -d '\r' | tail -1)"
+  echo "Lancement : $activity"
+  adb shell am start -W -n "$activity" > /dev/null
+}
+
+focused() { adb shell dumpsys activity activities | tr -d '\r' | grep -m1 -E "topResumedActivity|mResumedActivity" || true; }
+
+# En cas d'échec : ce qui est devant, les textes à l'écran, et les messages de la WebView.
+diagnose() {
+  trap - ERR
+  echo "== Diagnostic"
+  focused
+  adb shell dumpsys window | tr -d '\r' | grep -m2 -E "mCurrentFocus|mFocusedApp" || true
+  if adb shell uiautomator dump /sdcard/ecran.xml > /dev/null 2>&1; then
+    adb shell cat /sdcard/ecran.xml | tr -d '\r' > "$OUT/ecran.xml" || true
+    grep -oE '(text|content-desc|class|package)="[^"]+"' "$OUT/ecran.xml" | sort | uniq -c | sort -rn | head -40 || true
+  fi
+  adb logcat -d | tr -d '\r' | grep -a -E "ForgeLecteur|chromium|cr_Aw|AndroidRuntime|FATAL" | grep -a -v Cronet | tail -80 || true
+}
+trap diagnose ERR
+
+# 📷 Photo : touche le bouton (en bas à droite de l'image 16:9, au centre de la WebView), puis
+# récupère la photo rangée dans « Images/<nom du jeu> ». La photo est dessinée par le moteur hors
+# écran : elle montre ce que le moteur dessine, même si l'affichage à l'écran avait un défaut.
+take_photo() {
+  local shot=$1 bounds density x y file=""
+  adb shell rm -rf /sdcard/Pictures/* > /dev/null 2>&1 || true
+  adb shell uiautomator dump /sdcard/ecran.xml > /dev/null || return 1
+  bounds="$(adb shell cat /sdcard/ecran.xml | tr -d '\r' | grep -o 'class="android.webkit.WebView"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -c '0-9\n' ' ')"
+  density="$(adb shell wm density | tr -d '\r' | grep -oE '[0-9]+' | tail -1)"
+  [ -n "$bounds" ] && [ -n "$density" ] || { echo "WebView introuvable à l'écran."; return 1; }
+  # Bouton : 0,6 rem du bord, environ 44 × 32 px (CSS) ; un pixel CSS vaut densité/160 pixels.
+  read -r x y <<< "$(awk -v b="$bounds" -v d="$density" 'BEGIN {
+    gsub(/^ +| +$/, "", b); split(b, v, " +");
+    l = v[1]; t = v[2]; r = v[3]; bo = v[4]; w = r - l; h = bo - t; px = d / 160;
+    vw = (w < h * 16 / 9) ? w : h * 16 / 9; vh = vw * 9 / 16;
+    x0 = l + (w - vw) / 2; y0 = t + (h - vh) / 2;
+    printf "%d %d\n", x0 + vw - (9.6 + 22) * px, y0 + vh - (9.6 + 16) * px }')"
+  echo "📷 touché en $x,$y (WebView $bounds, densité $density)"
+  adb shell input tap "$x" "$y" || return 1
+  for _ in $(seq 1 30); do
+    file="$(adb shell "find /sdcard/Pictures -name '*.png'" 2> /dev/null | tr -d '\r' | head -1)"
+    [ -n "$file" ] && break
+    sleep 1
+  done
+  [ -n "$file" ] || { echo "Aucune photo dans Images."; return 1; }
+  echo "Photo : $file"
+  sleep 1
+  adb exec-out "cat '$file'" > "$shot" || return 1
+  node --experimental-transform-types tests/android/check-screen.ts "$shot" --dump
+}
+
+# Regarde l'écran du jeu (le rendu se fait sans carte graphique : on lui laisse un peu de temps).
+check_game_screen() {
+  local shot=$1
+  for attempt in 1 2 3 4; do
+    adb exec-out screencap -p > "$shot"
+    if [ "$attempt" = 4 ]; then
+      node --experimental-transform-types tests/android/check-screen.ts "$shot" --dump
+      return
+    fi
+    if node --experimental-transform-types tests/android/check-screen.ts "$shot"; then return 0; fi
+    sleep 5
+  done
+}
+
+echo "== 1. Publication sur l'appareil (version 1.2.3)"
+publish 1.2.3
+package="$(sed -n 's/^forge-apk: package=\([^ ]*\) .*/\1/p' "$OUT/publication-1.2.3.txt")"
+test -n "$package"
+
+echo "== 2. Installation et lancement de $package"
+adb shell pm install "$dev/jeu-1.2.3.apk"
+adb shell dumpsys package "$package" | tr -d '\r' | grep -E "versionCode=1002003|versionName=1.2.3"
+launch "$package"
+wait_log "forge-lecteur: prêt"
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-jeu.txt"
+sleep 3
+focused
+photo_ok=1
+take_photo "$OUT/photo-1.2.3.png" || photo_ok=0
+check_game_screen "$OUT/jeu-1.2.3.png"
+if [ "$photo_ok" != 1 ]; then echo "La photo du jeu n'a pas pu être vérifiée."; false; fi
+
+echo "== 3. « Retour » ferme le jeu"
+adb shell input keyevent KEYCODE_BACK
+sleep 2
+if focused | grep -F "$package" > /dev/null; then echo "Le jeu est resté ouvert après « retour »."; focused; exit 1; fi
+
+echo "== 4. Mise à jour 1.2.4, même clé : installée par-dessus"
+publish 1.2.4
+grep -F "package=$package " "$OUT/publication-1.2.4.txt" > /dev/null
+adb shell pm install -r "$dev/jeu-1.2.4.apk"
+adb shell dumpsys package "$package" | tr -d '\r' | grep "versionName=1.2.4"
+launch "$package"
+wait_log "forge-lecteur: prêt"
+
+echo "== 5. Boreal pour Android"
+adb install -r "$BOREAL_APK"
+launch app.ecosysteme.boreal
+wait_log "forge-lecteur: ludothèque prête"
+sleep 2
+adb exec-out screencap -p > "$OUT/boreal.png"
+
+# La clé d'essai ne quitte pas l'émulateur, et on l'efface.
+adb shell "rm -f $dev/cle-essai"
+echo "Tout est vérifié sur l'émulateur."

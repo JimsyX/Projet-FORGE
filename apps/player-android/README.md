@@ -1,0 +1,38 @@
+# Lecteur Android (phase 14h)
+
+Une petite application Android qui ne fait qu'une chose : afficher la page de **Boreal** (et son
+lecteur universel) dans une WebView. Elle sert deux fois :
+
+- **Le lecteur modèle** : construit par la CI avec des textes provisoires (identifiant
+  `app.forge.jeu.p0000000000000000`, nom `FORGE_NOM_DU_JEU…`, version
+  `0000000000.0000000000.0000000000`), puis **rangé dans Forge**. Quand tu publies un jeu en APK,
+  Forge (crate `forge-apk`, en Rust) remplace ces textes, ajoute le jeu (`assets/web/jeu.forgejeu`)
+  et signe le tout avec ta clé de publication. La page lance alors ce jeu tout de suite, en plein
+  écran, à l'horizontale.
+- **Boreal pour Android** (`app.ecosysteme.boreal`) : le même lecteur, sans jeu rangé dedans : la
+  ludothèque.
+
+## Sécurité
+
+- **Aucune permission** (pas même Internet) et **aucun code natif**.
+- La WebView ne lit que les fichiers rangés dans l'APK (`https://appassets.androidplatform.net/`) :
+  toute autre adresse est refusée.
+- Le pont `ForgeAndroid` ne propose que deux choses : savoir si un jeu est rangé dans l'APK, et ranger
+  une photo PNG (8 Mo au plus) dans « Images/<nom de l'application> ».
+- Seules les lignes de la page qui commencent par `forge-lecteur:` vont dans le journal du téléphone
+  (et les erreurs).
+- Pas de sauvegarde Google (`allowBackup=false`).
+
+## Construire
+
+```bash
+pnpm --filter @eco/boreal build              # la page (brands/boreal/apps/boreal-home/dist)
+cd apps/player-android
+./gradlew assembleRelease                     # le lecteur modèle (non signé)
+./gradlew assembleRelease -Plecteur.id=app.ecosysteme.boreal -Plecteur.nom=Boreal \
+  -Plecteur.versionCode=1 -Plecteur.versionName=0.1.0   # Boreal pour Android
+```
+
+La CI (`.github/workflows/android.yml`) construit les deux, vérifie le lecteur modèle (`aapt2` :
+textes provisoires, aucune permission, aucun code natif), publie un jeu d'essai avec le code de
+Forge, et vérifie le tout sur un **émulateur Android** (`tests/android/emulator.sh`).

@@ -10,7 +10,8 @@ export const isDesktop: boolean = typeof window !== 'undefined' && '__TAURI_INTE
 
 /**
  * Application installée sur un téléphone ou une tablette (Tauri mobile : Android, iOS). Même backend
- * Rust que sur ordinateur (SQLite, Forge Control), mais sans coffre-fort pour l'instant.
+ * Rust que sur ordinateur (SQLite, Forge Control) ; sur Android, le coffre-fort est le Keystore du
+ * téléphone (14h) ; sur iPhone, pas encore de coffre-fort.
  */
 export const isMobileApp: boolean = isDesktop && typeof navigator !== 'undefined' && /Android|iPhone|iPad/i.test(navigator.userAgent);
 

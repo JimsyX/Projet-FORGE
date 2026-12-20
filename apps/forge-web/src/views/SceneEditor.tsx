@@ -33,6 +33,7 @@ import { saveBytes } from '../platform.ts';
 import { conceptionLibrary } from './conception/library.ts';
 import { glbFile, rememberSceneModel, sceneModelPlan, takePlacement } from './conception/scene-link.ts';
 import { coverFromPhoto, exportGame, importGame } from './engine/game-export.ts';
+import PublishApk from './PublishApk.tsx';
 import { modelShelf } from './engine/models.ts';
 import { loadWithSource, sourceOf } from './engine/sources.ts';
 
@@ -46,6 +47,8 @@ const KIND_ICONS: Record<string, string> = { cube: '🟦', sphere: '⚪', cylind
 export interface SceneGame {
   name: string;
   version: string;
+  /** Le projet de la scène : il donne à l'application Android son identifiant (14h). */
+  projectId?: string;
 }
 const LAB_GAME: SceneGame = { name: 'Ma scène', version: '0.1.0' };
 
@@ -188,6 +191,7 @@ export default function SceneEditor({
   const shelf = modelShelf();
   const [shelfUsage, setShelfUsage] = useState(() => shelf.usage());
   const [busy, setBusy] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [state, setState] = useState<EditorState>(() => editor.state());
   const [tool, setTool] = useState<EditorTool>('move');
   const [note, setNote] = useState<Note>();
@@ -490,16 +494,21 @@ export default function SceneEditor({
     }
   };
 
+  /** Les octets du jeu `.forgejeu` : la scène, ses modèles et une image de couverture (la vue actuelle). */
+  const gameBytes = async (version = game.version) => {
+    act(() => editor.select(null));
+    const cover = await engine
+      .capture(480, 270)
+      .then(coverFromPhoto)
+      .catch(() => undefined);
+    return exportGame({ name: game.name, version, objects: editor.state().objects, ...(cover ? { cover } : {}) });
+  };
+
   /** La scène devient un jeu `.forgejeu` : la scène, ses modèles et une image de couverture. */
   const exportGameFile = async () => {
     setBusy(true);
     try {
-      act(() => editor.select(null));
-      const cover = await engine
-        .capture(480, 270)
-        .then(coverFromPhoto)
-        .catch(() => undefined);
-      const bytes = await exportGame({ name: game.name, version: game.version, objects: editor.state().objects, ...(cover ? { cover } : {}) });
+      const bytes = await gameBytes();
       const name = gameFileName(game.name);
       if (await saveBytes(name, bytes, 'application/zip')) setNote({ ok: true, text: `Jeu enregistré dans ${name} (${mb(bytes.length)}). Ajoute ce fichier dans Boreal pour y jouer ; sa couverture est la vue actuelle de la scène.` });
     } catch (e) {
@@ -708,6 +717,11 @@ export default function SceneEditor({
         <button className="btn btn-small" onClick={() => void exportGameFile()} disabled={state.objects.length === 0 || busy} data-testid="editor-export-game">
           🎮 Exporter le jeu
         </button>
+        {game.projectId && (
+          <button className="btn btn-small" onClick={() => setPublishing(!publishing)} disabled={state.objects.length === 0} aria-expanded={publishing} data-testid="editor-publish">
+            📦 Publier en APK
+          </button>
+        )}
         <button className="btn btn-small" onClick={() => void saveFile()} disabled={state.objects.length === 0} data-testid="editor-save">
           💾 Enregistrer
         </button>
@@ -719,6 +733,9 @@ export default function SceneEditor({
         </button>
         <input ref={sceneInput} type="file" accept={`${SCENE_FILE_EXTENSION},.json,application/json,${GAME_EXTENSION}`} hidden onChange={(e) => void openFile(e.target.files)} data-testid="editor-open-input" />
       </div>
+      {publishing && game.projectId && state.objects.length > 0 && (
+        <PublishApk name={game.name} version={game.version} projectId={game.projectId} makeGame={gameBytes} onClose={() => setPublishing(false)} />
+      )}
       <p className="muted">
         <small>
           La scène est gardée sur cet appareil à chaque étape, avec ses modèles, sans jamais être envoyée ailleurs. « Enregistrer » en fait un fichier pour la garder ou la passer à un autre appareil ; « Exporter le jeu » en fait un jeu

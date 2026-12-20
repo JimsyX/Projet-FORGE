@@ -1,5 +1,6 @@
 import { ENGINE_MESSAGES, EngineError, startPlayer, type Game, type Player, type PlayerReport } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
+import { android, logForAndroid, toBase64 } from './android.ts';
 import { engineBuilt, loadEngine, mobileDevice as mobile } from './engine.ts';
 
 /** La taille des photos du jeu (16:9, comme la vue ; la même que dans Forge). */
@@ -20,8 +21,12 @@ async function toPng(photo: { width: number; height: number; data: Uint8Array })
  * Le jeu, lancé par le lecteur universel de l'écosystème (le même que « ▶ Jouer » dans Forge) : même
  * jeu, même écran, même image. En 14g, on visite la scène (glisser pour tourner, pincer ou molette
  * pour s'approcher) ; les règles du jeu viendront avec Forge 14i.
+ *
+ * `onClose` absent (14h) : le jeu est seul dans son application Android ; il prend tout l'écran,
+ * sans retour à la ludothèque (le bouton « retour » d'Android ferme l'application).
  */
-export function GamePlayer({ game, onClose }: { game: Game; onClose: () => void }) {
+export function GamePlayer({ game, onClose }: { game: Game; onClose?: () => void }) {
+  const single = !onClose;
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<HTMLDivElement>(null);
   const player = useRef<Player>(undefined);
@@ -31,21 +36,27 @@ export function GamePlayer({ game, onClose }: { game: Game; onClose: () => void 
 
   useEffect(() => {
     let cancelled = false;
+    const fail = (error: EngineError) => {
+      setStage({ kind: 'failed', error });
+      logForAndroid(`échec (${error.code})`);
+    };
     const run = async () => {
       if (!engineBuilt) return setStage({ kind: 'failed', error: new EngineError('not-built') });
       if (!canvas.current) return;
       let started: Player;
       try {
-        started = await startPlayer(canvas.current, game, { load: loadEngine, mobile, forceWebgl2, onError: (error) => !cancelled && setStage({ kind: 'failed', error }) });
+        started = await startPlayer(canvas.current, game, { load: loadEngine, mobile, forceWebgl2, onError: (error) => !cancelled && fail(error) });
       } catch (e) {
-        if (!cancelled) setStage({ kind: 'failed', error: e instanceof EngineError ? e : new EngineError('crashed', String(e)) });
+        if (!cancelled) fail(e instanceof EngineError ? e : new EngineError('crashed', String(e)));
         return;
       }
       if (cancelled) return started.stop();
       player.current = started;
       setStage({ kind: 'playing' });
       const report = await started.ready;
-      if (!cancelled) setStage({ kind: 'playing', report });
+      if (cancelled) return;
+      setStage({ kind: 'playing', report });
+      logForAndroid(`prêt (${started.engine.info.api}), ${report.ready} modèle(s), ${report.failed.length} illisible(s)`);
     };
     void run();
     return () => {
@@ -57,6 +68,7 @@ export function GamePlayer({ game, onClose }: { game: Game; onClose: () => void 
 
   // Échap revient à la ludothèque (hors plein écran, où Échap en sort d'abord).
   useEffect(() => {
+    if (!onClose) return;
     const key = (e: KeyboardEvent) => e.key === 'Escape' && !document.fullscreenElement && onClose();
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
@@ -68,10 +80,13 @@ export function GamePlayer({ game, onClose }: { game: Game; onClose: () => void 
     try {
       const png = await toPng(await engine.capture(PHOTO.width, PHOTO.height));
       if (!png) throw new Error('image impossible à faire ici');
+      const name = `${game.name} - photo.png`.replace(/[\\/:*?"<>|]+/g, ' ');
+      // Dans l'application Android, la photo va dans les images de l'appareil (Images/Boreal).
+      if (android) return setNote(android.saveImage(await toBase64(png), name));
       const url = URL.createObjectURL(png);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${game.name} - photo.png`.replace(/[\\/:*?"<>|]+/g, ' ');
+      a.download = name;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       setNote('Photo enregistrée.');
@@ -81,6 +96,67 @@ export function GamePlayer({ game, onClose }: { game: Game; onClose: () => void 
   };
 
   const report = stage.kind === 'playing' ? stage.report : undefined;
+  const failed = stage.kind === 'failed' && (
+    <div className="notice error" role="alert" data-testid="player-error">
+      <span>{ENGINE_MESSAGES[stage.error.code] ?? stage.error.message}</span>
+      {!forceWebgl2 && stage.error.code !== 'not-built' && (
+        <button
+          className="btn small"
+          onClick={() => {
+            setStage({ kind: 'starting' });
+            setForceWebgl2(true);
+          }}
+        >
+          Réessayer en WebGL2
+        </button>
+      )}
+    </div>
+  );
+  const missing = report && report.failed.length > 0 && (
+    <p className="muted" role="status" data-testid="player-missing">
+      ⚠ {report.failed.length === 1 ? 'Un modèle n’a pas pu être lu' : `${report.failed.length} modèles n’ont pas pu être lus`} sur cet appareil ({report.failed.join(', ')}) : il apparaît en boîte grise.
+    </p>
+  );
+  const screen = (
+    <div
+      ref={view}
+      className="player-view"
+      data-testid="player"
+      data-player-state={stage.kind === 'playing' ? (report ? 'ready' : 'loading') : stage.kind}
+      data-player-models={report?.ready ?? ''}
+      data-player-api={player.current?.engine.info.api ?? ''}
+    >
+      {/* Un canvas neuf pour réessayer en WebGL2 (un canvas ne change pas de type de dessin). */}
+      <canvas key={String(forceWebgl2)} ref={canvas} className="player-canvas" aria-label="Le jeu" />
+      {(stage.kind === 'starting' || (stage.kind === 'playing' && !report)) && <p className="player-wait">Le jeu se prépare…</p>}
+      {single && (
+        <button className="btn small player-photo" onClick={() => void photo()} disabled={!report} data-testid="player-photo" aria-label="Prendre une photo du jeu">
+          📷
+        </button>
+      )}
+    </div>
+  );
+
+  // Seul dans son application : l'écran entier, l'image en 16:9 au centre (bandes noires autour).
+  if (single) {
+    return (
+      <section className="playing single" aria-label={`${game.name} ${game.version}`}>
+        {screen}
+        {(failed || missing || note) && (
+          <div className="single-notes">
+            {failed}
+            {missing}
+            {note && (
+              <p className="muted" role="status">
+                {note}
+              </p>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  }
+
   return (
     <section className="playing" aria-labelledby="playing-title">
       <div className="playing-head">
@@ -91,39 +167,9 @@ export function GamePlayer({ game, onClose }: { game: Game; onClose: () => void 
           ▶ {game.name} <span className="version">v{game.version}</span>
         </h2>
       </div>
-      <div
-        ref={view}
-        className="player-view"
-        data-testid="player"
-        data-player-state={stage.kind === 'playing' ? (report ? 'ready' : 'loading') : stage.kind}
-        data-player-models={report?.ready ?? ''}
-        data-player-api={player.current?.engine.info.api ?? ''}
-      >
-        {/* Un canvas neuf pour réessayer en WebGL2 (un canvas ne change pas de type de dessin). */}
-        <canvas key={String(forceWebgl2)} ref={canvas} className="player-canvas" aria-label="Le jeu" />
-        {(stage.kind === 'starting' || (stage.kind === 'playing' && !report)) && <p className="player-wait">Le jeu se prépare…</p>}
-      </div>
-      {stage.kind === 'failed' && (
-        <div className="notice error" role="alert" data-testid="player-error">
-          <span>{ENGINE_MESSAGES[stage.error.code] ?? stage.error.message}</span>
-          {!forceWebgl2 && stage.error.code !== 'not-built' && (
-            <button
-              className="btn small"
-              onClick={() => {
-                setStage({ kind: 'starting' });
-                setForceWebgl2(true);
-              }}
-            >
-              Réessayer en WebGL2
-            </button>
-          )}
-        </div>
-      )}
-      {report && report.failed.length > 0 && (
-        <p className="muted" role="status" data-testid="player-missing">
-          ⚠ {report.failed.length === 1 ? 'Un modèle n’a pas pu être lu' : `${report.failed.length} modèles n’ont pas pu être lus`} sur cet appareil ({report.failed.join(', ')}) : il apparaît en boîte grise.
-        </p>
-      )}
+      {screen}
+      {failed}
+      {missing}
       <p className="muted">Glisse pour tourner autour, pince (ou la molette) pour t’approcher. Les règles du jeu arriveront avec Forge (étape 14i).</p>
       <div className="actions">
         <button className="btn" onClick={() => void photo()} disabled={!report} data-testid="player-photo">

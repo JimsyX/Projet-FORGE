@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::storage::Store;
 
-pub const KINDS: [&str; 11] = [
+pub const KINDS: [&str; 12] = [
     "project.edit",
     "deps.install",
     "fs.delete",
@@ -31,16 +31,18 @@ pub const KINDS: [&str; 11] = [
     "lab.approve",
     "github.push",
     "module.enable",
+    "app.publish",
 ];
-pub const ALWAYS_ASK: [&str; 5] = [
+pub const ALWAYS_ASK: [&str; 6] = [
     "deploy",
     "ai.cloud.sensitive",
     "lab.approve",
     "github.push",
     "module.enable",
+    "app.publish",
 ];
 /// Demandées seulement par l'humain lui-même, jamais par un agent ou un module.
-pub const HUMAN_ONLY: [&str; 3] = ["lab.approve", "github.push", "module.enable"];
+pub const HUMAN_ONLY: [&str; 4] = ["lab.approve", "github.push", "module.enable", "app.publish"];
 pub const GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -580,6 +582,7 @@ pub fn kind_label(kind: &str) -> &str {
         "lab.approve" => "Approuver une amélioration de Forge",
         "github.push" => "Envoyer une amélioration sur GitHub",
         "module.enable" => "Activer un module créé avec Forge",
+        "app.publish" => "Publier un jeu en application Android (APK)",
         other => other,
     }
 }
@@ -840,6 +843,7 @@ pub mod tests {
             "lab.approve",
             "github.push",
             "module.enable",
+            "app.publish",
         ] {
             assert_eq!(c.check(&human(), k), Decision::Ask, "{k}");
         }
@@ -847,6 +851,7 @@ pub mod tests {
         assert_eq!(c.check(&agent(), "lab.approve"), Decision::Deny);
         assert_eq!(c.check(&agent(), "github.push"), Decision::Deny);
         assert_eq!(c.check(&agent(), "module.enable"), Decision::Deny);
+        assert_eq!(c.check(&agent(), "app.publish"), Decision::Deny);
         assert_eq!(c.check(&human(), "inconnu"), Decision::Deny);
     }
 

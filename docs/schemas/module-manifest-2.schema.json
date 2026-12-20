@@ -82,7 +82,8 @@
               "net.download",
               "lab.approve",
               "github.push",
-              "module.enable"
+              "module.enable",
+              "app.publish"
             ]
           },
           "reason": {

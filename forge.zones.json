@@ -31,6 +31,7 @@
     "apps/forge-web/src/views/Control.tsx",
     "apps/forge-web/src/views/ControlDesktop.tsx",
     "apps/forge-web/src/views/HubPanel.tsx",
+    "apps/forge-web/src/views/PublishApk.tsx",
     "apps/forge-web/src/views/SelfForge.tsx",
     "apps/forge-web/src/views/Sync.tsx",
     "apps/forge-web/src/views/Updates.tsx",

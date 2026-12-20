@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect, devices, type Browser, type CDPSession, type Page } from '@playwright/test';
-import { readGame } from '../../packages/engine/src/game.ts';
+import { readGame, writeGame } from '../../packages/engine/src/game.ts';
+import { shapesGame as shapesGameBytes } from '../android/shapes-game.ts';
 import { decodePng } from './png.ts';
 
 // Éditeur de scène (phase 14e). Le critère de sortie : une scène faite au doigt (téléphone
@@ -492,6 +493,30 @@ test('14g : un projet a sa scène ; ▶ Jouer la lance sous le nom du projet, de
   expect(errors).toEqual([]);
 });
 
+test('14h : « 📦 Publier en APK » est proposé pour la scène d’un projet ; dans un navigateur, Forge explique pourquoi il faut l’application', async ({ page }) => {
+  test.setTimeout(120_000);
+  await withoutWebgpu(page);
+  // Le Laboratoire n'est pas un projet : pas d'application à publier.
+  const errors = await openEditor(page);
+  await expect(page.getByTestId('editor-publish')).toHaveCount(0);
+
+  const { id } = await createEngineProject(page);
+  await page.goto(`/#/moteur/editeur/${encodeURIComponent(id)}`);
+  await expect(page.getByTestId('editor')).toBeVisible({ timeout: 20_000 });
+  // Scène vide : rien à publier.
+  await expect(page.getByTestId('editor-publish')).toBeDisabled();
+  await page.getByTestId('editor-sample').click();
+  await page.getByTestId('editor-publish').click();
+  await expect(page.getByTestId('editor-publish')).toHaveAttribute('aria-expanded', 'true');
+  // Dans un navigateur : ni clé, ni publication ; l'explication, et l'autre chemin (.forgejeu).
+  await expect(page.getByTestId('publish-web')).toContainText('application Forge');
+  await expect(page.getByTestId('publish-web')).toContainText('coffre-fort');
+  await expect(page.getByTestId('publish-apk')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Fermer' }).click();
+  await expect(page.getByTestId('publish-web')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 const BOREAL = 'http://localhost:4175/';
 
 /** Ajoute un fichier .forgejeu dans Boreal, puis lance le jeu ; renvoie la photo du jeu. */
@@ -571,4 +596,95 @@ test('14g · critère de sortie : un jeu créé dans Forge se lance dans Boreal,
   expect(await borealPhone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(412);
   await context.close();
   expect(errors).toEqual([]);
+});
+
+/** Le petit jeu de formes simples des vérifications Android (le même que sur l'émulateur). */
+const shapesGame = () => Buffer.from(shapesGameBytes());
+
+/** Le pont que le lecteur Android de Forge ajoute à la page (MainActivity.java), imité ici. */
+async function androidBridge(page: Page, embedded: boolean) {
+  await page.addInitScript((hasGame) => {
+    const w = window as unknown as Record<string, unknown>;
+    w.ForgeAndroid = {
+      hasEmbeddedGame: () => hasGame,
+      saveImage: (base64: string, name: string) => {
+        w.__savedPhoto = { base64, name };
+        return 'Photo rangée dans Images/Boreal.';
+      },
+    };
+  }, embedded);
+}
+
+/** Le bouton « retour » d'Android, comme MainActivity l'envoie à la page. */
+const androidBack = (page: Page) => page.evaluate(() => (window as unknown as { forgeBack?: () => boolean }).forgeBack?.() ?? false);
+
+test('14h : un jeu rangé dans l’application Android se lance tout de suite, en plein écran, sans ludothèque', async ({ browser }) => {
+  test.setTimeout(90_000);
+  // Un téléphone tenu à l'horizontale (le lecteur se met en paysage).
+  const context = await browser.newContext({ viewport: { width: 915, height: 412 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  await withoutWebgpu(page);
+  await androidBridge(page, true);
+  const game = shapesGame();
+  await page.route('**/jeu.forgejeu', (route) => route.fulfill({ status: 200, contentType: 'application/zip', body: game }));
+  const errors: string[] = [];
+  const logs: string[] = [];
+  page.on('console', (m) => (m.type() === 'error' ? errors.push(m.text()) : logs.push(m.text())));
+  page.on('pageerror', (e) => errors.push(String(e)));
+
+  await page.goto(BOREAL);
+  const player = page.getByTestId('player');
+  await expect(player).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
+  await expect(player).toHaveAttribute('data-player-api', 'webgl2');
+  // Ni ludothèque ni bouton « ← Ludothèque » : le jeu seul.
+  await expect(page.getByRole('heading', { name: 'Ludothèque' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '← Ludothèque' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Aurore boréale 1.2.3' })).toBeVisible();
+  // L'image en 16:9, aussi grande que l'écran le permet, au centre (bandes noires sur les côtés).
+  const box = (await player.boundingBox())!;
+  expect(Math.abs(box.height - 412)).toBeLessThanOrEqual(1);
+  expect(Math.abs(box.width - (412 * 16) / 9)).toBeLessThanOrEqual(1);
+  expect(Math.abs(box.x - (915 - box.width) / 2)).toBeLessThanOrEqual(1);
+  // La ligne attendue dans le journal d'Android (vérifiée sur émulateur en 14h-3).
+  expect(logs).toContain('forge-lecteur: prêt (webgl2), 0 modèle(s), 0 illisible(s)');
+
+  // La photo passe par le pont : rangée dans les images de l'appareil, pas téléchargée.
+  await page.getByRole('button', { name: 'Prendre une photo du jeu' }).tap();
+  await expect(page.getByRole('status')).toHaveText('Photo rangée dans Images/Boreal.');
+  const saved = await page.evaluate(() => (window as unknown as { __savedPhoto: { base64: string; name: string } }).__savedPhoto);
+  expect(saved.name).toBe('Aurore boréale - photo.png');
+  const shot = decodePng(Buffer.from(saved.base64, 'base64'));
+  expect([shot.width, shot.height]).toEqual([960, 540]);
+  expect(bricks(shot)).toBeGreaterThan(400);
+
+  // « Retour » d'Android : rien à fermer dans la page, l'application se ferme.
+  expect(await androidBack(page)).toBe(false);
+  // Un jeu seul ne crée pas de ludothèque sur l'appareil.
+  expect(await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).not.toContain('eco-boreal-games');
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('eco:')))).toEqual([]);
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test('14h : Boreal pour Android garde sa ludothèque ; « retour » ferme d’abord le jeu', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const context = await browser.newContext({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await withoutWebgpu(page);
+  await androidBridge(page, false);
+  const logs: string[] = [];
+  page.on('console', (m) => logs.push(m.text()));
+  await page.goto(BOREAL);
+  await expect(page.getByRole('heading', { name: 'Ludothèque' })).toBeVisible();
+  // La ligne que l'émulateur attend dans le journal d'Android (14h-3).
+  await expect.poll(() => logs).toContain('forge-lecteur: ludothèque prête');
+  expect(await androidBack(page)).toBe(false);
+  await page.getByLabel('Jeu ou archive de Forge').setInputFiles({ name: 'Aurore boréale.forgejeu', mimeType: 'application/zip', buffer: shapesGame() });
+  await page.getByRole('button', { name: 'Jouer à « Aurore boréale »' }).tap();
+  await expect(page.getByTestId('player')).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
+  expect(await androidBack(page)).toBe(true);
+  await expect(page.getByTestId('player')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Ludothèque' })).toBeVisible();
+  expect(await androidBack(page)).toBe(false);
+  await context.close();
 });
