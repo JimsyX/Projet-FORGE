@@ -6,11 +6,14 @@ pub mod ai;
 pub mod control;
 pub mod forge_source;
 pub mod github;
+pub mod publication;
 pub mod secrets;
 pub mod storage;
 
 use control::{Actor, Approver, Control, Decision, Refusal, Request};
-use secrets::{parse_ref, SystemVault, Vault};
+#[cfg(not(target_os = "android"))]
+use secrets::SystemVault;
+use secrets::{parse_ref, Vault};
 use serde::Serialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -33,9 +36,9 @@ pub struct Backend {
 }
 
 type Shared = Arc<Backend>;
-type CmdResult<T> = Result<T, Refusal>;
+pub(crate) type CmdResult<T> = Result<T, Refusal>;
 
-fn internal(e: impl ToString) -> Refusal {
+pub(crate) fn internal(e: impl ToString) -> Refusal {
     Refusal::Internal(e.to_string())
 }
 
@@ -225,9 +228,10 @@ async fn secret_set(
 
 /// Dit seulement si un secret existe : sa valeur ne quitte jamais le backend.
 #[tauri::command]
-fn secret_exists(state: State<'_, Shared>, reference: String) -> CmdResult<bool> {
+async fn secret_exists(state: State<'_, Shared>, reference: String) -> CmdResult<bool> {
     parse_ref(&reference, BRAND).map_err(Refusal::Invalid)?;
-    state.vault.exists(&reference).map_err(internal)
+    let b = state.inner().clone();
+    blocking(move || b.vault.exists(&reference).map_err(internal)).await
 }
 
 #[tauri::command]
@@ -344,6 +348,157 @@ async fn export_binary_file(
     .await
 }
 
+// ---------------------------------------------------------------- Publier un jeu en APK (14h)
+
+fn now_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Ce qu'on sait de la clé de publication (son auteur, son empreinte) : jamais la clé elle-même.
+#[tauri::command]
+async fn publish_key_status(state: State<'_, Shared>) -> CmdResult<publication::KeyStatus> {
+    let b = state.inner().clone();
+    blocking(move || publication::key_status_op(&b)).await
+}
+
+#[tauri::command]
+async fn publish_key_create(
+    state: State<'_, Shared>,
+    actor: Actor,
+    owner: String,
+) -> CmdResult<publication::KeyStatus> {
+    let b = state.inner().clone();
+    blocking(move || publication::key_create_op(&b, &actor, &owner, now_seconds())).await
+}
+
+/// La copie de secours chiffrée, enregistrée là où tu le choisis. Renvoie le nom du fichier, ou
+/// rien si tu as annulé.
+#[tauri::command]
+async fn publish_key_backup(
+    app: AppHandle,
+    state: State<'_, Shared>,
+    actor: Actor,
+    password: String,
+) -> CmdResult<Option<String>> {
+    let b = state.inner().clone();
+    blocking(move || {
+        let file = publication::key_backup_op(&b, &actor, &password)?;
+        let name = format!(
+            "Clé de publication Forge{}",
+            forge_apk::backup::BACKUP_EXTENSION
+        );
+        let Some(chosen) = app
+            .dialog()
+            .file()
+            .set_title("Enregistrer la copie de ta clé")
+            .set_file_name(&name)
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let saved = write_chosen_file(&app, chosen, &name, &file)?;
+        b.control
+            .append("export", &actor.label(), None, Some(&saved), None)?;
+        Ok(Some(saved))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn publish_key_restore(
+    state: State<'_, Shared>,
+    actor: Actor,
+    file: Vec<u8>,
+    password: String,
+) -> CmdResult<publication::KeyStatus> {
+    let b = state.inner().clone();
+    blocking(move || publication::key_restore_op(&b, &actor, &file, &password)).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PublishedView {
+    #[serde(flatten)]
+    published: publication::Published,
+    /// Le nom du fichier enregistré ; absent si tu as annulé l'enregistrement.
+    saved: Option<String>,
+}
+
+fn header(request: &tauri::ipc::Request<'_>, name: &str) -> CmdResult<String> {
+    request
+        .headers()
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .and_then(percent_decode)
+        .ok_or_else(|| Refusal::Invalid(format!("en-tête {name} absent")))
+}
+
+/// Publie un jeu en APK : le jeu (`.forgejeu`) arrive tel quel (corps brut), le reste dans les
+/// en-têtes. Le lecteur modèle vient de Forge lui-même ; l'APK signé est vérifié, puis enregistré
+/// là où tu le choisis.
+#[tauri::command]
+async fn publish_apk(
+    app: AppHandle,
+    state: State<'_, Shared>,
+    request: tauri::ipc::Request<'_>,
+) -> CmdResult<PublishedView> {
+    let tauri::ipc::InvokeBody::Raw(game) = request.body() else {
+        return Err(Refusal::Invalid("jeu attendu (.forgejeu)".into()));
+    };
+    if game.len() > forge_apk::publish::MAX_GAME_BYTES {
+        return Err(Refusal::Invalid("jeu trop lourd (64 Mo au plus)".into()));
+    }
+    let actor: Actor = serde_json::from_str(&header(&request, "x-forge-actor")?)
+        .map_err(|_| Refusal::Invalid("demandeur illisible".into()))?;
+    let project = header(&request, "x-forge-project")?;
+    let name = header(&request, "x-forge-name")?;
+    let version = header(&request, "x-forge-version")?;
+    let game = game.clone();
+    let b = state.inner().clone();
+    blocking(move || {
+        let template = app
+            .asset_resolver()
+            .get(publication::TEMPLATE_ASSET.to_string())
+            .map(|a| a.bytes);
+        let (apk, published) = publication::publish_op(
+            &b,
+            &actor,
+            template.as_deref(),
+            &publication::Publication {
+                project_id: &project,
+                name: &name,
+                version: &version,
+                game: &game,
+            },
+        )?;
+        let file = format!(
+            "{} {version}.apk",
+            name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], " ")
+        );
+        let file = safe_file_name(file.trim()).unwrap_or_else(|_| "jeu.apk".into());
+        let saved = match app
+            .dialog()
+            .file()
+            .set_title("Enregistrer l'application du jeu")
+            .set_file_name(&file)
+            .blocking_save_file()
+        {
+            Some(chosen) => {
+                let saved = write_chosen_file(&app, chosen, &file, &apk)?;
+                b.control
+                    .append("export", &actor.label(), None, Some(&saved), None)?;
+                Some(saved)
+            }
+            None => None,
+        };
+        Ok(PublishedView { published, saved })
+    })
+    .await
+}
+
 // ---------------------------------------------------------------- Intelligence Hub
 
 /// Moteur local (Ollama, llama.cpp) : uniquement cette machine et les chemins permis.
@@ -370,8 +525,9 @@ async fn ai_local(
 }
 
 #[tauri::command]
-fn ai_cloud_list(state: State<'_, Shared>) -> CmdResult<Vec<ai::CloudProviderView>> {
-    ai::cloud_list(&state.store, state.vault.as_ref())
+async fn ai_cloud_list(state: State<'_, Shared>) -> CmdResult<Vec<ai::CloudProviderView>> {
+    let b = state.inner().clone();
+    blocking(move || ai::cloud_list(&b.store, b.vault.as_ref())).await
 }
 
 #[tauri::command]
@@ -595,6 +751,30 @@ fn write_chosen_file(
     Ok(name.to_owned())
 }
 
+/// Le coffre-fort de l'appareil : trousseau du système sur ordinateur, Keystore sur Android.
+#[cfg(not(target_os = "android"))]
+fn system_vault(_app: &tauri::App) -> Arc<dyn Vault> {
+    Arc::new(SystemVault::new(BRAND))
+}
+
+#[cfg(target_os = "android")]
+fn system_vault(app: &tauri::App) -> Arc<dyn Vault> {
+    Arc::new(app.state::<secrets::AndroidVault>().inner().clone())
+}
+
+/// Greffon interne qui relie le coffre Kotlin (`VaultPlugin`). Il n'a aucune permission :
+/// la page web ne peut pas l'appeler, seul le backend le fait (`secrets::AndroidVault`).
+#[cfg(target_os = "android")]
+fn android_vault_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri::plugin::Builder::new("forge-coffre")
+        .setup(|app, api| {
+            let handle = api.register_android_plugin("app.ecosysteme.forge", "VaultPlugin")?;
+            app.manage(secrets::AndroidVault::new(handle));
+            Ok(())
+        })
+        .build()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if std::env::var_os("FORGE_SMOKE").is_some() {
@@ -609,6 +789,8 @@ pub fn run() {
     // Mobile : nécessaire pour écrire le fichier choisi (voir `write_chosen_file`).
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_fs::init());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android_vault_plugin());
     builder
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
@@ -623,7 +805,7 @@ pub fn run() {
             app.manage::<Shared>(Arc::new(Backend {
                 store,
                 control,
-                vault: Arc::new(SystemVault::new(BRAND)),
+                vault: system_vault(app),
                 http: Arc::new(ai::UreqHttp::new()),
                 engines: ai::LocalEngines::from_env(),
                 downloads: forge_source::Downloads::default(),
@@ -645,6 +827,11 @@ pub fn run() {
             secret_delete,
             export_file,
             export_binary_file,
+            publish_key_status,
+            publish_key_create,
+            publish_key_backup,
+            publish_key_restore,
+            publish_apk,
             ai_local,
             ai_cloud_list,
             ai_cloud_save,

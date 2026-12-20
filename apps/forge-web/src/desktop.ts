@@ -151,6 +151,54 @@ export async function exportBinaryFile(name: string, bytes: Uint8Array): Promise
   }
 }
 
+// ---------------------------------------------------------------- Publier un jeu en APK (14h)
+
+/** Ce que l'interface sait de la clé de publication : son auteur et son empreinte, jamais la clé. */
+export interface PublishKeyStatus {
+  exists: boolean;
+  owner: string | null;
+  /** Création (secondes depuis 1970). */
+  created: number | null;
+  /** Empreinte SHA-256 du certificat (publique). */
+  fingerprint: string | null;
+}
+
+export interface PublishedApk {
+  appId: string;
+  versionCode: number;
+  bytes: number;
+  sha256: string;
+  /** Le fichier enregistré ; null si tu as annulé l'enregistrement. */
+  saved: string | null;
+}
+
+/**
+ * La clé reste dans le coffre-fort de l'appareil : la page ne fait que demander au backend, qui
+ * ouvre une fenêtre du système à chaque étape (permission « app.publish », toi seulement).
+ */
+export const publishKeyStatus = () => call<PublishKeyStatus>('publish_key_status');
+export const publishKeyCreate = (owner: string, actor: Actor = LOCAL_USER) => call<PublishKeyStatus>('publish_key_create', { actor, owner });
+/** La copie de secours chiffrée par ton mot de passe ; renvoie le nom du fichier, ou null si annulé. */
+export const publishKeyBackup = (password: string, actor: Actor = LOCAL_USER) => call<string | null>('publish_key_backup', { actor, password });
+export const publishKeyRestore = (file: Uint8Array, password: string, actor: Actor = LOCAL_USER) =>
+  call<PublishKeyStatus>('publish_key_restore', { actor, file: Array.from(file), password });
+
+/** Publie le jeu (`.forgejeu`) en APK, signé par ta clé : les octets partent tels quels (corps brut). */
+export async function publishApk(game: Uint8Array, info: { projectId: string; name: string; version: string }, actor: Actor = LOCAL_USER): Promise<PublishedApk> {
+  try {
+    return await invoke<PublishedApk>('publish_apk', game, {
+      headers: {
+        'x-forge-actor': encodeURIComponent(JSON.stringify(actor)),
+        'x-forge-project': encodeURIComponent(info.projectId),
+        'x-forge-name': encodeURIComponent(info.name),
+        'x-forge-version': encodeURIComponent(info.version),
+      },
+    });
+  } catch (e) {
+    throw new Error(errorText(e));
+  }
+}
+
 // ---------------------------------------------------------------- Code de Forge (dogfooding)
 
 /**

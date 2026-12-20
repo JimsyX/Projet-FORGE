@@ -51,7 +51,7 @@ describe('politique', () => {
     const c = await make();
     expect(c.check(LOCAL_USER, 'project.edit', scope())).toBe('allow');
     expect(c.check(agent, 'project.edit', scope())).toBe('ask');
-    for (const k of ['deps.install', 'fs.delete', 'data.migrate', 'system.exec', 'deploy', 'ai.cloud.sensitive', 'net.download', 'lab.approve', 'github.push', 'module.enable']) {
+    for (const k of ['deps.install', 'fs.delete', 'data.migrate', 'system.exec', 'deploy', 'ai.cloud.sensitive', 'net.download', 'lab.approve', 'github.push', 'module.enable', 'app.publish']) {
       expect(c.check(LOCAL_USER, k, scope())).toBe('ask');
     }
   });
@@ -81,6 +81,12 @@ describe('politique', () => {
     await expect(c.setRule(LOCAL_USER, { kind: 'module.enable', decision: 'allow' })).rejects.toThrow(ControlError);
     expect(c.check(agent, 'module.enable', scope())).toBe('deny');
     expect(c.check(LOCAL_USER, 'module.enable', scope())).toBe('ask');
+  });
+  it('publier un jeu en APK : toujours demandé, et seulement par l’humain (14h)', async () => {
+    const c = await make();
+    await expect(c.setRule(LOCAL_USER, { kind: 'app.publish', decision: 'allow' })).rejects.toThrow(ControlError);
+    for (const who of [agent, { kind: 'module', moduleId: 'mod_x' } as const]) expect(c.check(who, 'app.publish', scope())).toBe('deny');
+    expect(c.check(LOCAL_USER, 'app.publish', scope())).toBe('ask');
   });
   it('les règles sont conservées, mais une règle interdite écrite directement dans le stockage est ignorée', async () => {
     const storage = new MemoryStorage();

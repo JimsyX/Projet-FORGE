@@ -13,12 +13,14 @@
 //! Sécurité : rien n'est exécuté ; la clé privée n'est jamais affichée ni écrite dans un journal ;
 //! aucune connexion réseau.
 
+pub mod backup;
 mod key;
 pub mod publish;
 mod res;
 mod v2;
 pub mod zip;
 
+pub use backup::StoredKey;
 pub use key::{SigningKey, MAX_OWNER_CHARS, VALIDITY_YEARS};
 pub use publish::{app_id_for, publish_game, version_code, GameApp};
 pub use v2::Signer;

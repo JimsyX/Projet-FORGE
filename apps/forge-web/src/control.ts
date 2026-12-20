@@ -74,6 +74,7 @@ export const KIND_LABELS: Record<string, { label: string; icon: string }> = {
   'lab.approve': { label: 'Approuver une amélioration de Forge', icon: '🧪' },
   'github.push': { label: 'Envoyer une amélioration sur GitHub', icon: '🚀' },
   'module.enable': { label: 'Activer un module créé avec Forge', icon: '🧩' },
+  'app.publish': { label: 'Publier un jeu en application Android (APK)', icon: '📦' },
 };
 
 export const AUDIT_LABELS: Record<string, string> = {

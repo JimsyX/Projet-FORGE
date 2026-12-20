@@ -103,8 +103,8 @@ export default function HubPanel({ intel }: { intel: Intelligence; projectId?: s
       {isMobileApp && (
         <Card title="IA distantes" icon="☁️">
           <p className="muted">
-            Sur téléphone, Forge n’a pas encore de coffre-fort pour ranger une clé d’API : les IA distantes se configurent sur l’ordinateur.
-            Aucune clé n’est jamais enregistrée en clair.
+            Sur téléphone, les IA distantes se configurent pour l’instant sur l’ordinateur. Le coffre-fort du téléphone (Keystore Android)
+            garde déjà ta clé de publication ; aucune clé n’est jamais enregistrée en clair.
           </p>
         </Card>
       )}

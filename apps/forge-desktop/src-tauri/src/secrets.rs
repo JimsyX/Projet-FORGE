@@ -5,7 +5,8 @@
 //!   (par exemple, plus tard, l'appel à une IA distante) peuvent la lire.
 //! - Chaque marque a ses propres secrets : Forge refuse une référence de Hope ou de Boreal.
 //! - Si le trousseau du système est indisponible, rien n'est enregistré ailleurs (pas de repli en clair).
-//! - Mobile : pas encore de coffre (Keystore Android, Keychain iOS) ; enregistrer une clé est refusé.
+//! - Android : le coffre est le Keystore du téléphone (`AndroidVault`, greffon Kotlin `VaultPlugin`).
+//! - iOS : pas encore de coffre (Keychain) ; enregistrer une clé est refusé.
 
 use regex::Regex;
 use std::collections::HashMap;
@@ -87,23 +88,83 @@ impl Vault for SystemVault {
     }
 }
 
-/// Mobile (Android, iOS) : le coffre du système (Keystore, Keychain) n'est pas encore relié.
+/// Android : coffre du téléphone. La clé AES-256-GCM naît dans le Keystore et n'en sort jamais ;
+/// chaque secret est un fichier chiffré du dossier « sans sauvegarde » de Forge
+/// (`gen/android/app/src/main/java/app/ecosysteme/forge/VaultPlugin.kt`).
+///
+/// Le greffon Kotlin n'est joignable que d'ici : la page web n'a aucune capacité « forge-coffre ».
+/// Chaque appel attend la réponse du téléphone : ne jamais l'appeler depuis le fil de l'interface
+/// (les commandes qui touchent au coffre sont `async` et passent par `blocking`).
+#[cfg(target_os = "android")]
+#[derive(Clone)]
+pub struct AndroidVault(tauri::plugin::PluginHandle<tauri::Wry>);
+
+#[cfg(target_os = "android")]
+impl AndroidVault {
+    pub fn new(handle: tauri::plugin::PluginHandle<tauri::Wry>) -> Self {
+        Self(handle)
+    }
+    fn call<T: serde::de::DeserializeOwned>(
+        &self,
+        command: &str,
+        payload: serde_json::Value,
+    ) -> Result<T, String> {
+        self.0
+            .run_mobile_plugin(command, payload)
+            .map_err(|e| format!("coffre-fort du téléphone indisponible ({e})"))
+    }
+}
+
+#[cfg(target_os = "android")]
+impl Vault for AndroidVault {
+    fn set(&self, reference: &str, value: &str) -> Result<(), String> {
+        self.call::<serde_json::Value>(
+            "set",
+            serde_json::json!({ "reference": reference, "value": value }),
+        )
+        .map(drop)
+        .map_err(|e| format!("{e} : rien n'a été enregistré"))
+    }
+    fn exists(&self, reference: &str) -> Result<bool, String> {
+        #[derive(serde::Deserialize)]
+        struct Exists {
+            exists: bool,
+        }
+        let r: Exists = self.call("exists", serde_json::json!({ "reference": reference }))?;
+        Ok(r.exists)
+    }
+    fn delete(&self, reference: &str) -> Result<(), String> {
+        self.call::<serde_json::Value>("delete", serde_json::json!({ "reference": reference }))
+            .map(drop)
+    }
+    fn read(&self, reference: &str) -> Result<Option<String>, String> {
+        #[derive(serde::Deserialize)]
+        struct Read {
+            #[serde(default)]
+            value: Option<String>,
+        }
+        let r: Read = self.call("read", serde_json::json!({ "reference": reference }))?;
+        Ok(r.value)
+    }
+}
+
+/// iOS : le coffre du système (Keychain) n'est pas encore relié.
 /// Rien n'est enregistré, et l'interface l'explique : pas de repli en clair, jamais.
-#[cfg(mobile)]
+#[cfg(all(mobile, not(target_os = "android")))]
 pub struct SystemVault;
 
-#[cfg(mobile)]
+#[cfg(all(mobile, not(target_os = "android")))]
 impl SystemVault {
     pub fn new(_brand: &str) -> Self {
         Self
     }
 }
 
-#[cfg(mobile)]
+#[cfg(all(mobile, not(target_os = "android")))]
 const MOBILE_VAULT: &str =
-    "coffre-fort pas encore disponible sur mobile : rien n'a été enregistré (utilise l'ordinateur pour les clés)";
+    "coffre-fort pas encore disponible sur iPhone : rien n'a été enregistré (utilise l'ordinateur pour les clés)";
 
-#[cfg(mobile)]
+#[cfg(all(mobile, not(target_os = "android")))]
 impl Vault for SystemVault {
     fn set(&self, _reference: &str, _value: &str) -> Result<(), String> {
         Err(MOBILE_VAULT.into())
