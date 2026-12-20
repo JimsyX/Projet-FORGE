@@ -61,7 +61,7 @@ test('Boreal : ludothèque des jeux de Forge, données isolées, aucune ressourc
   });
   await page.goto(BOREAL);
   await expect(page.getByText('Aucun jeu pour l’instant.')).toBeVisible();
-  const input = page.getByLabel('Archive de jeu Forge');
+  const input = page.getByLabel('Jeu ou archive de Forge');
   await input.setInputFiles(music);
   await expect(page.getByRole('status')).toContainText('n’est pas un jeu');
   await input.setInputFiles(game);

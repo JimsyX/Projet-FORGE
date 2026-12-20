@@ -4,8 +4,10 @@ import react from '@vitejs/plugin-react';
 /**
  * Politique de sécurité du contenu de la version construite : aucune ressource externe, aucun
  * script en ligne. (Le mode développement en a besoin pour le rechargement à chaud.)
+ * `wasm-unsafe-eval` (14g) : permet seulement de compiler le moteur WebAssembly de l'écosystème,
+ * servi par Boreal lui-même ; aucun `eval` de texte n'est permis.
  */
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
+const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
 function contentSecurityPolicy(): Plugin {
   return {
     name: 'boreal-csp',

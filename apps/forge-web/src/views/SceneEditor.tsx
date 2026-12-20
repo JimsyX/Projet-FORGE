@@ -501,7 +501,7 @@ export default function SceneEditor({
         .catch(() => undefined);
       const bytes = await exportGame({ name: game.name, version: game.version, objects: editor.state().objects, ...(cover ? { cover } : {}) });
       const name = gameFileName(game.name);
-      if (await saveBytes(name, bytes, 'application/zip')) setNote({ ok: true, text: `Jeu enregistré dans ${name} (${mb(bytes.length)}). Ouvre-le dans Boreal pour y jouer.` });
+      if (await saveBytes(name, bytes, 'application/zip')) setNote({ ok: true, text: `Jeu enregistré dans ${name} (${mb(bytes.length)}). Ajoute ce fichier dans Boreal pour y jouer ; sa couverture est la vue actuelle de la scène.` });
     } catch (e) {
       setNote({ ok: false, text: e instanceof GameFileError ? e.message : `Le jeu n’a pas pu être fait : ${e instanceof Error ? e.message : String(e)}` });
     } finally {

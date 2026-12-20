@@ -482,3 +482,81 @@ test('14g : un projet a sa scène ; ▶ Jouer la lance sous le nom du projet, de
   await expect(page.getByTestId('player')).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
   expect(errors).toEqual([]);
 });
+
+const BOREAL = 'http://localhost:4175/';
+
+/** Ajoute un fichier .forgejeu dans Boreal, puis lance le jeu ; renvoie la photo du jeu. */
+async function playInBoreal(boreal: Page, file: { name: string; bytes: Buffer }, gameName: string) {
+  await boreal.goto(BOREAL);
+  await boreal.getByLabel('Jeu ou archive de Forge').setInputFiles({ name: file.name, mimeType: 'application/zip', buffer: file.bytes });
+  await expect(boreal.getByRole('status').first()).toContainText(`« ${gameName} »`);
+  await expect(boreal.getByRole('status').first()).toContainText('Il est prêt à jouer.');
+  // La couverture : l'image de la scène, faite par Forge à l'export.
+  const cover = boreal.getByTestId('game-cover');
+  await expect(cover).toBeVisible();
+  expect(await cover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(480);
+  // Toujours là après un rechargement (gardé sur l'appareil, dans l'espace de Boreal).
+  await boreal.reload();
+  await boreal.getByRole('button', { name: `Jouer à « ${gameName} »` }).click();
+  const player = boreal.getByTestId('player');
+  await expect(player).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
+  await expect(player).toHaveAttribute('data-player-api', 'webgl2');
+  return playerPhoto(boreal);
+}
+
+test('14g · critère de sortie : un jeu créé dans Forge se lance dans Boreal, la même image au pixel près (ordinateur et téléphone)', async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  await withoutWebgpu(page);
+  const errors: string[] = [];
+  const watch = (p: Page) => {
+    p.on('console', (m) => m.type() === 'error' && errors.push(`${p.url()} ${m.text()}`));
+    p.on('pageerror', (e) => errors.push(String(e)));
+  };
+  watch(page);
+
+  // Dans Forge : un projet, sa scène (la maison et une sphère), le jeu exporté.
+  const { id, name } = await createEngineProject(page);
+  await page.goto(`/#/moteur/editeur/${encodeURIComponent(id)}`);
+  await expect(page.getByTestId('editor')).toBeVisible({ timeout: 20_000 });
+  await page.getByTestId('editor-sample').click();
+  await page.getByTestId('editor-add-sphere').click();
+  await expect(editor(page)).toHaveAttribute('data-editor-objects', '2');
+  const download = page.waitForEvent('download');
+  await page.getByTestId('editor-export-game').click();
+  const exported = await download;
+  expect(exported.suggestedFilename()).toMatch(/\.forgejeu$/);
+  const file = { name: exported.suggestedFilename(), bytes: await readFile(await exported.path()) };
+  expect(readGame(new Uint8Array(file.bytes))).toMatchObject({ name, scenes: [{ objects: [{}, {}] }] });
+
+  // ▶ Jouer dans Forge…
+  await page.getByTestId('editor-play').click();
+  await expect(page.getByTestId('player')).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
+  const inForge = await playerPhoto(page);
+  expect(bricks(inForge)).toBeGreaterThan(400);
+
+  // … et dans Boreal : la même image, au pixel près.
+  const boreal = await page.context().newPage();
+  await withoutWebgpu(boreal);
+  watch(boreal);
+  const inBoreal = await playInBoreal(boreal, file, name);
+  expect(samePixels(inForge, inBoreal)).toBe(true);
+
+  // Sur un téléphone (autre appareil) : le jeu ouvert dans Forge et lancé dans Boreal, même image aussi.
+  const { context, page: mobile } = await phone(browser);
+  await withoutWebgpu(mobile);
+  watch(mobile);
+  await openEditor(mobile);
+  await mobile.getByTestId('editor-open-input').setInputFiles({ name: file.name, mimeType: 'application/zip', buffer: file.bytes });
+  await expect(editor(mobile)).toHaveAttribute('data-editor-objects', '2');
+  await mobile.getByTestId('editor-play').tap();
+  await expect(mobile.getByTestId('player')).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
+  const forgePhone = await playerPhoto(mobile);
+  expect(bricks(forgePhone)).toBeGreaterThan(400);
+  const borealPhone = await context.newPage();
+  await withoutWebgpu(borealPhone);
+  watch(borealPhone);
+  expect(samePixels(forgePhone, await playInBoreal(borealPhone, file, name))).toBe(true);
+  expect(await borealPhone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(412);
+  await context.close();
+  expect(errors).toEqual([]);
+});

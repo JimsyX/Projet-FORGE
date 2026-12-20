@@ -11,6 +11,11 @@ import { followPage, startEngine, type EditorApi, type EngineHandle, type StartO
 
 /** Le cadre où toute la scène doit tenir au départ (1 = le bord de l'image). */
 export const FRAME_MARGIN = 0.9;
+/**
+ * L'écran de référence du cadrage (16:9, en pixels CSS) : la vue de départ ne dépend pas de la taille
+ * de l'écran, et c'est la même dans Forge et dans Boreal.
+ */
+export const FRAME_VIEW = { width: 320, height: 180 } as const;
 /** Un pas de zoom du cadrage (comme quelques crans de molette). */
 const FRAME_STEP = 1.15;
 const FRAME_MAX_STEPS = 24;
@@ -180,8 +185,9 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
     }
     engine.editor.load(scene.objects);
     engine.editor.select(null);
-    engine.resize(canvas.clientWidth, canvas.clientHeight);
+    engine.resize(FRAME_VIEW.width, FRAME_VIEW.height);
     frameScene(engine.editor, scene.objects);
+    engine.resize(canvas.clientWidth, canvas.clientHeight);
     const unfollow = followPage(engine, canvas);
     const ungesture = attachPlayerGestures(engine, canvas);
     detach = () => {
