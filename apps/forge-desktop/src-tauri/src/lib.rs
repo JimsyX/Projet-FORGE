@@ -459,10 +459,13 @@ async fn publish_apk(
     let game = game.clone();
     let b = state.inner().clone();
     blocking(move || {
+        // Un fichier absent n'est pas « rien » pour Tauri : il renvoie la page d'accueil à la
+        // place. Seul un vrai fichier ZIP (un APK) compte donc comme le lecteur modèle.
         let template = app
             .asset_resolver()
             .get(publication::TEMPLATE_ASSET.to_string())
-            .map(|a| a.bytes);
+            .map(|a| a.bytes)
+            .filter(|bytes| bytes.starts_with(b"PK\x03\x04"));
         let (apk, published) = publication::publish_op(
             &b,
             &actor,

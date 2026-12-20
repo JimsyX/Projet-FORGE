@@ -109,6 +109,11 @@ describe('Carte des zones du dépôt', () => {
       'apps/player-android/app/src/main/AndroidManifest.xml',
       'brands/boreal/apps/boreal-home/src/android.ts',
       'tests/android/shapes-game.ts',
+      // 14h : la clé de publication et sa copie de secours passent par ce panneau.
+      'apps/forge-web/src/views/PublishApk.tsx',
+      'apps/forge-desktop/src-tauri/src/publication.rs',
+      'apps/forge-desktop/src-tauri/forge-apk/src/backup.rs',
+      'apps/forge-desktop/src-tauri/gen/android/app/src/main/java/app/ecosysteme/forge/VaultPlugin.kt',
     ]) {
       expect(zone(p), p).toBe('core');
     }

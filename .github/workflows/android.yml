@@ -224,6 +224,17 @@ jobs:
           echo "$boreal" | grep -E "^package: name='app.ecosysteme.boreal' versionCode='${VERSION_CODE}'"
           echo "$boreal" | grep -E "^application-label:'Boreal'$"
           if echo "$boreal" | grep -E '^(uses-permission|native-code):'; then echo "Boreal ne doit rien demander."; exit 1; fi
+          # 14h : Forge emporte le lecteur modèle (publier sans Internet) et le coffre-fort du téléphone
+          # (greffon VaultPlugin, gardé sous son vrai nom par R8 : Tauri le cherche par ce nom).
+          unzip -p dist/forge-android.apk 'lib/arm64-v8a/*.so' | grep -a -q -F "lecteur/lecteur-modele.apk"
+          dex="$RUNNER_TEMP/forge-dex"
+          rm -rf "$dex" && mkdir -p "$dex"
+          unzip -q -o dist/forge-android.apk 'classes*.dex' -d "$dex"
+          "$ANDROID_BUILD_TOOLS/dexdump" "$dex"/classes*.dex > "$dex/dump.txt"
+          awk "/Class descriptor  : 'Lapp\/ecosysteme\/forge\/VaultPlugin;'/{on=1} on&&/^Class #/{exit} on" "$dex/dump.txt" > "$dex/coffre.txt"
+          for m in set read exists delete; do
+            grep -q "name *: '$m'" "$dex/coffre.txt" || { echo "VaultPlugin.$m absent de Forge"; exit 1; }
+          done
 
       - name: Résumé
         env:
@@ -272,8 +283,109 @@ jobs:
           path: |
             ${{ runner.temp }}/lecteur/lecteur-modele.apk
             ${{ runner.temp }}/lecteur/jeu-essai.apk
+            ${{ runner.temp }}/lecteur/aurore.forgejeu
           retention-days: 7
           if-no-files-found: error
+
+  # 14h · critère de sortie : « Un APK publié depuis Android s'installe et se lance ». Sur un
+  # émulateur Android (x86_64, accélération KVM du serveur de GitHub), le code de publication de
+  # Forge (forge-apk, en Rust) tourne sur l'appareil même ; l'APK du jeu est installé, lancé,
+  # regardé au pixel, puis mis à jour avec la même clé (tests/android/emulator.sh). Boreal aussi.
+  # Aucun secret ici : la clé de l'essai est jetable et ne quitte pas l'émulateur.
+  emulateur:
+    name: Émulateur Android (publier sur l'appareil, installer, lancer)
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      NDK_VERSION: 28.2.13676358
+      BUILD_TOOLS_VERSION: 36.0.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/forge-desktop/src-tauri
+          key: emulateur
+
+      - name: Outils Android (NDK, build-tools)
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" --install "ndk;$NDK_VERSION" "build-tools;$BUILD_TOOLS_VERSION" > /dev/null
+          echo "ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION" >> "$GITHUB_ENV"
+
+      # L'essai de publication de forge-apk, compilé pour Android (x86_64, comme l'émulateur).
+      - name: Publication de Forge, compilée pour Android
+        working-directory: apps/forge-desktop/src-tauri
+        run: |
+          bin="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$bin/x86_64-linux-android24-clang"
+          export CC_x86_64_linux_android="$bin/x86_64-linux-android24-clang"
+          export AR_x86_64_linux_android="$bin/llvm-ar"
+          exe="$(cargo test --locked -p forge-apk --test publish --target x86_64-linux-android --no-run --message-format=json \
+            | jq -r 'select(.reason == "compiler-artifact" and .executable != null) | .executable' | tail -1)"
+          test -x "$exe"
+          echo "FORGE_TEST_BIN=$exe" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: lecteur-android
+          path: ${{ runner.temp }}/lecteur
+      - uses: actions/download-artifact@v4
+        with:
+          name: boreal-android
+          path: ${{ runner.temp }}/boreal
+
+      - name: Accélération de l'émulateur (KVM)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Sur l'émulateur
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          LECTEUR: ${{ runner.temp }}/lecteur/lecteur-modele.apk
+          JEU: ${{ runner.temp }}/lecteur/aurore.forgejeu
+          BOREAL_APK: ${{ runner.temp }}/boreal/boreal-android.apk
+          OUT: ${{ runner.temp }}/emulateur
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash tests/android/emulator.sh
+
+      - name: Résumé
+        if: always()
+        run: |
+          {
+            echo "## Émulateur Android (14h)"
+            echo
+            if [ -f "$RUNNER_TEMP/emulateur/boreal.png" ]; then
+              echo "- Un jeu publié **sur l'appareil** par le code de Forge s'installe, se lance (cube rouge et boule bleue vus à l'écran), se ferme avec « retour », et se met à jour avec la même clé."
+              echo "- Boreal pour Android s'installe et ouvre sa ludothèque."
+            else
+              echo "- La vérification n'est pas allée au bout : voir le journal et l'artefact « emulateur-android »."
+            fi
+            echo "- Captures d'écran et journaux : artefact « emulateur-android »."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulateur-android
+          path: ${{ runner.temp }}/emulateur
+          retention-days: 7
+          if-no-files-found: warn
 
   # Lien de téléchargement direct. Tâche séparée : c'est la seule qui peut écrire dans le dépôt,
   # et elle n'exécute aucun code du projet. Seulement sur la branche principale, et jamais un APK

@@ -71,7 +71,11 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
     setCovers(next);
   };
   useEffect(() => {
-    void refresh();
+    // Sur Android, une ligne dans le journal du téléphone (vérifiée sur émulateur par la CI, 14h).
+    void refresh().then(
+      () => logForAndroid('ludothèque prête'),
+      () => logForAndroid('échec (ludothèque)'),
+    );
   }, []);
 
   async function importFile(file: File) {
