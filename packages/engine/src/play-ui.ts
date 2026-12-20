@@ -191,6 +191,8 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
     message.style.display = state.message ? '' : 'none';
     end.style.display = state.ended ? 'flex' : 'none';
     end.dataset.win = state.ended ? String(state.ended.win) : '';
+    // L'empreinte de la partie finie : deux appareils qui ont joué la même partie ont la même.
+    end.dataset.fingerprint = state.ended ? state.fingerprint : '';
     endText.textContent = state.ended ? state.ended.text || (state.ended.win ? 'Gagné !' : 'Perdu…') : '';
   };
   let frame = 0;

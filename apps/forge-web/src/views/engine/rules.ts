@@ -172,6 +172,9 @@ export function newAction(kind: PlayAction['kind'], objects: readonly EditorObje
       return { kind, win: true, text: 'Gagné !' };
     case 'restart':
       return { kind };
+    case 'jump':
+      // Le héros d'abord : c'est lui qui saute, le plus souvent.
+      return { kind, target: setup.hero ? { kind: 'hero' } : target, height: 1000 };
   }
 }
 
@@ -278,6 +281,8 @@ export function actionSentence(action: PlayAction, objects: readonly EditorObjec
       return `finir la partie : ${action.win ? 'gagné' : 'perdu'}${action.text ? ` (${quoted(action.text)})` : ''}`;
     case 'restart':
       return 'recommencer la partie';
+    case 'jump':
+      return `faire sauter ${t(action.target)} de ${thousandths(action.height)} m`;
   }
 }
 

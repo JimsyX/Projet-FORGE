@@ -20,6 +20,18 @@ export const EDITOR_SHAPES: readonly { id: EditorShape; label: string }[] = [
   { id: 'plane', label: 'Dalle' },
 ];
 
+/**
+ * Le corps d'un objet quand la physique est allumée (14j, engine-scene : BodyKind) : **fixe** (il
+ * ne bouge que si une règle le fait avancer), **mobile** (il tombe, rebondit, se fait pousser),
+ * **fantôme** (on le traverse, mais il sent qu'on le touche).
+ */
+export type EditorBody = 'fixed' | 'mobile' | 'ghost';
+export const EDITOR_BODIES: readonly { id: EditorBody; label: string; hint: string }[] = [
+  { id: 'fixed', label: 'Fixe', hint: 'Ne tombe pas ; les autres s’y cognent.' },
+  { id: 'mobile', label: 'Mobile', hint: 'Tombe, rebondit, se fait pousser.' },
+  { id: 'ghost', label: 'Fantôme', hint: 'Se traverse, mais sent qu’on le touche.' },
+];
+
 /** Ce que fait un glissement sur un objet (engine-scene : Tool). */
 export type EditorTool = 'move' | 'lift' | 'turn' | 'resize';
 export const EDITOR_TOOLS: readonly { id: EditorTool; label: string; hint: string }[] = [
@@ -44,6 +56,10 @@ export interface EditorObject {
   color: string;
   /** Le groupe de l'objet (14i) : une règle peut viser « toutes les pièces » d'un coup. */
   group?: string;
+  /** Son corps quand la physique est allumée (14j) ; absent : fixe. */
+  body?: Exclude<EditorBody, 'fixed'>;
+  /** Son rebond, de 1 à 100 % (14j) ; absent : aucun. */
+  bounce?: number;
 }
 
 export interface EditorState {
@@ -67,6 +83,7 @@ export const EDITOR_LIMITS = {
   maxPositionMm: 500_000,
   minSizeMm: 10,
   maxSizeMm: 100_000,
+  maxBounce: 100,
 } as const;
 
 /** Codes d'erreur de l'éditeur, en français. */
@@ -78,6 +95,7 @@ export const EDITOR_MESSAGES: Record<string, string> = {
   'invalid-angle': 'L’angle va de 0 à 359 degrés.',
   'invalid-asset': 'Le modèle désigné n’est pas valable.',
   'invalid-group': 'Le nom du groupe doit faire de 1 à 40 caractères, sans espace au début ni à la fin.',
+  'invalid-bounce': 'Le rebond va de 0 à 100 %.',
   'duplicate-id': 'Deux objets ont le même numéro.',
   'unknown-object': 'Cet objet n’existe plus.',
   'invalid-object': 'Un objet de la scène est illisible.',
@@ -110,21 +128,24 @@ export function toEditorError(error: unknown): EditorError {
 /* ------------------------------------------------------------------------------------------ */
 
 /**
- * Le format du fichier de scène. Version 2 (14i) : les groupes des objets et les règles du jeu. Une
- * scène sans groupe ni règle s'écrit toujours en version 1 (une version plus ancienne de Forge ou de
+ * Le format du fichier de scène. Version 2 (14i) : les groupes des objets et les règles du jeu.
+ * Version 3 (14j) : la physique (le corps et le rebond des objets, la gravité). Une scène s'écrit
+ * toujours dans la plus petite version qui lui suffit (une version plus ancienne de Forge ou de
  * Boreal la lit encore).
  */
 export const SCENE_FILE_FORMAT = 'forge-scene';
-export const SCENE_FILE_VERSION = 2;
+export const SCENE_FILE_VERSION = 3;
 export const SCENE_FILE_EXTENSION = '.forge-scene.json';
 /** Où la scène est gardée sur l'appareil (jamais synchronisée). */
 export const SCENE_STORAGE_KEY = 'forge.engine.scene.v1';
 /** Un fichier de scène plus lourd est refusé avant même d'être lu. */
 export const SCENE_FILE_MAX_BYTES = 2 * 1024 * 1024;
 
+export type SceneFileVersion = 1 | 2 | 3;
+
 export interface SceneFile {
   format: typeof SCENE_FILE_FORMAT;
-  version: 1 | 2;
+  version: SceneFileVersion;
   objects: EditorObject[];
   play?: PlaySetup;
 }
@@ -133,18 +154,19 @@ export interface SceneFile {
 export interface SceneData {
   objects: EditorObject[];
   play?: PlaySetup;
-  version: 1 | 2;
+  version: SceneFileVersion;
 }
 
 const isInt = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 
+const isPhysicsIn = (play: unknown) => typeof play === 'object' && play !== null && 'physics' in play;
 const isTriple = (v: unknown, min: number, max: number): v is [number, number, number] => Array.isArray(v) && v.length === 3 && v.every((n) => isInt(n, min, max));
 
 /**
- * Vérifie un objet comme le moteur le fera (le moteur revérifie quand même tout). `allowGroup` :
- * faux pour un fichier de version 1, qui n'en a pas.
+ * Vérifie un objet comme le moteur le fera (le moteur revérifie quand même tout). `version` : celle
+ * du fichier (le groupe vient en version 2, le corps et le rebond en version 3).
  */
-export function checkObject(value: unknown, allowGroup = true): EditorObject | null {
+export function checkObject(value: unknown, version: SceneFileVersion = SCENE_FILE_VERSION): EditorObject | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const o = value as Record<string, unknown>;
   const L = EDITOR_LIMITS;
@@ -162,7 +184,9 @@ export function checkObject(value: unknown, allowGroup = true): EditorObject | n
   if (!isTriple(o.size, L.minSizeMm, L.maxSizeMm)) return null;
   if (!isInt(o.yaw, 0, 359)) return null;
   if (typeof o.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(o.color)) return null;
-  if (o.group !== undefined && (!allowGroup || !cleanName(o.group, L.maxGroupChars))) return null;
+  if (o.group !== undefined && (version < 2 || !cleanName(o.group, L.maxGroupChars))) return null;
+  if (o.body !== undefined && (version < 3 || (o.body !== 'fixed' && o.body !== 'mobile' && o.body !== 'ghost'))) return null;
+  if (o.bounce !== undefined && (version < 3 || !isInt(o.bounce, 0, L.maxBounce))) return null;
   const object: EditorObject = {
     id: o.id,
     name: o.name,
@@ -174,15 +198,23 @@ export function checkObject(value: unknown, allowGroup = true): EditorObject | n
   };
   if (o.kind === 'asset') object.asset = o.asset as string;
   if (typeof o.group === 'string') object.group = o.group;
+  // « Fixe » et « sans rebond » ne s'écrivent pas : c'est ce que vaut un objet par défaut.
+  if (o.body === 'mobile' || o.body === 'ghost') object.body = o.body;
+  if (typeof o.bounce === 'number' && o.bounce > 0) object.bounce = o.bounce;
   return object;
 }
 
 /** Les règles à garder avec la scène (rien s'il n'y a ni héros, ni compteur, ni règle). */
 const keptPlay = (play: PlaySetup | undefined) => (hasPlay(play) ? play : undefined);
 
-/** La version de fichier qu'il faut pour cette scène : 2 seulement avec des groupes ou des règles. */
-export function sceneFileVersion(objects: readonly EditorObject[], play?: PlaySetup): 1 | 2 {
-  return keptPlay(play) || objects.some((o) => o.group !== undefined) ? 2 : 1;
+/**
+ * La version de fichier qu'il faut pour cette scène : 3 avec de la physique (gravité, corps ou
+ * rebond), 2 avec des groupes ou des règles, 1 sinon.
+ */
+export function sceneFileVersion(objects: readonly EditorObject[], play?: PlaySetup): SceneFileVersion {
+  const kept = keptPlay(play);
+  if (kept?.physics || objects.some((o) => o.body !== undefined || o.bounce !== undefined)) return 3;
+  return kept || objects.some((o) => o.group !== undefined) ? 2 : 1;
 }
 
 /** Le texte d'un fichier de scène (objets rangés par numéro : le même document donne le même texte). */
@@ -198,7 +230,7 @@ export function writeSceneFile(objects: readonly EditorObject[], play?: PlaySetu
 }
 
 /**
- * Lit un fichier de scène (version 1 ou 2) : tout est vérifié, règles comprises, ou rien n'est pris.
+ * Lit un fichier de scène (version 1, 2 ou 3) : tout est vérifié, règles comprises, ou rien n'est pris.
  * `strict: false` : les règles sont lues comme un brouillon (voir {@link CheckPlayOptions}), pour
  * l'éditeur, qui montre ce qu'il faut y reprendre au lieu de refuser toute la scène.
  */
@@ -214,14 +246,14 @@ export function readScene(text: string, options: CheckPlayOptions = {}): SceneDa
   if (typeof data !== 'object' || data === null) throw bad('contenu inattendu');
   const file = data as Record<string, unknown>;
   if (file.format !== SCENE_FILE_FORMAT) throw bad('format inconnu');
-  if (file.version !== 1 && file.version !== 2) throw bad(`version ${String(file.version)} non prise en charge`);
+  if (file.version !== 1 && file.version !== 2 && file.version !== 3) throw bad(`version ${String(file.version)} non prise en charge`);
   const version = file.version;
   if (!Array.isArray(file.objects)) throw bad('liste d’objets absente');
   if (file.objects.length > EDITOR_LIMITS.maxObjects) throw new EditorError('too-many-objects', EDITOR_MESSAGES['too-many-objects']!);
   const objects: EditorObject[] = [];
   const ids = new Set<number>();
   for (const [i, raw] of file.objects.entries()) {
-    const object = checkObject(raw, version >= 2);
+    const object = checkObject(raw, version);
     if (!object) throw bad(`objet n°${i + 1} invalide`);
     if (ids.has(object.id)) throw new EditorError('duplicate-id', EDITOR_MESSAGES['duplicate-id']!);
     ids.add(object.id);
@@ -229,6 +261,7 @@ export function readScene(text: string, options: CheckPlayOptions = {}): SceneDa
   }
   if (file.play === undefined) return { objects, version };
   if (version < 2) throw bad('des règles dans un fichier de version 1');
+  if (version < 3 && isPhysicsIn(file.play)) throw bad('de la physique dans un fichier de version 2');
   let play: PlaySetup;
   try {
     play = checkPlay(file.play, objects, options);
@@ -238,7 +271,7 @@ export function readScene(text: string, options: CheckPlayOptions = {}): SceneDa
   return { objects, version, ...(hasPlay(play) ? { play } : {}) };
 }
 
-/** Lit les objets d'un fichier de scène (version 1 ou 2) ; voir {@link readScene}. */
+/** Lit les objets d’un fichier de scène (version 1, 2 ou 3) ; voir {@link readScene}. */
 export function readSceneFile(text: string): EditorObject[] {
   return readScene(text).objects;
 }

@@ -35,6 +35,9 @@ gltf = { version = "1.4", default-features = false, features = ["names"] }
 zune-jpeg = "0.5"
 hound = "3.5"
 lewton = "0.10"
+# Physique (phase 14j, ADR-127) : Rapier, en mode déterministe (mêmes calculs, au bit près, sur
+# chaque appareil), utilisé seul derrière la façade engine-scene/src/play/physics.rs.
+rapier3d = { version = "0.36.1", default-features = false, features = ["dim3", "f32", "std", "enhanced-determinism"] }
 
 # Taille du fichier WebAssembly : optimisé pour la taille, une seule unité de compilation.
 [profile.release]

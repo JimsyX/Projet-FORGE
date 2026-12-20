@@ -15,8 +15,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../..');
 const engine = join(root, 'engine');
 const out = resolve(here, '../pkg');
-/** Budget du fichier .wasm (octets, non compressé). Le dépasser demande une décision écrite. */
-export const WASM_BUDGET = 4 * 1024 * 1024;
+/**
+ * Budget du fichier .wasm (octets, non compressé). Le dépasser demande une décision écrite :
+ * 4 Mio jusqu'en 14i, 6 Mio depuis 14j pour la physique Rapier (ADR-127, accord du 20/12/2026).
+ */
+export const WASM_BUDGET = 6 * 1024 * 1024;
 
 function fail(message) {
   console.error(`\n✖ Moteur : ${message}\n`);

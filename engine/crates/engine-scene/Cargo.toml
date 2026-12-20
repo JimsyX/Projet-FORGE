@@ -11,3 +11,4 @@ publish.workspace = true
 engine-core.workspace = true
 glam.workspace = true
 bevy_ecs.workspace = true
+rapier3d.workspace = true

@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { COIN_OBJECTS, COIN_PLAY } from './coins.ts';
-import { GAME_LIMITS, gameFileName, GameFileError, missingAssets, readGame, sha256Hex, writeGame, type EditorObject, type Game } from '../src/index.ts';
+import { PHYSICS_OBJECTS, PHYSICS_PLAY } from './physics.ts';
+import { GAME_LIMITS, gameFileName, gameVersion, GameFileError, missingAssets, readGame, sha256Hex, writeGame, type EditorObject, type Game } from '../src/index.ts';
 import { crc32, isSafePath, readZip, writeZip, ZipError } from '../src/zip.ts';
 
 const LIMITS = { maxEntries: 10, maxTotalBytes: 1024 * 1024, maxPathChars: 100 };
@@ -130,7 +131,7 @@ describe('jeu .forgejeu (format v2)', () => {
     expect(() => readGame(rezip(entries.filter((e) => e.path !== 'cover.png')))).toThrow(/introuvable/);
     // Un champ inconnu dans la fiche, une autre version, un autre format.
     expect(() => readGame(editManifest((m) => (m.run = 'code')))).toThrow(/champ inconnu/);
-    expect(() => readGame(editManifest((m) => (m.version = 4)))).toThrow(/format 4/);
+    expect(() => readGame(editManifest((m) => (m.version = 5)))).toThrow(/format 5/);
     expect(() => readGame(editManifest((m) => (m.format = 'autre')))).toThrow(/format inconnu/);
     // Un objet de la scène désigne un modèle qui n'est pas dans le jeu.
     const scene = JSON.parse(dec.decode(entries.find((e) => e.path === 'scenes/main.forge-scene.json')!.bytes));
@@ -181,5 +182,39 @@ describe('jeu .forgejeu v3 (14i) : les règles voyagent avec le jeu', () => {
     m.version = 2;
     const swapped = writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], { maxEntries: 50, maxTotalBytes: GAME_LIMITS.maxBytes, maxPathChars: 180 });
     expect(() => readGame(swapped)).toThrow(/trop récente/);
+  });
+});
+
+describe('jeu .forgejeu v4 (14j) : la physique voyage avec le jeu', () => {
+  const PHYSICS: Game = { name: 'Physique', version: '1.0.0', entry: 'main', scenes: [{ id: 'main', name: 'La cour', objects: PHYSICS_OBJECTS, play: PHYSICS_PLAY }], assets: [] };
+  const COINS: Game = { name: 'Pièces', version: '1.0.0', entry: 'main', scenes: [{ id: 'main', name: 'Le parc', objects: COIN_OBJECTS, play: COIN_PLAY }], assets: [] };
+  const zipLimits = { maxEntries: 50, maxTotalBytes: GAME_LIMITS.maxBytes, maxPathChars: 180 };
+  const manifestOf = (bytes: Uint8Array) => JSON.parse(dec.decode(readZip(bytes, zipLimits)[0]!.bytes));
+
+  it('un jeu avec de la physique s’écrit en version 4 et se relit à l’identique', () => {
+    const bytes = writeGame(PHYSICS);
+    expect(manifestOf(bytes).version).toBe(4);
+    expect(readGame(bytes)).toEqual(PHYSICS);
+    expect(writeGame(readGame(bytes))).toEqual(bytes);
+    // Deux scènes : la plus récente décide.
+    const both: Game = { ...PHYSICS, scenes: [...PHYSICS.scenes, { ...COINS.scenes[0]!, id: 'parc' }] };
+    expect(manifestOf(writeGame(both)).version).toBe(4);
+    expect(gameVersion(COINS.scenes)).toBe(3);
+    expect(gameVersion([{ objects: [object(1)] }])).toBe(2);
+  });
+
+  it('les versions 2 et 3 sont toujours lues ; une scène avec de la physique dans un jeu v3 est refusée', () => {
+    expect(readGame(writeGame(COINS))).toEqual(COINS);
+    expect(readGame(writeGame(GAME))).toEqual(GAME);
+    const entries = readZip(writeGame(PHYSICS), zipLimits);
+    const m = JSON.parse(dec.decode(entries[0]!.bytes));
+    m.version = 3;
+    const swapped = writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], zipLimits);
+    expect(() => readGame(swapped)).toThrow(/trop récente/);
+  });
+
+  it('refuse un saut sans gravité à l’écriture', () => {
+    const { physics: _physics, ...noGravity } = PHYSICS_PLAY;
+    expect(() => writeGame({ ...PHYSICS, scenes: [{ ...PHYSICS.scenes[0]!, play: noGravity }] })).toThrow(/demande la gravité/);
   });
 });

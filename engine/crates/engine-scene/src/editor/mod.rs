@@ -15,8 +15,9 @@ mod pick;
 mod view;
 
 pub use doc::{
-    DocError, MAX_ASSET_KEY, MAX_GROUP_CHARS, MAX_NAME_CHARS, MAX_OBJECTS, MAX_POSITION_MM,
-    MAX_SIZE_MM, MIN_SIZE_MM, Object, ObjectId, ObjectKind, SceneDoc, srgb_to_linear,
+    BodyKind, DocError, MAX_ASSET_KEY, MAX_BOUNCE, MAX_GROUP_CHARS, MAX_NAME_CHARS, MAX_OBJECTS,
+    MAX_POSITION_MM, MAX_SIZE_MM, MIN_SIZE_MM, Object, ObjectId, ObjectKind, SceneDoc,
+    srgb_to_linear,
 };
 pub use pick::{hit, hit_placed, pick};
 pub use view::{AssetShape, AssetSource, EditorView, NoAssets};
@@ -270,6 +271,8 @@ impl Editor {
             size,
             color,
             group: String::new(),
+            body: BodyKind::Fixed,
+            bounce: 0,
         })
     }
 

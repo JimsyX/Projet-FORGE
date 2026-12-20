@@ -15,7 +15,15 @@
 //! 4. leurs actions sont faites dans l'ordre des règles (au plus [`MAX_EFFECTS_PER_STEP`]) ;
 //! 5. les conditions des compteurs sont relues : une condition qui devient vraie déclenche sa
 //!    règle au pas suivant.
+//!
+//! Avec la physique (14j, [`physics`]), les étapes 1 et 2 changent : le héros marche, tombe et
+//! saute contre les obstacles, les plateformes avancent, puis Rapier fait un pas (les objets
+//! mobiles tombent, rebondissent, se poussent) ; les contacts sont ceux que Rapier a trouvés.
+//! Les étapes 3 à 5 restent les mêmes.
 
+mod physics;
+#[cfg(test)]
+mod physics_tests;
 mod rules;
 mod shape;
 #[cfg(test)]
@@ -23,18 +31,20 @@ mod tests;
 mod view;
 
 pub use rules::{
-    Action, Compare, CountOp, Counter, Hero, MAX_ACTIONS, MAX_COUNT, MAX_COUNTER_NAME_CHARS,
-    MAX_COUNTERS, MAX_HERO_SPEED, MAX_RULES, MAX_SPIN, MAX_TEXT_CHARS, MAX_TIMER_MS, MAX_VELOCITY,
-    MIN_HERO_SPEED, MIN_TIMER_MS, PlaySetup, Rule, RuleError, RuleProblem, Target, When,
+    Action, Compare, CountOp, Counter, EARTH_GRAVITY, Hero, MAX_ACTIONS, MAX_COUNT,
+    MAX_COUNTER_NAME_CHARS, MAX_COUNTERS, MAX_GRAVITY, MAX_HERO_SPEED, MAX_JUMP_MM, MAX_MOBILE,
+    MAX_RULES, MAX_SPIN, MAX_TEXT_CHARS, MAX_TIMER_MS, MAX_VELOCITY, MIN_HERO_SPEED, MIN_JUMP_MM,
+    MIN_TIMER_MS, Physics, PlaySetup, Rule, RuleError, RuleProblem, Target, When,
 };
 pub use view::PlayView;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use engine_core::camera::Ray;
-use glam::{DVec2, I64Vec3, IVec3, Mat4, Quat, Vec3};
+use glam::{DVec2, DVec3, I64Vec3, IVec3, Mat4, Quat, Vec3};
 
 use crate::editor::{MAX_POSITION_MM, Object, ObjectId, SceneDoc, hit_placed};
+use physics::World;
 use shape::Footprint;
 
 /// Subdivisions d'un millimètre et d'un degré : à `v` mm/s, un objet avance de `v` unités par pas.
@@ -71,6 +81,9 @@ pub struct Body {
     pub velocity: IVec3,
     /// En degrés par seconde.
     pub spin: i32,
+    /// Une orientation quelconque (14j : un objet mobile qui roule ou bascule), chaque composante
+    /// du quaternion × 2³⁰ ; `None` : seulement l'angle `yaw`.
+    pub tilt: Option<[i32; 4]>,
     group: Option<u16>,
 }
 
@@ -84,6 +97,7 @@ impl Body {
             visible: true,
             velocity: IVec3::ZERO,
             spin: 0,
+            tilt: None,
             group,
         }
     }
@@ -99,7 +113,10 @@ impl Body {
     }
 
     pub fn rotation(&self) -> Quat {
-        Quat::from_rotation_y(yaw_radians(self.yaw) as f32)
+        match self.tilt {
+            Some(t) => physics::tilt_quat(t),
+            None => Quat::from_rotation_y(yaw_radians(self.yaw) as f32),
+        }
     }
 
     /// Comme [`Object::placement`], à la place actuelle.
@@ -154,6 +171,8 @@ enum Effect {
     Say(String, u32),
     End(bool, String),
     Restart,
+    /// Saute de tant de millimètres.
+    Jump(Sel, i32),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -177,6 +196,10 @@ struct Tables {
     moves: [I64Vec3; 9],
     /// Les corps qu'une règle « touche » peut concerner.
     watched: Vec<bool>,
+    /// La gravité (mm/s²), si la physique est allumée (14j).
+    gravity: Option<i32>,
+    /// Les corps qu'une règle peut faire avancer, tourner ou revenir.
+    movable: Vec<bool>,
 }
 
 impl Tables {
@@ -210,6 +233,9 @@ struct State {
     message: Option<(String, Option<u64>)>,
     ended: Option<Ending>,
     overloaded: bool,
+    /// Avec la physique : la vitesse du héros vers le haut (µm/s), et s'il est posé.
+    hero_vy: i64,
+    grounded: bool,
 }
 
 impl State {
@@ -224,6 +250,8 @@ impl State {
             message: None,
             ended: None,
             overloaded: false,
+            hero_vy: 0,
+            grounded: false,
         }
     }
 }
@@ -233,6 +261,8 @@ impl State {
 pub struct Play {
     tables: Tables,
     state: State,
+    /// Le monde de Rapier, si la physique est allumée.
+    world: Option<World>,
     input: (i8, i8),
     presses: u8,
     taps: Vec<usize>,
@@ -372,6 +402,7 @@ impl Play {
                         Action::Say { text, ms } => Effect::Say(text.clone(), *ms),
                         Action::End { win, text } => Effect::End(*win, text.clone()),
                         Action::Restart => Effect::Restart,
+                        Action::Jump { target, height } => Effect::Jump(sel(target), *height),
                     })
                     .collect(),
             })
@@ -385,6 +416,8 @@ impl Play {
             hero,
             moves: hero_moves(setup.hero.map_or(0, |h| h.speed), camera_yaw_deg),
             rules,
+            gravity: setup.physics.map(|p| p.gravity),
+            movable: Vec::new(),
         };
         let mut watched = vec![false; tables.start.len()];
         for rule in &tables.rules {
@@ -396,10 +429,35 @@ impl Play {
             }
         }
         tables.watched = watched;
+        // Ce qu'une règle peut faire bouger : « celui-ci » est un objet de la cible du déclencheur
+        // (`b` pour « quand a touche b », l'objet touché du doigt sinon).
+        let mut movable = vec![false; tables.start.len()];
+        for rule in &tables.rules {
+            let it = match rule.trigger {
+                Trigger::Touch(_, b) => Some(b),
+                Trigger::Tap(t) => Some(t),
+                _ => None,
+            };
+            for effect in &rule.effects {
+                if let Effect::Move(sel, _) | Effect::Spin(sel, _) | Effect::Return(sel) = effect {
+                    let sel = match (sel, it) {
+                        (Sel::It, Some(source)) => source,
+                        (Sel::It, None) => continue,
+                        (other, _) => *other,
+                    };
+                    for (i, m) in movable.iter_mut().enumerate() {
+                        *m |= tables.member(&tables.start, sel, i, None);
+                    }
+                }
+            }
+        }
+        tables.movable = movable;
         let state = State::initial(&tables);
+        let world = Self::world(&tables);
         Ok(Self {
             tables,
             state,
+            world,
             input: (0, 0),
             presses: 0,
             taps: Vec::new(),
@@ -441,9 +499,21 @@ impl Play {
         Some(self.state.bodies[i].object.id)
     }
 
+    /// Le monde de Rapier au départ, si la physique est allumée.
+    fn world(t: &Tables) -> Option<World> {
+        t.gravity
+            .map(|g| World::new(&t.start, &t.movable, &t.watched, t.hero, g))
+    }
+
+    /// La physique est-elle allumée ?
+    pub fn has_physics(&self) -> bool {
+        self.world.is_some()
+    }
+
     /// La partie repart du début (bouton « Rejouer », ou l'action « recommencer »).
     pub fn restart(&mut self) {
         self.state = State::initial(&self.tables);
+        self.world = Self::world(&self.tables);
         self.presses = 0;
         self.taps.clear();
         self.revision += 1;
@@ -465,23 +535,35 @@ impl Play {
 
         // 1. Le héros et les objets lancés.
         let hero_move = t.moves[move_index(self.input.0, self.input.1)];
-        for (i, b) in s.bodies.iter_mut().enumerate() {
-            let mut d = b.velocity.as_i64vec3();
-            if t.hero == Some(i) {
-                d += hero_move;
+        let fresh = if let Some(world) = &mut self.world {
+            // 1 et 2, avec la physique (14j).
+            let (moved, hits) = physics_step(t, s, world, hero_move);
+            visual |= moved;
+            let mut now = world.touching(|i| t.watched[i] && s.bodies[i].visible);
+            now.extend(hits);
+            let fresh = now.difference(&s.contacts).copied().collect();
+            s.contacts = now;
+            fresh
+        } else {
+            for (i, b) in s.bodies.iter_mut().enumerate() {
+                let mut d = b.velocity.as_i64vec3();
+                if t.hero == Some(i) {
+                    d += hero_move;
+                }
+                if d != I64Vec3::ZERO {
+                    b.position =
+                        (b.position + d).clamp(I64Vec3::splat(-LIMIT), I64Vec3::splat(LIMIT));
+                    visual = true;
+                }
+                if b.spin != 0 {
+                    b.yaw = (b.yaw + i64::from(b.spin)).rem_euclid(FULL_TURN);
+                    visual = true;
+                }
             }
-            if d != I64Vec3::ZERO {
-                b.position = (b.position + d).clamp(I64Vec3::splat(-LIMIT), I64Vec3::splat(LIMIT));
-                visual = true;
-            }
-            if b.spin != 0 {
-                b.yaw = (b.yaw + i64::from(b.spin)).rem_euclid(FULL_TURN);
-                visual = true;
-            }
-        }
 
-        // 2. Les contacts qui commencent.
-        let fresh = touches(t, s);
+            // 2. Les contacts qui commencent.
+            touches(t, s)
+        };
 
         // 3. Les règles déclenchées, toutes relevées avant d'agir.
         let presses = std::mem::take(&mut self.presses);
@@ -556,7 +638,8 @@ impl Play {
                     | Effect::Move(sel, _)
                     | Effect::Spin(sel, _)
                     | Effect::Return(sel)
-                    | Effect::Color(sel, _) => t.targets(*sel, it),
+                    | Effect::Color(sel, _)
+                    | Effect::Jump(sel, _) => t.targets(*sel, it),
                     _ => &[],
                 };
                 effects += targets.len().max(1);
@@ -565,17 +648,55 @@ impl Play {
                     break 'firings;
                 }
                 for &i in targets {
+                    let world = self.world.as_mut();
+                    let mobile = world.as_ref().is_some_and(|w| w.is_mobile(i));
                     let b = &mut s.bodies[i];
-                    match effect {
-                        Effect::Hide(_) => b.visible = false,
-                        Effect::Show(_) => b.visible = true,
-                        Effect::Move(_, v) => b.velocity = *v,
-                        Effect::Spin(_, v) => b.spin = *v,
-                        Effect::Return(_) => {
+                    match (effect, world) {
+                        (Effect::Hide(_), w) => {
+                            b.visible = false;
+                            if let Some(w) = w {
+                                w.show(i, false);
+                            }
+                        }
+                        (Effect::Show(_), w) => {
+                            b.visible = true;
+                            if let Some(w) = w {
+                                w.show(i, true);
+                            }
+                        }
+                        // Un objet mobile est lancé ; ensuite, la physique décide.
+                        (Effect::Move(_, v), Some(w)) if mobile => w.launch(i, v.as_dvec3()),
+                        (Effect::Move(_, v), _) => b.velocity = *v,
+                        (Effect::Spin(_, v), Some(w)) if mobile => w.twirl(i, *v),
+                        (Effect::Spin(_, v), _) => b.spin = *v,
+                        (Effect::Return(_), w) => {
                             b.position = t.start[i].position;
                             b.yaw = t.start[i].yaw;
+                            b.tilt = None;
+                            if t.hero == Some(i) {
+                                s.hero_vy = 0;
+                            }
+                            if let Some(w) = w {
+                                w.place(i, b);
+                            }
                         }
-                        Effect::Color(_, c) => b.color = *c,
+                        (Effect::Color(_, c), _) => b.color = *c,
+                        (Effect::Jump(_, height), Some(w)) => {
+                            if t.hero == Some(i) {
+                                if s.grounded {
+                                    // La vitesse qui monte à cette hauteur : v² = 2 g h, plus
+                                    // g·dt/2 pour le calcul pas à pas (sans quoi chaque saut
+                                    // serait trop court de v·dt/2, 4 cm pour 1 m).
+                                    let g = f64::from(t.gravity.unwrap_or(0));
+                                    let up = (2.0 * g * f64::from(*height)).sqrt()
+                                        + g / (2.0 * STEPS_PER_SECOND as f64);
+                                    s.hero_vy = (up * 1000.0).round() as i64;
+                                    s.grounded = false;
+                                }
+                            } else if mobile {
+                                w.hop(i, *height);
+                            }
+                        }
                         _ => {}
                     }
                     visual = true;
@@ -723,6 +844,11 @@ impl Play {
                 b.color[0], b.color[1], b.color[2], 0,
             ])));
             eat(i64::from(b.visible));
+            if let Some(tilt) = b.tilt {
+                for v in tilt {
+                    eat(i64::from(v));
+                }
+            }
         }
         for v in &s.values {
             eat(*v);
@@ -734,6 +860,79 @@ impl Play {
         });
         h
     }
+}
+
+/// Les étapes 1 et 2 avec la physique : le héros (contre les obstacles), les plateformes, puis un
+/// pas de Rapier. Renvoie si quelque chose a bougé, et les corps que le héros a heurtés.
+fn physics_step(
+    t: &Tables,
+    s: &mut State,
+    world: &mut World,
+    hero_move: I64Vec3,
+) -> (bool, Vec<(usize, usize)>) {
+    let mut visual = false;
+    let mut hits = Vec::new();
+    let clamp = |p: I64Vec3| p.clamp(I64Vec3::splat(-LIMIT), I64Vec3::splat(LIMIT));
+    for i in 0..s.bodies.len() {
+        if world.is_mobile(i) {
+            continue;
+        }
+        if t.hero == Some(i) {
+            // La gravité, en µm/s par pas.
+            let fall = i64::from(t.gravity.unwrap_or(0)) * 1000 / STEPS_PER_SECOND as i64;
+            s.hero_vy -= fall;
+            let v = s.bodies[i].velocity.as_dvec3();
+            let wanted = DVec3::new(
+                hero_move.x as f64 + v.x,
+                s.hero_vy as f64 / 1000.0 + v.y,
+                hero_move.z as f64 + v.z,
+            );
+            let step = world.move_hero(i, &s.bodies[i], wanted);
+            let b = &mut s.bodies[i];
+            if step.moved != I64Vec3::ZERO {
+                b.position = clamp(b.position + step.moved);
+                visual = true;
+            }
+            if b.spin != 0 {
+                b.yaw = (b.yaw + i64::from(b.spin)).rem_euclid(FULL_TURN);
+                visual = true;
+            }
+            s.grounded = step.grounded;
+            if s.grounded && s.hero_vy < 0 {
+                s.hero_vy = 0;
+            } else if s.hero_vy > 0 && (step.moved.y as f64) < wanted.y - 1.0 {
+                // La tête a heurté un plafond.
+                s.hero_vy = 0;
+            }
+            world.drive(i, b);
+            if t.watched[i] && b.visible {
+                for j in step.hit {
+                    if j != i && t.watched[j] && s.bodies[j].visible {
+                        hits.push((i.min(j), i.max(j)));
+                    }
+                }
+            }
+            continue;
+        }
+        let b = &mut s.bodies[i];
+        let d = b.velocity.as_i64vec3();
+        let mut changed = false;
+        if d != I64Vec3::ZERO {
+            b.position = clamp(b.position + d);
+            changed = true;
+        }
+        if b.spin != 0 {
+            b.yaw = (b.yaw + i64::from(b.spin)).rem_euclid(FULL_TURN);
+            changed = true;
+        }
+        if changed {
+            visual = true;
+            world.drive(i, b);
+        }
+    }
+    world.step();
+    visual |= world.read(&mut s.bodies);
+    (visual, hits)
 }
 
 /// Met à jour les contacts et renvoie ceux qui commencent (paires de corps, la plus petite

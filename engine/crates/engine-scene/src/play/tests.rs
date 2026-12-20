@@ -2,7 +2,7 @@ use glam::{IVec3, Vec3};
 
 use super::*;
 use crate::Scene;
-use crate::editor::{NoAssets, ObjectKind};
+use crate::editor::{BodyKind, NoAssets, ObjectKind};
 
 fn object(id: u32, kind: ObjectKind, x: i32, z: i32, group: &str) -> Object {
     Object {
@@ -14,6 +14,8 @@ fn object(id: u32, kind: ObjectKind, x: i32, z: i32, group: &str) -> Object {
         size: IVec3::splat(500),
         color: [200, 200, 200],
         group: group.into(),
+        body: BodyKind::Fixed,
+        bounce: 0,
     }
 }
 
@@ -41,6 +43,7 @@ fn score() -> Counter {
 
 fn coins_setup() -> PlaySetup {
     PlaySetup {
+        physics: None,
         hero: Some(Hero {
             object: ObjectId(0),
             speed: 2000,
@@ -332,6 +335,7 @@ fn a_counter_rule_fires_once_each_time_the_condition_becomes_true() {
 fn touching_starts_once_and_hidden_objects_touch_nothing() {
     let doc = coins_doc();
     let setup = PlaySetup {
+        physics: None,
         hero: Some(Hero {
             object: ObjectId(0),
             speed: 1000,
@@ -399,6 +403,7 @@ fn shapes_touch_like_they_look() {
 fn restart_and_return_bring_things_back() {
     let doc = coins_doc();
     let setup = PlaySetup {
+        physics: None,
         hero: Some(Hero {
             object: ObjectId(0),
             speed: 1000,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { checkPlay, counterText, hasPlay, playerHelp, playProblems, keysDirection, padDirection, PAD_DEAD_ZONE, PlayError, playGestures, PLAY_LIMITS, playSummary, toPlayError, usesButton } from '../src/index.ts';
+import { checkPlay, counterText, GRAVITIES, hasPlay, playerHelp, playProblems, keysDirection, padDirection, PAD_DEAD_ZONE, PlayError, playGestures, PLAY_LIMITS, playSummary, toPlayError, usesButton } from '../src/index.ts';
 import { COIN_OBJECTS, COIN_PLAY } from './coins.ts';
+import { PHYSICS_OBJECTS, PHYSICS_PLAY } from './physics.ts';
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
@@ -107,6 +108,10 @@ describe('règles du jeu (14i)', () => {
   it('résume une partie en une ligne (journal Android)', () => {
     expect(playSummary({ counters: [{ id: 1, name: 'Score', value: 3, shown: true }], ended: { win: true, text: 'Gagné !' } })).toBe('partie : Score=3 · fin : gagné (Gagné !)');
     expect(playSummary({ counters: [], ended: null })).toBe('partie : sans compteur');
+    // Avec la physique, l'empreinte de la partie finie (seulement finie).
+    expect(playSummary({ counters: [], ended: { win: true, text: 'Fin' }, physics: true, fingerprint: '2f5fa2b347966eaf' })).toBe('partie : sans compteur · fin : gagné (Fin) · empreinte 2f5fa2b347966eaf');
+    expect(playSummary({ counters: [], ended: null, physics: true, fingerprint: '00' })).toBe('partie : sans compteur');
+    expect(playSummary({ counters: [], ended: { win: true, text: 'Fin' }, physics: false, fingerprint: '00' })).toBe('partie : sans compteur · fin : gagné (Fin)');
   });
 
   it('une erreur du moteur garde son code et la règle en cause', () => {
@@ -152,5 +157,71 @@ describe('règles du jeu (14i)', () => {
     g.orbit(4, 2);
     expect(orbits).toEqual([[4, 2]]);
     expect(g.begin(1, 'move', { x: 0, y: 0 })).toBe(false);
+  });
+});
+
+describe('physique (14j)', () => {
+  const check = (edit: (p: any) => void, objects = PHYSICS_OBJECTS, strict = true) => {
+    const p = clone(PHYSICS_PLAY) as any;
+    edit(p);
+    try {
+      checkPlay(p, objects, { strict });
+      return 'accepté';
+    } catch (e) {
+      expect(e).toBeInstanceOf(PlayError);
+      const err = e as PlayError;
+      return err.rule === undefined ? err.code : `${err.code} @${err.rule}`;
+    }
+  };
+  const many = (n: number) => Array.from({ length: n }, (_, i) => ({ ...PHYSICS_OBJECTS[1]!, id: 1000 + i }));
+
+  it('la scène de référence est acceptée telle quelle ; la physique seule suffit pour jouer', () => {
+    expect(checkPlay(clone(PHYSICS_PLAY), PHYSICS_OBJECTS)).toEqual(PHYSICS_PLAY);
+    expect(hasPlay({ physics: { gravity: 0 }, counters: [], rules: [] })).toBe(true);
+    expect(GRAVITIES.map((g) => g.gravity)).toEqual([9810, 1620, 0]);
+  });
+
+  it('la gravité, les sauts et le nombre d’objets mobiles sont vérifiés comme dans le moteur', () => {
+    expect(check((p) => (p.physics.gravity = -1))).toBe('invalid-gravity');
+    expect(check((p) => (p.physics.gravity = PLAY_LIMITS.maxGravity + 1))).toBe('invalid-gravity');
+    expect(check((p) => (p.physics.gravity = 9.81))).toBe('invalid-gravity');
+    expect(check((p) => (p.physics.gravity = PLAY_LIMITS.maxGravity))).toBe('accepté');
+    expect(check((p) => (p.physics.air = 1))).toBe('invalid-rules');
+    expect(check((p) => (p.physics = 9810))).toBe('invalid-rules');
+    expect(check((p) => (p.rules[0].actions[0].height = PLAY_LIMITS.minJumpMm - 1))).toBe('invalid-jump @0');
+    expect(check((p) => (p.rules[0].actions[0].height = PLAY_LIMITS.maxJumpMm + 1))).toBe('invalid-jump @0');
+    expect(check((p) => (p.rules[0].actions[0].height = PLAY_LIMITS.maxJumpMm))).toBe('accepté');
+    expect(check((p) => (p.rules[0].actions[0].target = { kind: 'object', id: 99 }))).toBe('unknown-object @0');
+    expect(check((p) => delete p.physics)).toBe('no-gravity @0');
+    expect(check((p) => (p.physics.gravity = 0))).toBe('no-gravity @0');
+    expect(check(() => {}, [...PHYSICS_OBJECTS, ...many(PLAY_LIMITS.maxMobile - 5)])).toBe('accepté');
+    expect(check(() => {}, [...PHYSICS_OBJECTS, ...many(PLAY_LIMITS.maxMobile - 4)])).toBe('too-many-mobile');
+    // Sans physique, un objet mobile est un objet comme un autre.
+    expect(check((p) => ((p.rules = []), delete p.physics), [...PHYSICS_OBJECTS, ...many(PLAY_LIMITS.maxMobile + 1)])).toBe('accepté');
+  });
+
+  it('un brouillon garde un saut sans gravité et trop d’objets mobiles, et le dit', () => {
+    const draft = clone(PHYSICS_PLAY);
+    delete draft.physics;
+    expect(check((p) => delete p.physics, PHYSICS_OBJECTS, false)).toBe('accepté');
+    expect(playProblems(draft, PHYSICS_OBJECTS).map((p) => [p.code, p.rule])).toEqual([['no-gravity', 0]]);
+    const crowded = [...PHYSICS_OBJECTS, ...many(PLAY_LIMITS.maxMobile)];
+    expect(check(() => {}, crowded, false)).toBe('accepté');
+    // Trop d'objets mobiles : dit une fois, en tête ; les règles sont quand même vérifiées.
+    const tooMany = clone(PHYSICS_PLAY);
+    tooMany.rules[1]!.actions = [{ kind: 'jump', target: { kind: 'hero' }, height: 5 }];
+    expect(playProblems(tooMany, crowded).map((p) => [p.code, p.rule])).toEqual([
+      ['too-many-mobile', undefined],
+      ['invalid-jump', 1],
+    ]);
+    // Un héros supprimé et trop d'objets mobiles : les deux sont dits.
+    const noHero = crowded.filter((o) => o.id !== 1);
+    expect(playProblems(clone(PHYSICS_PLAY), noHero).map((p) => p.code)).toEqual(['invalid-hero', 'too-many-mobile', 'no-hero', 'no-hero', 'no-hero', 'no-hero']);
+    expect(playProblems(PHYSICS_PLAY, PHYSICS_OBJECTS)).toEqual([]);
+  });
+
+  it('une erreur de physique du moteur garde son code', () => {
+    expect(toPlayError(new Error('no-gravity: Règle 2 : « Sauter » demande la gravité : allumez la physique du jeu, avec une gravité.'))).toMatchObject({ code: 'no-gravity', rule: 1 });
+    expect(toPlayError(new Error('too-many-mobile: Un jeu a au plus 300 objets mobiles.')).message).toBe('Un jeu a au plus 300 objets mobiles.');
   });
 });

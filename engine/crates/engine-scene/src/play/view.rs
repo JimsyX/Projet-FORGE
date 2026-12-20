@@ -11,6 +11,7 @@ use crate::{EntityDesc, EntityId, Scene};
 struct Shown {
     position: I64Vec3,
     yaw: i64,
+    tilt: Option<[i32; 4]>,
     color: [u8; 3],
     entities: Vec<EntityId>,
     placeholder: bool,
@@ -39,6 +40,7 @@ fn spawn(scene: &mut Scene, body: &Body, assets: &dyn AssetSource) -> Shown {
     Shown {
         position: body.position,
         yaw: body.yaw,
+        tilt: body.tilt,
         color: body.color,
         entities: descs.into_iter().filter_map(|d| scene.spawn(d)).collect(),
         placeholder,
@@ -94,7 +96,7 @@ impl PlayView {
             };
             if !respawn
                 && let Some(s) = slot.as_mut()
-                && (s.position != body.position || s.yaw != body.yaw)
+                && (s.position != body.position || s.yaw != body.yaw || s.tilt != body.tilt)
             {
                 let (descs, _) = descs(body, assets);
                 if descs.len() == s.entities.len() {
@@ -103,6 +105,7 @@ impl PlayView {
                     }
                     s.position = body.position;
                     s.yaw = body.yaw;
+                    s.tilt = body.tilt;
                     continue;
                 }
             } else if !respawn {

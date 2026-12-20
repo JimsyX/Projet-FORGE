@@ -8,8 +8,8 @@ use engine_core::glam::IVec3;
 use engine_scene::SceneCamera;
 use engine_scene::editor::ObjectId;
 use engine_scene::play::{
-    Action, Compare, CountOp, Counter, Hero, MAX_ACTIONS, MAX_COUNTERS, MAX_RULES, Play, PlaySetup,
-    PlayView, Rule, RuleError, RuleProblem, Target, When,
+    Action, Compare, CountOp, Counter, Hero, MAX_ACTIONS, MAX_COUNTERS, MAX_RULES, Physics, Play,
+    PlaySetup, PlayView, Rule, RuleError, RuleProblem, Target, When,
 };
 use js_sys::{Array, Object as JsObject, Reflect};
 use wasm_bindgen::prelude::*;
@@ -158,11 +158,15 @@ fn action(js: &JsValue) -> Result<Action, JsError> {
             text: text(js, "text")?,
         },
         "restart" => Action::Restart,
+        "jump" => Action::Jump {
+            target: t()?,
+            height: int(js, "height")?,
+        },
         _ => return Err(bad("action")),
     })
 }
 
-/// Lit tout ce qu'il faut pour jouer : `{ hero?, counters, rules }`.
+/// Lit tout ce qu'il faut pour jouer : `{ hero?, physics?, counters, rules }`.
 pub fn setup_from_js(js: &JsValue) -> Result<PlaySetup, JsError> {
     if !js.is_object() {
         return Err(bad("pas un objet"));
@@ -172,6 +176,13 @@ pub fn setup_from_js(js: &JsValue) -> Result<PlaySetup, JsError> {
         v => Some(Hero {
             object: ObjectId(int(&v, "object")?),
             speed: int(&v, "speed")?,
+        }),
+    };
+    // La physique (14j) : `{ gravity }` en mm/s² ; absente, la partie se joue comme en 14i.
+    let physics = match get(js, "physics") {
+        v if v.is_undefined() || v.is_null() => None,
+        v => Some(Physics {
+            gravity: int(&v, "gravity")?,
         }),
     };
     let counters = list(js, "counters", MAX_COUNTERS, RuleProblem::TooManyCounters)?
@@ -200,6 +211,7 @@ pub fn setup_from_js(js: &JsValue) -> Result<PlaySetup, JsError> {
         .collect::<Result<Vec<_>, JsError>>()?;
     Ok(PlaySetup {
         hero,
+        physics,
         counters,
         rules,
     })
@@ -313,8 +325,8 @@ impl Engine {
     }
 
     /// L'état de la partie à afficher, ou `null` hors partie : `{ steps, counters: [{ id, name,
-    /// value, shown }], message, ended: null | { win, text }, overloaded, hero, revision,
-    /// fingerprint }`. `revision` change avec ce qu'il faut afficher.
+    /// value, shown }], message, ended: null | { win, text }, overloaded, hero, physics,
+    /// revision, fingerprint }`. `revision` change avec ce qu'il faut afficher.
     #[wasm_bindgen(js_name = playState)]
     pub fn play_state(&self) -> JsValue {
         let Some(p) = &self.playing else {
@@ -350,6 +362,7 @@ impl Engine {
         }
         set(&o, "overloaded", play.overloaded());
         set(&o, "hero", play.hero().is_some());
+        set(&o, "physics", play.has_physics());
         set(&o, "revision", play.hud_revision() as f64);
         set(&o, "fingerprint", format!("{:016x}", play.fingerprint()));
         o.into()

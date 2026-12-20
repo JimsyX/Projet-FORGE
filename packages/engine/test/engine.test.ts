@@ -70,7 +70,7 @@ function fakeRaw(overrides: Partial<RawEngine> = {}) {
     playInput: (dx, dy) => void calls.play.push(`input ${dx} ${dy}`),
     playButton: () => void calls.play.push('button'),
     playTap: (x) => (x > 0 ? 4 : -1),
-    playState: () => ({ steps: 3, counters: [], message: null, ended: null, overloaded: false, hero: false, revision: 1, fingerprint: '00' }),
+    playState: () => ({ steps: 3, counters: [], message: null, ended: null, overloaded: false, hero: false, physics: false, revision: 1, fingerprint: '00' }),
     ...overrides,
   };
   return { raw, calls, frames: () => frames };
