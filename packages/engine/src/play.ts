@@ -169,11 +169,22 @@ export function hasPlay(setup: PlaySetup | undefined): setup is PlaySetup {
 /** Le jeu a-t-il une règle « quand on appuie sur le bouton » ? */
 export const usesButton = (setup: PlaySetup) => setup.rules.some((r) => r.when.kind === 'button');
 
+/** Comment {@link checkPlay} vérifie. */
+export interface CheckPlayOptions {
+  /**
+   * `false` : un brouillon (l'éditeur, la scène gardée sur l'appareil). La forme et les valeurs
+   * sont vérifiées, mais pas ce que les règles désignent (un objet supprimé depuis, un groupe vidé,
+   * un compteur retiré…) : l'éditeur le signale avec {@link playProblems}, sans rien perdre. Un jeu
+   * se vérifie toujours en entier (par défaut `true`).
+   */
+  strict?: boolean;
+}
+
 /**
  * Vérifie les règles (venues d'un fichier ou de l'éditeur) pour ces objets, comme le moteur le
  * fera, et en renvoie une copie propre (sans clé inconnue). Lève une {@link PlayError} sinon.
  */
-export function checkPlay(value: unknown, objects: readonly EditorObject[]): PlaySetup {
+export function checkPlay(value: unknown, objects: readonly EditorObject[], { strict = true }: CheckPlayOptions = {}): PlaySetup {
   const L = PLAY_LIMITS;
   const unreadable = (why: string) => new PlayError('invalid-rules', `${PLAY_MESSAGES['invalid-rules']} (${why})`);
   const only = (o: Record<string, unknown>, keys: readonly string[], what: string) => {
@@ -203,7 +214,7 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[]): Pla
     const h = value.hero;
     if (!isRecord(h)) throw unreadable('héros');
     only(h, ['object', 'speed'], 'le héros');
-    if (!isInt(h.object, 0, 0xffff_ffff) || !ids.has(h.object) || !isInt(h.speed, L.minHeroSpeed, L.maxHeroSpeed)) {
+    if (!isInt(h.object, 0, 0xffff_ffff) || (strict && !ids.has(h.object)) || !isInt(h.speed, L.minHeroSpeed, L.maxHeroSpeed)) {
       throw new PlayError('invalid-hero', PLAY_MESSAGES['invalid-hero']!);
     }
     hero = { object: h.object, speed: h.speed };
@@ -215,28 +226,28 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[]): Pla
   const rules: PlayRule[] = rawRules.map((raw, index) => {
     const fail = (code: string) => new PlayError(code, PLAY_MESSAGES[code]!, index);
     const counter = (id: unknown): number => {
-      if (!counters.some((c) => c.id === id)) throw fail('unknown-counter');
-      return id as number;
+      if (!isInt(id, 1, L.maxCounters) || (strict && !counters.some((c) => c.id === id))) throw fail('unknown-counter');
+      return id;
     };
     const target = (t: unknown, itAllowed: boolean): PlayTarget => {
       if (!isRecord(t)) throw unreadable(`règle ${index + 1} : cible`);
       switch (t.kind) {
         case 'object':
           only(t, ['kind', 'id'], 'une cible');
-          if (!isInt(t.id, 0, 0xffff_ffff) || !ids.has(t.id)) throw fail('unknown-object');
+          if (!isInt(t.id, 0, 0xffff_ffff) || (strict && !ids.has(t.id))) throw fail('unknown-object');
           return { kind: 'object', id: t.id };
         case 'group':
           only(t, ['kind', 'name'], 'une cible');
           if (!cleanName(t.name, L.maxGroupChars)) throw fail('invalid-group');
-          if (!groups.has(t.name)) throw fail('unknown-group');
+          if (strict && !groups.has(t.name)) throw fail('unknown-group');
           return { kind: 'group', name: t.name };
         case 'hero':
           only(t, ['kind'], 'une cible');
-          if (!hero) throw fail('no-hero');
+          if (strict && !hero) throw fail('no-hero');
           return { kind: 'hero' };
         case 'it':
           only(t, ['kind'], 'une cible');
-          if (!itAllowed) throw fail('it-outside-trigger');
+          if (strict && !itAllowed) throw fail('it-outside-trigger');
           return { kind: 'it' };
         default:
           throw unreadable(`règle ${index + 1} : cible`);
@@ -338,6 +349,54 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[]): Pla
     return { when, actions };
   });
   return { ...(hero ? { hero } : {}), counters, rules };
+}
+
+/**
+ * Comment jouer, en une phrase, selon ce que le jeu utilise : le héros (sinon on tourne autour de
+ * la scène), le bouton A, toucher un objet. Le même texte dans Boreal et dans ▶ Jouer de Forge.
+ */
+export function playerHelp(setup?: PlaySetup): string {
+  const parts = [setup?.hero ? 'Flèches ou ZQSD (ou la croix à l’écran) pour te déplacer' : 'Glisse pour tourner autour, pince (ou la molette) pour t’approcher'];
+  if (setup && usesButton(setup)) parts.push('espace (ou le bouton A) pour l’action');
+  if (setup?.rules.some((r) => r.when.kind === 'tap')) parts.push('touche un objet pour agir sur lui');
+  return `${parts.join(' ; ')}.`;
+}
+
+/**
+ * Ce qui empêche ce brouillon de règles de se jouer, règle par règle (vide : il se joue). Le héros
+ * et les compteurs d'abord (sans numéro de règle), puis la première faute de chaque règle, avec son
+ * numéro : l'éditeur la montre sous la phrase en cause.
+ */
+export function playProblems(setup: PlaySetup, objects: readonly EditorObject[]): PlayError[] {
+  const problems: PlayError[] = [];
+  const asError = (e: unknown, rule?: number) => {
+    const error = toPlayError(e);
+    // Chaque règle est vérifiée seule : son numéro vient d'ici, pas du message.
+    const message = PLAY_MESSAGES[error.code] && error.code !== 'invalid-rules' ? PLAY_MESSAGES[error.code]! : error.message.replace(/^Règle \d+ : /, '').replace(/\(règle \d+ : /, '(');
+    return new PlayError(error.code, message, rule);
+  };
+  let hero = setup.hero;
+  try {
+    checkPlay({ ...(hero ? { hero } : {}), counters: setup.counters, rules: [] }, objects);
+  } catch (e) {
+    problems.push(asError(e));
+    // Un héros qui n'est plus dans la scène : ses règles le disent aussi (« le jeu n'en a pas »).
+    try {
+      checkPlay({ counters: setup.counters, rules: [] }, objects);
+      hero = undefined;
+    } catch {
+      return problems;
+    }
+  }
+  if (setup.rules.length > PLAY_LIMITS.maxRules) problems.push(new PlayError('too-many-rules', PLAY_MESSAGES['too-many-rules']!));
+  setup.rules.forEach((rule, index) => {
+    try {
+      checkPlay({ ...(hero ? { hero } : {}), counters: setup.counters, rules: [rule] }, objects);
+    } catch (e) {
+      problems.push(asError(e, index));
+    }
+  });
+  return problems;
 }
 
 /**

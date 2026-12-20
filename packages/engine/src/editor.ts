@@ -8,7 +8,7 @@
  * calculs de position se font dans le moteur, en mètres : la même scène sort, au doigt comme à
  * la souris, sur un téléphone comme sur un grand écran.
  */
-import { checkPlay, cleanName, hasPlay, type PlaySetup } from './play.ts';
+import { checkPlay, cleanName, hasPlay, type CheckPlayOptions, type PlaySetup } from './play.ts';
 
 /** Les formes de base (engine-scene : ObjectKind). */
 export type EditorShape = 'cube' | 'sphere' | 'cylinder' | 'plane';
@@ -197,8 +197,12 @@ export function writeSceneFile(objects: readonly EditorObject[], play?: PlaySetu
   return JSON.stringify(file, null, 2) + '\n';
 }
 
-/** Lit un fichier de scène (version 1 ou 2) : tout est vérifié, règles comprises, ou rien n'est pris. */
-export function readScene(text: string): SceneData {
+/**
+ * Lit un fichier de scène (version 1 ou 2) : tout est vérifié, règles comprises, ou rien n'est pris.
+ * `strict: false` : les règles sont lues comme un brouillon (voir {@link CheckPlayOptions}), pour
+ * l'éditeur, qui montre ce qu'il faut y reprendre au lieu de refuser toute la scène.
+ */
+export function readScene(text: string, options: CheckPlayOptions = {}): SceneData {
   const bad = (why: string) => new EditorError('bad-file', `${EDITOR_MESSAGES['bad-file']} (${why})`);
   if (text.length > SCENE_FILE_MAX_BYTES) throw bad('fichier trop lourd');
   let data: unknown;
@@ -227,7 +231,7 @@ export function readScene(text: string): SceneData {
   if (version < 2) throw bad('des règles dans un fichier de version 1');
   let play: PlaySetup;
   try {
-    play = checkPlay(file.play, objects);
+    play = checkPlay(file.play, objects, options);
   } catch (e) {
     throw bad(e instanceof Error ? e.message : String(e));
   }
@@ -256,12 +260,16 @@ export function saveLocalScene(objects: readonly EditorObject[], storage: Pick<S
   }
 }
 
-/** Retrouve la scène gardée sur l'appareil et ses règles (vide s'il n'y en a pas ou si elle est abîmée). */
+/**
+ * Retrouve la scène gardée sur l'appareil et ses règles (vide s'il n'y en a pas ou si elle est
+ * abîmée). Les règles sont un brouillon : une règle qui vise un objet supprimé depuis ne fait pas
+ * perdre la scène (voir {@link playProblems}).
+ */
 export function loadLocalSceneData(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage, key: string = SCENE_STORAGE_KEY): Omit<SceneData, 'version'> {
   try {
     const text = storage?.getItem(key);
     if (!text) return { objects: [] };
-    const { objects, play } = readScene(text);
+    const { objects, play } = readScene(text, { strict: false });
     return play ? { objects, play } : { objects };
   } catch {
     return { objects: [] };

@@ -155,7 +155,7 @@ function checkGame(game: Game): void {
       try {
         checkPlay(s.play, s.objects);
       } catch (e) {
-        throw fail(`les règles de la scène « ${s.name} » : ${e instanceof Error ? e.message : String(e)}`);
+        throw fail(`les règles de la scène « ${s.name} » : ${(e instanceof Error ? e.message : String(e)).replace(/\.$/, '')}`);
       }
     }
     ids.add(s.id);

@@ -1,0 +1,447 @@
+import { cleanName, PLAY_LIMITS, type EditorObject, type PlayAction, type PlayCounter, type PlayError, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
+import { useState } from 'react';
+import {
+  ACTION_KINDS,
+  COMPARES,
+  DEFAULT_HERO_SPEED,
+  itAllowed,
+  MOVE_DIRECTIONS,
+  moveAt,
+  moveParts,
+  moveVelocity,
+  newAction,
+  newCounterName,
+  newRule,
+  newWhen,
+  nextCounterId,
+  parseInteger,
+  parseThousandths,
+  removeAt,
+  replaceAt,
+  ruleSentence,
+  targetFromKey,
+  targetKey,
+  targetOptions,
+  thousandths,
+  WHEN_KINDS,
+} from './rules.ts';
+
+const L = PLAY_LIMITS;
+const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+
+/** Un champ qui n'envoie sa valeur qu'à la fin de la saisie ; une saisie refusée revient à la valeur. */
+function Field({
+  label,
+  value,
+  unit,
+  parse,
+  onCommit,
+  testId,
+  wide,
+  maxLength,
+  decimal,
+}: {
+  label: string;
+  value: string;
+  unit?: string;
+  /** Le texte saisi → la valeur à garder (`null` : refusée). */
+  parse: (text: string) => string | null;
+  onCommit: (text: string) => void;
+  testId: string;
+  wide?: boolean;
+  maxLength?: number;
+  decimal?: boolean;
+}) {
+  // `null` : rien en cours de saisie, le champ montre la valeur gardée. Après Entrée, il la montre
+  // aussitôt (pas l'ancienne un instant) : quitter le champ juste après ne peut rien défaire.
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft === null) return;
+    const kept = parse(draft);
+    if (kept !== null && kept !== value) onCommit(kept);
+    setDraft(null);
+  };
+  return (
+    <label className={wide ? 'editor-field rules-wide' : 'editor-field'}>
+      <span>{label}</span>
+      <span className="editor-input">
+        <input
+          value={draft ?? value}
+          {...(decimal ? { inputMode: 'decimal' as const } : {})}
+          {...(maxLength ? { maxLength } : {})}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commit();
+            if (e.key === 'Escape') setDraft(null);
+          }}
+          data-testid={testId}
+        />
+        {unit && <small className="muted">{unit}</small>}
+      </span>
+    </label>
+  );
+}
+
+/** Un nombre en millièmes, saisi dans son unité (secondes, m/s), ramené entre `min` et `max`. */
+function ThousandthsField({ label, unit, value, min, max, onChange, testId }: { label: string; unit: string; value: number; min: number; max: number; onChange: (n: number) => void; testId: string }) {
+  return (
+    <Field
+      label={label}
+      unit={unit}
+      decimal
+      value={thousandths(value)}
+      parse={(text) => {
+        const n = parseThousandths(text);
+        return n === null ? null : thousandths(clamp(n, min, max));
+      }}
+      onCommit={(text) => onChange(parseThousandths(text)!)}
+      testId={testId}
+    />
+  );
+}
+
+/** Un nombre entier, ramené entre `min` et `max`. */
+function IntegerField({ label, unit, value, min, max, onChange, testId }: { label: string; unit?: string; value: number; min: number; max: number; onChange: (n: number) => void; testId: string }) {
+  return (
+    <Field
+      label={label}
+      {...(unit ? { unit } : {})}
+      decimal
+      value={String(value)}
+      parse={(text) => {
+        const n = parseInteger(text);
+        return n === null ? null : String(clamp(n, min, max));
+      }}
+      onCommit={(text) => onChange(Number(text))}
+      testId={testId}
+    />
+  );
+}
+
+function Choose<T extends string>({ label, value, options, onChange, testId }: { label: string; value: T; options: readonly { id: T; label: string }[]; onChange: (id: T) => void; testId: string }) {
+  return (
+    <label className="editor-field">
+      <span>{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value as T)} data-testid={testId}>
+        {options.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** Une liste d'objets à viser : le héros, « celui-ci », un groupe ou un objet. */
+function TargetChoice({ label, target, objects, setup, withIt, onChange, testId }: { label: string; target: PlayTarget; objects: readonly EditorObject[]; setup: PlaySetup; withIt: boolean; onChange: (t: PlayTarget) => void; testId: string }) {
+  const options = targetOptions(objects, setup, withIt, target);
+  return (
+    <label className="editor-field">
+      <span>{label}</span>
+      <select value={targetKey(target)} onChange={(e) => onChange(targetFromKey(e.target.value))} data-testid={testId}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function CounterChoice({ label, counter, setup, onChange, testId }: { label: string; counter: number; setup: PlaySetup; onChange: (id: number) => void; testId: string }) {
+  const known = setup.counters.some((c) => c.id === counter);
+  return (
+    <label className="editor-field">
+      <span>{label}</span>
+      <select value={String(counter)} onChange={(e) => onChange(Number(e.target.value))} data-testid={testId}>
+        {!known && <option value={String(counter)}>un compteur supprimé ⚠</option>}
+        {setup.counters.map((c) => (
+          <option key={c.id} value={String(c.id)}>
+            {c.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+const textOk = (text: string) => [...text].length <= L.maxTextChars && cleanName(text.trim() || 'x', L.maxTextChars);
+
+/** Les réglages du déclencheur, selon sa sorte. */
+function WhenFields({ when, objects, setup, onChange }: { when: PlayWhen; objects: readonly EditorObject[]; setup: PlaySetup; onChange: (w: PlayWhen) => void }) {
+  switch (when.kind) {
+    case 'start':
+    case 'button':
+      return null;
+    case 'every':
+    case 'after':
+      return <ThousandthsField label="Durée" unit="s" value={when.ms} min={L.minTimerMs} max={L.maxTimerMs} onChange={(ms) => onChange({ ...when, ms })} testId="rule-when-ms" />;
+    case 'tap':
+      return <TargetChoice label="On touche" target={when.target} objects={objects} setup={setup} withIt={false} onChange={(target) => onChange({ ...when, target })} testId="rule-when-target" />;
+    case 'touch':
+      return (
+        <>
+          <TargetChoice label="Celui qui touche" target={when.a} objects={objects} setup={setup} withIt={false} onChange={(a) => onChange({ ...when, a })} testId="rule-when-a" />
+          <TargetChoice label="L’objet touché (« celui-ci »)" target={when.b} objects={objects} setup={setup} withIt={false} onChange={(b) => onChange({ ...when, b })} testId="rule-when-b" />
+        </>
+      );
+    case 'counter':
+      return (
+        <>
+          <CounterChoice label="Compteur" counter={when.counter} setup={setup} onChange={(counter) => onChange({ ...when, counter })} testId="rule-when-counter" />
+          <Choose label="Quand il" value={when.cmp} options={COMPARES} onChange={(cmp) => onChange({ ...when, cmp })} testId="rule-when-cmp" />
+          <IntegerField label="Valeur" value={when.value} min={-L.maxCount} max={L.maxCount} onChange={(value) => onChange({ ...when, value })} testId="rule-when-value" />
+        </>
+      );
+  }
+}
+
+/** Les réglages d'une action, selon sa sorte. */
+function ActionFields({ action, when, objects, setup, onChange }: { action: PlayAction; when: PlayWhen; objects: readonly EditorObject[]; setup: PlaySetup; onChange: (a: PlayAction) => void }) {
+  const withIt = itAllowed(when);
+  const target = (a: Extract<PlayAction, { target: PlayTarget }>) => (
+    <TargetChoice label="Qui" target={a.target} objects={objects} setup={setup} withIt={withIt} onChange={(t) => onChange({ ...a, target: t })} testId="action-target" />
+  );
+  switch (action.kind) {
+    case 'hide':
+    case 'show':
+    case 'return':
+      return target(action);
+    case 'move': {
+      const { direction, speed } = moveParts(action.velocity);
+      const directions = direction === 'other' ? [...MOVE_DIRECTIONS, { id: 'other', label: 'en biais (gardé tel quel)' }] : MOVE_DIRECTIONS;
+      return (
+        <>
+          {target(action)}
+          <Choose label="Direction" value={direction} options={directions} onChange={(d) => onChange({ ...action, velocity: moveVelocity(d, d === 'stop' ? 0 : speed || 1000) })} testId="action-direction" />
+          {direction !== 'stop' && direction !== 'other' && (
+            <ThousandthsField label="Vitesse" unit="m/s" value={speed} min={1} max={L.maxVelocity} onChange={(n) => onChange({ ...action, velocity: moveVelocity(direction, n) })} testId="action-speed" />
+          )}
+        </>
+      );
+    }
+    case 'spin':
+      return (
+        <>
+          {target(action)}
+          <IntegerField label="Vitesse (0 : arrêter)" unit="°/s" value={action.speed} min={-L.maxSpin} max={L.maxSpin} onChange={(speed) => onChange({ ...action, speed })} testId="action-spin" />
+        </>
+      );
+    case 'color':
+      return (
+        <>
+          {target(action)}
+          <label className="editor-field">
+            <span>Couleur</span>
+            <input type="color" value={action.color} onChange={(e) => onChange({ ...action, color: e.target.value.toLowerCase() })} data-testid="action-color" />
+          </label>
+        </>
+      );
+    case 'count':
+      return (
+        <>
+          <Choose label="Comment" value={action.op} options={[{ id: 'add', label: 'ajouter' }, { id: 'set', label: 'mettre à' }] as const} onChange={(op) => onChange({ ...action, op })} testId="action-op" />
+          <IntegerField label="Valeur" value={action.value} min={-L.maxCount} max={L.maxCount} onChange={(value) => onChange({ ...action, value })} testId="action-value" />
+          <CounterChoice label={action.op === 'add' ? 'À' : 'Le compteur'} counter={action.counter} setup={setup} onChange={(counter) => onChange({ ...action, counter })} testId="action-counter" />
+        </>
+      );
+    case 'say':
+      return (
+        <>
+          <Field label="Texte" value={action.text} wide maxLength={L.maxTextChars} parse={(t) => (textOk(t) ? t.trim() : null)} onCommit={(text) => onChange({ ...action, text })} testId="action-text" />
+          <Field
+            label="Pendant (0 : reste)"
+            unit="s"
+            decimal
+            value={thousandths(action.ms)}
+            parse={(text) => {
+              const n = parseThousandths(text);
+              return n === null ? null : thousandths(n <= 0 ? 0 : clamp(n, L.minTimerMs, L.maxTimerMs));
+            }}
+            onCommit={(text) => onChange({ ...action, ms: parseThousandths(text)! })}
+            testId="action-ms"
+          />
+        </>
+      );
+    case 'end':
+      return (
+        <>
+          <Choose label="Résultat" value={action.win ? 'win' : 'lose'} options={[{ id: 'win', label: 'gagné' }, { id: 'lose', label: 'perdu' }] as const} onChange={(r) => onChange({ ...action, win: r === 'win' })} testId="action-win" />
+          <Field label="Texte" value={action.text} wide maxLength={L.maxTextChars} parse={(t) => (textOk(t) ? t.trim() : null)} onCommit={(text) => onChange({ ...action, text })} testId="action-text" />
+        </>
+      );
+    case 'restart':
+      return null;
+  }
+}
+
+function RuleCard({
+  rule,
+  index,
+  count,
+  objects,
+  setup,
+  problem,
+  onChange,
+  onMove,
+  onRemove,
+}: {
+  rule: PlayRule;
+  index: number;
+  count: number;
+  objects: readonly EditorObject[];
+  setup: PlaySetup;
+  problem?: PlayError;
+  onChange: (r: PlayRule) => void;
+  onMove: (by: -1 | 1) => void;
+  onRemove: () => void;
+}) {
+  const setAction = (j: number, a: PlayAction) => onChange({ ...rule, actions: replaceAt(rule.actions, j, a) });
+  return (
+    <li className={problem ? 'rule rule-problem' : 'rule'} data-testid="rule" data-rule={index} aria-label={`Règle ${index + 1}`}>
+      <p className="rule-sentence" data-testid="rule-sentence">
+        <strong>{index + 1}.</strong> {ruleSentence(rule, objects, setup)}
+      </p>
+      <div className="rules-row">
+        <Choose label="Quand" value={rule.when.kind} options={WHEN_KINDS} onChange={(kind) => onChange({ ...rule, when: newWhen(kind, objects, setup) })} testId="rule-when" />
+        <WhenFields when={rule.when} objects={objects} setup={setup} onChange={(when) => onChange({ ...rule, when })} />
+      </div>
+      <ul className="rule-actions">
+        {rule.actions.map((a, j) => (
+          <li key={j} className="rules-row" data-testid="rule-action" data-action={j}>
+            <Choose label={j === 0 ? 'Alors' : 'Et'} value={a.kind} options={ACTION_KINDS} onChange={(kind) => setAction(j, newAction(kind, objects, setup, rule.when))} testId="action-kind" />
+            <ActionFields action={a} when={rule.when} objects={objects} setup={setup} onChange={(next) => setAction(j, next)} />
+            <button className="btn btn-small btn-ghost" onClick={() => onChange({ ...rule, actions: removeAt(rule.actions, j) })} disabled={rule.actions.length === 1} aria-label="Retirer cette action" title="Retirer cette action" data-testid="action-remove">
+              ✕
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="row rule-tools">
+        <button className="btn btn-small" onClick={() => onChange({ ...rule, actions: [...rule.actions, newAction('hide', objects, setup, rule.when)] })} disabled={rule.actions.length >= L.maxActions} data-testid="rule-add-action">
+          + Action
+        </button>
+        <button className="btn btn-small btn-ghost" onClick={() => onMove(-1)} disabled={index === 0} aria-label="Monter la règle" title="Les règles s’appliquent dans l’ordre" data-testid="rule-up">
+          ↑
+        </button>
+        <button className="btn btn-small btn-ghost" onClick={() => onMove(1)} disabled={index === count - 1} aria-label="Descendre la règle" title="Les règles s’appliquent dans l’ordre" data-testid="rule-down">
+          ↓
+        </button>
+        <button className="btn btn-small btn-ghost" onClick={onRemove} data-testid="rule-remove">
+          Supprimer la règle
+        </button>
+      </div>
+      {problem && (
+        <p className="status-warn" role="alert" data-testid="rule-problem">
+          ⚠ {problem.message.replace(/^Règle \d+ : /, '')}
+        </p>
+      )}
+    </li>
+  );
+}
+
+function Counters({ setup, onChange }: { setup: PlaySetup; onChange: (counters: PlayCounter[]) => void }) {
+  const set = (i: number, c: PlayCounter) => onChange(replaceAt(setup.counters, i, c));
+  const id = nextCounterId(setup.counters);
+  return (
+    <fieldset className="editor-group rules-counters">
+      <legend>Compteurs (score, vies, clés…)</legend>
+      {setup.counters.map((c, i) => (
+        <div key={c.id} className="rules-row" data-testid="rules-counter" data-counter={c.id}>
+          <Field label="Nom" value={c.name} maxLength={L.maxCounterNameChars} parse={(t) => (cleanName(t.trim(), L.maxCounterNameChars) ? t.trim() : null)} onCommit={(name) => set(i, { ...c, name })} testId="rules-counter-name" />
+          <IntegerField label="Au départ" value={c.start} min={-L.maxCount} max={L.maxCount} onChange={(start) => set(i, { ...c, start })} testId="rules-counter-start" />
+          <label className="check">
+            <input type="checkbox" checked={c.shown} onChange={(e) => set(i, { ...c, shown: e.target.checked })} data-testid="rules-counter-shown" />
+            <span>affiché pendant la partie</span>
+          </label>
+          <button className="btn btn-small btn-ghost" onClick={() => onChange(removeAt(setup.counters, i))} aria-label={`Retirer le compteur « ${c.name} »`} data-testid="rules-counter-remove">
+            ✕
+          </button>
+        </div>
+      ))}
+      <div>
+        <button className="btn btn-small" onClick={() => id !== undefined && onChange([...setup.counters, { id, name: newCounterName(setup.counters), start: 0, shown: true }])} disabled={id === undefined} data-testid="rules-add-counter">
+          + Compteur
+        </button>
+      </div>
+    </fieldset>
+  );
+}
+
+/**
+ * Les règles du jeu (14i) : un héros, des compteurs, et des phrases « Quand … → … » choisies dans
+ * des listes. Aucune ligne de code : ce sont des données, que le moteur applique au pas fixe.
+ * `problems` : ce qui empêche de jouer (voir `playProblems`), montré sous la règle en cause.
+ */
+export default function RulesEditor({ objects, setup, problems, onChange }: { objects: readonly EditorObject[]; setup: PlaySetup; problems: readonly PlayError[]; onChange: (next: PlaySetup) => void }) {
+  const hero = setup.hero;
+  const heroLost = hero !== undefined && !objects.some((o) => o.id === hero.object);
+  const general = problems.filter((p) => p.rule === undefined);
+  const setHero = (value: string) => {
+    if (value === '') {
+      const { hero: _gone, ...rest } = setup;
+      onChange(rest);
+    } else onChange({ ...setup, hero: { object: Number(value), speed: hero?.speed ?? DEFAULT_HERO_SPEED } });
+  };
+  return (
+    <section className="rules" aria-label="Règles du jeu" data-testid="rules" data-rules={setup.rules.length} data-problems={problems.length}>
+      <h3>🎮 Règles du jeu</h3>
+      <p className="muted">
+        <small>
+          Sans règle, ▶ Jouer fait visiter la scène. Pour en faire un jeu : choisis un héros (le joueur le dirige avec les flèches, ZQSD ou la croix à l’écran), ajoute des compteurs, puis des règles « Quand … alors … ». Mets dans un même
+          groupe les objets qui se ressemblent (toutes les pièces, tous les murs) : une seule règle suffit pour tous.
+        </small>
+      </p>
+      <div className="rules-row">
+        <label className="editor-field">
+          <span>Héros</span>
+          <select value={hero ? String(hero.object) : ''} onChange={(e) => setHero(e.target.value)} data-testid="rules-hero">
+            <option value="">Aucun : on tourne autour de la scène</option>
+            {heroLost && <option value={String(hero.object)}>un objet supprimé ⚠</option>}
+            {objects.map((o) => (
+              <option key={o.id} value={String(o.id)}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {hero && <ThousandthsField label="Vitesse du héros" unit="m/s" value={hero.speed} min={L.minHeroSpeed} max={L.maxHeroSpeed} onChange={(speed) => onChange({ ...setup, hero: { ...hero, speed } })} testId="rules-hero-speed" />}
+      </div>
+      <Counters setup={setup} onChange={(counters) => onChange({ ...setup, counters })} />
+      {general.map((p, i) => (
+        <p key={i} className="status-warn" role="alert" data-testid="rules-problem">
+          ⚠ {p.message}
+        </p>
+      ))}
+      {setup.rules.length > 0 && (
+        <ol className="rules-list" data-testid="rules-list">
+          {setup.rules.map((rule, i) => (
+            <RuleCard
+              key={i}
+              rule={rule}
+              index={i}
+              count={setup.rules.length}
+              objects={objects}
+              setup={setup}
+              {...(problems.find((p) => p.rule === i) ? { problem: problems.find((p) => p.rule === i)! } : {})}
+              onChange={(r) => onChange({ ...setup, rules: replaceAt(setup.rules, i, r) })}
+              onMove={(by) => onChange({ ...setup, rules: moveAt(setup.rules, i, by) })}
+              onRemove={() => onChange({ ...setup, rules: removeAt(setup.rules, i) })}
+            />
+          ))}
+        </ol>
+      )}
+      <div>
+        <button className="btn btn-small" onClick={() => onChange({ ...setup, rules: [...setup.rules, newRule(objects, setup)] })} disabled={objects.length === 0 || setup.rules.length >= L.maxRules} data-testid="rules-add">
+          + Règle
+        </button>
+        {objects.length === 0 && (
+          <small className="muted"> Ajoute d’abord des objets à la scène.</small>
+        )}
+      </div>
+    </section>
+  );
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkPlay, counterText, hasPlay, keysDirection, padDirection, PAD_DEAD_ZONE, PlayError, playGestures, PLAY_LIMITS, playSummary, toPlayError, usesButton } from '../src/index.ts';
+import { checkPlay, counterText, hasPlay, playerHelp, playProblems, keysDirection, padDirection, PAD_DEAD_ZONE, PlayError, playGestures, PLAY_LIMITS, playSummary, toPlayError, usesButton } from '../src/index.ts';
 import { COIN_OBJECTS, COIN_PLAY } from './coins.ts';
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -65,6 +65,43 @@ describe('règles du jeu (14i)', () => {
       }
     })();
     expect(err?.message).toBe('Règle 1 : Cette règle ne fait rien : ajoutez-lui une action.');
+  });
+
+  it('un brouillon garde une règle qui vise un objet supprimé ; ses problèmes sont dits règle par règle', () => {
+    // Le héros (0) et la pièce 2 ont été supprimés de la scène, le groupe « Pièce » n'a plus que la 1 et la 3.
+    const objects = COIN_OBJECTS.filter((o) => o.id !== 0 && o.id !== 2);
+    const draft = clone(COIN_PLAY);
+    draft.rules.push({ when: { kind: 'tap', target: { kind: 'object', id: 2 } }, actions: [{ kind: 'say', text: 'Ici', ms: 0 }] });
+    draft.rules.push({ when: { kind: 'start' }, actions: [{ kind: 'hide', target: { kind: 'it' } }] });
+    draft.rules.push({ when: { kind: 'counter', counter: 5, cmp: 'equal', value: 1 }, actions: [{ kind: 'restart' }] });
+    expect(() => checkPlay(clone(draft), objects)).toThrow(PlayError);
+    expect(checkPlay(clone(draft), objects, { strict: false })).toEqual(draft);
+    // La forme et les valeurs restent vérifiées, même en brouillon.
+    expect(() => checkPlay({ ...clone(draft), script: 'x' }, objects, { strict: false })).toThrow(/illisibles/);
+    expect(() => checkPlay({ ...clone(draft), rules: [{ when: { kind: 'every', ms: 5 }, actions: [{ kind: 'restart' }] }] }, objects, { strict: false })).toThrow(/durée/);
+
+    const problems = playProblems(draft, objects);
+    expect(problems.map((p) => [p.code, p.rule])).toEqual([
+      ['invalid-hero', undefined],
+      ['no-hero', 0],
+      ['unknown-object', 2],
+      ['it-outside-trigger', 3],
+      ['unknown-counter', 4],
+    ]);
+    expect(problems[2]!.message).toBe('Règle 3 : Cet objet n’est plus dans la scène.');
+    // Le jeu de référence complet n'a aucun problème.
+    expect(playProblems(COIN_PLAY, COIN_OBJECTS)).toEqual([]);
+    // Un compteur faux : les règles qui l'utilisent ne peuvent pas être vérifiées, seul lui est dit.
+    expect(playProblems({ ...clone(COIN_PLAY), counters: [{ id: 1, name: '', start: 0, shown: true }] }, COIN_OBJECTS).map((p) => p.code)).toEqual(['invalid-counter']);
+  });
+
+  it('dit comment jouer selon ce que le jeu utilise', () => {
+    expect(playerHelp()).toBe('Glisse pour tourner autour, pince (ou la molette) pour t’approcher.');
+    expect(playerHelp(COIN_PLAY)).toBe('Flèches ou ZQSD (ou la croix à l’écran) pour te déplacer.');
+    const all = { ...clone(COIN_PLAY), rules: [...COIN_PLAY.rules, { when: { kind: 'button' }, actions: [{ kind: 'restart' }] }, { when: { kind: 'tap', target: { kind: 'hero' } }, actions: [{ kind: 'restart' }] }] } as typeof COIN_PLAY;
+    expect(playerHelp(all)).toBe('Flèches ou ZQSD (ou la croix à l’écran) pour te déplacer ; espace (ou le bouton A) pour l’action ; touche un objet pour agir sur lui.');
+    const { hero: _h, ...noHero } = all;
+    expect(playerHelp(noHero)).toMatch(/^Glisse pour tourner autour.* ; espace/);
   });
 
   it('résume une partie en une ligne (journal Android)', () => {

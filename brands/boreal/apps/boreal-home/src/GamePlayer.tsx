@@ -1,4 +1,4 @@
-import { ENGINE_MESSAGES, EngineError, hasPlay, PlayError, playSummary, startPlayer, type Game, type Player, type PlayerReport } from '@eco/engine';
+import { ENGINE_MESSAGES, EngineError, hasPlay, PlayError, playerHelp, playSummary, startPlayer, type Game, type Player, type PlayerReport } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
 import { android, logForAndroid, toBase64 } from './android.ts';
 import { engineBuilt, loadEngine, mobileDevice as mobile } from './engine.ts';
@@ -173,9 +173,7 @@ export function GamePlayer({ game, onClose }: { game: Game; onClose?: () => void
       {failed}
       {missing}
       <p className="muted" data-testid="player-help">
-        {rules
-          ? 'Flèches ou ZQSD (ou la croix à l’écran) pour te déplacer, espace (ou le bouton A) pour l’action ; touche un objet pour agir sur lui.'
-          : 'Glisse pour tourner autour, pince (ou la molette) pour t’approcher.'}
+        {playerHelp(rules ? entry?.play : undefined)}
       </p>
       <div className="actions">
         <button className="btn" onClick={() => void photo()} disabled={!report} data-testid="player-photo">

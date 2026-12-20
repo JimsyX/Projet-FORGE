@@ -41,6 +41,13 @@ describe('fichier de scène v2 (14i) : groupes et règles', () => {
     expect(store.has('k')).toBe(false);
     store.set('k', '{abîmé');
     expect(loadLocalSceneData(storage, 'k')).toEqual({ objects: [] });
+    // Une pièce supprimée alors qu'une règle la vise : la scène gardée revient quand même, règles comprises.
+    const draft: typeof COIN_PLAY = { ...COIN_PLAY, rules: [...COIN_PLAY.rules, { when: { kind: 'tap', target: { kind: 'object', id: 3 } }, actions: [{ kind: 'restart' }] }] };
+    const left = COIN_OBJECTS.filter((o) => o.id !== 3);
+    expect(saveLocalScene(left, storage, 'k', draft)).toBe(true);
+    expect(loadLocalSceneData(storage, 'k')).toEqual({ objects: left, play: draft });
+    expect(() => readScene(store.get('k')!)).toThrow(/Cet objet n’est plus dans la scène/);
+    expect(readScene(store.get('k')!, { strict: false }).play).toEqual(draft);
   });
 
   it('refuse un groupe ou des règles dans un fichier de version 1, et des règles fausses', () => {

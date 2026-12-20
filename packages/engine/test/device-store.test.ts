@@ -9,11 +9,12 @@ function fakeIdb() {
   const data = new Map<string, unknown>();
   const pending: { commit: () => void; abort: () => void }[] = [];
   const later = (run: () => void) => setTimeout(run, 0);
-  const req = <R>(result: () => R) => {
+  const req = <R>(result: () => R, done?: () => void) => {
     const r = { result: undefined as R | undefined, error: null, onsuccess: null as null | (() => void), onerror: null };
     later(() => {
       r.result = result();
       r.onsuccess?.();
+      done?.();
     });
     return r;
   };
@@ -21,23 +22,41 @@ function fakeIdb() {
     objectStoreNames: { contains: () => true },
     transaction: (_store: string, mode: string) => {
       const staged = new Map<string, unknown>();
+      // Comme un vrai navigateur : une transaction ne se termine qu'après toutes ses demandes, même
+      // si le test l'enregistre tôt (sur une machine chargée, la demande peut passer après).
+      let open = 0;
+      let finish: (() => void) | undefined;
+      const track = <R>(result: () => R) => {
+        open++;
+        return req(result, () => {
+          if (--open === 0 && finish) {
+            const run = finish;
+            finish = undefined;
+            run();
+          }
+        });
+      };
       const tx = {
         error: null as DOMException | null,
         oncomplete: null as null | (() => void),
         onerror: null,
         onabort: null as null | (() => void),
         objectStore: () => ({
-          get: (key: string) => req(() => data.get(key)),
-          getAllKeys: () => req(() => [...data.keys()]),
-          put: (value: unknown, key: string) => req(() => void staged.set(key, value)),
-          delete: (key: string) => req(() => void staged.set(key, undefined)),
+          get: (key: string) => track(() => data.get(key)),
+          getAllKeys: () => track(() => [...data.keys()]),
+          put: (value: unknown, key: string) => track(() => void staged.set(key, value)),
+          delete: (key: string) => track(() => void staged.set(key, undefined)),
         }),
       };
       if (mode === 'readwrite')
         pending.push({
           commit: () => {
-            for (const [k, v] of staged) v === undefined ? data.delete(k) : data.set(k, v);
-            tx.oncomplete?.();
+            const apply = () => {
+              for (const [k, v] of staged) v === undefined ? data.delete(k) : data.set(k, v);
+              tx.oncomplete?.();
+            };
+            if (open === 0) apply();
+            else finish = apply;
           },
           abort: () => {
             tx.error = new DOMException('Transaction annulée', 'AbortError');

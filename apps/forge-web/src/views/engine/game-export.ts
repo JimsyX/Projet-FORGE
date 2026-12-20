@@ -5,7 +5,7 @@
  * repris des modèles gardés sur l'appareil. S'il en manque un, le jeu n'est pas fait, et Forge dit
  * lesquels (le jeu doit se lancer ailleurs exactement comme ici).
  */
-import { GameFileError, readGame, writeGame, type EditorObject, type Game, type GameAsset } from '@eco/engine';
+import { GameFileError, hasPlay, readGame, writeGame, type EditorObject, type Game, type GameAsset, type PlaySetup } from '@eco/engine';
 import { modelShelf, type KeptModel, type ModelShelf } from './models.ts';
 
 export const MAIN_SCENE = { id: 'main', name: 'Scène principale' } as const;
@@ -14,6 +14,8 @@ export interface GameSource {
   name: string;
   version: string;
   objects: readonly EditorObject[];
+  /** Les règles du jeu (14i) ; sans elles, la scène se visite. */
+  play?: PlaySetup;
   cover?: Uint8Array;
 }
 
@@ -42,7 +44,7 @@ export async function gameFromScene(source: GameSource, shelf: Pick<ModelShelf, 
     version: source.version,
     madeWith: 'Forge',
     entry: MAIN_SCENE.id,
-    scenes: [{ ...MAIN_SCENE, objects: [...source.objects] }],
+    scenes: [{ ...MAIN_SCENE, objects: [...source.objects], ...(hasPlay(source.play) ? { play: source.play } : {}) }],
     assets,
     ...(source.cover ? { cover: source.cover } : {}),
   };
@@ -54,7 +56,7 @@ export async function exportGame(source: GameSource, shelf?: Pick<ModelShelf, 'g
 }
 
 /** Ouvre un `.forgejeu` dans Forge : sa scène de départ, et ses modèles gardés sur l'appareil. */
-export async function importGame(bytes: Uint8Array, shelf: Pick<ModelShelf, 'keep'> = modelShelf()): Promise<{ game: Game; objects: EditorObject[]; kept: number; refused: number }> {
+export async function importGame(bytes: Uint8Array, shelf: Pick<ModelShelf, 'keep'> = modelShelf()): Promise<{ game: Game; objects: EditorObject[]; play?: PlaySetup; kept: number; refused: number }> {
   const game = readGame(bytes);
   const scene = game.scenes.find((s) => s.id === game.entry)!;
   let kept = 0;
@@ -65,7 +67,7 @@ export async function importGame(bytes: Uint8Array, shelf: Pick<ModelShelf, 'kee
     if (result === 'kept' || result === 'already') kept++;
     else refused++;
   }
-  return { game, objects: scene.objects, kept, refused };
+  return { game, objects: scene.objects, ...(scene.play ? { play: scene.play } : {}), kept, refused };
 }
 
 /** Une image PNG de la scène (pour la carte du jeu dans Boreal), à partir d'une photo du moteur. */
