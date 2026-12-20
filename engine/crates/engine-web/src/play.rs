@@ -1,0 +1,357 @@
+//! Le mode jeu (14i) vu de la page : lancer une partie avec ses règles, la manette, le bouton,
+//! les objets touchés du doigt, et l'état à afficher (compteurs, texte, fin de partie).
+//!
+//! Les règles arrivent de la page en objets simples ; chacune est relue et vérifiée ici, même si
+//! la page l'a déjà fait (ce sont des données, jamais du code).
+
+use engine_core::glam::IVec3;
+use engine_scene::SceneCamera;
+use engine_scene::editor::ObjectId;
+use engine_scene::play::{
+    Action, Compare, CountOp, Counter, Hero, MAX_ACTIONS, MAX_COUNTERS, MAX_RULES, Play, PlaySetup,
+    PlayView, Rule, RuleError, RuleProblem, Target, When,
+};
+use js_sys::{Array, Object as JsObject, Reflect};
+use wasm_bindgen::prelude::*;
+
+use crate::editor::parse_hex;
+use crate::{Engine, fail, set};
+
+/// Une partie en cours et ce qu'elle montre.
+pub struct Playing {
+    pub play: Play,
+    pub view: PlayView,
+    /// La caméra d'avant la partie, remise à la fin.
+    pub camera: SceneCamera,
+}
+
+fn bad(what: &str) -> JsError {
+    fail("invalid-rules", format!("règles illisibles : {what}"))
+}
+
+fn rule_error(e: RuleError) -> JsError {
+    fail(e.code(), e)
+}
+
+fn get(js: &JsValue, key: &str) -> JsValue {
+    Reflect::get(js, &JsValue::from_str(key)).unwrap_or(JsValue::UNDEFINED)
+}
+
+/// Un nombre entier dans les bornes du type voulu.
+fn integer<T: TryFrom<i64>>(v: &JsValue, what: &str) -> Result<T, JsError> {
+    let n = v.as_f64().ok_or_else(|| bad(what))?;
+    // Au-delà de 2⁵³, un nombre de la page n'est plus un entier exact.
+    if n.fract() != 0.0 || n.abs() > 9_007_199_254_740_991.0 {
+        return Err(bad(what));
+    }
+    T::try_from(n as i64).map_err(|_| bad(what))
+}
+
+fn int<T: TryFrom<i64>>(js: &JsValue, key: &str) -> Result<T, JsError> {
+    integer(&get(js, key), key)
+}
+
+fn text(js: &JsValue, key: &str) -> Result<String, JsError> {
+    get(js, key).as_string().ok_or_else(|| bad(key))
+}
+
+fn flag(js: &JsValue, key: &str) -> Result<bool, JsError> {
+    get(js, key).as_bool().ok_or_else(|| bad(key))
+}
+
+/// Une liste, refusée au-delà de `max` éléments (avant même de la lire).
+fn list(js: &JsValue, key: &str, max: usize, problem: RuleProblem) -> Result<Array, JsError> {
+    let v = get(js, key);
+    if v.is_undefined() {
+        return Ok(Array::new());
+    }
+    let a: Array = v.dyn_into().map_err(|_| bad(key))?;
+    if a.length() as usize > max {
+        return Err(rule_error(RuleError {
+            rule: None,
+            problem,
+        }));
+    }
+    Ok(a)
+}
+
+fn kind(js: &JsValue) -> Result<String, JsError> {
+    if !js.is_object() {
+        return Err(bad("pas un objet"));
+    }
+    text(js, "kind")
+}
+
+fn target(js: &JsValue) -> Result<Target, JsError> {
+    Ok(match kind(js)?.as_str() {
+        "object" => Target::Object(ObjectId(int(js, "id")?)),
+        "group" => Target::Group(text(js, "name")?),
+        "hero" => Target::Hero,
+        "it" => Target::It,
+        _ => return Err(bad("cible")),
+    })
+}
+
+fn when(js: &JsValue) -> Result<When, JsError> {
+    Ok(match kind(js)?.as_str() {
+        "start" => When::Start,
+        "every" => When::Every { ms: int(js, "ms")? },
+        "after" => When::After { ms: int(js, "ms")? },
+        "button" => When::Button,
+        "tap" => When::Tap {
+            target: target(&get(js, "target"))?,
+        },
+        "touch" => When::Touch {
+            a: target(&get(js, "a"))?,
+            b: target(&get(js, "b"))?,
+        },
+        "counter" => When::Counter {
+            counter: int(js, "counter")?,
+            cmp: Compare::parse(&text(js, "cmp")?).ok_or_else(|| bad("cmp"))?,
+            value: int(js, "value")?,
+        },
+        _ => return Err(bad("déclencheur")),
+    })
+}
+
+fn action(js: &JsValue) -> Result<Action, JsError> {
+    let t = || target(&get(js, "target"));
+    Ok(match kind(js)?.as_str() {
+        "hide" => Action::Hide(t()?),
+        "show" => Action::Show(t()?),
+        "move" => {
+            let v = get(js, "velocity");
+            let a: &Array = v.dyn_ref().ok_or_else(|| bad("velocity"))?;
+            if a.length() != 3 {
+                return Err(bad("velocity"));
+            }
+            let c = |i: u32| integer::<i32>(&a.get(i), "velocity");
+            Action::Move {
+                target: t()?,
+                velocity: IVec3::new(c(0)?, c(1)?, c(2)?),
+            }
+        }
+        "spin" => Action::Spin {
+            target: t()?,
+            speed: int(js, "speed")?,
+        },
+        "return" => Action::Return(t()?),
+        "color" => Action::Color {
+            target: t()?,
+            color: parse_hex(&text(js, "color")?).ok_or_else(|| bad("color"))?,
+        },
+        "count" => Action::Count {
+            counter: int(js, "counter")?,
+            op: match text(js, "op")?.as_str() {
+                "add" => CountOp::Add,
+                "set" => CountOp::Set,
+                _ => return Err(bad("op")),
+            },
+            value: int(js, "value")?,
+        },
+        "say" => Action::Say {
+            text: text(js, "text")?,
+            ms: int(js, "ms")?,
+        },
+        "end" => Action::End {
+            win: flag(js, "win")?,
+            text: text(js, "text")?,
+        },
+        "restart" => Action::Restart,
+        _ => return Err(bad("action")),
+    })
+}
+
+/// Lit tout ce qu'il faut pour jouer : `{ hero?, counters, rules }`.
+pub fn setup_from_js(js: &JsValue) -> Result<PlaySetup, JsError> {
+    if !js.is_object() {
+        return Err(bad("pas un objet"));
+    }
+    let hero = match get(js, "hero") {
+        v if v.is_undefined() || v.is_null() => None,
+        v => Some(Hero {
+            object: ObjectId(int(&v, "object")?),
+            speed: int(&v, "speed")?,
+        }),
+    };
+    let counters = list(js, "counters", MAX_COUNTERS, RuleProblem::TooManyCounters)?
+        .iter()
+        .map(|c| {
+            Ok(Counter {
+                id: int(&c, "id")?,
+                name: text(&c, "name")?,
+                start: int(&c, "start")?,
+                shown: flag(&c, "shown")?,
+            })
+        })
+        .collect::<Result<Vec<_>, JsError>>()?;
+    let rules = list(js, "rules", MAX_RULES, RuleProblem::TooManyRules)?
+        .iter()
+        .map(|r| {
+            let actions = list(&r, "actions", MAX_ACTIONS, RuleProblem::TooManyActions)?;
+            Ok(Rule {
+                when: when(&get(&r, "when"))?,
+                actions: actions
+                    .iter()
+                    .map(|a| action(&a))
+                    .collect::<Result<_, JsError>>()?,
+            })
+        })
+        .collect::<Result<Vec<_>, JsError>>()?;
+    Ok(PlaySetup {
+        hero,
+        counters,
+        rules,
+    })
+}
+
+impl Engine {
+    /// Remet la scène à jour d'après la partie, et la caméra sur le héros.
+    pub(crate) fn sync_play(&mut self, assets_changed: bool) {
+        let Some(p) = &mut self.playing else {
+            return;
+        };
+        p.view
+            .sync(&p.play, &mut self.scene, &self.models, assets_changed);
+        if let Some(hero) = p.play.hero()
+            && let SceneCamera::Orbit(mut orbit) = self.scene.camera()
+        {
+            orbit.target = hero.center_m();
+            self.scene.set_camera(SceneCamera::Orbit(orbit));
+        }
+    }
+
+    /// Une partie avec un héros : la caméra le suit, on ne la fait plus tourner.
+    pub(crate) fn camera_locked(&self) -> bool {
+        self.playing
+            .as_ref()
+            .is_some_and(|p| p.play.hero().is_some())
+    }
+}
+
+#[wasm_bindgen]
+impl Engine {
+    /// Lance une partie de la scène de l'éditeur avec ces règles (`{ hero?, counters, rules }`).
+    /// Tout est vérifié : une seule valeur fausse, et la partie ne démarre pas (l'erreur dit
+    /// quelle règle et pourquoi).
+    #[wasm_bindgen(js_name = playStart)]
+    pub fn play_start(&mut self, setup: JsValue) -> Result<(), JsError> {
+        if !self.editing() {
+            return Err(fail(
+                "not-editing",
+                "une partie se joue dans la scène « éditeur »",
+            ));
+        }
+        let setup = setup_from_js(&setup)?;
+        self.play_stop();
+        let camera = self.scene.camera();
+        let yaw = match camera {
+            SceneCamera::Orbit(o) => o.yaw.to_degrees().round() as i32,
+            SceneCamera::Fixed(_) => 0,
+        };
+        let play = Play::new(self.editor.doc(), &setup, yaw).map_err(rule_error)?;
+        self.editor_view.clear(&mut self.scene);
+        self.playing = Some(Playing {
+            play,
+            view: PlayView::new(),
+            camera,
+        });
+        self.sync_play(false);
+        self.collect();
+        Ok(())
+    }
+
+    /// Arrête la partie : la scène de l'éditeur et la caméra reviennent telles qu'avant.
+    #[wasm_bindgen(js_name = playStop)]
+    pub fn play_stop(&mut self) {
+        let Some(mut p) = self.playing.take() else {
+            return;
+        };
+        p.view.clear(&mut self.scene);
+        self.scene.set_camera(p.camera);
+        self.refresh_editor(false);
+        self.collect();
+    }
+
+    /// La partie repart du début (bouton « Rejouer »).
+    #[wasm_bindgen(js_name = playRestart)]
+    pub fn play_restart(&mut self) {
+        if let Some(p) = &mut self.playing {
+            p.play.restart();
+            self.sync_play(false);
+            self.collect();
+        }
+    }
+
+    /// La manette : `dx` (-1 à gauche, 1 à droite) et `dy` (1 vers le haut de l'écran).
+    #[wasm_bindgen(js_name = playInput)]
+    pub fn play_input(&mut self, dx: i32, dy: i32) {
+        if let Some(p) = &mut self.playing {
+            p.play.set_input(dx, dy);
+        }
+    }
+
+    /// Le bouton d'action (espace, ou le bouton à l'écran).
+    #[wasm_bindgen(js_name = playButton)]
+    pub fn play_button(&mut self) {
+        if let Some(p) = &mut self.playing {
+            p.play.press();
+        }
+    }
+
+    /// Le joueur touche l'écran en ce point (coordonnées normalisées, de -1 à 1) : renvoie
+    /// l'objet touché (`-1` : aucun).
+    #[wasm_bindgen(js_name = playTap)]
+    pub fn play_tap(&mut self, x: f32, y: f32) -> i32 {
+        let Some(ray) = self.ray(x, y) else {
+            return -1;
+        };
+        self.playing
+            .as_mut()
+            .and_then(|p| p.play.tap(&ray))
+            .map_or(-1, |id| id.0 as i32)
+    }
+
+    /// L'état de la partie à afficher, ou `null` hors partie : `{ steps, counters: [{ id, name,
+    /// value, shown }], message, ended: null | { win, text }, overloaded, hero, revision,
+    /// fingerprint }`. `revision` change avec ce qu'il faut afficher.
+    #[wasm_bindgen(js_name = playState)]
+    pub fn play_state(&self) -> JsValue {
+        let Some(p) = &self.playing else {
+            return JsValue::NULL;
+        };
+        let play = &p.play;
+        let o = JsObject::new();
+        set(&o, "steps", play.steps() as f64);
+        let counters: Array = play
+            .counters()
+            .map(|(c, value)| {
+                let js = JsObject::new();
+                set(&js, "id", c.id);
+                set(&js, "name", c.name.as_str());
+                set(&js, "value", value as f64);
+                set(&js, "shown", c.shown);
+                JsValue::from(js)
+            })
+            .collect();
+        set(&o, "counters", counters);
+        match play.message() {
+            Some(m) => set(&o, "message", m),
+            None => set(&o, "message", JsValue::NULL),
+        }
+        match play.ending() {
+            Some(e) => {
+                let js = JsObject::new();
+                set(&js, "win", e.win);
+                set(&js, "text", e.text.as_str());
+                set(&o, "ended", js);
+            }
+            None => set(&o, "ended", JsValue::NULL),
+        }
+        set(&o, "overloaded", play.overloaded());
+        set(&o, "hero", play.hero().is_some());
+        set(&o, "revision", play.hud_revision() as f64);
+        set(&o, "fingerprint", format!("{:016x}", play.fingerprint()));
+        o.into()
+    }
+}

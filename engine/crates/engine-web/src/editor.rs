@@ -61,7 +61,7 @@ fn hex(color: [u8; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", color[0], color[1], color[2])
 }
 
-fn parse_hex(s: &str) -> Option<[u8; 3]> {
+pub(crate) fn parse_hex(s: &str) -> Option<[u8; 3]> {
     let s = s.strip_prefix('#')?;
     if s.len() != 6 || !s.is_ascii() {
         return None;
@@ -87,6 +87,10 @@ pub fn object_to_js(o: &Object) -> JsValue {
     set(&js, "yaw", o.yaw);
     set(&js, "size", triple(o.size));
     set(&js, "color", hex(o.color));
+    // Le groupe (14i) n'est écrit que s'il y en a un : un objet sans groupe reste tel qu'avant.
+    if !o.group.is_empty() {
+        set(&js, "group", o.group.as_str());
+    }
     js.into()
 }
 
@@ -145,6 +149,10 @@ pub fn object_from_js(js: &JsValue) -> Result<Object, JsError> {
         .as_string()
         .and_then(|s| parse_hex(&s))
         .ok_or_else(|| bad("color"))?;
+    let group = match field(js, "group")? {
+        v if v.is_undefined() => String::new(),
+        v => v.as_string().ok_or_else(|| bad("group"))?,
+    };
     let object = Object {
         id: ObjectId(id),
         name,
@@ -153,6 +161,7 @@ pub fn object_from_js(js: &JsValue) -> Result<Object, JsError> {
         yaw: int(&field(js, "yaw")?, "yaw")?,
         size: read_triple(js, "size")?,
         color,
+        group,
     };
     object.validate().map_err(doc_error)?;
     Ok(object)
@@ -164,14 +173,14 @@ impl Engine {
     }
 
     /// Le rayon sous un point de l'écran.
-    fn ray(&self, x: f32, y: f32) -> Option<Ray> {
+    pub(crate) fn ray(&self, x: f32, y: f32) -> Option<Ray> {
         self.scene
             .camera()
             .camera()
             .ray(Vec2::new(x, y), self.aspect())
     }
 
-    fn editing(&self) -> bool {
+    pub(crate) fn editing(&self) -> bool {
         self.demo == demo::Demo::Editor
     }
 
@@ -238,18 +247,24 @@ impl Engine {
         Ok(info.key)
     }
 
-    /// Met la scène à jour d'après le document (seulement dans la scène « éditeur »).
+    /// Met la scène à jour d'après le document (seulement dans la scène « éditeur »), ou d'après
+    /// la partie en cours.
     pub(crate) fn refresh_editor(&mut self, assets_changed: bool) {
         if !self.editing() {
             return;
         }
         let arrived = self.editor_models();
-        self.editor_view.sync(
-            &self.editor,
-            &mut self.scene,
-            &self.models,
-            assets_changed || arrived,
-        );
+        if self.playing.is_some() {
+            // Pendant une partie, c'est elle qui est montrée (le document reste tel quel).
+            self.sync_play(assets_changed || arrived);
+        } else {
+            self.editor_view.sync(
+                &self.editor,
+                &mut self.scene,
+                &self.models,
+                assets_changed || arrived,
+            );
+        }
         self.collect();
     }
 }
@@ -384,6 +399,7 @@ impl Engine {
                 yaw: 0,
                 size,
                 color: [255; 3],
+                group: String::new(),
             })
             .map_err(doc_error)?;
         self.refresh_editor(false);

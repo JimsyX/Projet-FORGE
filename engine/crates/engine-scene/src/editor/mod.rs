@@ -15,11 +15,12 @@ mod pick;
 mod view;
 
 pub use doc::{
-    DocError, MAX_ASSET_KEY, MAX_NAME_CHARS, MAX_OBJECTS, MAX_POSITION_MM, MAX_SIZE_MM,
-    MIN_SIZE_MM, Object, ObjectId, ObjectKind, SceneDoc, srgb_to_linear,
+    DocError, MAX_ASSET_KEY, MAX_GROUP_CHARS, MAX_NAME_CHARS, MAX_OBJECTS, MAX_POSITION_MM,
+    MAX_SIZE_MM, MIN_SIZE_MM, Object, ObjectId, ObjectKind, SceneDoc, srgb_to_linear,
 };
-pub use pick::{hit, pick};
+pub use pick::{hit, hit_placed, pick};
 pub use view::{AssetShape, AssetSource, EditorView, NoAssets};
+pub(crate) use view::{despawn, object_entities};
 
 use engine_core::camera::Ray;
 use glam::{IVec3, Vec3};
@@ -268,6 +269,7 @@ impl Editor {
             yaw: 0,
             size,
             color,
+            group: String::new(),
         })
     }
 
