@@ -31,8 +31,8 @@ export interface StepView {
 /** Les outils du catalogue qui ont déjà leur page dans Forge. */
 const TOOL_PAGES: Record<string, { route: (p: Project) => Route; label: string }> = {
   'tool.engine-lab': { route: () => ({ name: 'moteur' }), label: 'Ouvrir le Laboratoire moteur' },
-  // L'éditeur de scène est dans le Laboratoire moteur depuis 14e (placer, déplacer, tourner, annuler).
-  'tool.scene-editor': { route: () => ({ name: 'moteur', scene: 'editeur' }), label: 'Ouvrir l’éditeur de scène' },
+  // L'éditeur de scène est dans le Laboratoire moteur depuis 14e ; chaque projet y a sa scène (14g).
+  'tool.scene-editor': { route: (p) => ({ name: 'moteur', scene: 'editeur', project: p.id }), label: 'Ouvrir la scène du projet' },
   'tool.architect': { route: () => ({ name: 'conception' }), label: 'Ouvrir la Conception 3D' },
   'tool.data-studio': { route: (p) => ({ name: 'projet', id: p.id, tab: 'donnees' }), label: 'Ouvrir les données' },
   'tool.blueprint': { route: (p) => ({ name: 'projet', id: p.id, tab: 'plan' }), label: 'Ouvrir le plan détaillé' },

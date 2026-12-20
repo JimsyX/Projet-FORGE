@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkObject, EDITOR_LIMITS, EditorError, EditorGestures, loadLocalScene, readSceneFile, saveLocalScene, SCENE_STORAGE_KEY, TAP_SLOP_PX, toEditorError, writeSceneFile, type EditorObject, type EditorTool, type GestureTarget, type NdcPoint } from '../src/index.ts';
+import { checkObject, EDITOR_LIMITS, EditorError, EditorGestures, loadLocalScene, projectSceneKey, readSceneFile, saveLocalScene, sceneModelKeys, SCENE_STORAGE_KEY, TAP_SLOP_PX, toEditorError, writeSceneFile, type EditorObject, type EditorTool, type GestureTarget, type NdcPoint } from '../src/index.ts';
 
 const cube = (id: number, extra: Partial<EditorObject> = {}): EditorObject => ({
   id,
@@ -77,6 +77,34 @@ describe('fichier de scène', () => {
     expect(store.has(SCENE_STORAGE_KEY)).toBe(false);
     const full = { ...storage, setItem: () => { throw new Error('plein'); } };
     expect(saveLocalScene([cube(1)], full)).toBe(false);
+  });
+
+  it('garde une scène par projet, et sait quels modèles toutes les scènes utilisent (14g)', () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+      key: (i: number) => [...store.keys()][i] ?? null,
+      get length() {
+        return store.size;
+      },
+    };
+    const model = (id: number, asset: string) => cube(id, { kind: 'asset', asset });
+    expect(projectSceneKey('prj_a')).toBe(`${SCENE_STORAGE_KEY}:prj_a`);
+    expect(saveLocalScene([cube(1), model(2, 'aa-1')], storage)).toBe(true);
+    expect(saveLocalScene([model(1, 'bb-2')], storage, projectSceneKey('prj_a'))).toBe(true);
+    expect(saveLocalScene([model(1, 'cc-3'), model(2, 'aa-1')], storage, projectSceneKey('prj_b'))).toBe(true);
+    // Chaque scène reste à sa place.
+    expect(loadLocalScene(storage, projectSceneKey('prj_a'))).toEqual([model(1, 'bb-2')]);
+    expect(loadLocalScene(storage)).toHaveLength(2);
+    // Une autre donnée de l'appareil n'ajoute rien.
+    store.set('forge.engine.scene.v1x', JSON.stringify({ objects: [model(1, 'zz-9')] }));
+    expect([...sceneModelKeys(storage)].sort()).toEqual(['aa-1', 'bb-2', 'cc-3']);
+    expect(sceneModelKeys(undefined).size).toBe(0);
+    // Une scène abîmée : on ne sait plus ce qu'elle utilise, la liste n'est pas donnée.
+    store.set(projectSceneKey('prj_c'), '{abîmé');
+    expect(() => sceneModelKeys(storage)).toThrow(EditorError);
   });
 
   it('traduit les erreurs du moteur en français', () => {

@@ -89,6 +89,12 @@ describe('Carte des zones du dépôt', () => {
       // 14f : la fiche du paquet de l'IA architecte reste Core, comme toutes les fiches.
       'packages/architect/package.json',
       'apps/forge-desktop/src-tauri/Cargo.toml',
+      // 14g : l'enregistrement d'un fichier binaire (bureau, Android), et Boreal qui lance les jeux.
+      'apps/forge-desktop/src-tauri/capabilities/main.json',
+      'apps/forge-web/src/platform.ts',
+      'brands/boreal/apps/boreal-home/src/library.ts',
+      'brands/boreal/apps/boreal-home/src/GamePlayer.tsx',
+      'brands/boreal/apps/boreal-home/vite.config.ts',
     ]) {
       expect(zone(p), p).toBe('core');
     }
@@ -151,6 +157,14 @@ describe('Carte des zones du dépôt', () => {
       'apps/forge-web/src/views/conception/library.ts',
       'apps/forge-web/src/views/conception/photo.ts',
       'packages/architect/src/refine.ts',
+      // 14g : le format .forgejeu, le lecteur universel, les modèles gardés et « ▶ Jouer ».
+      'packages/engine/src/zip.ts',
+      'packages/engine/src/game.ts',
+      'packages/engine/src/player.ts',
+      'packages/engine/src/device-store.ts',
+      'apps/forge-web/src/views/engine/models.ts',
+      'apps/forge-web/src/views/engine/game-export.ts',
+      'apps/forge-web/src/views/Play.tsx',
     ]) {
       expect(zone(p), p).toBe('builder');
     }

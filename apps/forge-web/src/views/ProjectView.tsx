@@ -1,3 +1,4 @@
+import { loadLocalScene, projectSceneKey } from '@eco/engine';
 import { answerLabel, FORGE_MODULES, type ChangeKind, type Project, type VersionsAPI } from '@eco/forge';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { Markdown } from '../components/Markdown.tsx';
@@ -39,6 +40,8 @@ function ProjectBody({ project, tab }: { project: Project; tab: string }) {
   const sections = sectionsFor(space, mode);
   const beyond = isBeyond(tab, mode);
   const link = (section: string) => href({ name: 'projet', id: project.id, tab: section });
+  // ▶ Jouer (14g) : dès que la scène du projet a des objets.
+  const hasScene = useMemo(() => loadLocalScene(undefined, projectSceneKey(project.id)).length > 0, [project.id]);
 
   return (
     <div className="page">
@@ -47,6 +50,16 @@ function ProjectBody({ project, tab }: { project: Project; tab: string }) {
           <p className="eyebrow">{type?.icon} {type?.name}</p>
           <h1>{project.name} <Badge tone="accent">v{project.version}</Badge></h1>
           <p className="lead">{dossier.vision.pitch}</p>
+          {hasScene && (
+            <p className="row project-play">
+              <a className="btn btn-primary" href={href({ name: 'jouer', project: project.id })} data-testid="project-play">
+                ▶ Jouer
+              </a>
+              <a className="btn" href={href({ name: 'moteur', scene: 'editeur', project: project.id })}>
+                ✏️ Modifier la scène
+              </a>
+            </p>
+          )}
         </div>
         <div className="project-head-side">
           <ProgressRing ratio={progress.ratio} size={64} label={`Avancement du projet : ${Math.round(progress.ratio * 100)} %`} />

@@ -53,6 +53,15 @@ describe('navigation', () => {
     expect(parse('#/moteur/editeur')).toEqual({ name: 'moteur', scene: 'editeur' });
     expect(href({ name: 'moteur', scene: 'editeur' })).toBe('#/moteur/editeur');
     expect(href({ name: 'moteur' })).toBe('#/moteur');
+    // La scène d'un projet (14g).
+    expect(parse('#/moteur/editeur/prj_42')).toEqual({ name: 'moteur', scene: 'editeur', project: 'prj_42' });
+    expect(href({ name: 'moteur', scene: 'editeur', project: 'prj 42' })).toBe('#/moteur/editeur/prj%2042');
+    expect(parse(href({ name: 'moteur', scene: 'editeur', project: 'prj 42' }))).toEqual({ name: 'moteur', scene: 'editeur', project: 'prj 42' });
+    // ▶ Jouer (14g) : la scène du Laboratoire, ou celle d'un projet.
+    expect(parse('#/jouer')).toEqual({ name: 'jouer' });
+    expect(parse('#/jouer/prj_42')).toEqual({ name: 'jouer', project: 'prj_42' });
+    expect(href({ name: 'jouer', project: 'prj 42' })).toBe('#/jouer/prj%2042');
+    expect(href({ name: 'jouer' })).toBe('#/jouer');
   });
 });
 

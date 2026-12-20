@@ -439,10 +439,11 @@ test('projet Moteur graphique sur téléphone : chaque prochaine étape mène qu
   await expect(card.getByTestId('next-waiting')).toContainText('Empaqueteur mobile (14h)');
   await card.getByRole('button', { name: /C’est fait/ }).click();
 
-  // 3. L'éditeur de scène s'ouvre directement dans le Laboratoire.
+  // 3. L'éditeur s'ouvre directement sur la scène du projet (14g : une scène par projet).
   await expect(title).toHaveText('Éditeur de scène');
-  await card.getByRole('link', { name: /Ouvrir l’éditeur de scène/ }).click();
-  await expect(page).toHaveURL(/#\/moteur\/editeur$/);
+  await card.getByRole('link', { name: /Ouvrir la scène du projet/ }).click();
+  await expect(page).toHaveURL(/#\/moteur\/editeur\/[^/]+$/);
+  await expect(page.getByTestId('engine-project').locator('h1')).toHaveText(/^Scène du projet « .+ »$/);
   await expect(page.getByTestId('engine-scene')).toHaveValue('editeur');
   await page.goBack();
 

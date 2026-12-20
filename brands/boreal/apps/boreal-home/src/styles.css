@@ -57,3 +57,12 @@ h2 { font-size: 1.1rem; color: var(--muted); font-weight: 600; text-transform: u
 .tags span { font-size: 0.75rem; padding: 0.15rem 0.5rem; border-radius: 999px; background: rgba(124, 92, 255, 0.2); color: #cfc4ff; }
 .actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
 .foot { color: var(--muted); font-size: 0.8rem; padding-top: 2rem; padding-bottom: 2rem; }
+img.cover { width: 100%; object-fit: cover; display: block; }
+/* Le lecteur (14g) : toujours en 16:9, comme dans Forge. */
+.playing { margin-bottom: 1.5rem; }
+.playing-head { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+.playing-head h2 { margin: 0; text-transform: none; letter-spacing: 0; color: var(--ink); font-size: 1.3rem; }
+.player-view { position: relative; border-radius: var(--radius); overflow: hidden; background: #0f1219; border: 1px solid rgba(255, 255, 255, 0.12); aspect-ratio: 16 / 9; width: 100%; margin: 0.75rem 0; }
+.player-view:fullscreen { border-radius: 0; border: 0; }
+.player-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.player-wait { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--muted); }

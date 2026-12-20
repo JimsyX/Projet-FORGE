@@ -45,8 +45,20 @@ export function appStorage(): StorageAdapter {
  * Renvoie `false` si l'humain a annulé la fenêtre « Enregistrer » (desktop).
  */
 export async function saveFile(filename: string, content: string, type = 'application/json'): Promise<boolean> {
-  if (isDesktop) return (await (await loadDesktop()).exportFile(filename, content)) !== null;
-  const url = URL.createObjectURL(new Blob([content], { type }));
+  return saveBytes(filename, content, type);
+}
+
+/**
+ * Comme {@link saveFile}, pour un texte ou des octets (jeu `.forgejeu`, modèle `.glb`). Dans l'application
+ * (ordinateur et Android), le fichier passe par la fenêtre « Enregistrer » du système : un lien de
+ * téléchargement n'y fait rien.
+ */
+export async function saveBytes(filename: string, content: string | Uint8Array, type = 'application/octet-stream'): Promise<boolean> {
+  if (isDesktop) {
+    const desktop = await loadDesktop();
+    return (typeof content === 'string' ? await desktop.exportFile(filename, content) : await desktop.exportBinaryFile(filename, content)) !== null;
+  }
+  const url = URL.createObjectURL(new Blob([content as BlobPart], { type }));
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;

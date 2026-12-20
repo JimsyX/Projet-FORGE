@@ -2,9 +2,10 @@
 
 Premier pas de Boreal : une **ludothèque** qui accueille les jeux créés avec Forge.
 
-> **En clair** : dans Forge, vous créez un projet de type « Jeu vidéo » et vous téléchargez son
-> archive. Dans Boreal, « Ajouter un jeu créé avec Forge » le range dans votre ludothèque. Boreal ne
-> lit jamais les données de Forge ni de Hope : un jeu n'y entre que si vous lui donnez le fichier.
+> **En clair** : dans Forge, vous construisez la scène d'un jeu puis « 🎮 Exporter le jeu » donne un
+> fichier `.forgejeu`. Dans Boreal, « Ajouter un jeu créé avec Forge » le range dans votre ludothèque,
+> avec son image, et **▶ Jouer** le lance avec le même lecteur que Forge (la même image, au pixel près).
+> Boreal ne lit jamais les données de Forge ni de Hope : un jeu n'y entre que si vous lui donnez le fichier.
 
 ## Lancer
 
@@ -18,20 +19,30 @@ pnpm dev:boreal    # http://localhost:3100
 - Ajouter un jeu depuis une archive `.forge.json` de Forge ; tout autre type de projet est refusé avec
   une explication. Même jeu, version plus récente : mise à jour, l'ancienne version est notée ; version
   plus ancienne : refusée.
-- Favoris, retrait avec « Annuler ».
+- **Ajouter un jeu jouable** `.forgejeu` (phase 14g) : le fichier est vérifié en entier (empreintes,
+  scènes, modèles ; aucun code) ou refusé avec sa raison ; il est gardé sur l'appareil (base
+  `eco-boreal-games`), avec sa couverture sur la carte du jeu. Même version : rien ne change ; plus
+  récente : mise à jour ; plus ancienne : refusée.
+- **▶ Jouer** : le jeu est relu, revérifié, puis lancé par le **lecteur universel** du moteur de Forge
+  (`@eco/engine`, chargé seulement au premier lancement) : tourner autour, s'approcher, 📷 Photo,
+  plein écran, « Réessayer en WebGL2 », Échap pour revenir. Dans 14g, jouer = **visiter** la scène ;
+  les règles du jeu arrivent en 14i.
+- Favoris, retrait avec « Annuler » (le jeu jouable revient avec ses fichiers).
 - Données dans l'espace `eco:boreal:library:*` (format versionné du cerveau commun).
-- Identité visuelle propre (nuit polaire et aurores), aucune ressource externe, CSP stricte.
+- Identité visuelle propre (nuit polaire et aurores), aucune ressource externe, CSP stricte : seul le
+  WebAssembly du moteur est permis (`'wasm-unsafe-eval'`).
 
 ## Ce qui n'existe pas encore
 
-- **Jouer** : il faudra que Forge sache exporter une version jouable d'un jeu ; le bouton est affiché
-  désactivé, avec cette explication.
+- Règles du jeu (14i), physique et sons (14j), APK de Boreal (14h).
 - Comptes, partage, catalogue en ligne.
 
 ## Fichiers
 
 | Fichier | Rôle |
 |---|---|
-| `src/library.ts` | `BorealLibrary` : lecture des archives de Forge, ludothèque, favoris, retrait/annulation |
+| `src/library.ts` | `BorealLibrary` : lecture des archives et des `.forgejeu` de Forge, ludothèque, favoris, retrait/annulation |
+| `src/engine.ts` | Chargement à la demande du moteur (WebAssembly) |
+| `src/GamePlayer.tsx` | Le lecteur : lance un jeu avec `startPlayer` |
 | `src/App.tsx`, `src/styles.css` | Interface |
 | `test/library.test.ts` | Tests de la ludothèque |

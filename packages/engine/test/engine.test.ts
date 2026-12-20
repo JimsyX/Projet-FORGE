@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AssetLoadError, EditorError, EngineError, formatBytes, isSceneId, splitImport, toAssetLoadError, looksLikeTestScene, ORBIT_RADIANS_PER_PIXEL, pinchZoomFactor, wheelZoomFactor, probeGraphics, SCENE_BACKGROUND, startEngine, toEngineError, webgpuSelfTest, type AssetInfo, type EngineInfo, type EngineModule, type EngineStats, type RawEngine, type Scheduler } from '../src/index.ts';
+import { AssetLoadError, EditorError, EngineError, formatBytes, isSceneId, splitImport, toAssetLoadError, looksLikeTestScene, ORBIT_RADIANS_PER_PIXEL, pinchZoomFactor, wheelZoomFactor, probeGraphics, SAMPLE_MODEL_NAME, SCENE_BACKGROUND, startEngine, toEngineError, webgpuSelfTest, type AssetInfo, type EngineInfo, type EngineModule, type EngineStats, type RawEngine, type Scheduler } from '../src/index.ts';
 
 const INFO: EngineInfo = { version: '0.1.0', api: 'webgpu', adapter: 'test', software: false, mobile: false, compute: true, quality: 'rt-quality', msaa: 4, maxTexture: 8192, format: 'Bgra8Unorm', maxEntities: 50000, assetLimits: { maxFileBytes: 64 << 20, maxImageSide: 4096, maxVertices: 2e6, maxSoundSeconds: 180, budgetBytes: 512 << 20 } };
 
-const ASSET: AssetInfo = { id: 42, name: 'maison.glb', kind: 'model', format: 'glb', status: 'ready', progress: 1, bytes: 12345, parts: 3, vertices: 70, triangles: 40, images: 1 };
+const ASSET: AssetInfo = { id: 42, name: 'maison.glb', kind: 'model', format: 'glb', status: 'ready', progress: 1, bytes: 12345, key: '00ab-12', parts: 3, vertices: 70, triangles: 40, images: 1 };
 
 function fakeRaw(overrides: Partial<RawEngine> = {}) {
   let frames = 0;
@@ -26,6 +26,7 @@ function fakeRaw(overrides: Partial<RawEngine> = {}) {
       return calls.loads.length;
     },
     loadSampleAsset: () => 42,
+    sampleModelBytes: () => new Uint8Array([103, 108, 84, 70]),
     assetInfo: (id) => (id === 42 ? ASSET : null),
     assetList: () => [ASSET],
     showAsset: (id) => {
@@ -342,6 +343,8 @@ describe('ressources importées', () => {
     }
     expect(handle.loadSampleAsset()).toBe(42);
     expect(handle.assetInfo(42)?.name).toBe('maison.glb');
+    // Les octets de l'exemple, pour le garder sur l'appareil et le mettre dans un jeu (14g).
+    expect(handle.sampleModel()).toEqual({ name: SAMPLE_MODEL_NAME, bytes: new Uint8Array([0x67, 0x6c, 0x54, 0x46]) });
     expect(handle.assets()).toHaveLength(1);
     expect(handle.showAsset(42)).toBe(true);
     expect(handle.showAsset(7)).toBe(false);

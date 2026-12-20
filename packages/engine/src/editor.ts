@@ -193,11 +193,14 @@ export function readSceneFile(text: string): EditorObject[] {
   return objects;
 }
 
-/** Garde la scène sur l'appareil. Renvoie `false` si le stockage est plein ou refusé. */
-export function saveLocalScene(objects: readonly EditorObject[], storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined = globalThis.localStorage): boolean {
+/** Où est gardée la scène d'un projet (14g : une scène par projet de jeu ou de moteur). */
+export const projectSceneKey = (projectId: string) => `${SCENE_STORAGE_KEY}:${projectId}`;
+
+/** Garde la scène sur l'appareil (sous `key`). Renvoie `false` si le stockage est plein ou refusé. */
+export function saveLocalScene(objects: readonly EditorObject[], storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined = globalThis.localStorage, key: string = SCENE_STORAGE_KEY): boolean {
   try {
-    if (objects.length === 0) storage?.removeItem(SCENE_STORAGE_KEY);
-    else storage?.setItem(SCENE_STORAGE_KEY, writeSceneFile(objects));
+    if (objects.length === 0) storage?.removeItem(key);
+    else storage?.setItem(key, writeSceneFile(objects));
     return storage !== undefined;
   } catch {
     return false;
@@ -205,13 +208,31 @@ export function saveLocalScene(objects: readonly EditorObject[], storage: Pick<S
 }
 
 /** Retrouve la scène gardée sur l'appareil (`[]` s'il n'y en a pas ou si elle est abîmée). */
-export function loadLocalScene(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): EditorObject[] {
+export function loadLocalScene(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage, key: string = SCENE_STORAGE_KEY): EditorObject[] {
   try {
-    const text = storage?.getItem(SCENE_STORAGE_KEY);
+    const text = storage?.getItem(key);
     return text ? readSceneFile(text) : [];
   } catch {
     return [];
   }
+}
+
+/**
+ * Les modèles désignés par toutes les scènes gardées sur l'appareil (celle du Laboratoire et celles
+ * des projets). Une scène gardée illisible lève une {@link EditorError} : on ne saurait pas quels
+ * modèles elle utilise, donc rien ne doit être retiré en se fiant à cette liste.
+ */
+export function sceneModelKeys(storage: Pick<Storage, 'getItem' | 'key' | 'length'> | undefined = globalThis.localStorage): Set<string> {
+  const keys = new Set<string>();
+  if (!storage) return keys;
+  for (let i = 0; i < storage.length; i++) {
+    const name = storage.key(i);
+    if (!name || (name !== SCENE_STORAGE_KEY && !name.startsWith(`${SCENE_STORAGE_KEY}:`))) continue;
+    const text = storage.getItem(name);
+    if (!text) continue;
+    for (const o of readSceneFile(text)) if (o.kind === 'asset' && o.asset) keys.add(o.asset);
+  }
+  return keys;
 }
 
 /* ------------------------------------------------------------------------------------------ */

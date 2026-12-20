@@ -1,10 +1,27 @@
 import { compareVersions, containsSecret, createKernel, parseVersion, defaultStorage, namespaced, VersionedStore, type Kernel, type StorageAdapter } from '@eco/core';
+import { deviceStore, GAME_LIMITS, GameFileError, readGame, type DeviceStore, type Game } from '@eco/engine';
 
 /**
  * Ludothèque de Boreal : les jeux ajoutés depuis Forge, rangés dans l'espace de la marque BOREAL
  * (`eco:boreal:…`). Ni Forge ni Hope n'y ont accès, et Boreal ne lit pas leurs données : un jeu entre
- * dans Boreal uniquement quand l'utilisateur lui donne l'archive exportée par Forge.
+ * dans Boreal uniquement quand l'utilisateur lui donne le fichier exporté par Forge.
+ *
+ * Deux fichiers sont acceptés : l'archive du projet (`.forge.json`, sa fiche seulement) et, depuis
+ * 14g, le jeu lui-même (`.forgejeu`), que le lecteur universel lance. Les octets des jeux et leurs
+ * images de couverture vont dans la base d'appareil de Boreal (`eco-boreal-games`), à part de Forge.
  */
+export const GAMES_DB = 'eco-boreal-games';
+
+/** Ce qui rend un jeu jouable : son fichier `.forgejeu`, gardé sur l'appareil. */
+export interface PlayableInfo {
+  /** La version du jeu gardé (une archive plus récente peut avoir mis la fiche à jour depuis). */
+  version: string;
+  bytes: number;
+  objects: number;
+  models: number;
+  cover: boolean;
+}
+
 export interface LibraryGame {
   id: string;
   name: string;
@@ -19,6 +36,8 @@ export interface LibraryGame {
   /** Versions remplacées, de la plus récente à la plus ancienne (10 au plus). */
   previousVersions: string[];
   favorite: boolean;
+  /** Le jeu peut être lancé (un `.forgejeu` a été ajouté). */
+  play?: PlayableInfo;
 }
 
 export class ImportRefusedError extends Error {
@@ -94,11 +113,41 @@ export function readForgeArchive(text: string): Omit<LibraryGame, 'id' | 'addedA
   };
 }
 
+/** Une ligne pour la carte d'un jeu lancé depuis son fichier. */
+function describeGame(game: Game, objects: number, models: number): string {
+  const parts = [`${objects} objet${objects > 1 ? 's' : ''}`];
+  if (models) parts.push(`${models} modèle${models > 1 ? 's' : ''} 3D`);
+  return `Une scène de ${parts.join(', ')}, faite avec ${game.madeWith ?? 'Forge'}. À visiter : tourne autour, approche-toi.`;
+}
+
+/** Lit un jeu `.forgejeu` (vérifié de bout en bout) ; tout refus devient un message clair. */
+export function readGameFile(bytes: Uint8Array): { game: Game; play: PlayableInfo } {
+  if (bytes.length > GAME_LIMITS.maxBytes) throw new ImportRefusedError(`Ce jeu est trop lourd (${Math.round(GAME_LIMITS.maxBytes / 1024 / 1024)} Mo au plus).`);
+  let game: Game;
+  try {
+    game = readGame(bytes);
+  } catch (e) {
+    throw new ImportRefusedError(e instanceof GameFileError ? e.message : 'Ce fichier n’est pas un jeu de Forge.');
+  }
+  if (!isVersion(game.version)) throw new ImportRefusedError('Le jeu n’a pas de version valide.');
+  const scene = game.scenes.find((s) => s.id === game.entry)!;
+  return { game, play: { version: game.version, bytes: bytes.length, objects: scene.objects.length, models: game.assets.filter((a) => a.kind === 'model').length, cover: Boolean(game.cover) } };
+}
+
+const gameKey = (id: string) => `game:${id}`;
+const coverKey = (id: string) => `cover:${id}`;
+
 export class BorealLibrary {
   readonly kernel: Kernel;
   private readonly state: VersionedStore<LibraryState>;
+  /** Les fichiers d'un jeu retiré, le temps de pouvoir « Annuler ». */
+  private readonly trash = new Map<string, { game?: Uint8Array; cover?: Uint8Array }>();
 
-  constructor(root: StorageAdapter = defaultStorage(), private readonly now: () => Date = () => new Date()) {
+  constructor(
+    root: StorageAdapter = defaultStorage(),
+    private readonly now: () => Date = () => new Date(),
+    private readonly files: DeviceStore<Uint8Array> = deviceStore<Uint8Array>(GAMES_DB),
+  ) {
     this.kernel = createKernel({ app: 'boreal', storage: root });
     this.state = new VersionedStore<LibraryState>(namespaced(this.kernel.storage, 'library'), 'games', { version: 1, defaults: () => ({ games: [] }) });
   }
@@ -138,6 +187,68 @@ export class BorealLibrary {
     return result;
   }
 
+  /**
+   * Ajoute un jeu `.forgejeu` : il devient jouable. Même règle de versions que les archives ; le même
+   * jeu, déjà là mais pas encore jouable, le devient. Ses octets sont gardés sur l'appareil.
+   */
+  async importGameFile(bytes: Uint8Array): Promise<{ game: LibraryGame; status: 'added' | 'updated' | 'same' | 'playable' }> {
+    const { game: file, play } = readGameFile(bytes);
+    const at = this.now().toISOString();
+    const id = `game_${slug(file.name)}`;
+    const existing = (await this.state.load()).games.find((g) => g.id === id);
+    const order = existing ? compareVersions(file.version, existing.version) : 1;
+    if (existing && order < 0) throw new ImportRefusedError(`La ludothèque a déjà « ${existing.name} » ${existing.version}, plus récent que ${file.version}.`);
+    if (existing && order === 0 && existing.play?.version === file.version) return { game: existing, status: 'same' };
+    if (!existing && (await this.state.load()).games.length >= MAX_GAMES) throw new ImportRefusedError('La ludothèque est pleine (500 jeux).');
+    // Les fichiers d'abord : une fiche ne dit jamais « jouable » sans son jeu.
+    try {
+      await this.files.put(gameKey(id), bytes);
+      if (file.cover) await this.files.put(coverKey(id), file.cover);
+      else await this.files.delete(coverKey(id));
+    } catch {
+      throw new ImportRefusedError('Il n’y a plus de place sur cet appareil pour garder ce jeu.');
+    }
+    let result!: { game: LibraryGame; status: 'added' | 'updated' | 'playable' };
+    await this.state.update((s) => {
+      const current = s.games.find((g) => g.id === id);
+      const summary = current?.summary || describeGame(file, play.objects, play.models);
+      if (!current) {
+        const game: LibraryGame = { id, name: file.name, version: file.version, type: 'game', summary, technologies: ['Moteur Forge'], addedAt: at, updatedAt: at, previousVersions: [], favorite: false, play };
+        result = { game, status: 'added' };
+        return { games: [...s.games, game] };
+      }
+      const newer = compareVersions(file.version, current.version) > 0;
+      const game: LibraryGame = {
+        ...current,
+        name: file.name,
+        version: file.version,
+        summary,
+        play,
+        updatedAt: at,
+        previousVersions: newer ? [current.version, ...current.previousVersions].slice(0, 10) : current.previousVersions,
+      };
+      result = { game, status: newer ? 'updated' : 'playable' };
+      return { games: s.games.map((g) => (g.id === id ? game : g)) };
+    });
+    return result;
+  }
+
+  /** Le jeu à lancer (relu et revérifié : le fichier gardé a pu être abîmé). */
+  async loadGame(id: string): Promise<Game> {
+    const bytes = await this.files.get(gameKey(id));
+    if (!bytes) throw new ImportRefusedError('Le fichier de ce jeu n’est plus sur cet appareil : ajoute-le de nouveau.');
+    return readGameFile(bytes).game;
+  }
+
+  /** L'image de couverture d'un jeu (PNG), s'il en a une. */
+  async cover(id: string): Promise<Uint8Array | undefined> {
+    try {
+      return await this.files.get(coverKey(id));
+    } catch {
+      return undefined;
+    }
+  }
+
   async setFavorite(id: string, favorite: boolean): Promise<void> {
     await this.state.update((s) => ({ games: s.games.map((g) => (g.id === id ? { ...g, favorite } : g)) }));
   }
@@ -148,12 +259,24 @@ export class BorealLibrary {
       removed = s.games.find((g) => g.id === id);
       return { games: s.games.filter((g) => g.id !== id) };
     });
+    if (removed?.play) {
+      // Gardés en mémoire le temps d'« Annuler », puis retirés de l'appareil.
+      this.trash.set(id, { game: await this.files.get(gameKey(id)), cover: await this.cover(id) });
+      await this.files.delete(gameKey(id));
+      await this.files.delete(coverKey(id));
+    }
     return removed;
   }
 
   /** Remet un jeu retiré (bouton « Annuler »). */
   async restore(game: LibraryGame): Promise<void> {
-    await this.state.update((s) => (s.games.some((g) => g.id === game.id) ? s : { games: [...s.games, game] }));
+    const kept = this.trash.get(game.id);
+    this.trash.delete(game.id);
+    if (kept?.game) await this.files.put(gameKey(game.id), kept.game);
+    if (kept?.cover) await this.files.put(coverKey(game.id), kept.cover);
+    // Sans son fichier (page rechargée entre-temps), le jeu revient, mais plus jouable.
+    const back: LibraryGame = kept?.game ? game : { ...game, play: undefined };
+    await this.state.update((s) => (s.games.some((g) => g.id === game.id) ? s : { games: [...s.games, back] }));
   }
 }
 

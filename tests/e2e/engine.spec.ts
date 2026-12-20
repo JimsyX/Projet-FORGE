@@ -111,7 +111,8 @@ test('WebGL2 forcé : le mode de secours dessine la même scène', async ({ page
   expect(errors).toEqual([]);
 });
 
-test('10 000 objets : la scène (ECS) se met à jour dans le budget et tout est dessiné', async ({ page }) => {
+// @budget : une mesure de temps ; elle tourne seule, après les autres tests (voir playwright.config.ts).
+test('10 000 objets : la scène (ECS) se met à jour dans le budget et tout est dessiné', { tag: '@budget' }, async ({ page }) => {
   const errors = watchErrors(page);
   await open(page);
   await page.getByLabel(/Forcer WebGL2/).check();

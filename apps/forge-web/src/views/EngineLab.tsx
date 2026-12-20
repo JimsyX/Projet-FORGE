@@ -1,8 +1,11 @@
-import { API_LABELS, ASSET_ACCEPT, ASSET_KIND_LABELS, ASSET_STATUS_LABELS, AssetLoadError, EFFECTS, ENGINE_MESSAGES, ENTITY_COUNTS, EngineError, followPage, formatBytes, isSceneId, probeGraphics, QUALITY_LABELS, SCENES, splitImport, startEngine, UPDATE_BUDGET_MS, webgpuSelfTest, type AssetInfo, type EffectId, type EngineHandle, type EnginePhoto, type EngineStats, type GraphicsSupport, type SceneId } from '@eco/engine';
+import { API_LABELS, ASSET_ACCEPT, ASSET_KIND_LABELS, ASSET_STATUS_LABELS, AssetLoadError, EFFECTS, ENGINE_MESSAGES, ENTITY_COUNTS, EngineError, followPage, formatBytes, isSceneId, probeGraphics, projectSceneKey, QUALITY_LABELS, SCENES, splitImport, startEngine, UPDATE_BUDGET_MS, webgpuSelfTest, type AssetInfo, type EffectId, type EngineHandle, type EnginePhoto, type EngineStats, type GraphicsSupport, type SceneId } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
-import { Badge, Card } from '../components/ui.tsx';
+import { Badge, Card, Empty } from '../components/ui.tsx';
 import { attachOrbit, engineBuilt, loadEngine, mobileDevice as mobile } from '../engine.ts';
+import { forge, useAsync } from '../forge.ts';
+import { href } from '../router.ts';
 import { hasPlacement } from './conception/scene-link.ts';
+import { loadWithSource } from './engine/sources.ts';
 import SceneEditor from './SceneEditor.tsx';
 
 const PHOTO = { width: 240, height: 150 };
@@ -37,8 +40,14 @@ function assetDetails(a: AssetInfo): string {
  * utilise WebGPU ou WebGL2, la qualité choisie, les images par seconde et le temps de mise à
  * jour. C'est la base des futurs éditeurs de scène et du lecteur Boreal.
  */
-/** `scene` : la scène ouverte au départ (adresse #/moteur/<scène>), par exemple l'éditeur depuis le plan d'un projet. */
-export default function EngineLab({ scene }: { scene?: string } = {}) {
+/**
+ * `scene` : la scène ouverte au départ (adresse #/moteur/<scène>). `project` : la scène d'un projet
+ * (#/moteur/editeur/<projet>, 14g) ; l'éditeur s'ouvre tout seul sur la scène gardée de ce projet,
+ * et « Exporter le jeu » prend son nom et sa version.
+ */
+export default function EngineLab({ scene, project }: { scene?: string; project?: string } = {}) {
+  const owner = useAsync(async () => (project ? forge.core().projects.get(project) : undefined), [project]);
+  const projectInfo = project ? owner.data : undefined;
   const canvas = useRef<HTMLCanvasElement>(null);
   const photo = useRef<HTMLCanvasElement>(null);
   const [hasPhoto, setHasPhoto] = useState(false);
@@ -51,7 +60,8 @@ export default function EngineLab({ scene }: { scene?: string } = {}) {
   const [paused, setPaused] = useState(false);
   const [count, setCount] = useState<number>(ENTITY_COUNTS[0]);
   // Un objet de la Conception 3D attend d'être placé : on ouvre directement l'éditeur de scène.
-  const [placingAtStart] = useState(hasPlacement);
+  // La scène d'un projet s'ouvre de même, moteur démarré.
+  const [placingAtStart] = useState(() => Boolean(project) || hasPlacement());
   const placing = useRef(placingAtStart);
   const [sceneId, setSceneId] = useState<SceneId>(placingAtStart ? 'editeur' : scene && isSceneId(scene) ? scene : 'cubes');
   const [effect, setEffect] = useState<EffectId>('aucun');
@@ -158,7 +168,8 @@ export default function EngineLab({ scene }: { scene?: string } = {}) {
     }
     try {
       const read = async (f: File) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
-      const id = engine.loadAsset(await read(picked.main), await Promise.all(picked.extra.map(read)));
+      // Ses fichiers sont retenus : placé ensuite dans une scène, le modèle est gardé sur l'appareil.
+      const id = loadWithSource(engine, { files: [await read(picked.main), ...(await Promise.all(picked.extra.map(read)))] });
       if (/\.(wav|ogg)$/i.test(picked.main.name)) {
         setAssetNote({ ok: true, text: 'Son importé : il est décodé et prêt pour l’audio du moteur (étape 14j).' });
       } else {
@@ -175,7 +186,7 @@ export default function EngineLab({ scene }: { scene?: string } = {}) {
   const loadSample = () => {
     if (!engine) return;
     try {
-      show(engine, engine.loadSampleAsset());
+      show(engine, loadWithSource(engine, { files: [engine.sampleModel()] }));
     } catch (e) {
       setAssetNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
     }
@@ -240,8 +251,34 @@ export default function EngineLab({ scene }: { scene?: string } = {}) {
   };
 
   const info = engine?.info;
+  if (project && !owner.loading && !owner.data) {
+    return (
+      <div className="page">
+        <Empty>
+          Ce projet n’existe pas (ou plus) sur cet appareil.{' '}
+          <a className="btn" href={href({ name: 'projets' })}>
+            Voir mes projets
+          </a>
+        </Empty>
+      </div>
+    );
+  }
   return (
     <div className="page">
+      {project ? (
+        <header className="page-head" data-testid="engine-project">
+          <div>
+            <a className="muted" href={href({ name: 'projet', id: project })}>
+              ← {projectInfo ? projectInfo.name : 'Le projet'}
+            </a>
+            <h1>Scène du projet{projectInfo ? ` « ${projectInfo.name} »` : ''}</h1>
+            <p className="lead">
+              Place, déplace et règle les objets de ton jeu. La scène est gardée sur cet appareil, avec ses modèles ; « 🎮 Exporter le jeu » en fait un fichier que Boreal sait lancer.
+            </p>
+          </div>
+          {projectInfo && <Badge tone="accent">v{projectInfo.version}</Badge>}
+        </header>
+      ) : (
       <header className="page-head">
         <div>
           <h1>Laboratoire moteur</h1>
@@ -253,6 +290,7 @@ export default function EngineLab({ scene }: { scene?: string } = {}) {
         </div>
         <Badge tone="info">prototype</Badge>
       </header>
+      )}
 
       <div className="grid-2 engine-lab">
         <Card title="Scène d’essai" icon="🧊">
@@ -321,7 +359,10 @@ export default function EngineLab({ scene }: { scene?: string } = {}) {
               </label>
             )}
           </div>
-          {engine && sceneId === 'editeur' && <SceneEditor engine={engine} canvas={canvas} assets={assets} />}
+          {engine && sceneId === 'editeur' && !project && <SceneEditor engine={engine} canvas={canvas} assets={assets} playHref={href({ name: 'jouer' })} />}
+          {engine && sceneId === 'editeur' && projectInfo && (
+            <SceneEditor engine={engine} canvas={canvas} assets={assets} sceneKey={projectSceneKey(projectInfo.id)} game={{ name: projectInfo.name, version: projectInfo.version }} playHref={href({ name: 'jouer', project: projectInfo.id })} />
+          )}
           {engine && sceneId === 'ressources' && (
             <div className="engine-assets" aria-label="Ressources importées">
               <div className="row">

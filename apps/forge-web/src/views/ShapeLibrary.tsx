@@ -43,7 +43,7 @@ const MIRRORS: { id: '' | NonNullable<PartDef['mirror']>; label: string }[] = [
 const XYZ = ['X', 'Y', 'Z'] as const;
 
 const fileName = (base: string) => `${base.replace(/[^a-z0-9-]+/gi, '-').slice(0, 40) || 'bibliotheque'}.forge-formes.json`;
-const exportFamilies = (defs: readonly FamilyDef[], name: string) => downloadFile(fileName(name), `${JSON.stringify(libraryFile(defs), null, 2)}\n`, 'application/json');
+const exportFamilies = (defs: readonly FamilyDef[], name: string) => void downloadFile(fileName(name), `${JSON.stringify(libraryFile(defs), null, 2)}\n`, 'application/json');
 
 /* ------------------------------------------------------------------------------------------ */
 /* Petits champs                                                                               */
