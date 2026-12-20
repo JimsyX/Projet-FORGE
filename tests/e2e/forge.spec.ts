@@ -402,6 +402,58 @@ test('projet simplifié : mode Débutant, prochaine étape, progression gardée,
   expect(errors).toEqual([]);
 });
 
+test('projet Moteur graphique sur téléphone : chaque prochaine étape mène quelque part, rien ne bloque', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.getByLabel('Ton idée').fill('Créer un moteur de jeu 3D sur des jeux en version mobiles sur cellulaire Android');
+  await page.keyboard.press('Enter');
+  while (await page.getByText(/Question \d sur 3 au plus/).isVisible()) {
+    const question = page.locator('.question');
+    const go = question.getByRole('button', { name: /Continuer/ });
+    if (await go.count()) {
+      if (await go.isDisabled()) await question.locator('.choice').first().click();
+      await go.click();
+    } else await question.locator('.choice').first().click();
+  }
+  await page.getByRole('button', { name: /^Forger/ }).click();
+  await page.getByRole('link', { name: /Ouvrir mon projet/ }).click();
+  await expect(page.locator('.project-head .eyebrow')).toContainText('Moteur graphique');
+
+  // 1. Valider le plan et la vision : tout est là, préparé sur l'appareil, sans IA externe.
+  const card = page.locator('.next-step');
+  const title = card.locator('.next-title');
+  await expect(title).toHaveText('Valider le plan et la vision');
+  await expect(card).not.toContainText('Avec Forge AI');
+  await card.getByText('Voir le plan et la vision').click();
+  const review = card.getByTestId('next-review');
+  await expect(review.locator('blockquote')).toContainText('moteur de jeu 3D');
+  await expect(review.locator('ol li')).toHaveText([/^Préparation/, /^Création/, /^Assemblage/, /^Vérification/, /^Livraison/]);
+  await card.getByRole('button', { name: /C’est fait/ }).click();
+
+  // 2. Le Laboratoire moteur : un titre court, et un bouton qui l'ouvre.
+  await expect(title).toHaveText('Laboratoire moteur');
+  await expect(card.getByRole('link', { name: /Ouvrir le Laboratoire moteur/ })).toHaveAttribute('href', '#/moteur');
+  // Les étapes dont l'outil n'existe pas encore ne bloquent plus : elles disent quand il arrive.
+  await expect(card.getByTestId('next-waiting')).toContainText('Graphe de shaders (14k)');
+  await expect(card.getByTestId('next-waiting')).toContainText('Empaqueteur mobile (14h)');
+  await card.getByRole('button', { name: /C’est fait/ }).click();
+
+  // 3. L'éditeur de scène s'ouvre directement dans le Laboratoire.
+  await expect(title).toHaveText('Éditeur de scène');
+  await card.getByRole('link', { name: /Ouvrir l’éditeur de scène/ }).click();
+  await expect(page).toHaveURL(/#\/moteur\/editeur$/);
+  await expect(page.getByTestId('engine-scene')).toHaveValue('editeur');
+  await page.goBack();
+
+  // Le plan les montre toujours, avec leur phase ; « Reprendre » donne le titre court.
+  await expect(page.locator('.checklist li').filter({ hasText: 'Graphe de shaders' })).toContainText('Prévu · 14k');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.goto('/');
+  await expect(page.locator('a.project small').first()).toHaveText(/Prochaine étape : Éditeur de scène$/);
+  expect(errors).toEqual([]);
+});
+
 test('affichage mobile : onglets en bas et feuille « Plus »', async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 390, height: 844 });

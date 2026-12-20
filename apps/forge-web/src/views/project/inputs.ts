@@ -1,5 +1,6 @@
 import { FORGE_MODULES, type Project, type TestCategory } from '@eco/forge';
 import { forge } from '../../forge.ts';
+import { canDoStep } from './next-action.ts';
 import { progressOf, type Progress } from './progress.ts';
 
 /** Le plan de construction et la liste de vérification d'un projet, tels que Forge les calcule. */
@@ -9,10 +10,10 @@ export function projectInputs(project: Project) {
   return { plan, groups };
 }
 
-/** Progression d'un projet sur cet appareil. */
+/** Progression d'un projet sur cet appareil ; la prochaine étape est une étape que Forge permet déjà de faire. */
 export function projectProgress(project: Project, done: ReadonlySet<string>): Progress {
   const { plan, groups } = projectInputs(project);
-  return progressOf(plan, groups, done);
+  return progressOf(plan, groups, done, canDoStep(project));
 }
 
 /** Nom de fichier sûr : « Mes plantes » → « mes-plantes ». */

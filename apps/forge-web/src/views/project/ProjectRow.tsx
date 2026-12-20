@@ -4,6 +4,7 @@ import { ProgressRing } from '../../components/ProgressRing.tsx';
 import { forge } from '../../forge.ts';
 import { href } from '../../router.ts';
 import { projectProgress } from './inputs.ts';
+import { stepView } from './next-action.ts';
 import { useDone } from './progress.ts';
 
 /** Un projet dans une liste (« Reprendre », « Projets ») : avancement et prochaine étape. */
@@ -17,7 +18,7 @@ export function ProjectRow({ project, after }: { project: Project; after?: React
       <span>
         <strong>{project.name}</strong>
         <small>
-          {type?.icon} {type?.name} · {progress.next ? `Prochaine étape : ${progress.next.title}` : 'Plan terminé'}
+          {type?.icon} {type?.name} · {progress.next ? `Prochaine étape : ${stepView(progress.next, project).title}` : progress.waiting.length ? 'Le reste attend de nouveaux outils' : 'Plan terminé'}
         </small>
       </span>
       {after}

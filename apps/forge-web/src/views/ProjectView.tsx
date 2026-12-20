@@ -90,7 +90,7 @@ function ProjectBody({ project, tab }: { project: Project; tab: string }) {
       {/* Titre de niveau 2 pour les lecteurs d’écran : les cartes en dessous sont des h3. */}
       <h2 className="visually-hidden">{space.label} · {section.label}</h2>
 
-      {tab === 'etapes' && <CreateSpace project={project} />}
+      {tab === 'etapes' && <CreateSpace project={project} vision={dossier.vision} />}
       {tab === 'diffuser' && <PublishSpace project={project} readme={dossier.readme} />}
 
       {tab === 'plan' && (

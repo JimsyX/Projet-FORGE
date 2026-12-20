@@ -48,6 +48,11 @@ describe('navigation', () => {
     expect(href({ name: 'formes', family: 'ma chaise' })).toBe('#/conception/formes/ma%20chaise');
     expect(href({ name: 'formes' })).toBe('#/conception/formes');
     expect(isCurrent(PRIMARY[1]!, { name: 'formes' })).toBe(true);
+    // Une scène du Laboratoire moteur s'ouvre directement (la prochaine étape d'un projet y mène).
+    expect(parse('#/moteur')).toEqual({ name: 'moteur' });
+    expect(parse('#/moteur/editeur')).toEqual({ name: 'moteur', scene: 'editeur' });
+    expect(href({ name: 'moteur', scene: 'editeur' })).toBe('#/moteur/editeur');
+    expect(href({ name: 'moteur' })).toBe('#/moteur');
   });
 });
 

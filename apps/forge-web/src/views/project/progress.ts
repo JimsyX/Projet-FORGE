@@ -27,8 +27,10 @@ export interface Progress {
   total: number;
   /** Entre 0 et 1. */
   ratio: number;
-  /** La prochaine étape du plan à faire, s'il en reste. */
+  /** La prochaine étape du plan que l'on peut faire aujourd'hui, s'il en reste. */
   next?: Item;
+  /** Les étapes pas encore faites qui attendent un outil que Forge n'a pas encore. */
+  waiting: Item[];
 }
 
 export const stepId = (stage: string, task: string) => `step:${stage}:${task}`;
@@ -47,12 +49,17 @@ export function checks(groups: readonly CheckGroupLike[]): Item[] {
 
 export const isDone = (done: ReadonlySet<string>, id: string) => AUTO_DONE.has(id) || done.has(id);
 
-/** Calcule la progression : étapes du plan puis vérifications ; la prochaine étape suit l'ordre du plan. */
-export function progressOf(plan: readonly StageLike[], groups: readonly CheckGroupLike[], done: ReadonlySet<string>): Progress {
+/**
+ * Calcule la progression : étapes du plan puis vérifications ; la prochaine étape suit l'ordre du plan.
+ * `canDo` écarte de la « prochaine étape » celles qui attendent un outil pas encore dans Forge : elles
+ * restent dans le plan et dans le compte (rien n'est coché à ta place), mais ne te bloquent plus.
+ */
+export function progressOf(plan: readonly StageLike[], groups: readonly CheckGroupLike[], done: ReadonlySet<string>, canDo: (step: Item) => boolean = () => true): Progress {
   const s = steps(plan);
   const all = [...s, ...checks(groups)];
   const count = all.filter((i) => isDone(done, i.id)).length;
-  return { done: count, total: all.length, ratio: all.length ? count / all.length : 1, next: s.find((i) => !isDone(done, i.id)) };
+  const todo = s.filter((i) => !isDone(done, i.id));
+  return { done: count, total: all.length, ratio: all.length ? count / all.length : 1, next: todo.find(canDo), waiting: todo.filter((i) => !canDo(i)) };
 }
 
 // ————————————————————————————————————————————————————————————————
@@ -81,15 +88,18 @@ function read(): Store {
   return cache;
 }
 
-function write(next: Store): void {
+function write(next: Store): boolean {
   cache = next;
   sets.clear();
+  let kept = true;
   try {
     globalThis.localStorage?.setItem(PROGRESS_KEY, JSON.stringify(next));
   } catch {
     // Stockage plein ou interdit : la progression reste en mémoire jusqu'à la fermeture.
+    kept = false;
   }
   listeners.forEach((l) => l());
+  return kept;
 }
 
 /** Ce qui est coché pour un projet. */
@@ -103,11 +113,12 @@ export function doneFor(projectId: string): ReadonlySet<string> {
   return s;
 }
 
-export function setDone(projectId: string, id: string, on: boolean): void {
+/** Coche ou décoche ; renvoie `false` si l'appareil n'a pas pu le garder (la case reste cochée jusqu'à la fermeture). */
+export function setDone(projectId: string, id: string, on: boolean): boolean {
   const current = new Set(doneFor(projectId));
   if (on) current.add(id);
   else current.delete(id);
-  write({ ...read(), [projectId]: [...current] });
+  return write({ ...read(), [projectId]: [...current] });
 }
 
 /** Oublie la mémoire en cache (tests, ou stockage modifié ailleurs). */
