@@ -1,4 +1,4 @@
-# Lecteur Android (phase 14h)
+# Lecteur Android (phases 14h et 14i)
 
 Une petite application Android qui ne fait qu'une chose : afficher la page de **Boreal** (et son
 lecteur universel) dans une WebView. Elle sert deux fois :
@@ -36,3 +36,8 @@ cd apps/player-android
 La CI (`.github/workflows/android.yml`) construit les deux, vérifie le lecteur modèle (`aapt2` :
 textes provisoires, aucune permission, aucun code natif), publie un jeu d'essai avec le code de
 Forge, et vérifie le tout sur un **émulateur Android** (`tests/android/emulator.sh`).
+
+Depuis 14i, l'émulateur joue aussi une vraie partie : le jeu des trois pièces est publié en mise à jour
+(1.3.0), le doigt reste appuyé sur la croix, et le journal du téléphone doit montrer
+`forge-lecteur: partie : Score=3 · fin : gagné (Gagné !)` : le même score et la même fin que dans le
+navigateur (`tests/e2e/rules.engine.spec.ts`).
