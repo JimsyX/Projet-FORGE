@@ -1,0 +1,13 @@
+[package]
+name = "forge-apk"
+version = "0.1.0"
+description = "Forge : assembler et signer un APK Android (schéma de signature v2), sur l'ordinateur comme sur le téléphone"
+edition = "2021"
+rust-version = "1.77.2"
+publish = false
+
+# Aucune nouvelle bibliothèque : ring (signature ECDSA P-256, empreintes SHA-256, hasard du
+# système) et crc32fast sont déjà utilisés par Forge (connexions HTTPS, images).
+[dependencies]
+ring = "0.17"
+crc32fast = "1"

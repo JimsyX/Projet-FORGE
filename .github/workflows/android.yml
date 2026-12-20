@@ -103,6 +103,19 @@ jobs:
           done
           exit 1
 
+      # 14h-1 : Forge signe lui-même un APK (en Rust, bibliothèque forge-apk), et l'outil officiel
+      # d'Android vérifie le résultat. Sur le vrai APK, avec une clé jetable créée pour ce test et
+      # oubliée aussitôt (aucun secret utilisé). L'APK distribué reste signé comme avant.
+      - name: Signature par Forge, vérifiée par apksigner
+        run: |
+          FORGE_APK_IN=apps/forge-desktop/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk \
+          FORGE_APK_OUT="$RUNNER_TEMP/signe-par-forge.apk" \
+            cargo test --locked --manifest-path apps/forge-desktop/src-tauri/Cargo.toml -p forge-apk --test sign -- --ignored --exact vrai_apk --nocapture
+          "$ANDROID_BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 24 "$RUNNER_TEMP/signe-par-forge.apk" | tee "$RUNNER_TEMP/apksigner.txt"
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" "$RUNNER_TEMP/apksigner.txt"
+          "$ANDROID_BUILD_TOOLS/zipalign" -c -P 16 4 "$RUNNER_TEMP/signe-par-forge.apk"
+          rm -f "$RUNNER_TEMP/signe-par-forge.apk"
+
       - name: Signature
         id: sign
         env:

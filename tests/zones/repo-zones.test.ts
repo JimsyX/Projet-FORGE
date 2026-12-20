@@ -95,6 +95,12 @@ describe('Carte des zones du dépôt', () => {
       'brands/boreal/apps/boreal-home/src/library.ts',
       'brands/boreal/apps/boreal-home/src/GamePlayer.tsx',
       'brands/boreal/apps/boreal-home/vite.config.ts',
+      // 14h : assembler et signer un APK reste Core (la signature est une affaire de sécurité).
+      'apps/forge-desktop/src-tauri/forge-apk/Cargo.toml',
+      'apps/forge-desktop/src-tauri/forge-apk/src/v2.rs',
+      'apps/forge-desktop/src-tauri/forge-apk/src/key.rs',
+      'apps/forge-desktop/src-tauri/forge-apk/tests/sign.rs',
+      '.github/workflows/android.yml',
     ]) {
       expect(zone(p), p).toBe('core');
     }
