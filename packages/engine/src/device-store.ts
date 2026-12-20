@@ -32,6 +32,18 @@ const request = <R>(req: IDBRequest<R>) =>
   });
 
 /**
+ * Attend que l'écriture soit **enregistrée** par le navigateur (« complete »). Avant ce moment, elle
+ * n'est qu'en cours : si la page se recharge ou se ferme, le navigateur l'annule. Une réponse plus tôt
+ * ferait croire qu'un jeu ou un modèle est gardé alors qu'il peut disparaître.
+ */
+const committed = (tx: IDBTransaction) =>
+  new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = (e) => reject((e.target as IDBRequest | null)?.error ?? tx.error ?? new Error('IndexedDB'));
+    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB : écriture annulée'));
+  });
+
+/**
  * L'armoire IndexedDB `dbName` (une seule table). Sans IndexedDB (navigateur très ancien, mode
  * restreint), elle se replie sur la mémoire : l'appelant le sait par `persistent`.
  */
@@ -50,12 +62,19 @@ export function deviceStore<T>(dbName: string, idb: IDBFactory | undefined = glo
         reject(req.error ?? new Error('IndexedDB'));
       };
     }));
-  const table = async (mode: IDBTransactionMode) => (await db()).transaction('items', mode).objectStore('items');
+  const read = async () => (await db()).transaction('items', 'readonly').objectStore('items');
+  /** Une écriture : terminée seulement quand la transaction est enregistrée (voir `committed`). */
+  const write = async (change: (items: IDBObjectStore) => unknown) => {
+    const tx = (await db()).transaction('items', 'readwrite');
+    const done = committed(tx);
+    change(tx.objectStore('items'));
+    await done;
+  };
   return {
     persistent: true,
-    get: async (key) => (await request((await table('readonly')).get(key))) as T | undefined,
-    put: async (key, value) => void (await request((await table('readwrite')).put(value, key))),
-    delete: async (key) => void (await request((await table('readwrite')).delete(key))),
-    keys: async () => ((await request((await table('readonly')).getAllKeys())) as IDBValidKey[]).filter((k): k is string => typeof k === 'string').sort(),
+    get: async (key) => (await request((await read()).get(key))) as T | undefined,
+    put: (key, value) => write((items) => items.put(value, key)),
+    delete: (key) => write((items) => items.delete(key)),
+    keys: async () => ((await request((await read()).getAllKeys())) as IDBValidKey[]).filter((k): k is string => typeof k === 'string').sort(),
   };
 }

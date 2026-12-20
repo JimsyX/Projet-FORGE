@@ -2,6 +2,14 @@ import { defineConfig, devices } from '@playwright/test';
 
 // Tests de bout en bout : vérifient les parcours réels dans un navigateur.
 // Lancer : pnpm test:e2e (construit Forge, Hope et Boreal puis les sert en local).
+
+/** Le navigateur des tests du moteur : WebGPU par le rendu logiciel SwiftShader, sans carte graphique. */
+const ENGINE_USE = {
+  ...devices['Desktop Chrome'],
+  viewport: { width: 1360, height: 900 },
+  launchOptions: { args: ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-unsafe-swiftshader'] },
+};
+
 export default defineConfig({
   testDir: 'tests/e2e',
   fullyParallel: false,
@@ -14,15 +22,11 @@ export default defineConfig({
   projects: [
     { name: 'desktop', testIgnore: /engine\.spec\.ts$/, use: { ...devices['Desktop Chrome'], viewport: { width: 1360, height: 900 } } },
     // Moteur graphique (14a) : WebGPU par le rendu logiciel SwiftShader, sans carte graphique.
-    {
-      name: 'engine',
-      testMatch: /engine\.spec\.ts$/,
-      use: {
-        ...devices['Desktop Chrome'],
-        viewport: { width: 1360, height: 900 },
-        launchOptions: { args: ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-unsafe-swiftshader'] },
-      },
-    },
+    { name: 'engine', testMatch: /engine\.spec\.ts$/, grepInvert: /@budget/, use: ENGINE_USE },
+    // Les mesures de temps (@budget) tournent seules, une fois les autres tests finis : avec la carte
+    // logicielle, un autre test qui dessine en même temps prendrait le calcul et fausserait la mesure.
+    // Pour lancer un seul fichier sans tout le reste : ajouter --no-deps.
+    { name: 'budget', testMatch: /engine\.spec\.ts$/, grep: /@budget/, dependencies: ['desktop', 'engine'], use: ENGINE_USE },
   ],
   webServer: [
     {

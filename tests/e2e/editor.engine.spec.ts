@@ -180,6 +180,13 @@ async function outlinePixels(page: Page) {
   return n;
 }
 
+/**
+ * Arrête le moteur d'une page dont on n'a plus besoin (en quittant la page du moteur). Avec la carte
+ * logicielle, chaque moteur allumé prend du calcul à l'ordinateur des tests, et les autres tests (dont
+ * les mesures de temps) en pâtiraient.
+ */
+const stopEngine = (page: Page) => page.goto('/');
+
 async function phone(browser: Browser) {
   const context = await browser.newContext({ ...devices['Pixel 7'], baseURL: 'http://localhost:4173/' });
   const page = await context.newPage();
@@ -323,6 +330,7 @@ test('14g : le modèle placé revient après un rechargement, et la scène devie
   await expect(page.getByTestId('editor-note')).toContainText('Jeu enregistré dans Ma scène.forgejeu');
 
   // Sur un autre appareil (stockage vide) : le jeu s'ouvre avec sa maison, sans boîte grise.
+  await stopEngine(page);
   const context = await browser.newContext({ ...devices['Pixel 7'], baseURL: 'http://localhost:4173/' });
   const other = await context.newPage();
   const otherErrors = await openEditor(other);
@@ -371,7 +379,7 @@ const samePixels = (a: ReturnType<typeof decodePng>, b: ReturnType<typeof decode
 /** Sans WebGPU : le lecteur passe tout seul à WebGL2 (Chromium sans écran ne relit pas un canvas WebGPU, voir engine.spec.ts). */
 const withoutWebgpu = (page: Page) => page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined, configurable: true }));
 
-test('14g : ▶ Jouer lance la scène dans le lecteur de Boreal, la même image à chaque fois, la caméra seule répond', async ({ page, browser }) => {
+test('14g : ▶ Jouer lance la scène dans le lecteur universel, la même image à chaque fois, la caméra seule répond', async ({ page, browser }) => {
   test.setTimeout(120_000);
   await withoutWebgpu(page);
   const errors = await openEditor(page);
@@ -407,6 +415,7 @@ test('14g : ▶ Jouer lance la scène dans le lecteur de Boreal, la même image 
   await page.getByRole('link', { name: '← Retour à la scène' }).click();
   await expect(page).toHaveURL(/#\/moteur\/editeur$/);
   expect(await saved(page)).toBe(doc);
+  await stopEngine(page);
 
   // Sur un téléphone : une scène faite au doigt se joue aussi (repli WebGL2 si besoin).
   const { context, page: mobile } = await phone(browser);
@@ -533,6 +542,7 @@ test('14g · critère de sortie : un jeu créé dans Forge se lance dans Boreal,
   await expect(page.getByTestId('player')).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
   const inForge = await playerPhoto(page);
   expect(bricks(inForge)).toBeGreaterThan(400);
+  await stopEngine(page);
 
   // … et dans Boreal : la même image, au pixel près.
   const boreal = await page.context().newPage();
@@ -540,6 +550,7 @@ test('14g · critère de sortie : un jeu créé dans Forge se lance dans Boreal,
   watch(boreal);
   const inBoreal = await playInBoreal(boreal, file, name);
   expect(samePixels(inForge, inBoreal)).toBe(true);
+  await boreal.close();
 
   // Sur un téléphone (autre appareil) : le jeu ouvert dans Forge et lancé dans Boreal, même image aussi.
   const { context, page: mobile } = await phone(browser);
@@ -552,6 +563,7 @@ test('14g · critère de sortie : un jeu créé dans Forge se lance dans Boreal,
   await expect(mobile.getByTestId('player')).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
   const forgePhone = await playerPhoto(mobile);
   expect(bricks(forgePhone)).toBeGreaterThan(400);
+  await stopEngine(mobile);
   const borealPhone = await context.newPage();
   await withoutWebgpu(borealPhone);
   watch(borealPhone);
