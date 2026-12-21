@@ -1,4 +1,4 @@
-# Lecteur Android (phases 14h et 14i)
+# Lecteur Android (phases 14h, 14i et 14j)
 
 Une petite application Android qui ne fait qu'une chose : afficher la page de **Boreal** (et son
 lecteur universel) dans une WebView. Elle sert deux fois :
@@ -49,3 +49,9 @@ Depuis 14i, l'émulateur joue aussi une vraie partie : le jeu des trois pièces 
 (1.3.0), le doigt reste appuyé sur la croix, et le journal du téléphone doit montrer
 `forge-lecteur: partie : Score=3 · fin : gagné (Gagné !)` : le même score et la même fin que dans le
 navigateur (`tests/e2e/rules.engine.spec.ts`).
+
+Depuis 14j, l'émulateur publie aussi la scène de référence de la physique (1.4.0) : le journal doit
+donner `fin : gagné (Fin) · empreinte 2f5fa2b347966eaf`, la même empreinte que le moteur natif et le
+navigateur (`tests/e2e/physics.engine.spec.ts`) ; puis « Le concert » (1.5.0), joué jusqu'à la fin avec
+ses sons. Le lecteur coupe le son quand l'application passe en arrière-plan (`onPause` de la WebView)
+et le rend au retour (`onResume`).

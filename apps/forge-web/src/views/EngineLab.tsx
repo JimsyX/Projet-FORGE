@@ -171,7 +171,7 @@ export default function EngineLab({ scene, project }: { scene?: string; project?
       // Ses fichiers sont retenus : placé ensuite dans une scène, le modèle est gardé sur l'appareil.
       const id = loadWithSource(engine, { files: [await read(picked.main), ...(await Promise.all(picked.extra.map(read)))] });
       if (/\.(wav|ogg)$/i.test(picked.main.name)) {
-        setAssetNote({ ok: true, text: 'Son importé : il est décodé et prêt pour l’audio du moteur (étape 14j).' });
+        setAssetNote({ ok: true, text: 'Son importé : il est décodé et vérifié. Pour l’entendre dans un jeu, importe-le dans « Sons du jeu », sous les règles de la scène.' });
       } else {
         show(engine, id);
       }

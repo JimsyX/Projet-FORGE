@@ -29,6 +29,9 @@ pnpm dev:boreal    # http://localhost:3100
   avec ses règles (phase 14i) se **joue** : héros aux flèches, ZQSD ou à la croix, bouton A, objets à
   toucher, compteurs affichés et écran de fin (« Gagné ! » ou « Perdu »). La même partie que dans Forge
   et dans l'APK : le moteur avance au pas fixe, en nombres entiers.
+- **Physique et sons** (phase 14j) : les objets d'un jeu tombent, rebondissent et se poussent (la même
+  partie, au millimètre, que dans Forge et l'APK) ; ses sons s'entendent du côté de leur objet, avec une
+  musique de fond ; 🔇 coupe le son (choix retenu), qui ne commence qu'après un premier geste.
 - Favoris, retrait avec « Annuler » (le jeu jouable revient avec ses fichiers).
 - Données dans l'espace `eco:boreal:library:*` (format versionné du cerveau commun).
 - Identité visuelle propre (nuit polaire et aurores), aucune ressource externe, CSP stricte : seul le
@@ -41,7 +44,7 @@ pnpm dev:boreal    # http://localhost:3100
 
 ## Ce qui n'existe pas encore
 
-- Physique et sons (14j).
+- Sons placés en hauteur et devant/derrière, effets (écho).
 - Comptes, partage, catalogue en ligne.
 
 ## Fichiers
