@@ -3,9 +3,10 @@
  *
  * Les objets « modèle » de la scène désignent leur modèle par sa clé de contenu : ses fichiers sont
  * repris des modèles gardés sur l'appareil. S'il en manque un, le jeu n'est pas fait, et Forge dit
- * lesquels (le jeu doit se lancer ailleurs exactement comme ici).
+ * lesquels (le jeu doit se lancer ailleurs exactement comme ici). Les sons que jouent les règles
+ * (14j) sont repris de la même façon, de la bibliothèque de sons de l'appareil.
  */
-import { GameFileError, hasPlay, readGame, writeGame, type EditorObject, type Game, type GameAsset, type PlaySetup } from '@eco/engine';
+import { GameFileError, hasPlay, playSoundKeys, readGame, writeGame, type EditorObject, type Game, type GameAsset, type PlaySetup } from '@eco/engine';
 import { modelShelf, type KeptModel, type ModelShelf } from './models.ts';
 
 export const MAIN_SCENE = { id: 'main', name: 'Scène principale' } as const;
@@ -19,7 +20,10 @@ export interface GameSource {
   cover?: Uint8Array;
 }
 
-/** Le jeu décrit par une scène (sans l'écrire) ; lève {@link GameFileError} si un modèle manque. */
+/** Le nom d'un son à montrer : celui de son fichier, sans l'extension (« ding.wav » → « ding »). */
+export const soundLabel = (fileName: string) => fileName.replace(/\.(wav|ogg)$/i, '') || fileName;
+
+/** Le jeu décrit par une scène (sans l'écrire) ; lève {@link GameFileError} si un modèle ou un son manque. */
 export async function gameFromScene(source: GameSource, shelf: Pick<ModelShelf, 'get'> = modelShelf()): Promise<Game> {
   const keys = [...new Set(source.objects.flatMap((o) => (o.kind === 'asset' && o.asset ? [o.asset] : [])))].sort();
   const assets: GameAsset[] = [];
@@ -39,6 +43,22 @@ export async function gameFromScene(source: GameSource, shelf: Pick<ModelShelf, 
       `Le jeu ne peut pas être fait : ${missing.length === 1 ? 'le modèle de' : 'les modèles de'} ${missing.join(' ; ')} ${missing.length === 1 ? 'n’est' : 'ne sont'} pas sur cet appareil. Réimporte le fichier d’origine (ou retire l’objet), puis recommence.`,
     );
   }
+  // Les sons des règles (14j) : un son qui manque ici manquerait partout.
+  const silent: string[] = [];
+  for (const key of playSoundKeys(hasPlay(source.play) ? source.play : undefined)) {
+    const kept = await shelf.get(key);
+    if (!kept || kept.kind !== 'sound') {
+      silent.push(key);
+      continue;
+    }
+    assets.push({ key, kind: 'sound', files: kept.files });
+  }
+  if (silent.length) {
+    throw new GameFileError(
+      'incomplete',
+      `Le jeu ne peut pas être fait : ${silent.length === 1 ? 'un son des règles n’est' : `${silent.length} sons des règles ne sont`} plus sur cet appareil. Réimporte-le dans « Sons du jeu » (ou change la règle), puis recommence.`,
+    );
+  }
   return {
     name: source.name,
     version: source.version,
@@ -55,15 +75,15 @@ export async function exportGame(source: GameSource, shelf?: Pick<ModelShelf, 'g
   return writeGame(await gameFromScene(source, shelf));
 }
 
-/** Ouvre un `.forgejeu` dans Forge : sa scène de départ, et ses modèles gardés sur l'appareil. */
+/** Ouvre un `.forgejeu` dans Forge : sa scène de départ, et ses modèles et ses sons gardés sur l'appareil. */
 export async function importGame(bytes: Uint8Array, shelf: Pick<ModelShelf, 'keep'> = modelShelf()): Promise<{ game: Game; objects: EditorObject[]; play?: PlaySetup; kept: number; refused: number }> {
   const game = readGame(bytes);
   const scene = game.scenes.find((s) => s.id === game.entry)!;
   let kept = 0;
   let refused = 0;
   for (const asset of game.assets) {
-    if (asset.kind !== 'model') continue;
-    const result = await shelf.keep({ key: asset.key, files: asset.files.map((f) => ({ name: f.name, bytes: f.bytes.slice() })), ...(asset.plan !== undefined ? { plan: asset.plan } : {}) });
+    if (asset.kind !== 'model' && asset.kind !== 'sound') continue;
+    const result = await shelf.keep({ key: asset.key, ...(asset.kind === 'sound' ? { kind: 'sound' as const } : {}), files: asset.files.map((f) => ({ name: f.name, bytes: f.bytes.slice() })), ...(asset.plan !== undefined ? { plan: asset.plan } : {}) });
     if (result === 'kept' || result === 'already') kept++;
     else refused++;
   }

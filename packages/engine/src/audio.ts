@@ -208,6 +208,13 @@ export class GameAudio {
     this.#playMusic(sounds.music);
   }
 
+  /** Joue ce son tout de suite, partout pareil : pour l'écouter dans l'éditeur (après {@link unlock}). */
+  preview(key: string): boolean {
+    if (this.#closed || this.#hidden || !this.#ctx || !this.#buffers.has(key)) return false;
+    this.#play(key, null);
+    return true;
+  }
+
   /** Tout s'arrête pour de bon (fin de la partie, lecteur fermé). */
   close(): void {
     if (this.#closed) return;

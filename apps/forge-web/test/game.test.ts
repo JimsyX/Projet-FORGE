@@ -1,6 +1,6 @@
-import { GameFileError, memoryStore, readGame, type EditorObject } from '@eco/engine';
+import { GameFileError, memoryStore, readGame, saveLocalScene, sceneModelKeys, type EditorObject, type PlaySetup } from '@eco/engine';
 import { describe, expect, it } from 'vitest';
-import { exportGame, gameFromScene, importGame, MAIN_SCENE } from '../src/views/engine/game-export.ts';
+import { exportGame, gameFromScene, importGame, MAIN_SCENE, soundLabel } from '../src/views/engine/game-export.ts';
 import { MODELS_INDEX_KEY, MODELS_MAX_BYTES, ModelShelf, type KeptModel } from '../src/views/engine/models.ts';
 import { loadWithSource, sourceOf } from '../src/views/engine/sources.ts';
 
@@ -120,5 +120,72 @@ describe('origine des ressources chargées (14g)', () => {
     expect(sourceOf(engine as never, id)).toEqual({ files });
     expect(sourceOf(other as never, id)).toBeUndefined();
     expect(() => loadWithSource(engine as never, { files: [] })).toThrow();
+  });
+});
+
+describe('sons gardés sur l’appareil et mis dans le jeu (14j)', () => {
+  const WAV = new Uint8Array([0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4]);
+  const ding: KeptModel = { key: 'd1-8', kind: 'sound', files: [{ name: 'ding.wav', bytes: WAV }] };
+  const air: KeptModel = { key: 'a2-8', kind: 'sound', files: [{ name: 'Air du parc.ogg', bytes: WAV }] };
+  const PLAY: PlaySetup = {
+    counters: [],
+    rules: [
+      { when: { kind: 'start' }, actions: [{ kind: 'music', sound: air.key }] },
+      { when: { kind: 'tap', target: { kind: 'object', id: 1 } }, actions: [{ kind: 'sound', sound: ding.key, target: { kind: 'it' } }] },
+    ],
+  };
+
+  it('la bibliothèque de sons de l’appareil, rangée par nom', async () => {
+    const shelf = new ModelShelf(memoryStore<KeptModel>(), memoryIndex());
+    await shelf.keep(chair);
+    await shelf.keep(ding);
+    await shelf.keep(air);
+    expect(shelf.sounds().map((e) => [e.key, e.name])).toEqual([
+      [air.key, 'Air du parc.ogg'],
+      [ding.key, 'ding.wav'],
+    ]);
+    expect(await shelf.get(ding.key)).toEqual(ding);
+    expect(soundLabel('Air du parc.ogg')).toBe('Air du parc');
+    expect(soundLabel('ding.WAV')).toBe('ding');
+  });
+
+  it('le jeu prend les sons de ses règles ; Forge les garde en l’ouvrant', async () => {
+    const shelf = new ModelShelf(memoryStore<KeptModel>(), memoryIndex());
+    await shelf.keep(ding);
+    await shelf.keep(air);
+    const bytes = await exportGame({ name: 'Sons', version: '1.0.0', objects: [cube(1)], play: PLAY }, shelf);
+    const game = readGame(bytes);
+    expect(game.assets.map((a) => [a.key, a.kind, a.files[0]!.name])).toEqual([
+      [air.key, 'sound', 'Air du parc.ogg'],
+      [ding.key, 'sound', 'ding.wav'],
+    ]);
+    const other = new ModelShelf(memoryStore<KeptModel>(), memoryIndex());
+    const opened = await importGame(bytes, other);
+    expect(opened.kept).toBe(2);
+    expect(other.sounds().map((e) => e.key)).toEqual([air.key, ding.key]);
+    expect(await other.get(ding.key)).toEqual(ding);
+  });
+
+  it('n’est pas fait si un son des règles manque (ou n’est pas un son)', async () => {
+    const shelf = new ModelShelf(memoryStore<KeptModel>(), memoryIndex());
+    await shelf.keep(ding);
+    await shelf.keep({ ...air, kind: undefined, files: [{ name: 'air.glb', bytes: GLB }] });
+    await expect(gameFromScene({ name: 'Sons', version: '1.0.0', objects: [cube(1)], play: PLAY }, shelf)).rejects.toThrow(/un son des règles n’est plus sur cet appareil/);
+    await expect(gameFromScene({ name: 'Sons', version: '1.0.0', objects: [cube(1)], play: PLAY }, new ModelShelf(memoryStore<KeptModel>(), memoryIndex()))).rejects.toThrow(GameFileError);
+  });
+
+  it('« Retirer ceux qui ne servent plus » garde les sons des règles des scènes gardées', () => {
+    const items = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => items.get(k) ?? null,
+      setItem: (k: string, v: string) => void items.set(k, v),
+      removeItem: (k: string) => void items.delete(k),
+      key: (i: number) => [...items.keys()][i] ?? null,
+      get length() {
+        return items.size;
+      },
+    };
+    expect(saveLocalScene([cube(1)], storage, undefined, PLAY)).toBe(true);
+    expect([...sceneModelKeys(storage)].sort()).toEqual([air.key, ding.key]);
   });
 });

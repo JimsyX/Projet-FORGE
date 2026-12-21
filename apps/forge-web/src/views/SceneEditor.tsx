@@ -2,12 +2,14 @@ import {
   ASSET_ACCEPT,
   AssetLoadError,
   cleanName,
+  EDITOR_BODIES,
   EDITOR_LIMITS,
   EDITOR_SHAPES,
   EDITOR_TOOLS,
   EditorGestures,
   GAME_EXTENSION,
   GAME_LIMITS,
+  GameAudio,
   GameFileError,
   gameFileName,
   hasPlay,
@@ -24,11 +26,14 @@ import {
   type AssetInfo,
   type EditorObject,
   type EditorState,
+  type EditorBody,
   type EditorTool,
   type EngineHandle,
+  type GameFile,
   type GestureTarget,
   type PlaySetup,
   type PointerInput,
+  type SoundSamples,
 } from '@eco/engine';
 import { describeSize, type Plan } from '@eco/architect';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
@@ -36,12 +41,12 @@ import { Badge } from '../components/ui.tsx';
 import { saveBytes } from '../platform.ts';
 import { conceptionLibrary } from './conception/library.ts';
 import { glbFile, rememberSceneModel, sceneModelPlan, takePlacement } from './conception/scene-link.ts';
-import { coverFromPhoto, exportGame, importGame } from './engine/game-export.ts';
+import { coverFromPhoto, exportGame, importGame, soundLabel } from './engine/game-export.ts';
 import PublishApk from './PublishApk.tsx';
 import { modelShelf } from './engine/models.ts';
 import { loadWithSource, sourceOf } from './engine/sources.ts';
 import RulesEditor from './engine/RulesEditor.tsx';
-import { EMPTY_PLAY, sceneGroups } from './engine/rules.ts';
+import { EMPTY_PLAY, sceneGroups, type SoundChoice } from './engine/rules.ts';
 
 type Note = { ok: boolean; text: string };
 /** Un modèle à placer dès qu'il sera prêt ; `plan` : un objet de la Conception 3D, posé à sa vraie taille. */
@@ -186,8 +191,74 @@ function Properties({ object, groups, onChange }: { object: EditorObject; groups
           <input ref={color} type="color" defaultValue={object.color} data-testid="editor-color" />
         </label>
       </div>
+      <fieldset className="editor-group">
+        <legend>
+          Physique <small className="muted">(si le jeu a une gravité)</small>
+        </legend>
+        <label className="editor-field">
+          <span>Corps</span>
+          <select
+            value={object.body ?? 'fixed'}
+            onChange={(e) => {
+              const body = e.target.value as EditorBody;
+              const { body: _gone, ...rest } = object;
+              onChange(body === 'fixed' ? rest : { ...rest, body });
+            }}
+            title={EDITOR_BODIES.find((b) => b.id === (object.body ?? 'fixed'))?.hint}
+            data-testid="editor-body"
+          >
+            {EDITOR_BODIES.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <NumberField
+          label="Rebond"
+          unit="%"
+          value={String(object.bounce ?? 0)}
+          onCommit={(text) => {
+            const n = Number(text.trim().replace(',', '.'));
+            if (!Number.isFinite(n) || text.trim() === '') return;
+            const bounce = Math.min(EDITOR_LIMITS.maxBounce, Math.max(0, Math.round(n)));
+            const { bounce: _gone, ...rest } = object;
+            onChange(bounce === 0 ? rest : { ...rest, bounce });
+          }}
+          testId="editor-bounce"
+        />
+        <small className="muted editor-wide" data-testid="editor-body-hint">
+          {EDITOR_BODIES.find((b) => b.id === (object.body ?? 'fixed'))?.hint}
+        </small>
+      </fieldset>
     </div>
   );
+}
+
+/** Attend qu'une ressource soit lue par le moteur (prête ou refusée). */
+async function settled(engine: EngineHandle, id: number) {
+  for (let i = 0; i < 600; i++) {
+    const info = engine.assetInfo(id);
+    if (!info || info.status === 'ready' || info.status === 'failed') return info;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return engine.assetInfo(id);
+}
+
+/**
+ * Décode un son avec le moteur (14j) : il vérifie le fichier (WAV ou Ogg, durée, fréquence) et
+ * donne sa clé de contenu et ses échantillons ; puis le moteur l'oublie.
+ */
+async function decodeSound(engine: EngineHandle, file: GameFile): Promise<{ key: string; samples: SoundSamples; seconds: number }> {
+  const id = engine.loadAsset(file);
+  try {
+    const info = await settled(engine, id);
+    const samples = info?.status === 'ready' && info.kind === 'sound' ? engine.assetSound(id) : null;
+    if (!info || !samples) throw new Error(info?.error?.message ?? 'Ce fichier n’est pas un son lisible (WAV ou Ogg).');
+    return { key: info.key, samples, seconds: info.seconds ?? 0 };
+  } finally {
+    engine.releaseAsset(id);
+  }
 }
 
 /** Le clavier sert à écrire dans ce champ : pas de raccourci de l'éditeur. */
@@ -233,6 +304,11 @@ export default function SceneEditor({
   const [sheetOpen, setSheetOpen] = useState(true);
   const [model, setModel] = useState<number>();
   const [play, setPlayState] = useState<PlaySetup>(EMPTY_PLAY);
+  // Les sons de l'appareil (14j), à jouer dans les règles ; ceux déjà décodés, pour les écouter.
+  const shelfSounds = (): SoundChoice[] => shelf.sounds().map((e) => ({ key: e.key, name: soundLabel(e.name) }));
+  const [sounds, setSounds] = useState<SoundChoice[]>(shelfSounds);
+  const decoded = useRef(new Map<string, SoundSamples>());
+  const listening = useRef<GameAudio | null>(null);
   const playRef = useRef(play);
   const toolRef = useRef(tool);
   toolRef.current = tool;
@@ -244,6 +320,7 @@ export default function SceneEditor({
   useEffect(
     () => () => {
       mounted.current = false;
+      listening.current?.close();
     },
     [],
   );
@@ -531,6 +608,62 @@ export default function SceneEditor({
     }
   };
 
+  /** Importe des sons (14j) : chacun est vérifié par le moteur, puis gardé sur l'appareil. */
+  const importSounds = async (list: FileList | null) => {
+    const files = [...(list ?? [])];
+    if (!files.length) return;
+    const added: string[] = [];
+    for (const f of files) {
+      if (!/\.(wav|ogg)$/i.test(f.name)) {
+        setNote({ ok: false, text: `« ${f.name} » n’est pas un son WAV ou Ogg.` });
+        continue;
+      }
+      try {
+        const file = { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) };
+        const { key, samples } = await decodeSound(engine, file);
+        const result = await shelf.keep({ key, kind: 'sound', files: [file] });
+        if (result === 'full' || result === 'failed') {
+          setNote({ ok: false, text: result === 'full' ? `Il n’y a plus de place pour garder ce son sur l’appareil (${mb(shelf.usage().bytes)} déjà pris).` : 'Ce son n’a pas pu être gardé sur l’appareil (stockage refusé).' });
+          continue;
+        }
+        decoded.current.set(key, samples);
+        added.push(soundLabel(f.name));
+      } catch (e) {
+        setNote({ ok: false, text: `« ${f.name} » : ${e instanceof AssetLoadError || e instanceof Error ? e.message : String(e)}` });
+      }
+    }
+    if (!mounted.current) return;
+    setSounds(shelfSounds());
+    setShelfUsage(shelf.usage());
+    if (added.length) setNote({ ok: true, text: `${added.length === 1 ? `Son « ${added[0]} » ajouté` : `${added.length} sons ajoutés`} : choisis « jouer un son » ou « musique de fond » dans une règle.` });
+  };
+
+  /** Fait écouter un son du jeu (le décode d'abord s'il ne l'est pas encore). */
+  const listen = async (key: string) => {
+    const audio = (listening.current ??= new GameAudio({ storage: null }));
+    // Le clic est le geste qui permet au navigateur de faire du son.
+    audio.unlock();
+    if (!audio.has(key)) {
+      let samples = decoded.current.get(key);
+      if (!samples) {
+        const kept = await shelf.get(key);
+        if (!kept?.files[0]) {
+          setNote({ ok: false, text: 'Ce son n’est plus sur l’appareil.' });
+          return;
+        }
+        try {
+          samples = (await decodeSound(engine, kept.files[0])).samples;
+        } catch (e) {
+          setNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
+          return;
+        }
+        decoded.current.set(key, samples);
+      }
+      audio.add(key, samples);
+    }
+    if (!audio.preview(key)) setNote({ ok: false, text: 'Ce son ne peut pas être joué sur cet appareil.' });
+  };
+
   const sample = () => {
     try {
       placeModel(loadWithSource(engine, { files: [engine.sampleModel()] }));
@@ -591,7 +724,9 @@ export default function SceneEditor({
     }
     setShelfUsage(shelf.usage());
     if (!confirmReplace(`Ouvrir le jeu « ${opened.game.name} » ?`)) return;
+    setSounds(shelfSounds());
     for (const asset of opened.game.assets) {
+      if (asset.kind !== 'model') continue;
       try {
         loadWithSource(engine, { files: asset.files, ...(asset.plan !== undefined ? { plan: asset.plan } : {}) });
       } catch {
@@ -638,7 +773,7 @@ export default function SceneEditor({
   };
 
   const tidy = async () => {
-    if (!window.confirm('Retirer de cet appareil les modèles qu’aucune scène gardée n’utilise ? Ceux de tes scènes restent.')) return;
+    if (!window.confirm('Retirer de cet appareil les modèles et les sons qu’aucune scène gardée n’utilise ? Ceux de tes scènes restent.')) return;
     let n: number;
     try {
       n = await shelf.tidy();
@@ -649,7 +784,8 @@ export default function SceneEditor({
     }
     if (!mounted.current) return;
     setShelfUsage(shelf.usage());
-    setNote({ ok: true, text: n ? `${n} modèle(s) retiré(s) de l’appareil.` : 'Tous les modèles gardés servent encore.' });
+    setSounds(shelfSounds());
+    setNote({ ok: true, text: n ? `${n} modèle(s) ou son(s) retiré(s) de l’appareil.` : 'Tous les modèles et sons gardés servent encore.' });
   };
 
   const commit = useCallback((next: EditorObject) => act(() => editor.update(next)), [act, editor]);
@@ -770,7 +906,7 @@ export default function SceneEditor({
         </section>
       </div>
 
-      <RulesEditor objects={state.objects} setup={play} problems={problems} onChange={setPlay} />
+      <RulesEditor objects={state.objects} setup={play} problems={problems} onChange={setPlay} sounds={sounds} onImportSounds={(files) => void importSounds(files)} onListen={(key) => void listen(key)} />
 
       <div className="row editor-files">
         {playHref && state.objects.length > 0 && (
@@ -808,7 +944,7 @@ export default function SceneEditor({
       </p>
       <p className="muted editor-shelf" data-testid="editor-shelf" data-shelf-count={shelfUsage.count}>
         <small>
-          Modèles gardés sur cet appareil : {shelfUsage.count} ({mb(shelfUsage.bytes)}).
+          Modèles et sons gardés sur cet appareil : {shelfUsage.count} ({mb(shelfUsage.bytes)}).
         </small>{' '}
         {shelfUsage.count > 0 && (
           <button className="btn btn-small btn-ghost" onClick={() => void tidy()} data-testid="editor-shelf-tidy">

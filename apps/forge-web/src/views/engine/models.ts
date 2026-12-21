@@ -4,6 +4,9 @@
  * tout seul (avant 14g, il restait en boîte grise jusqu'à ce qu'on réimporte le fichier), et il peut
  * être mis dans un jeu `.forgejeu`.
  *
+ * 14j : les sons du jeu y sont gardés de la même façon (`kind: 'sound'`), sous leur clé de contenu.
+ * Ils forment la bibliothèque de sons de l'appareil : un son importé une fois sert à tous les jeux.
+ *
  * Les fichiers vont dans IndexedDB (`forge-engine-models`) ; une petite fiche (clé, nom, taille) est
  * tenue dans localStorage pour connaître la place prise sans tout relire. Rien n'est envoyé ailleurs,
  * et rien n'est retiré sans que tu le demandes (« Retirer ceux qui ne servent plus »).
@@ -17,16 +20,19 @@ export const MODELS_MAX_BYTES = 256 * 1024 * 1024;
 
 export interface KeptModel {
   key: string;
+  /** Un son (14j) ; sans rien, un modèle. */
+  kind?: 'sound';
   /** Le fichier principal en premier (un `.gltf` vient avec ses fichiers). */
   files: GameFile[];
   /** Le plan d'un objet de la Conception 3D. */
   plan?: unknown;
 }
 
-interface IndexEntry {
+export interface IndexEntry {
   key: string;
   name: string;
   bytes: number;
+  kind?: 'sound';
 }
 
 type Index = Pick<Storage, 'getItem' | 'setItem'> | undefined;
@@ -44,7 +50,7 @@ export class ModelShelf {
   list(): IndexEntry[] {
     try {
       const raw = JSON.parse(this.index?.getItem(MODELS_INDEX_KEY) ?? '[]') as unknown;
-      return Array.isArray(raw) ? raw.filter((e): e is IndexEntry => typeof e?.key === 'string' && typeof e?.bytes === 'number' && typeof e?.name === 'string') : [];
+      return Array.isArray(raw) ? raw.filter((e): e is IndexEntry => typeof e?.key === 'string' && typeof e?.bytes === 'number' && typeof e?.name === 'string' && (e.kind === undefined || e.kind === 'sound')) : [];
     } catch {
       return [];
     }
@@ -56,6 +62,13 @@ export class ModelShelf {
     } catch {
       // La fiche est un simple résumé : l'armoire reste la référence.
     }
+  }
+
+  /** Les sons gardés (14j), rangés par nom. */
+  sounds(): IndexEntry[] {
+    return this.list()
+      .filter((e) => e.kind === 'sound')
+      .sort((a, b) => a.name.localeCompare(b.name, 'fr') || a.key.localeCompare(b.key));
   }
 
   usage(): { count: number; bytes: number } {
@@ -73,11 +86,11 @@ export class ModelShelf {
     const bytes = sizeOf(model);
     if (this.usage().bytes + bytes > MODELS_MAX_BYTES) return 'full';
     try {
-      await this.store.put(model.key, { key: model.key, files: model.files.map((f) => ({ name: f.name, bytes: f.bytes })), ...(model.plan !== undefined ? { plan: model.plan } : {}) });
+      await this.store.put(model.key, { key: model.key, ...(model.kind ? { kind: model.kind } : {}), files: model.files.map((f) => ({ name: f.name, bytes: f.bytes })), ...(model.plan !== undefined ? { plan: model.plan } : {}) });
     } catch {
       return 'failed';
     }
-    this.save([...this.list().filter((e) => e.key !== model.key), { key: model.key, name: model.files[0]?.name ?? model.key, bytes }]);
+    this.save([...this.list().filter((e) => e.key !== model.key), { key: model.key, name: model.files[0]?.name ?? model.key, bytes, ...(model.kind ? { kind: model.kind } : {}) }]);
     return 'kept';
   }
 
@@ -90,7 +103,7 @@ export class ModelShelf {
     }
   }
 
-  /** Retire les modèles qu'aucune scène gardée ne désigne ; renvoie combien. */
+  /** Retire les modèles et les sons qu'aucune scène gardée ne désigne ; renvoie combien. */
   async tidy(used: ReadonlySet<string> = sceneModelKeys()): Promise<number> {
     const unused = this.list().filter((e) => !used.has(e.key));
     const removed = new Set<string>();

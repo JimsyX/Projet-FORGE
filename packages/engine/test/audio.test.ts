@@ -301,6 +301,17 @@ describe('sons d’une partie (14j)', () => {
     expect(none.audible).toBe(false);
   });
 
+  it('l’éditeur fait écouter un son tout de suite, partout pareil', () => {
+    const { audio, ctx } = setup();
+    expect(audio.preview('ding')).toBe(false);
+    audio.unlock();
+    audio.add('ding', mono());
+    expect(audio.preview('ding')).toBe(true);
+    expect(audio.preview('inconnu')).toBe(false);
+    expect(ctx().sources[0]!.out).toEqual([ctx().gains[0]]);
+    expect(ctx().panners).toHaveLength(0);
+  });
+
   it('le haut de l’auditeur reste perpendiculaire au regard, même vers le bas', () => {
     expect(listenerUp([0, 0, -1])).toEqual([0, 1, 0]);
     expect(listenerUp([0, -1, 0])).toEqual([0, 0, -1]);

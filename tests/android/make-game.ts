@@ -2,17 +2,23 @@
  * Écrit un jeu d'essai dans un fichier `.forgejeu` : la CI le range dans le lecteur modèle
  * (forge-apk), installe l'APK sur un émulateur et le fait jouer.
  *
- *   node --experimental-transform-types tests/android/make-game.ts <fichier.forgejeu> [formes|pieces]
+ *   node --experimental-transform-types tests/android/make-game.ts <fichier.forgejeu> [formes|pieces|physique|concert]
  *
  * « formes » (par défaut, 14h) : le petit jeu de `shapes-game.ts`, regardé au pixel.
  * « pieces » (14i) : le jeu des trois pièces de `coins-game.ts`, gagné au doigt sur la croix.
+ * « physique » (14j) : la scène de référence de `physics-game.ts`, qui finit avec son empreinte.
+ * « concert » (14j) : le jeu des sons de `sound-game.ts`, ses sons décodés sur le téléphone.
  */
 import { writeFileSync } from 'node:fs';
 import { coinsGame } from './coins-game.ts';
+import { physicsGame } from './physics-game.ts';
 import { shapesGame } from './shapes-game.ts';
+import { soundGame } from './sound-game.ts';
 
+const GAMES: Record<string, () => Uint8Array> = { formes: shapesGame, pieces: coinsGame, physique: physicsGame, concert: soundGame };
 const [out, kind = 'formes'] = process.argv.slice(2);
-if (!out || (kind !== 'formes' && kind !== 'pieces')) throw new Error('usage : make-game.ts <fichier.forgejeu> [formes|pieces]');
-const bytes = kind === 'pieces' ? coinsGame() : shapesGame();
+const make = GAMES[kind];
+if (!out || !make) throw new Error(`usage : make-game.ts <fichier.forgejeu> [${Object.keys(GAMES).join('|')}]`);
+const bytes = make();
 writeFileSync(out, bytes);
 console.log(`${out} : ${bytes.length} octets (${kind})`);

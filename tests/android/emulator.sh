@@ -13,6 +13,9 @@
 # 6. 14i · critère de sortie : le jeu des trois pièces (des règles, sans code), publié en mise à
 #    jour 1.3.0, se gagne au doigt sur la croix : le journal dit le même score et la même fin que
 #    dans le navigateur (« partie : Score=3 · fin : gagné (Gagné !) »).
+# 7. 14j · critère de sortie : la scène de référence de la physique (mise à jour 1.4.0) se joue
+#    seule et finit avec la même empreinte qu'en Rust natif et que dans le navigateur ; puis le jeu
+#    des sons (1.5.0) décode ses sons sur le téléphone et va jusqu'au bout, sans erreur.
 #
 # Variables : FORGE_TEST_BIN (l'essai de publication compilé pour Android), LECTEUR (le lecteur
 # modèle), JEU (le jeu .forgejeu), BOREAL_APK, OUT (dossier des captures et journaux),
@@ -32,6 +35,13 @@ adb push "$LECTEUR" "$dev/lecteur-modele.apk" > /dev/null
 adb push "$JEU" "$dev/jeu.forgejeu" > /dev/null
 node --experimental-transform-types tests/android/make-game.ts "$OUT/pieces.forgejeu" pieces
 adb push "$OUT/pieces.forgejeu" "$dev/pieces.forgejeu" > /dev/null
+for game in physique concert; do
+  node --experimental-transform-types tests/android/make-game.ts "$OUT/$game.forgejeu" "$game"
+  adb push "$OUT/$game.forgejeu" "$dev/$game.forgejeu" > /dev/null
+done
+# L'empreinte de la scène de référence (packages/engine/test/physics.ts, engine-scene : REFERENCE_PRINT).
+print="$(node --experimental-transform-types -e "import('./packages/engine/test/physics.ts').then((m) => console.log(m.PHYSICS_PRINT))")"
+[ -n "$print" ]
 adb shell chmod 755 "$dev/publier"
 # La première fois qu'une application passe en plein écran, Android montre une fois le message
 # « Affichage en plein écran — balayez vers le bas pour quitter » (le joueur appuie sur « OK ») ; ici
@@ -208,6 +218,24 @@ wait_log "forge-lecteur: partie : Score=3 · fin : gagné (Gagné !)"
 adb exec-out screencap -p > "$OUT/pieces-gagne.png"
 wait "$finger" || true
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-pieces.txt"
+
+echo "== 7. 14j : la physique, mise à jour en 1.4.0, finit avec l'empreinte $print"
+publish 1.4.0 "$dev/physique.forgejeu"
+adb shell pm install -r "$dev/jeu-1.4.0.apk"
+adb shell dumpsys package "$package" | tr -d '\r' | grep "versionName=1.4.0"
+launch "$package"
+# Rien à toucher : la partie se joue seule (10 s de jeu) et finit avec son empreinte.
+wait_log "forge-lecteur: partie : sans compteur · fin : gagné (Fin) · empreinte $print"
+adb exec-out screencap -p > "$OUT/physique-fin.png"
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-physique.txt"
+
+echo "== 7 bis. 14j : le jeu des sons (1.5.0) décode ses sons et va jusqu'au bout"
+publish 1.5.0 "$dev/concert.forgejeu"
+adb shell pm install -r "$dev/jeu-1.5.0.apk"
+launch "$package"
+wait_log "forge-lecteur: partie : sans compteur · fin : gagné (Fin)"
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-concert.txt"
+if grep -a -F "empreinte" "$OUT/journal-concert.txt" > /dev/null; then echo "Le jeu des sons n'a pas de physique : pas d'empreinte attendue."; exit 1; fi
 
 # La clé d'essai ne quitte pas l'émulateur, et on l'efface.
 adb shell "rm -f $dev/cle-essai"

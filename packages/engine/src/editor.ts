@@ -8,7 +8,7 @@
  * calculs de position se font dans le moteur, en mètres : la même scène sort, au doigt comme à
  * la souris, sur un téléphone comme sur un grand écran.
  */
-import { checkPlay, cleanName, hasPlay, usesPhysicsOrSound, type CheckPlayOptions, type PlaySetup } from './play.ts';
+import { checkPlay, cleanName, hasPlay, playSoundKeys, usesPhysicsOrSound, type CheckPlayOptions, type PlaySetup } from './play.ts';
 
 /** Les formes de base (engine-scene : ObjectKind). */
 export type EditorShape = 'cube' | 'sphere' | 'cylinder' | 'plane';
@@ -317,8 +317,8 @@ export function loadLocalScene(storage: Pick<Storage, 'getItem'> | undefined = g
 }
 
 /**
- * Les modèles désignés par toutes les scènes gardées sur l'appareil (celle du Laboratoire et celles
- * des projets). Une scène gardée illisible lève une {@link EditorError} : on ne saurait pas quels
+ * Les modèles (et, 14j, les sons des règles) désignés par toutes les scènes gardées sur l'appareil
+ * (celle du Laboratoire et celles des projets). Une scène gardée illisible lève une {@link EditorError} : on ne saurait pas quels
  * modèles elle utilise, donc rien ne doit être retiré en se fiant à cette liste.
  */
 export function sceneModelKeys(storage: Pick<Storage, 'getItem' | 'key' | 'length'> | undefined = globalThis.localStorage): Set<string> {
@@ -329,7 +329,10 @@ export function sceneModelKeys(storage: Pick<Storage, 'getItem' | 'key' | 'lengt
     if (!name || (name !== SCENE_STORAGE_KEY && !name.startsWith(`${SCENE_STORAGE_KEY}:`))) continue;
     const text = storage.getItem(name);
     if (!text) continue;
-    for (const o of readSceneFile(text)) if (o.kind === 'asset' && o.asset) keys.add(o.asset);
+    const scene = readScene(text, { strict: false });
+    for (const o of scene.objects) if (o.kind === 'asset' && o.asset) keys.add(o.asset);
+    // Les sons que ses règles jouent (14j) : eux aussi sont gardés sur l'appareil.
+    for (const key of playSoundKeys(scene.play)) keys.add(key);
   }
   return keys;
 }
