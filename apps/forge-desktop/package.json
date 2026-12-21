@@ -10,7 +10,8 @@
     "build:check": "tauri build --debug --no-bundle",
     "test": "cargo test --manifest-path src-tauri/Cargo.toml --workspace",
     "tauri": "tauri",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "icons": "node scripts/icons.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0"

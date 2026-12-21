@@ -1,3 +1,6 @@
+import { useId } from 'react';
+import { ANVIL_GRADIENT, ANVIL_PATH, ANVIL_SCALE, ANVIL_STOPS } from './brand.ts';
+
 /**
  * Icônes de Forge (phase 13a) : traits SVG dessinés à la main, qui prennent la couleur du texte.
  * Elles remplacent les émojis de la navigation (rendu identique sur tous les appareils).
@@ -44,12 +47,21 @@ export function Icon({ name, size = 22, label }: { name: IconName; size?: number
   );
 }
 
-/** Marque de Forge : l'enclume sur la braise. */
+/** Marque de Forge : l'enclume « Vif », de l'orange au turquoise, sur sa tuile noire (voir brand.ts). */
 export function ForgeMark({ size = 40 }: { size?: number }) {
+  // Un identifiant de dégradé par marque affichée (la marque est à la fois dans le rail et la barre du haut).
+  const gradient = `forge-anvil-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   return (
     <span className="forge-mark" style={{ width: size, height: size }} aria-hidden>
-      <svg width={size * 0.55} height={size * 0.55} viewBox="0 0 24 24" fill="none" stroke="#1b0d00" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
-        <path d="M4 14h11a4 4 0 0 0 4-4V8H8M9 14v3M6 20h10" />
+      <svg width={size * ANVIL_SCALE} height={size * ANVIL_SCALE} viewBox="0 0 64 64">
+        <defs>
+          <linearGradient id={gradient} gradientUnits="userSpaceOnUse" x1="32" y1={ANVIL_GRADIENT.y1} x2="32" y2={ANVIL_GRADIENT.y2}>
+            {ANVIL_STOPS.map(([offset, color]) => (
+              <stop key={offset} offset={offset} stopColor={color} />
+            ))}
+          </linearGradient>
+        </defs>
+        <path d={ANVIL_PATH} fill={`url(#${gradient})`} />
       </svg>
     </span>
   );
