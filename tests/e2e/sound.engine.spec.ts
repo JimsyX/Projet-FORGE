@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { SOUND_FILES, SOUND_GAME, soundGame } from '../android/sound-game.ts';
 import { androidBridge, withoutWebgpu } from './android.ts';
-import { ears, heardOf, listen, type Heard } from './audio.ts';
+import { ears, heardOf, listen } from './audio.ts';
 
 // Les sons (14j), joués par le lecteur universel de Boreal. Le critère de sortie de 14j : un son
 // arrive au bon moment (le même pas que le texte de la règle) et du bon côté (on mesure ce qui sort
@@ -43,10 +43,11 @@ async function checkConcert(page: Page) {
   // carte logicielle de la CI) : le moteur abandonne le temps perdu plutôt que de figer l'image.
   expect(right!.t - left!.t).toBeGreaterThan(900);
   // Du bon côté : on mesure ce qui sort, oreille par oreille.
-  const l = ears(h, left!.t, 350);
-  const r = ears(h, right!.t, 350);
-  const g = ears(h, gong!.t, 400);
-  expect(l.samples).toBeGreaterThan(1);
+  const l = ears(h, left!.at, 350);
+  const r = ears(h, right!.at, 350);
+  const g = ears(h, gong!.at, 400);
+  // Des tranches de 10 ms d'horloge audio, sans trou, quoi que fasse la page (32 attendues ici).
+  expect(l.samples).toBeGreaterThan(28);
   expect(l.l, 'le bip de gauche s’entend à gauche').toBeGreaterThan(1.25 * l.r);
   expect(r.r, 'le bip de droite s’entend à droite').toBeGreaterThan(1.25 * r.l);
   // (La caméra regarde la scène un peu de côté : le haut-parleur de droite est plus près, donc
@@ -79,11 +80,13 @@ test('14j · critère de sortie : chaque son au bon moment, du bon côté ; la m
   await expect(mute).toHaveAttribute('aria-pressed', 'true');
   const h = await checkConcert(page);
   const music = h.starts[3]!;
-  const playing = ears(h, music.t, 250);
+  const playing = ears(h, music.at, 250);
   expect(playing.l).toBeGreaterThan(0.01);
-  const mutedAt = await page.evaluate(() => (window as unknown as { __heard: Heard }).__heard.levels.at(-1)!.t);
-  const after = h.levels.filter((s) => s.t > mutedAt - 500 && s.t <= mutedAt);
-  expect(after.length).toBeGreaterThan(3);
+  // Les dernières 500 ms (heure audio) : toutes après 🔇, puisque la fin vient au moins 1,2 s de jeu plus tard.
+  const now = await heardOf(page);
+  const last = now.levels.at(-1)!.at;
+  const after = now.levels.filter((s) => s.at > last - 500);
+  expect(after.length).toBeGreaterThan(45);
   expect(after.every((s) => s.l < 0.001 && s.r < 0.001), 'son coupé').toBe(true);
   // Le choix est retenu sur l'appareil.
   expect(await page.evaluate(() => localStorage.getItem('forge.jeu.muet'))).toBe('1');
