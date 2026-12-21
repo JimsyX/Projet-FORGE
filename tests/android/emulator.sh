@@ -73,6 +73,8 @@ wait_log() {
   done
   adb logcat -d -s ForgeLecteur:V chromium:V | tail -50
   echo "Ligne attendue absente du journal : $text"
+  # Le jeu est-il encore là ? (Sinon, son processus est mort : la raison est plus bas, au diagnostic.)
+  if [ -n "${package:-}" ] && ! adb shell pidof "$package" > /dev/null 2>&1; then echo "Le jeu ne tourne plus : son processus s'est arrêté."; fi
   return 1
 }
 
@@ -97,6 +99,12 @@ diagnose() {
     grep -oE '(text|content-desc|class|package)="[^"]+"' "$OUT/ecran.xml" | sort | uniq -c | sort -rn | head -40 || true
   fi
   adb logcat -d | tr -d '\r' | grep -a -E "ForgeLecteur|chromium|cr_Aw|AndroidRuntime|FATAL" | grep -a -v Cronet | tail -80 || true
+  # Un processus mort : plantage natif (libc, crash_dump, DEBUG), mémoire (lmkd), ou ce qu'en dit
+  # Android (ActivityManager). Le journal complet est rangé avec les captures.
+  echo "== Diagnostic : processus arrêtés, plantages, mémoire"
+  adb logcat -d | tr -d '\r' | grep -a -E "Fatal signal|crash_dump|DEBUG +:|libc +:|lmkd|lowmemorykiller|has died|died|Killing|ANR in|EGL|gralloc|goldfish|libGLES" | tail -60 || true
+  adb shell cat /proc/meminfo | tr -d '\r' | head -3 || true
+  adb logcat -d > "$OUT/journal-complet.txt" 2>&1 || true
 }
 trap diagnose ERR
 

@@ -634,7 +634,7 @@ impl Engine {
             Asset::Sound(_) => {
                 return Err(error(
                     "not-visual",
-                    "un son ne s'affiche pas : il sera lu avec l'audio du moteur (étape 14j)"
+                    "un son ne s'affiche pas : il s'entend dans un jeu, quand une règle le joue"
                         .into(),
                 ));
             }

@@ -9,6 +9,11 @@ import { androidBridge, withoutWebgpu } from './android.ts';
 
 const BOREAL = 'http://localhost:4175/';
 
+// Une fenêtre plus petite (même forme, 16:9, donc même cadrage) : la carte logicielle de la CI dessine
+// moins, et le temps du jeu suit mieux le vrai temps. L'empreinte, elle, n'en dépend pas : sur un
+// appareil lent, le moteur abandonne du temps, jamais un pas.
+test.use({ viewport: { width: 960, height: 540 } });
+
 function watch(page: Page) {
   const errors: string[] = [];
   const logs: string[] = [];
@@ -18,7 +23,7 @@ function watch(page: Page) {
 }
 
 test('14j : la scène de référence finit comme dans le moteur natif, au bit près (ordinateur)', async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(180_000);
   await withoutWebgpu(page);
   const { errors } = watch(page);
   await page.goto(BOREAL);
@@ -26,19 +31,19 @@ test('14j : la scène de référence finit comme dans le moteur natif, au bit pr
   await page.getByRole('button', { name: `Jouer à « ${PHYSICS_GAME} »` }).click();
   await expect(page.getByTestId('player')).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
   const end = page.getByTestId('play-end');
-  await expect(end).toBeVisible({ timeout: 30_000 });
+  await expect(end).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId('play-end-text')).toHaveText('Fin');
   await expect(end).toHaveAttribute('data-fingerprint', PHYSICS_PRINT);
   // « Rejouer » rejoue exactement la même partie.
   await page.getByTestId('play-replay').click();
   await expect(end).toBeHidden();
-  await expect(end).toBeVisible({ timeout: 30_000 });
+  await expect(end).toBeVisible({ timeout: 60_000 });
   await expect(end).toHaveAttribute('data-fingerprint', PHYSICS_PRINT);
   expect(errors).toEqual([]);
 });
 
 test('14j : sur un téléphone Android, la même partie, la même empreinte (et le journal le dit)', async ({ browser }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   const context = await browser.newContext({ viewport: { width: 915, height: 412 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
   const page = await context.newPage();
   await withoutWebgpu(page);
@@ -47,7 +52,7 @@ test('14j : sur un téléphone Android, la même partie, la même empreinte (et 
   const { errors, logs } = watch(page);
   await page.goto(BOREAL);
   await expect(page.getByTestId('player')).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
-  await expect(page.getByTestId('play-end')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('play-end')).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId('play-end')).toHaveAttribute('data-fingerprint', PHYSICS_PRINT);
   // La ligne que l'émulateur attendra dans le journal d'Android (14j-3).
   await expect.poll(() => logs).toContain(`forge-lecteur: partie : sans compteur · fin : gagné (Fin) · empreinte ${PHYSICS_PRINT}`);
