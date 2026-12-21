@@ -221,7 +221,7 @@ describe('physique (14j)', () => {
   });
 
   it('une erreur de physique du moteur garde son code', () => {
-    expect(toPlayError(new Error('no-gravity: Règle 2 : « Sauter » demande la gravité : allumez la physique du jeu, avec une gravité.'))).toMatchObject({ code: 'no-gravity', rule: 1 });
+    expect(toPlayError(new Error('no-gravity: Règle 2 : « Sauter » demande la gravité : allume la physique du jeu, avec une gravité.'))).toMatchObject({ code: 'no-gravity', rule: 1 });
     expect(toPlayError(new Error('too-many-mobile: Un jeu a au plus 300 objets mobiles.')).message).toBe('Un jeu a au plus 300 objets mobiles.');
   });
 });

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 
 // Écouter une page (14j) : chaque son que Web Audio lance (sa durée, en boucle ou non), le niveau de
-// chaque oreille à chaque image (un analyseur branché juste avant les haut-parleurs), et chaque
+// chaque oreille toutes les 10 ms (un analyseur branché juste avant les haut-parleurs), et chaque
 // texte de la partie. Rien n'est changé à ce que la page fait entendre.
 
 export interface Heard {
@@ -29,8 +29,11 @@ export const listen = (page: Page) =>
           mix.channelCountMode = 'explicit';
           mix.channelInterpretation = 'speakers';
           const split = ctx.createChannelSplitter(2);
+          // Chaque mesure couvre les 4 096 dernières notes (93 ms à 44,1 kHz) : même si la page est
+          // très occupée et mesure rarement, tout le son est entendu.
           const l = ctx.createAnalyser();
           const r = ctx.createAnalyser();
+          l.fftSize = r.fftSize = 4096;
           connect.call(mix, split);
           connect.call(split, l, 0);
           connect.call(split, r, 1);
@@ -47,29 +50,30 @@ export const listen = (page: Page) =>
       heard.starts.push({ t: performance.now(), loop: this.loop, frames: this.buffer?.length ?? 0, rate: this.buffer?.sampleRate ?? 0 });
       return start.apply(this, args);
     };
-    const data = new Float32Array(1024);
+    const data = new Float32Array(4096);
     const rms = (a: AnalyserNode) => {
       a.getFloatTimeDomainData(data);
       let sum = 0;
       for (const x of data) sum += x * x;
       return Math.sqrt(sum / data.length);
     };
+    // Mesuré à part du dessin : avec une carte logicielle (CI), une image peut durer 100 ms ;
+    // le texte est noté au moment même où il change, le niveau toutes les 10 ms.
     let said = '';
-    const sample = () => {
-      const now = performance.now();
-      if (tap) heard.levels.push({ t: now, l: rms(tap.l), r: rms(tap.r) });
+    new MutationObserver(() => {
       const text = document.querySelector('[data-testid="play-message"]')?.textContent ?? '';
-      if (text !== said) heard.messages.push({ t: now, text: (said = text) });
-      requestAnimationFrame(sample);
-    };
-    requestAnimationFrame(sample);
+      if (text !== said) heard.messages.push({ t: performance.now(), text: (said = text) });
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+    setInterval(() => {
+      if (tap) heard.levels.push({ t: performance.now(), l: rms(tap.l), r: rms(tap.r) });
+    }, 10);
   });
 
 export const heardOf = (page: Page) => page.evaluate(() => (window as unknown as { __heard: Heard }).__heard);
 
-/** Le niveau moyen de chaque oreille pendant un son (en laissant passer le tout début). */
+/** Le niveau moyen de chaque oreille pendant un son (chaque mesure tout entière dans le son). */
 export function ears(h: Heard, from: number, ms: number) {
-  const window = h.levels.filter((s) => s.t >= from + 60 && s.t <= from + ms);
+  const window = h.levels.filter((s) => s.t >= from + 100 && s.t <= from + ms);
   const mean = (k: 'l' | 'r') => window.reduce((a, s) => a + s[k], 0) / Math.max(1, window.length);
   return { l: mean('l'), r: mean('r'), samples: window.length };
 }

@@ -177,7 +177,7 @@ export const PLAY_MESSAGES: Record<string, string> = {
   'invalid-gravity': 'La gravité va de 0 à 50 m/s².',
   'too-many-mobile': `Un jeu a au plus ${PLAY_LIMITS.maxMobile} objets mobiles.`,
   'invalid-jump': 'Un saut va de 1 cm à 10 m de haut.',
-  'no-gravity': '« Sauter » demande la gravité : allumez la physique du jeu, avec une gravité.',
+  'no-gravity': '« Sauter » demande la gravité : allume la physique du jeu, avec une gravité.',
   'invalid-sound': 'Le son choisi n’est pas valable.',
   'unknown-sound': 'Ce son n’est plus dans le jeu.',
   'invalid-rules': 'Les règles du jeu sont illisibles.',

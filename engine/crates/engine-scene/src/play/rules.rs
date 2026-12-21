@@ -335,7 +335,7 @@ impl std::fmt::Display for RuleError {
             RuleProblem::TooManyMobile => "Un jeu a au plus 300 objets mobiles.",
             RuleProblem::BadJump => "Un saut va de 1 cm à 10 m de haut.",
             RuleProblem::NoGravity => {
-                "« Sauter » demande la gravité : allumez la physique du jeu, avec une gravité."
+                "« Sauter » demande la gravité : allume la physique du jeu, avec une gravité."
             }
             RuleProblem::BadSound => "Le son choisi n'est pas valable.",
         })

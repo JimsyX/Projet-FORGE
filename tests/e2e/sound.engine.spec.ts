@@ -28,9 +28,12 @@ async function checkConcert(page: Page) {
   expect(right!.frames).toBe(left!.frames);
   expect(gong).toMatchObject({ loop: false, frames: Math.round((22_050 * SOUND_FILES.gong.ms) / 1000) });
   expect(music).toMatchObject({ loop: true, frames: Math.round((22_050 * SOUND_FILES.air.ms) / 1000) });
-  // Au bon moment : dans la même image que le texte de sa règle (à une image près).
+  // Au bon moment : lancé dans la même image que le texte de sa règle, quelle que soit la durée
+  // d'une image (le texte est noté à l'instant où il change, juste après le son).
   for (const [s, text] of [[left, 'Gauche'], [right, 'Droite'], [gong, 'Partout'], [music, 'Musique']] as const) {
-    expect(Math.abs(s!.t - when(text)), `${text} : le son et le texte`).toBeLessThan(60);
+    const gap = when(text) - s!.t;
+    expect(gap, `${text} : le texte juste après le son`).toBeGreaterThanOrEqual(0);
+    expect(gap, `${text} : le son et le texte`).toBeLessThan(20);
   }
   expect(right!.t - left!.t).toBeGreaterThan(900);
   expect(right!.t - left!.t).toBeLessThan(1100);
@@ -38,7 +41,7 @@ async function checkConcert(page: Page) {
   const l = ears(h, left!.t, 350);
   const r = ears(h, right!.t, 350);
   const g = ears(h, gong!.t, 400);
-  expect(l.samples).toBeGreaterThan(5);
+  expect(l.samples).toBeGreaterThan(1);
   expect(l.l, 'le bip de gauche s’entend à gauche').toBeGreaterThan(1.25 * l.r);
   expect(r.r, 'le bip de droite s’entend à droite').toBeGreaterThan(1.25 * r.l);
   // (La caméra regarde la scène un peu de côté : le haut-parleur de droite est plus près, donc
@@ -74,7 +77,7 @@ test('14j · critère de sortie : chaque son au bon moment, du bon côté ; la m
   const playing = ears(h, music.t, 250);
   expect(playing.l).toBeGreaterThan(0.01);
   const mutedAt = await page.evaluate(() => (window as unknown as { __heard: Heard }).__heard.levels.at(-1)!.t);
-  const after = h.levels.filter((s) => s.t > mutedAt - 200 && s.t <= mutedAt);
+  const after = h.levels.filter((s) => s.t > mutedAt - 500 && s.t <= mutedAt);
   expect(after.length).toBeGreaterThan(3);
   expect(after.every((s) => s.l < 0.001 && s.r < 0.001), 'son coupé').toBe(true);
   // Le choix est retenu sur l'appareil.
