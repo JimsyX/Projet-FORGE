@@ -116,6 +116,7 @@ fn first(near: f32, far: f32) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::editor::BodyKind;
     use glam::IVec3;
 
     fn object(id: u32, kind: ObjectKind, x: i32, z: i32) -> Object {
@@ -128,6 +129,8 @@ mod tests {
             size: IVec3::splat(1000),
             color: [255; 3],
             group: String::new(),
+            body: BodyKind::Fixed,
+            bounce: 0,
         }
     }
 

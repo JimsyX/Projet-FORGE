@@ -1,9 +1,11 @@
 import { cleanName, PLAY_LIMITS, type EditorObject, type PlayAction, type PlayCounter, type PlayError, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ACTION_KINDS,
   COMPARES,
   DEFAULT_HERO_SPEED,
+  GRAVITY_CHOICES,
+  gravityChoice,
   itAllowed,
   MOVE_DIRECTIONS,
   moveAt,
@@ -19,11 +21,14 @@ import {
   removeAt,
   replaceAt,
   ruleSentence,
+  soundName,
   targetFromKey,
   targetKey,
   targetOptions,
   thousandths,
   WHEN_KINDS,
+  withGravity,
+  type SoundChoice,
 } from './rules.ts';
 
 const L = PLAY_LIMITS;
@@ -199,8 +204,27 @@ function WhenFields({ when, objects, setup, onChange }: { when: PlayWhen; object
   }
 }
 
+/** Le choix d'un son du jeu ; un son qui n'y est plus reste montré, avec ⚠. */
+function SoundSelect({ label, value, sounds, none, onChange, testId }: { label: string; value: string | undefined; sounds: readonly SoundChoice[]; none?: string; onChange: (key: string | undefined) => void; testId: string }) {
+  const known = value === undefined || sounds.some((s) => s.key === value);
+  return (
+    <label className="editor-field">
+      <span>{label}</span>
+      <select value={value ?? ''} onChange={(e) => onChange(e.target.value === '' ? undefined : e.target.value)} data-testid={testId}>
+        {none !== undefined ? <option value="">{none}</option> : value === '' && <option value="">choisis un son ⚠</option>}
+        {!known && value !== '' && <option value={value}>{soundName(sounds, value)} ⚠</option>}
+        {sounds.map((s) => (
+          <option key={s.key} value={s.key}>
+            {s.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 /** Les réglages d'une action, selon sa sorte. */
-function ActionFields({ action, when, objects, setup, onChange }: { action: PlayAction; when: PlayWhen; objects: readonly EditorObject[]; setup: PlaySetup; onChange: (a: PlayAction) => void }) {
+function ActionFields({ action, when, objects, setup, sounds, onChange }: { action: PlayAction; when: PlayWhen; objects: readonly EditorObject[]; setup: PlaySetup; sounds: readonly SoundChoice[]; onChange: (a: PlayAction) => void }) {
   const withIt = itAllowed(when);
   const target = (a: Extract<PlayAction, { target: PlayTarget }>) => (
     <TargetChoice label="Qui" target={a.target} objects={objects} setup={setup} withIt={withIt} onChange={(t) => onChange({ ...a, target: t })} testId="action-target" />
@@ -275,6 +299,43 @@ function ActionFields({ action, when, objects, setup, onChange }: { action: Play
       );
     case 'restart':
       return null;
+    case 'jump':
+      return (
+        <>
+          {target(action)}
+          <ThousandthsField label="Hauteur" unit="m" value={action.height} min={L.minJumpMm} max={L.maxJumpMm} onChange={(height) => onChange({ ...action, height })} testId="action-height" />
+        </>
+      );
+    case 'sound': {
+      // D'où vient le son : partout pareil, ou depuis un objet (on l'entend de son côté).
+      const from = action.target ? targetKey(action.target) : '';
+      const options = targetOptions(objects, setup, withIt, action.target);
+      return (
+        <>
+          <SoundSelect label="Son" value={action.sound} sounds={sounds} onChange={(key) => onChange({ ...action, sound: key ?? '' })} testId="action-sound" />
+          <label className="editor-field">
+            <span>D’où</span>
+            <select
+              value={from}
+              onChange={(e) => {
+                const { target: _gone, ...rest } = action;
+                onChange(e.target.value === '' ? rest : { ...rest, target: targetFromKey(e.target.value) });
+              }}
+              data-testid="action-sound-from"
+            >
+              <option value="">partout pareil</option>
+              {options.map((o) => (
+                <option key={o.value} value={o.value}>
+                  depuis {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </>
+      );
+    }
+    case 'music':
+      return <SoundSelect label="Musique" value={action.sound} sounds={sounds} none="arrêter la musique" onChange={(key) => onChange(key === undefined ? { kind: 'music' } : { kind: 'music', sound: key })} testId="action-music" />;
   }
 }
 
@@ -284,6 +345,7 @@ function RuleCard({
   count,
   objects,
   setup,
+  sounds,
   problem,
   onChange,
   onMove,
@@ -294,6 +356,7 @@ function RuleCard({
   count: number;
   objects: readonly EditorObject[];
   setup: PlaySetup;
+  sounds: readonly SoundChoice[];
   problem?: PlayError;
   onChange: (r: PlayRule) => void;
   onMove: (by: -1 | 1) => void;
@@ -303,7 +366,7 @@ function RuleCard({
   return (
     <li className={problem ? 'rule rule-problem' : 'rule'} data-testid="rule" data-rule={index} aria-label={`Règle ${index + 1}`}>
       <p className="rule-sentence" data-testid="rule-sentence">
-        <strong>{index + 1}.</strong> {ruleSentence(rule, objects, setup)}
+        <strong>{index + 1}.</strong> {ruleSentence(rule, objects, setup, sounds)}
       </p>
       <div className="rules-row">
         <Choose label="Quand" value={rule.when.kind} options={WHEN_KINDS} onChange={(kind) => onChange({ ...rule, when: newWhen(kind, objects, setup) })} testId="rule-when" />
@@ -312,8 +375,8 @@ function RuleCard({
       <ul className="rule-actions">
         {rule.actions.map((a, j) => (
           <li key={j} className="rules-row" data-testid="rule-action" data-action={j}>
-            <Choose label={j === 0 ? 'Alors' : 'Et'} value={a.kind} options={ACTION_KINDS} onChange={(kind) => setAction(j, newAction(kind, objects, setup, rule.when))} testId="action-kind" />
-            <ActionFields action={a} when={rule.when} objects={objects} setup={setup} onChange={(next) => setAction(j, next)} />
+            <Choose label={j === 0 ? 'Alors' : 'Et'} value={a.kind} options={ACTION_KINDS} onChange={(kind) => setAction(j, newAction(kind, objects, setup, rule.when, sounds.map((x) => x.key)))} testId="action-kind" />
+            <ActionFields action={a} when={rule.when} objects={objects} setup={setup} sounds={sounds} onChange={(next) => setAction(j, next)} />
             <button className="btn btn-small btn-ghost" onClick={() => onChange({ ...rule, actions: removeAt(rule.actions, j) })} disabled={rule.actions.length === 1} aria-label="Retirer cette action" title="Retirer cette action" data-testid="action-remove">
               ✕
             </button>
@@ -371,12 +434,74 @@ function Counters({ setup, onChange }: { setup: PlaySetup; onChange: (counters: 
   );
 }
 
+/** Les fichiers de son acceptés (14j). */
+export const SOUND_ACCEPT = '.wav,.ogg,audio/wav,audio/x-wav,audio/ogg';
+
+/** Les sons du jeu (14j) : ceux gardés sur l'appareil, à écouter, et « + Son » pour en importer. */
+function Sounds({ sounds, onImport, onListen }: { sounds: readonly SoundChoice[]; onImport: (files: FileList | null) => void; onListen: (key: string) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <fieldset className="editor-group rules-sounds" data-testid="rules-sounds" data-sounds={sounds.length}>
+      <legend>Sons du jeu (bruitages, musique)</legend>
+      {sounds.length === 0 && (
+        <p className="muted">
+          <small>Importe un son (WAV ou Ogg, 30 s au plus) : les règles pourront le jouer, depuis un objet (on l’entend de son côté) ou partout, et en musique de fond.</small>
+        </p>
+      )}
+      {sounds.map((s) => (
+        <div key={s.key} className="rules-row" data-testid="rules-sound" data-sound={s.key}>
+          <span className="rules-sound-name">🔊 {s.name}</span>
+          <button className="btn btn-small btn-ghost" onClick={() => onListen(s.key)} aria-label={`Écouter « ${s.name} »`} data-testid="rules-sound-listen">
+            ▶ Écouter
+          </button>
+        </div>
+      ))}
+      <div>
+        <button className="btn btn-small" onClick={() => input.current?.click()} data-testid="rules-add-sound">
+          + Son
+        </button>
+        <input
+          ref={input}
+          type="file"
+          accept={SOUND_ACCEPT}
+          multiple
+          hidden
+          onChange={(e) => {
+            onImport(e.target.files);
+            e.target.value = '';
+          }}
+          data-testid="rules-sound-input"
+        />
+      </div>
+    </fieldset>
+  );
+}
+
 /**
  * Les règles du jeu (14i) : un héros, des compteurs, et des phrases « Quand … → … » choisies dans
  * des listes. Aucune ligne de code : ce sont des données, que le moteur applique au pas fixe.
  * `problems` : ce qui empêche de jouer (voir `playProblems`), montré sous la règle en cause.
+ *
+ * 14j : la gravité du jeu (sans physique, Terre, Lune, aucune) et ses sons (`sounds`, importés par
+ * `onImportSounds`, écoutés par `onListen`).
  */
-export default function RulesEditor({ objects, setup, problems, onChange }: { objects: readonly EditorObject[]; setup: PlaySetup; problems: readonly PlayError[]; onChange: (next: PlaySetup) => void }) {
+export default function RulesEditor({
+  objects,
+  setup,
+  problems,
+  onChange,
+  sounds = [],
+  onImportSounds = () => undefined,
+  onListen = () => undefined,
+}: {
+  objects: readonly EditorObject[];
+  setup: PlaySetup;
+  problems: readonly PlayError[];
+  onChange: (next: PlaySetup) => void;
+  sounds?: readonly SoundChoice[];
+  onImportSounds?: (files: FileList | null) => void;
+  onListen?: (key: string) => void;
+}) {
   const hero = setup.hero;
   const heroLost = hero !== undefined && !objects.some((o) => o.id === hero.object);
   const general = problems.filter((p) => p.rule === undefined);
@@ -409,8 +534,21 @@ export default function RulesEditor({ objects, setup, problems, onChange }: { ob
           </select>
         </label>
         {hero && <ThousandthsField label="Vitesse du héros" unit="m/s" value={hero.speed} min={L.minHeroSpeed} max={L.maxHeroSpeed} onChange={(speed) => onChange({ ...setup, hero: { ...hero, speed } })} testId="rules-hero-speed" />}
+        <Choose
+          label="Gravité (physique)"
+          value={gravityChoice(setup)}
+          options={GRAVITY_CHOICES.some((g) => g.id === gravityChoice(setup)) ? GRAVITY_CHOICES : [...GRAVITY_CHOICES, { id: gravityChoice(setup), label: `${thousandths(setup.physics!.gravity)} m/s²` }]}
+          onChange={(choice) => onChange(withGravity(setup, choice))}
+          testId="rules-gravity"
+        />
       </div>
+      {setup.physics && (
+        <p className="muted">
+          <small>Avec la physique, chaque objet a un corps (dans ses propriétés) : fixe (le sol, les murs), mobile (il tombe, rebondit, se fait pousser) ou fantôme (on le traverse, mais il sent qu’on le touche : une pièce à ramasser).</small>
+        </p>
+      )}
       <Counters setup={setup} onChange={(counters) => onChange({ ...setup, counters })} />
+      <Sounds sounds={sounds} onImport={onImportSounds} onListen={onListen} />
       {general.map((p, i) => (
         <p key={i} className="status-warn" role="alert" data-testid="rules-problem">
           ⚠ {p.message}
@@ -426,6 +564,7 @@ export default function RulesEditor({ objects, setup, problems, onChange }: { ob
               count={setup.rules.length}
               objects={objects}
               setup={setup}
+              sounds={sounds}
               {...(problems.find((p) => p.rule === i) ? { problem: problems.find((p) => p.rule === i)! } : {})}
               onChange={(r) => onChange({ ...setup, rules: replaceAt(setup.rules, i, r) })}
               onMove={(by) => onChange({ ...setup, rules: moveAt(setup.rules, i, by) })}

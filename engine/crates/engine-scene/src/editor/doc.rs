@@ -25,6 +25,43 @@ pub const MIN_SIZE_MM: i32 = 10;
 /// … et au plus 100 m.
 pub const MAX_SIZE_MM: i32 = 100_000;
 
+/// Un rebond va de 0 (l'objet s'arrête net) à 100 % (il remonte aussi haut qu'il est tombé).
+pub const MAX_BOUNCE: u8 = 100;
+
+/// Comment un objet se comporte quand la physique du jeu est allumée (14j). Sans physique, ce
+/// réglage ne change rien.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum BodyKind {
+    /// Il ne tombe pas et ne se fait pas pousser (un sol, un mur) ; les règles peuvent encore le
+    /// faire avancer ou tourner (une plateforme qui bouge).
+    #[default]
+    Fixed,
+    /// Il tombe, rebondit, roule et se fait pousser.
+    Mobile,
+    /// On le traverse : il ne bloque rien, mais il sent qu'on le touche (une pièce à ramasser).
+    Ghost,
+}
+
+impl BodyKind {
+    /// Le nom court utilisé dans les fichiers et par la page.
+    pub fn id(self) -> &'static str {
+        match self {
+            BodyKind::Fixed => "fixed",
+            BodyKind::Mobile => "mobile",
+            BodyKind::Ghost => "ghost",
+        }
+    }
+
+    pub fn parse(id: &str) -> Option<Self> {
+        Some(match id {
+            "fixed" => BodyKind::Fixed,
+            "mobile" => BodyKind::Mobile,
+            "ghost" => BodyKind::Ghost,
+            _ => return None,
+        })
+    }
+}
+
 /// Identifiant d'un objet du document, jamais réutilisé dans le même document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ObjectId(pub u32);
@@ -96,6 +133,10 @@ pub struct Object {
     /// Le groupe de l'objet (14i), vide s'il n'en a pas : une règle peut viser « toutes les
     /// pièces » d'un coup.
     pub group: String,
+    /// Son corps quand la physique est allumée (14j).
+    pub body: BodyKind,
+    /// Son rebond, en pour cent (14j).
+    pub bounce: u8,
 }
 
 /// Ce qui ne va pas dans un objet ou un document.
@@ -108,6 +149,7 @@ pub enum DocError {
     InvalidAngle,
     InvalidAsset,
     InvalidGroup,
+    InvalidBounce,
     DuplicateId,
     UnknownObject,
 }
@@ -123,6 +165,7 @@ impl DocError {
             DocError::InvalidAngle => "invalid-angle",
             DocError::InvalidAsset => "invalid-asset",
             DocError::InvalidGroup => "invalid-group",
+            DocError::InvalidBounce => "invalid-bounce",
             DocError::DuplicateId => "duplicate-id",
             DocError::UnknownObject => "unknown-object",
         }
@@ -146,6 +189,7 @@ impl std::fmt::Display for DocError {
                 "Le nom du groupe est trop long (40 caractères au plus), commence ou finit par une \
                  espace, ou contient des caractères de contrôle."
             }
+            DocError::InvalidBounce => "Le rebond va de 0 à 100 %.",
             DocError::DuplicateId => "Deux objets ont le même identifiant.",
             DocError::UnknownObject => "Cet objet n'existe pas.",
         })
@@ -178,6 +222,9 @@ impl Object {
             || self.group.trim() != self.group
         {
             return Err(DocError::InvalidGroup);
+        }
+        if self.bounce > MAX_BOUNCE {
+            return Err(DocError::InvalidBounce);
         }
         if let ObjectKind::Asset { key } = &self.kind {
             let ok = !key.is_empty()
@@ -314,6 +361,8 @@ mod tests {
             size: IVec3::splat(1000),
             color: [200, 200, 200],
             group: String::new(),
+            body: BodyKind::Fixed,
+            bounce: 0,
         }
     }
 

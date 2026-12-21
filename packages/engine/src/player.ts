@@ -5,12 +5,13 @@
  * Une scène sans règle se visite : glisser tourne autour, pincer (ou la molette) rapproche. Une
  * scène avec des règles (14i) se joue : le héros suit le clavier ou la croix à l'écran, la caméra le
  * suit, un toucher sur un objet peut déclencher une règle, et l'écran de jeu montre les compteurs,
- * les textes et la fin de partie.
+ * les textes et la fin de partie. Ses sons (14j) s'entendent du côté de l'objet qui les joue.
  */
 import { EditorGestures, type EditorObject, type GestureTarget, type NdcPoint, type PointerInput } from './editor.ts';
 import type { Game } from './game.ts';
 import { followPage, startEngine, type EditorApi, type EngineHandle, type PlayApi, type StartOptions } from './index.ts';
-import { hasPlay, type PlayState } from './play.ts';
+import { GameAudio, type GameAudioOptions } from './audio.ts';
+import { hasPlay, playSoundKeys, type PlayState } from './play.ts';
 import { attachPlayOverlay } from './play-ui.ts';
 
 /** Le cadre où toute la scène doit tenir au départ (1 = le bord de l'image). */
@@ -102,7 +103,7 @@ export function frameScene(camera: Pick<EditorApi, 'project' | 'zoom'>, objects:
 export interface PlayerReport {
   /** Les modèles du jeu prêts à l'image. */
   ready: number;
-  /** Les modèles que cet appareil n'a pas pu lire (ils restent en boîte grise). */
+  /** Les modèles (en boîte grise) et les sons (muets) que cet appareil n'a pas pu lire. */
   failed: string[];
 }
 
@@ -115,6 +116,8 @@ export interface PlayerOptions extends StartOptions {
   wait?: (ms: number) => Promise<void>;
   /** Pendant une partie (14i) : appelé chaque fois que les compteurs, le texte ou la fin changent. */
   onPlayState?: (state: PlayState) => void;
+  /** Le son de la partie (14j, pour les essais). */
+  audio?: GameAudioOptions;
 }
 
 export interface Player {
@@ -124,6 +127,8 @@ export interface Player {
   readonly ready: Promise<PlayerReport>;
   /** La scène se joue avec des règles (14i), au lieu de se visiter. */
   readonly playing: boolean;
+  /** Le son de la partie (14j), si ses règles jouent des sons. */
+  readonly audio: GameAudio | null;
   /** Arrête le jeu et libère le moteur. Sans effet la deuxième fois. */
   stop(): void;
 }
@@ -172,7 +177,7 @@ export function attachPlayerGestures(engine: EngineHandle, canvas: HTMLCanvasEle
   };
 }
 
-/** Attend que chaque modèle soit prêt ou refusé (ou que le temps soit passé). */
+/** Attend que chaque ressource (modèle ou son) soit prête ou refusée (ou que le temps soit passé). */
 export async function waitForModels(engine: Pick<EngineHandle, 'assetInfo' | 'stopped'>, ids: readonly { id: number; name: string }[], timeoutMs: number, wait: (ms: number) => Promise<void>): Promise<PlayerReport> {
   const started = Date.now();
   for (;;) {
@@ -201,11 +206,25 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
   let unplay: () => void = () => undefined;
   const setup = hasPlay(scene.play) ? scene.play : undefined;
   const playing = setup !== undefined;
+  // Les sons que les règles de cette scène jouent (14j) : décodés par le moteur, puis rendus à la page.
+  const wanted = new Set(playSoundKeys(setup));
+  const audio = wanted.size > 0 ? new GameAudio(options.audio) : null;
+  const sounds: { id: number; name: string; key: string }[] = [];
   try {
     engine.setScene('editeur');
     for (const asset of game.assets) {
       const [main, ...extra] = asset.files;
-      if (asset.kind !== 'model' || !main) continue;
+      if (!main) continue;
+      if (asset.kind === 'sound' && wanted.has(asset.key)) {
+        try {
+          sounds.push({ id: engine.loadAsset(main, extra), name: main.name, key: asset.key });
+        } catch {
+          // Trop lourd ou illisible pour cet appareil : ce son reste muet.
+          failed.push(main.name);
+        }
+        continue;
+      }
+      if (asset.kind !== 'model') continue;
       try {
         loaded.push({ id: engine.loadAsset(main, extra), name: main.name });
       } catch {
@@ -221,7 +240,7 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
     // Les règles : la partie commence une fois la vue cadrée (« vers la droite » suit la caméra).
     if (setup) {
       engine.play.start(setup);
-      unplay = attachPlayOverlay(canvas.parentElement ?? canvas, engine, setup, { onState: options.onPlayState });
+      unplay = attachPlayOverlay(canvas.parentElement ?? canvas, engine, setup, { onState: options.onPlayState, ...(audio ? { audio } : {}) });
     }
     const unfollow = followPage(engine, canvas);
     const ungesture = attachPlayerGestures(engine, canvas, playing);
@@ -232,21 +251,37 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
     };
   } catch (e) {
     unplay();
+    audio?.close();
     engine.stop();
     throw e;
   }
   const wait = options.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  const ready = waitForModels(engine, loaded, options.timeoutMs ?? 30_000, wait).then((report) => ({ ready: report.ready, failed: [...failed, ...report.failed] }));
+  const timeoutMs = options.timeoutMs ?? 30_000;
+  const models = waitForModels(engine, loaded, timeoutMs, wait);
+  // Chaque son prêt passe à la page, puis le moteur l'oublie (il ne sert plus qu'à Web Audio).
+  const heard = waitForModels(engine, sounds, timeoutMs, wait).then((report) => {
+    const silent = new Set(report.failed);
+    for (const s of sounds) {
+      const samples = silent.has(s.name) ? null : engine.assetSound(s.id);
+      if (samples) audio?.add(s.key, samples);
+      else silent.add(s.name);
+      engine.releaseAsset(s.id);
+    }
+    return sounds.filter((s) => silent.has(s.name)).map((s) => s.name);
+  });
+  const ready = Promise.all([models, heard]).then(([report, silent]) => ({ ready: report.ready, failed: [...failed, ...report.failed, ...silent] }));
   let stopped = false;
   return {
     engine,
     game,
     ready,
     playing,
+    audio,
     stop() {
       if (stopped) return;
       stopped = true;
       detach();
+      audio?.close();
       engine.stop();
     },
   };

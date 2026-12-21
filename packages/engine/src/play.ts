@@ -37,7 +37,16 @@ export type PlayAction =
   /** `ms` = 0 : le texte reste jusqu'au suivant. */
   | { kind: 'say'; text: string; ms: number }
   | { kind: 'end'; win: boolean; text: string }
-  | { kind: 'restart' };
+  | { kind: 'restart' }
+  /** Saute de cette hauteur, en mm (14j) : le héros s'il est posé, un objet mobile à tout moment. */
+  | { kind: 'jump'; target: PlayTarget; height: number }
+  /**
+   * Joue un son du jeu (14j, la clé de son fichier) depuis ces objets (on l'entend du côté où ils
+   * sont) ; sans `target`, il s'entend partout pareil.
+   */
+  | { kind: 'sound'; sound: string; target?: PlayTarget }
+  /** Lance cette musique de fond en boucle (14j) ; sans `sound`, l'arrête. */
+  | { kind: 'music'; sound?: string };
 
 export interface PlayRule {
   when: PlayWhen;
@@ -59,11 +68,45 @@ export interface PlayHero {
   speed: number;
 }
 
+/** La physique d'un jeu (14j) : sans elle, rien ne tombe et les objets se traversent. */
+export interface PlayPhysics {
+  /** En mm/s² (9 810 sur Terre, 1 620 sur la Lune, 0 : on flotte). */
+  gravity: number;
+}
+
 /** Tout ce qu'il faut pour jouer une scène. */
 export interface PlaySetup {
   hero?: PlayHero;
+  physics?: PlayPhysics;
   counters: PlayCounter[];
   rules: PlayRule[];
+}
+
+/** Un son à jouer (14j), venu du moteur. */
+export interface PlaySoundCue {
+  sound: string;
+  /** D'où il vient, en mètres ; `null` : partout pareil. */
+  at: [number, number, number] | null;
+  /** Le pas de la partie où il a été joué. */
+  step: number;
+}
+
+/** Ce que la page doit faire entendre maintenant (14j). */
+export interface PlaySounds {
+  /** La caméra : où elle est, puis vers où elle regarde (en mètres). */
+  listener: [number, number, number, number, number, number];
+  /** La musique de fond (sa clé), ou `null`. */
+  music: string | null;
+  sounds: PlaySoundCue[];
+  /** Le pas actuel de la partie (un son trop en retard n'est plus joué). */
+  step: number;
+}
+
+/** Les échantillons d'un son décodé par le moteur (entrelacés, de -1 à 1). */
+export interface SoundSamples {
+  sampleRate: number;
+  channels: number;
+  samples: Float32Array;
 }
 
 /** L'état d'une partie, à afficher. */
@@ -75,6 +118,8 @@ export interface PlayState {
   /** Un pas a dû laisser des actions de côté (trop d'objets visés à la fois). */
   overloaded: boolean;
   hero: boolean;
+  /** La physique est allumée (14j). */
+  physics: boolean;
   /** Change quand ce qu'il faut afficher change. */
   revision: number;
   /** Empreinte de l'état de la partie : deux parties identiques ont la même. */
@@ -96,7 +141,18 @@ export const PLAY_LIMITS = {
   maxVelocity: 50_000,
   maxSpin: 3_600,
   maxCount: 1_000_000_000,
+  maxGravity: 50_000,
+  maxMobile: 300,
+  minJumpMm: 10,
+  maxJumpMm: 10_000,
 } as const;
+
+/** Les gravités proposées (mm/s²). */
+export const GRAVITIES: readonly { id: 'earth' | 'moon' | 'none'; label: string; gravity: number }[] = [
+  { id: 'earth', label: 'Terre', gravity: 9_810 },
+  { id: 'moon', label: 'Lune', gravity: 1_620 },
+  { id: 'none', label: 'Aucune (on flotte)', gravity: 0 },
+];
 
 /** Les codes d'erreur du moteur, en français (les mêmes phrases que engine-scene). */
 export const PLAY_MESSAGES: Record<string, string> = {
@@ -118,6 +174,12 @@ export const PLAY_MESSAGES: Record<string, string> = {
   'invalid-spin': 'Une rotation va jusqu’à 10 tours par seconde.',
   'invalid-value': 'Une valeur va de moins à plus un milliard.',
   'invalid-text': 'Un texte a au plus 120 caractères, sans retour à la ligne ni caractère de contrôle.',
+  'invalid-gravity': 'La gravité va de 0 à 50 m/s².',
+  'too-many-mobile': `Un jeu a au plus ${PLAY_LIMITS.maxMobile} objets mobiles.`,
+  'invalid-jump': 'Un saut va de 1 cm à 10 m de haut.',
+  'no-gravity': '« Sauter » demande la gravité : allume la physique du jeu, avec une gravité.',
+  'invalid-sound': 'Le son choisi n’est pas valable.',
+  'unknown-sound': 'Ce son n’est plus dans le jeu.',
   'invalid-rules': 'Les règles du jeu sont illisibles.',
   'not-editing': 'Une partie se joue dans la scène « éditeur ».',
 };
@@ -158,13 +220,30 @@ export function cleanName(name: unknown, max: number): name is string {
 const cleanText = (text: unknown): text is string => typeof text === 'string' && [...text].length <= PLAY_LIMITS.maxTextChars && !CONTROL.test(text);
 const isInt = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** Une clé de son (14j) : comme celle d'un modèle, de 1 à 64 chiffres, minuscules et tirets. */
+export const soundKeyOk = (key: unknown): key is string => typeof key === 'string' && /^[0-9a-z-]{1,64}$/.test(key);
 const timerOk = (ms: unknown): ms is number => isInt(ms, PLAY_LIMITS.minTimerMs, PLAY_LIMITS.maxTimerMs);
 const valueOk = (v: unknown): v is number => isInt(v, -PLAY_LIMITS.maxCount, PLAY_LIMITS.maxCount);
 
-/** `true` si la scène a un héros, des compteurs ou des règles : elle se joue alors en mode jeu. */
+/**
+ * `true` si la scène a un héros, des compteurs, des règles ou la physique : elle se joue alors en
+ * mode jeu.
+ */
 export function hasPlay(setup: PlaySetup | undefined): setup is PlaySetup {
-  return setup !== undefined && (setup.rules.length > 0 || setup.counters.length > 0 || setup.hero !== undefined);
+  return setup !== undefined && (setup.rules.length > 0 || setup.counters.length > 0 || setup.hero !== undefined || setup.physics !== undefined);
 }
+
+/** Les sons que les règles jouent (14j) : leurs clés, chacune une fois, rangées. */
+export function playSoundKeys(setup: PlaySetup | undefined): string[] {
+  const keys = new Set<string>();
+  for (const rule of setup?.rules ?? []) {
+    for (const a of rule.actions) if ((a.kind === 'sound' || a.kind === 'music') && a.sound !== undefined) keys.add(a.sound);
+  }
+  return [...keys].sort();
+}
+
+/** Les actions venues avec 14j : une scène qui en a s'écrit en version 3. */
+export const usesPhysicsOrSound = (setup: PlaySetup | undefined) => setup?.physics !== undefined || (setup?.rules ?? []).some((r) => r.actions.some((a) => a.kind === 'jump' || a.kind === 'sound' || a.kind === 'music'));
 
 /** Le jeu a-t-il une règle « quand on appuie sur le bouton » ? */
 export const usesButton = (setup: PlaySetup) => setup.rules.some((r) => r.when.kind === 'button');
@@ -174,8 +253,9 @@ export interface CheckPlayOptions {
   /**
    * `false` : un brouillon (l'éditeur, la scène gardée sur l'appareil). La forme et les valeurs
    * sont vérifiées, mais pas ce que les règles désignent (un objet supprimé depuis, un groupe vidé,
-   * un compteur retiré…) : l'éditeur le signale avec {@link playProblems}, sans rien perdre. Un jeu
-   * se vérifie toujours en entier (par défaut `true`).
+   * un compteur retiré, la gravité éteinte sous un « sauter », trop d'objets mobiles…) : l'éditeur le
+   * signale avec {@link playProblems}, sans rien perdre. Un jeu se vérifie toujours en entier (par
+   * défaut `true`).
    */
   strict?: boolean;
 }
@@ -191,7 +271,7 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
     for (const k of Object.keys(o)) if (!keys.includes(k)) throw unreadable(`${what} : « ${k} » inconnu`);
   };
   if (!isRecord(value)) throw unreadable('pas un objet');
-  only(value, ['hero', 'counters', 'rules'], 'les règles');
+  only(value, ['hero', 'physics', 'counters', 'rules'], 'les règles');
   const ids = new Set(objects.map((o) => o.id));
   const groups = new Set(objects.flatMap((o) => (o.group ? [o.group] : [])));
 
@@ -219,6 +299,17 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
     }
     hero = { object: h.object, speed: h.speed };
   }
+
+  let physics: PlayPhysics | undefined;
+  if (value.physics !== undefined) {
+    const p = value.physics;
+    if (!isRecord(p)) throw unreadable('physique');
+    only(p, ['gravity'], 'la physique');
+    if (!isInt(p.gravity, 0, L.maxGravity)) throw new PlayError('invalid-gravity', PLAY_MESSAGES['invalid-gravity']!);
+    if (strict && objects.filter((o) => o.body === 'mobile').length > L.maxMobile) throw new PlayError('too-many-mobile', PLAY_MESSAGES['too-many-mobile']!);
+    physics = { gravity: p.gravity };
+  }
+  const gravity = (physics?.gravity ?? 0) > 0;
 
   const rawRules = value.rules ?? [];
   if (!Array.isArray(rawRules)) throw unreadable('règles');
@@ -342,13 +433,31 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
         case 'restart':
           only(a, ['kind'], 'une action');
           return { kind: 'restart' };
+        case 'sound': {
+          only(a, ['kind', 'sound', 'target'], 'une action');
+          const t = a.target === undefined ? undefined : target(a.target, itAllowed);
+          // Un brouillon peut attendre qu'on choisisse le son (« ») ; une clé fausse, jamais.
+          if (!soundKeyOk(a.sound) && (strict || a.sound !== '')) throw fail('invalid-sound');
+          return { kind: 'sound', sound: a.sound, ...(t ? { target: t } : {}) };
+        }
+        case 'music':
+          only(a, ['kind', 'sound'], 'une action');
+          if (a.sound !== undefined && !soundKeyOk(a.sound)) throw fail('invalid-sound');
+          return a.sound === undefined ? { kind: 'music' } : { kind: 'music', sound: a.sound };
+        case 'jump': {
+          only(a, ['kind', 'target', 'height'], 'une action');
+          const t = target(a.target, itAllowed);
+          if (!isInt(a.height, L.minJumpMm, L.maxJumpMm)) throw fail('invalid-jump');
+          if (strict && !gravity) throw fail('no-gravity');
+          return { kind: 'jump', target: t, height: a.height };
+        }
         default:
           throw unreadable(`règle ${index + 1} : action`);
       }
     });
     return { when, actions };
   });
-  return { ...(hero ? { hero } : {}), counters, rules };
+  return { ...(hero ? { hero } : {}), ...(physics ? { physics } : {}), counters, rules };
 }
 
 /**
@@ -375,23 +484,43 @@ export function playProblems(setup: PlaySetup, objects: readonly EditorObject[])
     const message = PLAY_MESSAGES[error.code] && error.code !== 'invalid-rules' ? PLAY_MESSAGES[error.code]! : error.message.replace(/^Règle \d+ : /, '').replace(/\(règle \d+ : /, '(');
     return new PlayError(error.code, message, rule);
   };
+  const header = (hero: PlayHero | undefined, physics: PlayPhysics | undefined) =>
+    checkPlay({ ...(hero ? { hero } : {}), ...(physics ? { physics } : {}), counters: setup.counters, rules: [] }, objects);
   let hero = setup.hero;
+  let physics = setup.physics;
+  // Les règles se vérifient avec ces objets : sans leur corps si la scène a trop d'objets mobiles
+  // (c'est déjà dit une fois, en tête).
+  let ruleObjects = objects;
   try {
-    checkPlay({ ...(hero ? { hero } : {}), counters: setup.counters, rules: [] }, objects);
+    header(hero, physics);
   } catch (e) {
     problems.push(asError(e));
-    // Un héros qui n'est plus dans la scène : ses règles le disent aussi (« le jeu n'en a pas »).
     try {
-      checkPlay({ counters: setup.counters, rules: [] }, objects);
-      hero = undefined;
+      header(undefined, undefined);
     } catch {
       return problems;
+    }
+    // Un héros qui n'est plus dans la scène : ses règles le disent aussi (« le jeu n'en a pas »).
+    try {
+      header(hero, undefined);
+    } catch {
+      hero = undefined;
+    }
+    if (physics) {
+      try {
+        header(undefined, physics);
+      } catch (p) {
+        const error = asError(p);
+        if (error.code !== problems[0]!.code) problems.push(error);
+        if (error.code === 'too-many-mobile') ruleObjects = objects.map(({ body: _body, ...o }) => o);
+        else physics = undefined;
+      }
     }
   }
   if (setup.rules.length > PLAY_LIMITS.maxRules) problems.push(new PlayError('too-many-rules', PLAY_MESSAGES['too-many-rules']!));
   setup.rules.forEach((rule, index) => {
     try {
-      checkPlay({ ...(hero ? { hero } : {}), counters: setup.counters, rules: [rule] }, objects);
+      checkPlay({ ...(hero ? { hero } : {}), ...(physics ? { physics } : {}), counters: setup.counters, rules: [rule] }, ruleObjects);
     } catch (e) {
       problems.push(asError(e, index));
     }
@@ -401,12 +530,14 @@ export function playProblems(setup: PlaySetup, objects: readonly EditorObject[])
 
 /**
  * Une ligne qui résume la partie (compteurs, fin) : pour le journal d'Android et les essais.
- * Ex. « partie : Score=3 · fin : gagné (Gagné !) ».
+ * Ex. « partie : Score=3 · fin : gagné (Gagné !) ». Une partie finie avec la physique donne aussi
+ * son empreinte (« · empreinte 2f5f… ») : la même sur chaque appareil.
  */
-export function playSummary(state: Pick<PlayState, 'counters' | 'ended'>): string {
+export function playSummary(state: Pick<PlayState, 'counters' | 'ended'> & Partial<Pick<PlayState, 'physics' | 'fingerprint'>>): string {
   const counters = state.counters.map((c) => `${c.name}=${c.value}`).join(' ');
   const end = state.ended ? ` · fin : ${state.ended.win ? 'gagné' : 'perdu'} (${state.ended.text})` : '';
-  return `partie : ${counters || 'sans compteur'}${end}`;
+  const print = state.ended && state.physics && state.fingerprint ? ` · empreinte ${state.fingerprint}` : '';
+  return `partie : ${counters || 'sans compteur'}${end}${print}`;
 }
 
 /* ------------------------------------------------------------------------------------------ */

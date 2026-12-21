@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use glam::IVec3;
 
-use crate::editor::{MAX_GROUP_CHARS, ObjectId, SceneDoc};
+use crate::editor::{BodyKind, MAX_ASSET_KEY, MAX_GROUP_CHARS, ObjectId, SceneDoc};
 
 /// Au plus tant de règles dans un jeu.
 pub const MAX_RULES: usize = 200;
@@ -36,13 +36,32 @@ pub const MAX_VELOCITY: i32 = 50_000;
 pub const MAX_SPIN: i32 = 3_600;
 /// Un compteur reste entre moins et plus un milliard.
 pub const MAX_COUNT: i64 = 1_000_000_000;
+/// La gravité va jusqu'à 50 m/s² (cinq fois celle de la Terre), en mm/s².
+pub const MAX_GRAVITY: i32 = 50_000;
+/// La gravité de la Terre, en mm/s².
+pub const EARTH_GRAVITY: i32 = 9_810;
+/// Au plus tant d'objets mobiles quand la physique est allumée : un téléphone reste fluide.
+pub const MAX_MOBILE: usize = 300;
+/// Un saut va de 1 cm…
+pub const MIN_JUMP_MM: i32 = 10;
+/// … à 10 m de haut.
+pub const MAX_JUMP_MM: i32 = 10_000;
 
-/// Tout ce qu'il faut pour jouer une scène : le héros (facultatif), les compteurs et les règles.
+/// Tout ce qu'il faut pour jouer une scène : le héros (facultatif), les compteurs, les règles et
+/// la physique (facultative, 14j).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PlaySetup {
     pub hero: Option<Hero>,
     pub counters: Vec<Counter>,
     pub rules: Vec<Rule>,
+    pub physics: Option<Physics>,
+}
+
+/// La physique du jeu (14j) : allumée, chaque objet suit son corps (fixe, mobile, fantôme).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Physics {
+    /// Vers le bas, en mm/s² (0 : rien ne tombe).
+    pub gravity: i32,
 }
 
 /// L'objet que le joueur dirige (flèches, ZQSD ou croix à l'écran).
@@ -190,6 +209,20 @@ pub enum Action {
     },
     /// La partie repart du début.
     Restart,
+    /// Saute de cette hauteur, en millimètres (14j) : le héros seulement s'il est posé, un objet
+    /// mobile à tout moment ; les autres objets ne sautent pas.
+    Jump {
+        target: Target,
+        height: i32,
+    },
+    /// Joue ce son (14j, la clé de son fichier dans le jeu), depuis chacun de ces objets (on
+    /// l'entend du côté où il est) ; sans objet, il s'entend partout pareil.
+    Sound {
+        sound: String,
+        at: Option<Target>,
+    },
+    /// Lance cette musique de fond, en boucle (une seule à la fois) ; `None` : l'arrête.
+    Music(Option<String>),
 }
 
 /// Ce qui ne va pas dans les règles.
@@ -213,6 +246,11 @@ pub enum RuleProblem {
     BadSpin,
     BadValue,
     BadText,
+    BadGravity,
+    TooManyMobile,
+    BadJump,
+    NoGravity,
+    BadSound,
 }
 
 /// Une erreur dans les règles : laquelle (numérotée à partir de 1 pour la page) et pourquoi.
@@ -249,6 +287,11 @@ impl RuleError {
             RuleProblem::BadSpin => "invalid-spin",
             RuleProblem::BadValue => "invalid-value",
             RuleProblem::BadText => "invalid-text",
+            RuleProblem::BadGravity => "invalid-gravity",
+            RuleProblem::TooManyMobile => "too-many-mobile",
+            RuleProblem::BadJump => "invalid-jump",
+            RuleProblem::NoGravity => "no-gravity",
+            RuleProblem::BadSound => "invalid-sound",
         }
     }
 }
@@ -288,6 +331,13 @@ impl std::fmt::Display for RuleError {
                 "Un texte a au plus 120 caractères, sans retour à la ligne ni caractère de \
                  contrôle."
             }
+            RuleProblem::BadGravity => "La gravité va de 0 à 50 m/s².",
+            RuleProblem::TooManyMobile => "Un jeu a au plus 300 objets mobiles.",
+            RuleProblem::BadJump => "Un saut va de 1 cm à 10 m de haut.",
+            RuleProblem::NoGravity => {
+                "« Sauter » demande la gravité : allume la physique du jeu, avec une gravité."
+            }
+            RuleProblem::BadSound => "Le son choisi n'est pas valable.",
         })
     }
 }
@@ -300,6 +350,15 @@ pub(crate) fn clean_name(name: &str, max: usize) -> bool {
 
 fn clean_text(text: &str) -> bool {
     text.chars().count() <= MAX_TEXT_CHARS && !text.chars().any(char::is_control)
+}
+
+/// Une clé de son : comme celle d'un modèle, de 1 à 64 caractères (chiffres, minuscules, tirets).
+pub fn sound_key_ok(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= MAX_ASSET_KEY
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase() || b == b'-')
 }
 
 fn timer_ok(ms: u32) -> bool {
@@ -316,6 +375,7 @@ struct Check<'a> {
     groups: BTreeSet<&'a str>,
     counters: BTreeSet<u8>,
     hero: bool,
+    gravity: bool,
 }
 
 impl Check<'_> {
@@ -431,6 +491,30 @@ impl Check<'_> {
                 }
             }
             Action::Restart => Ok(()),
+            Action::Sound { sound, at } => {
+                if let Some(at) = at {
+                    self.target(at, it_allowed)?;
+                }
+                if sound_key_ok(sound) {
+                    Ok(())
+                } else {
+                    Err(RuleProblem::BadSound)
+                }
+            }
+            Action::Music(sound) => match sound {
+                Some(key) if !sound_key_ok(key) => Err(RuleProblem::BadSound),
+                _ => Ok(()),
+            },
+            Action::Jump { target, height } => {
+                self.target(target, it_allowed)?;
+                if !(MIN_JUMP_MM..=MAX_JUMP_MM).contains(height) {
+                    Err(RuleProblem::BadJump)
+                } else if !self.gravity {
+                    Err(RuleProblem::NoGravity)
+                } else {
+                    Ok(())
+                }
+            }
         }
     }
 }
@@ -460,6 +544,19 @@ impl PlaySetup {
         {
             return Err(none(RuleProblem::BadHero));
         }
+        if let Some(physics) = &self.physics {
+            if !(0..=MAX_GRAVITY).contains(&physics.gravity) {
+                return Err(none(RuleProblem::BadGravity));
+            }
+            let mobile = doc
+                .objects()
+                .iter()
+                .filter(|o| o.body == BodyKind::Mobile)
+                .count();
+            if mobile > MAX_MOBILE {
+                return Err(none(RuleProblem::TooManyMobile));
+            }
+        }
         if self.rules.len() > MAX_RULES {
             return Err(none(RuleProblem::TooManyRules));
         }
@@ -473,6 +570,7 @@ impl PlaySetup {
                 .collect(),
             counters,
             hero: self.hero.is_some(),
+            gravity: self.physics.is_some_and(|p| p.gravity > 0),
         };
         for (i, rule) in self.rules.iter().enumerate() {
             let at = |p| RuleError::new(Some(i), p);

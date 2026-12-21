@@ -19,3 +19,16 @@ export const COIN_PLAY: PlaySetup = {
   ],
 };
 
+
+/**
+ * Le même jeu avec des sons (14j), comme dans le moteur : « ding » depuis la pièce ramassée, la
+ * fanfare à la fin (partout pareil, la musique s'arrête), et une musique de fond dès le départ.
+ */
+export const SOUND_PLAY: PlaySetup = {
+  ...COIN_PLAY,
+  rules: [
+    { ...COIN_PLAY.rules[0]!, actions: [...COIN_PLAY.rules[0]!.actions, { kind: 'sound', sound: 'ding', target: { kind: 'it' } }] },
+    { ...COIN_PLAY.rules[1]!, actions: [{ kind: 'music' }, { kind: 'sound', sound: 'fanfare' }, ...COIN_PLAY.rules[1]!.actions] },
+    { when: { kind: 'start' }, actions: [{ kind: 'music', sound: 'air-0a1b' }] },
+  ],
+};

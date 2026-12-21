@@ -16,8 +16,11 @@ import {
   nextCounterId,
   parseInteger,
   parseThousandths,
+  gravityChoice,
+  GRAVITY_CHOICES,
   ruleSentence,
   sceneGroups,
+  withGravity,
   targetFromKey,
   targetKey,
   targetOptions,
@@ -69,11 +72,13 @@ describe('éditeur de règles (14i) : des phrases, pas de code', () => {
   });
 
   it('une règle neuve, un déclencheur ou une action neufs sont jouables tout de suite', () => {
+    // (Avec une gravité pour « faire sauter », et un son du jeu pour « jouer un son ».)
+    const physics = { ...COINS, physics: { gravity: 9810 } };
     for (const w of WHEN_KINDS) {
       for (const a of ACTION_KINDS) {
-        const when = newWhen(w.id, OBJECTS, COINS);
-        const rules = [{ when, actions: [newAction(a.id, OBJECTS, COINS, when)] }];
-        expect(playProblems({ ...COINS, rules }, OBJECTS), `${w.id} → ${a.id}`).toEqual([]);
+        const when = newWhen(w.id, OBJECTS, physics);
+        const rules = [{ when, actions: [newAction(a.id, OBJECTS, physics, when, ['ding'])] }];
+        expect(playProblems({ ...physics, rules }, OBJECTS), `${w.id} → ${a.id}`).toEqual([]);
       }
     }
     expect(playProblems({ ...COINS, rules: [newRule(OBJECTS, COINS)] }, OBJECTS)).toEqual([]);
@@ -123,5 +128,56 @@ describe('éditeur de règles (14i) : des phrases, pas de code', () => {
     // Une règle à reprendre empêche de faire le jeu, avec la phrase qui dit pourquoi.
     const broken = { ...COINS, rules: [{ when: { kind: 'tap', target: { kind: 'object', id: 42 } }, actions: [{ kind: 'restart' }] }] } as PlaySetup;
     await expect(exportGame({ name: 'Cassé', version: '1.0.0', objects: OBJECTS, play: broken }, { get: () => Promise.resolve(undefined) })).rejects.toThrow('Règle 1 : Cet objet n’est plus dans la scène.');
+  });
+});
+
+describe('physique et sons dans les règles (14j)', () => {
+  const SOUNDS = [
+    { key: 'a1', name: 'ding' },
+    { key: 'b2', name: 'Air du parc' },
+  ];
+
+  it('sauter, jouer un son ou une musique se lisent aussi comme des phrases', () => {
+    const rule: PlayRule = {
+      when: { kind: 'touch', a: { kind: 'hero' }, b: { kind: 'group', name: 'Pièce' } },
+      actions: [
+        { kind: 'jump', target: { kind: 'hero' }, height: 1500 },
+        { kind: 'sound', sound: 'a1', target: { kind: 'it' } },
+        { kind: 'sound', sound: 'a1' },
+        { kind: 'music', sound: 'b2' },
+        { kind: 'music' },
+        { kind: 'sound', sound: 'zz' },
+        { kind: 'sound', sound: '' },
+      ],
+    };
+    expect(ruleSentence(rule, OBJECTS, COINS, SOUNDS)).toBe(
+      'Quand le héros touche un objet du groupe « Pièce » → faire sauter le héros de 1,5 m, jouer le son « ding » depuis celui-ci, jouer le son « ding », lancer la musique « Air du parc », arrêter la musique, jouer le son « un son introuvable », jouer le son « un son à choisir »',
+    );
+  });
+
+  it('une action neuve prend le premier son du jeu, et « celui-ci » après « … touche … »', () => {
+    const touch = COINS.rules[0]!.when;
+    expect(newAction('sound', OBJECTS, COINS, touch, ['a1'])).toEqual({ kind: 'sound', sound: 'a1', target: { kind: 'it' } });
+    expect(newAction('sound', OBJECTS, COINS, { kind: 'start' }, ['a1'])).toEqual({ kind: 'sound', sound: 'a1' });
+    expect(newAction('music', OBJECTS, COINS, { kind: 'start' }, ['a1'])).toEqual({ kind: 'music', sound: 'a1' });
+    expect(newAction('music', OBJECTS, COINS, { kind: 'start' })).toEqual({ kind: 'music' });
+    expect(newAction('jump', OBJECTS, COINS, { kind: 'button' })).toEqual({ kind: 'jump', target: { kind: 'hero' }, height: 1000 });
+    // Sans son dans le jeu, ou sans gravité : la règle le dit (le brouillon est gardé).
+    const noSound = { ...COINS, rules: [{ when: { kind: 'start' as const }, actions: [newAction('sound', OBJECTS, COINS, { kind: 'start' })] }] };
+    expect(playProblems(noSound, OBJECTS).map((p) => p.code)).toEqual(['invalid-sound']);
+    const noGravity = { ...COINS, rules: [{ when: { kind: 'button' as const }, actions: [newAction('jump', OBJECTS, COINS, { kind: 'button' })] }] };
+    expect(playProblems(noGravity, OBJECTS).map((p) => p.code)).toEqual(['no-gravity']);
+    expect(playProblems(withGravity(noGravity, '9810'), OBJECTS)).toEqual([]);
+  });
+
+  it('la gravité se choisit : sans physique, Terre, Lune, aucune ; une valeur à part est gardée', () => {
+    expect(GRAVITY_CHOICES.map((g) => g.id)).toEqual(['off', '9810', '1620', '0']);
+    expect(gravityChoice(COINS)).toBe('off');
+    const moon = withGravity(COINS, '1620');
+    expect(moon.physics).toEqual({ gravity: 1620 });
+    expect(gravityChoice(moon)).toBe('1620');
+    expect(gravityChoice(withGravity(COINS, '0'))).toBe('0');
+    expect(withGravity(moon, 'off')).toEqual(COINS);
+    expect(gravityChoice({ ...COINS, physics: { gravity: 3000 } })).toBe('3000');
   });
 });

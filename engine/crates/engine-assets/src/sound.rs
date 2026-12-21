@@ -1,5 +1,5 @@
 //! Sons WAV et Ogg Vorbis, décodés en échantillons `f32` (entre −1 et 1), canaux entrelacés.
-//! La lecture du son lui-même viendra avec l'étape 14j (audio) ; ici, on le prépare.
+//! Ici, on le prépare ; depuis 14j, la page le fait entendre avec Web Audio (`packages/engine/src/audio.ts`).
 
 use std::io::Cursor;
 

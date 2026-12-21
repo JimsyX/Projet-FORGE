@@ -138,6 +138,10 @@ describe('prochaine étape utile : on ne reste plus bloqué', () => {
     // 14i : les règles du jeu se font sous la scène du projet.
     const game = { ...ENGINE, blueprint: { tools: [{ item: { id: 'tool.game-logic', name: 'Logique visuelle', description: 'Règles du jeu.', maturity: 'prototype' } }] } } as unknown as typeof ENGINE;
     expect(stepView(item('create', 'Règles du jeu.', 'Logique visuelle'), game).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur/prj_moteur', label: 'Ouvrir la scène (🎮 Règles du jeu)' });
+    // 14j : la physique et les sons du jeu aussi.
+    const played = { ...ENGINE, blueprint: { tools: [{ item: { id: 'tool.physics', name: 'Physique', description: 'Gravité.', maturity: 'prototype' } }, { item: { id: 'tool.audio-studio', name: 'Studio audio', description: 'Sons.', maturity: 'prototype' } }] } } as unknown as typeof ENGINE;
+    expect(stepView(item('create', 'Gravité.', 'Physique'), played).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur/prj_moteur', label: 'Ouvrir la scène (gravité et physique)' });
+    expect(stepView(item('create', 'Sons.', 'Studio audio'), played).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur/prj_moteur', label: 'Ouvrir la scène (Sons du jeu)' });
   });
 
   it('la prochaine étape saute celles qui attendent un outil, sans les cocher ni les retirer du compte', () => {

@@ -9,7 +9,7 @@
  * Il ne dépend pas de Vite : l'application fournit `load` (voir apps/forge-web/src/engine.ts).
  */
 import { toEditorError, type EditorObject, type EditorShape, type EditorState, type GestureTarget, type NdcPoint } from './editor.ts';
-import { toPlayError, type PlaySetup, type PlayState } from './play.ts';
+import { toPlayError, type PlaySetup, type PlaySounds, type PlayState, type SoundSamples } from './play.ts';
 
 /** Identifiants partagés avec engine-core (GraphicsApi::id). */
 export type GraphicsApiId = 'webgpu' | 'webgl2' | 'vulkan' | 'metal' | 'dx12' | 'opengl' | 'autre';
@@ -273,10 +273,12 @@ export interface RawEngine {
   playButton(): void;
   playTap(x: number, y: number): number;
   playState(): PlayState | null;
+  playSounds(): PlaySounds | null;
   loadAsset(name: string, bytes: Uint8Array, fileNames: string[], files: Uint8Array[]): number;
   loadSampleAsset(): number;
   sampleModelBytes(): Uint8Array;
   assetInfo(id: number): AssetInfo | null;
+  assetSound(id: number): SoundSamples | null;
   assetList(): AssetInfo[];
   showAsset(id: number): boolean;
   releaseAsset(id: number): void;
@@ -403,6 +405,8 @@ export interface EngineHandle {
   /** Le fichier du modèle d'exemple (le même que {@link EngineHandle.loadSampleAsset} charge). */
   sampleModel(): AssetFile;
   assetInfo(id: number): AssetInfo | null;
+  /** Les échantillons d'un son prêt, décodé par le moteur (14j) ; `null` s'il ne l'est pas. */
+  assetSound(id: number): SoundSamples | null;
   /** Les ressources importées, dans l'ordre d'arrivée. */
   assets(): AssetInfo[];
   /**
@@ -458,6 +462,8 @@ export interface PlayApi {
   tap(p: NdcPoint): number | null;
   /** L'état de la partie à afficher, `null` hors partie. */
   state(): PlayState | null;
+  /** Les sons joués depuis le dernier appel, la musique et la place de la caméra (14j). */
+  sounds(): PlaySounds | null;
 }
 
 export interface AddAssetOptions {
@@ -571,6 +577,7 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
       return id >= 0 ? id : null;
     },
     state: () => (stopped ? null : raw.playState()),
+    sounds: () => (stopped ? null : raw.playSounds()),
   };
 
   const handle: EngineHandle = {
@@ -683,6 +690,9 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
     sampleModel() {
       return { name: SAMPLE_MODEL_NAME, bytes: raw.sampleModelBytes() };
     },
+    assetSound(id) {
+      return stopped ? null : raw.assetSound(id);
+    },
     assetInfo(id) {
       return stopped ? null : raw.assetInfo(id);
     },
@@ -789,3 +799,4 @@ export * from './device-store.ts';
 export * from './player.ts';
 export * from './play.ts';
 export { ACTION_SIZE, attachPlayOverlay, counterText, PAD_SIZE, type PlayOverlayOptions } from './play-ui.ts';
+export * from './audio.ts';

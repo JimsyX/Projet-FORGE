@@ -1,7 +1,8 @@
 /**
- * Le format des jeux (v2 en 14g, v3 en 14i) : un seul fichier `.forgejeu`, lu par le lecteur
- * universel (Forge, Boreal et les APK de 14h). La version 3 ajoute les règles du jeu et les groupes
- * d'objets ; un jeu sans règle s'écrit toujours en version 2 (une version plus ancienne le lit encore).
+ * Le format des jeux (v2 en 14g, v3 en 14i, v4 en 14j) : un seul fichier `.forgejeu`, lu par le
+ * lecteur universel (Forge, Boreal et les APK de 14h). La version 3 ajoute les règles du jeu et les
+ * groupes d'objets, la version 4 la physique et les sons des règles. Un jeu s'écrit toujours dans la plus petite version
+ * qui lui suffit (une version plus ancienne de Forge ou de Boreal le lit encore).
  *
  * En clair : c'est une boîte (un ZIP sans compression, voir `zip.ts`) qui contient
  * - `game.json` : la fiche du jeu (nom, version, scène de départ, liste de tout ce qu'il y a dedans) ;
@@ -14,16 +15,26 @@
  * **rien**. Un jeu ne contient aucun code : il n'y a rien à exécuter. Ses règles (14i) sont des données
  * vérifiées, appliquées par le moteur. L'écriture est déterministe : le même jeu donne le même fichier.
  */
-import { readScene, SCENE_FILE_MAX_BYTES, sceneFileVersion, writeSceneFile, type EditorObject } from './editor.ts';
-import { checkPlay, type PlaySetup } from './play.ts';
+import { readScene, SCENE_FILE_MAX_BYTES, sceneFileVersion, writeSceneFile, type EditorObject, type SceneFileVersion } from './editor.ts';
+import { checkPlay, playSoundKeys, type PlaySetup } from './play.ts';
 import { sha256Hex } from './sha256.ts';
 import { isSafePath, readZip, writeZip, ZipError, type ZipEntry } from './zip.ts';
 
 export const GAME_FORMAT = 'forge-game';
-/** La version écrite quand le jeu a des règles (sinon {@link GAME_VERSION_PLAIN}). */
-export const GAME_VERSION = 3;
+/** La version la plus récente : un jeu avec de la physique (14j). */
+export const GAME_VERSION = 4;
+/** La version d'un jeu avec des règles ou des groupes, sans physique (14i), toujours lue. */
+export const GAME_VERSION_RULES = 3;
 /** La version d'un jeu sans règle ni groupe (14g), toujours lue. */
 export const GAME_VERSION_PLAIN = 2;
+/** Les versions lues, et la plus récente version de scène que chacune peut contenir. */
+const SCENES_IN_GAME: Record<number, SceneFileVersion> = { [GAME_VERSION_PLAIN]: 1, [GAME_VERSION_RULES]: 2, [GAME_VERSION]: 3 };
+
+/** La version de jeu qu'il faut pour ces scènes. */
+export function gameVersion(scenes: readonly Pick<GameScene, 'objects' | 'play'>[]): number {
+  const newest = Math.max(1, ...scenes.map((s) => sceneFileVersion(s.objects, s.play)));
+  return newest === 3 ? GAME_VERSION : newest === 2 ? GAME_VERSION_RULES : GAME_VERSION_PLAIN;
+}
 export const GAME_EXTENSION = '.forgejeu';
 
 const MIB = 1024 * 1024;
@@ -130,6 +141,14 @@ export function missingAssets(scenes: readonly Pick<GameScene, 'objects'>[], ass
   return [...missing].sort();
 }
 
+/** Les sons que des règles jouent (14j) mais que le jeu ne contient pas. */
+export function missingSounds(scenes: readonly Pick<GameScene, 'play'>[], assets: readonly Pick<GameAsset, 'key' | 'kind'>[]): string[] {
+  const sounds = new Set(assets.filter((a) => a.kind === 'sound').map((a) => a.key));
+  const missing = new Set<string>();
+  for (const s of scenes) for (const key of playSoundKeys(s.play)) if (!sounds.has(key)) missing.add(key);
+  return [...missing].sort();
+}
+
 /** Un nom de fichier sûr tiré du nom du jeu (« BoréalFX » → « BoréalFX.forgejeu »). */
 export function gameFileName(name: string): string {
   const clean = name
@@ -178,6 +197,8 @@ function checkGame(game: Game): void {
   if (game.cover && (game.cover.length > GAME_LIMITS.maxCoverBytes || !isPng(game.cover))) throw fail('l’image du jeu doit être un PNG de 1 Mo au plus');
   const missing = missingAssets(game.scenes, game.assets);
   if (missing.length) throw new GameFileError('incomplete', `Le jeu ne peut pas être enregistré : ${missing.length === 1 ? 'un modèle de la scène est introuvable' : `${missing.length} modèles de la scène sont introuvables`} sur cet appareil.`);
+  const silent = missingSounds(game.scenes, game.assets);
+  if (silent.length) throw new GameFileError('incomplete', `Le jeu ne peut pas être enregistré : ${silent.length === 1 ? 'un son des règles est introuvable' : `${silent.length} sons des règles sont introuvables`} sur cet appareil.`);
 }
 
 const scenePath = (id: string) => `scenes/${id}.forge-scene.json`;
@@ -191,7 +212,7 @@ export function writeGame(game: Game): Uint8Array {
   const entries: ZipEntry[] = [];
   const manifest = {
     format: GAME_FORMAT,
-    version: scenes.some((s) => sceneFileVersion(s.objects, s.play) === 2) ? GAME_VERSION : GAME_VERSION_PLAIN,
+    version: gameVersion(scenes),
     name: game.name,
     gameVersion: game.version,
     ...(game.madeWith ? { madeWith: game.madeWith } : {}),
@@ -275,8 +296,9 @@ export function readGame(bytes: Uint8Array): Game {
   if (!isObject(m)) throw bad('fiche inattendue');
   onlyKeys(m, ['format', 'version', 'name', 'gameVersion', 'madeWith', 'entry', 'scenes', 'assets', 'cover'], 'la fiche');
   if (m.format !== GAME_FORMAT) throw bad('format inconnu');
-  if (m.version !== GAME_VERSION && m.version !== GAME_VERSION_PLAIN) {
-    throw new GameFileError('bad-file', `${NOT_A_GAME} que cette version sait lire (format ${String(m.version)}, attendu ${GAME_VERSION_PLAIN} ou ${GAME_VERSION}).`);
+  const newestScene = typeof m.version === 'number' ? SCENES_IN_GAME[m.version] : undefined;
+  if (newestScene === undefined) {
+    throw new GameFileError('bad-file', `${NOT_A_GAME} que cette version sait lire (format ${String(m.version)}, attendu de ${GAME_VERSION_PLAIN} à ${GAME_VERSION}).`);
   }
   if (!isText(m.name, GAME_LIMITS.maxNameChars)) throw bad('nom du jeu invalide');
   if (typeof m.gameVersion !== 'string' || !VERSION.test(m.gameVersion)) throw bad('version du jeu invalide');
@@ -300,8 +322,8 @@ export function readGame(bytes: Uint8Array): Game {
       if (e instanceof GameFileError) throw e;
       throw bad(`la scène « ${raw.name} » : ${e instanceof Error ? e.message : String(e)}`);
     }
-    // Un jeu de version 2 ne connaît ni les règles ni les groupes.
-    if (m.version === GAME_VERSION_PLAIN && scene.version !== 1) throw bad(`la scène « ${raw.name} » est trop récente pour ce format de jeu`);
+    // Un jeu de version 2 ne connaît ni les règles ni les groupes, un jeu de version 3 pas la physique.
+    if (scene.version > newestScene) throw bad(`la scène « ${raw.name} » est trop récente pour ce format de jeu`);
     scenes.push({ id: raw.id, name: raw.name, objects: scene.objects, ...(scene.play ? { play: scene.play } : {}) });
   }
   if (!scenes.some((s) => s.id === m.entry)) throw bad('la scène de départ n’existe pas');
@@ -352,6 +374,8 @@ export function readGame(bytes: Uint8Array): Game {
   if (extra) throw bad(`fichier inattendu : ${extra.path.slice(0, 80)}`);
   const missing = missingAssets(scenes, assets);
   if (missing.length) throw new GameFileError('incomplete', `${NOT_A_GAME} complet : ${missing.length} modèle(s) de la scène manque(nt).`);
+  const silent = missingSounds(scenes, assets);
+  if (silent.length) throw new GameFileError('incomplete', `${NOT_A_GAME} complet : ${silent.length} son(s) des règles manque(nt).`);
 
   return { name: m.name, version: m.gameVersion, ...(m.madeWith !== undefined ? { madeWith: m.madeWith as string } : {}), entry: m.entry, scenes, assets, ...(cover ? { cover } : {}) };
 }

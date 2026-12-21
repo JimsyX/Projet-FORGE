@@ -13,6 +13,9 @@
 # 6. 14i · critère de sortie : le jeu des trois pièces (des règles, sans code), publié en mise à
 #    jour 1.3.0, se gagne au doigt sur la croix : le journal dit le même score et la même fin que
 #    dans le navigateur (« partie : Score=3 · fin : gagné (Gagné !) »).
+# 7. 14j · critère de sortie : la scène de référence de la physique (mise à jour 1.4.0) se joue
+#    seule et finit avec la même empreinte qu'en Rust natif et que dans le navigateur ; puis le jeu
+#    des sons (1.5.0) décode ses sons sur le téléphone et va jusqu'au bout, sans erreur.
 #
 # Variables : FORGE_TEST_BIN (l'essai de publication compilé pour Android), LECTEUR (le lecteur
 # modèle), JEU (le jeu .forgejeu), BOREAL_APK, OUT (dossier des captures et journaux),
@@ -32,6 +35,13 @@ adb push "$LECTEUR" "$dev/lecteur-modele.apk" > /dev/null
 adb push "$JEU" "$dev/jeu.forgejeu" > /dev/null
 node --experimental-transform-types tests/android/make-game.ts "$OUT/pieces.forgejeu" pieces
 adb push "$OUT/pieces.forgejeu" "$dev/pieces.forgejeu" > /dev/null
+for game in physique concert; do
+  node --experimental-transform-types tests/android/make-game.ts "$OUT/$game.forgejeu" "$game"
+  adb push "$OUT/$game.forgejeu" "$dev/$game.forgejeu" > /dev/null
+done
+# L'empreinte de la scène de référence (packages/engine/test/physics.ts, engine-scene : REFERENCE_PRINT).
+print="$(node --experimental-transform-types -e "import('./packages/engine/test/physics.ts').then((m) => console.log(m.PHYSICS_PRINT))")"
+[ -n "$print" ]
 adb shell chmod 755 "$dev/publier"
 # La première fois qu'une application passe en plein écran, Android montre une fois le message
 # « Affichage en plein écran — balayez vers le bas pour quitter » (le joueur appuie sur « OK ») ; ici
@@ -63,7 +73,33 @@ wait_log() {
   done
   adb logcat -d -s ForgeLecteur:V chromium:V | tail -50
   echo "Ligne attendue absente du journal : $text"
+  # Le jeu est-il encore là ? (Sinon, son processus est mort : la raison est plus bas, au diagnostic.)
+  if [ -n "${package:-}" ] && ! adb shell pidof "$package" > /dev/null 2>&1; then
+    echo "Le jeu ne tourne plus : son processus s'est arrêté."
+    if killed_with_gms; then echo "Raison : Android l'a arrêté avec les services Google (com.google.android.gms), qui se sont arrêtés d'eux-mêmes."; fi
+  fi
   return 1
+}
+
+# Android arrête aussi les applications qui se servent d'un processus qui meurt. Sur l'émulateur, les
+# services Google (com.google.android.gms) s'arrêtent parfois d'eux-mêmes dans les minutes qui suivent
+# le démarrage ; la WebView du jeu leur demande une police (FontsProvider), et Android arrête alors le
+# jeu avec eux (« depends on provider … in dying proc com.google.android.gms »). Ce n'est pas le jeu qui
+# a échoué. Vu deux fois sur la CI (14j), à des étapes différentes.
+killed_with_gms() {
+  adb logcat -d | tr -d '\r' | grep -a -F "Killing " | grep -a -F ":$package/" | grep -a -F "depends on provider" | grep -a -F "in dying proc com.google.android.gms" > /dev/null
+}
+
+# Lance le jeu et attend $1 dans son journal. Une seule relance, et seulement si Android a arrêté le jeu
+# avec les services Google (ci-dessus) : toute autre panne reste une panne.
+play_until() {
+  local text=$1
+  launch "$package"
+  if wait_log "$text"; then return 0; fi
+  if ! killed_with_gms; then return 1; fi
+  echo "⚠ Android a arrêté le jeu avec les services Google, qui se sont arrêtés d'eux-mêmes : ce n'est pas le jeu qui a échoué. Nouvel essai (une seule fois)."
+  launch "$package"
+  wait_log "$text"
 }
 
 launch() {
@@ -87,6 +123,12 @@ diagnose() {
     grep -oE '(text|content-desc|class|package)="[^"]+"' "$OUT/ecran.xml" | sort | uniq -c | sort -rn | head -40 || true
   fi
   adb logcat -d | tr -d '\r' | grep -a -E "ForgeLecteur|chromium|cr_Aw|AndroidRuntime|FATAL" | grep -a -v Cronet | tail -80 || true
+  # Un processus mort : plantage natif (libc, crash_dump, DEBUG), mémoire (lmkd), ou ce qu'en dit
+  # Android (ActivityManager). Le journal complet est rangé avec les captures.
+  echo "== Diagnostic : processus arrêtés, plantages, mémoire"
+  adb logcat -d | tr -d '\r' | grep -a -E "Fatal signal|crash_dump|DEBUG +:|libc +:|lmkd|lowmemorykiller|has died|died|Killing|ANR in|EGL|gralloc|goldfish|libGLES" | tail -60 || true
+  adb shell cat /proc/meminfo | tr -d '\r' | head -3 || true
+  adb logcat -d > "$OUT/journal-complet.txt" 2>&1 || true
 }
 trap diagnose ERR
 
@@ -208,6 +250,22 @@ wait_log "forge-lecteur: partie : Score=3 · fin : gagné (Gagné !)"
 adb exec-out screencap -p > "$OUT/pieces-gagne.png"
 wait "$finger" || true
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-pieces.txt"
+
+echo "== 7. 14j : la physique, mise à jour en 1.4.0, finit avec l'empreinte $print"
+publish 1.4.0 "$dev/physique.forgejeu"
+adb shell pm install -r "$dev/jeu-1.4.0.apk"
+adb shell dumpsys package "$package" | tr -d '\r' | grep "versionName=1.4.0"
+# Rien à toucher : la partie se joue seule (10 s de jeu) et finit avec son empreinte.
+play_until "forge-lecteur: partie : sans compteur · fin : gagné (Fin) · empreinte $print"
+adb exec-out screencap -p > "$OUT/physique-fin.png"
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-physique.txt"
+
+echo "== 7 bis. 14j : le jeu des sons (1.5.0) décode ses sons et va jusqu'au bout"
+publish 1.5.0 "$dev/concert.forgejeu"
+adb shell pm install -r "$dev/jeu-1.5.0.apk"
+play_until "forge-lecteur: partie : sans compteur · fin : gagné (Fin)"
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-concert.txt"
+if grep -a -F "empreinte" "$OUT/journal-concert.txt" > /dev/null; then echo "Le jeu des sons n'a pas de physique : pas d'empreinte attendue."; exit 1; fi
 
 # La clé d'essai ne quitte pas l'émulateur, et on l'efface.
 adb shell "rm -f $dev/cle-essai"

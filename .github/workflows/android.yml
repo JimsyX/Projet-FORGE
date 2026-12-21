@@ -369,7 +369,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "## Émulateur Android (14h, 14i)"
+            echo "## Émulateur Android (14h, 14i, 14j)"
             echo
             if [ -f "$RUNNER_TEMP/emulateur/boreal.png" ]; then
               echo "- Un jeu publié **sur l'appareil** par le code de Forge s'installe, se lance (cube rouge et boule bleue vus à l'écran), se ferme avec « retour », et se met à jour avec la même clé."
@@ -379,6 +379,12 @@ jobs:
             fi
             if grep -a -F "partie : Score=3 · fin : gagné (Gagné !)" "$RUNNER_TEMP/emulateur/journal-pieces.txt" > /dev/null 2>&1; then
               echo "- 14i : le jeu des trois pièces (des règles, sans code), publié en mise à jour, **se gagne au doigt** : « partie : Score=3 · fin : gagné (Gagné !) », comme dans le navigateur."
+            fi
+            if grep -a -F "fin : gagné (Fin) · empreinte" "$RUNNER_TEMP/emulateur/journal-physique.txt" > /dev/null 2>&1; then
+              echo "- 14j : la scène de référence de la physique finit sur le téléphone avec **la même empreinte** qu'en Rust natif et que dans le navigateur."
+            fi
+            if grep -a -F "fin : gagné (Fin)" "$RUNNER_TEMP/emulateur/journal-concert.txt" > /dev/null 2>&1; then
+              echo "- 14j : le jeu des sons décode ses sons sur le téléphone et va jusqu'au bout."
             fi
             echo "- Captures d'écran et journaux : artefact « emulateur-android »."
           } >> "$GITHUB_STEP_SUMMARY"

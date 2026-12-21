@@ -180,6 +180,22 @@ public final class MainActivity extends Activity {
         super.onActivityResult(request, result, data);
     }
 
+    /**
+     * L'application passe derrière (14j) : la page est dite cachée, et le jeu se tait (la musique
+     * ne continue pas en arrière-plan) ; elle reprend au retour.
+     */
+    @Override
+    protected void onPause() {
+        web.onPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        web.onResume();
+    }
+
     @Override
     protected void onDestroy() {
         web.destroy();

@@ -4,9 +4,10 @@
  * « Pièce » → cacher celui-ci, ajouter 1 à Score »).
  *
  * Les règles restent des données (@eco/engine : play.ts) : on choisit dans des listes, on n'écrit
- * jamais de code.
+ * jamais de code. 14j : la gravité du jeu, et les actions « faire sauter », « jouer un son » et
+ * « musique ».
  */
-import { PLAY_LIMITS, type EditorObject, type PlayAction, type PlayCompare, type PlayCounter, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
+import { GRAVITIES, PLAY_LIMITS, type EditorObject, type PlayAction, type PlayCompare, type PlayCounter, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
 
 export const EMPTY_PLAY: PlaySetup = { counters: [], rules: [] };
 
@@ -36,7 +37,32 @@ export const ACTION_KINDS: readonly Choice<PlayAction['kind']>[] = [
   { id: 'return', label: 'remettre à sa place' },
   { id: 'color', label: 'changer la couleur de' },
   { id: 'restart', label: 'recommencer la partie' },
+  { id: 'jump', label: 'faire sauter' },
+  { id: 'sound', label: 'jouer un son' },
+  { id: 'music', label: 'musique de fond' },
 ];
+
+/** Un son du jeu (14j) à choisir dans une règle : sa clé (celle du fichier) et le nom montré. */
+export interface SoundChoice {
+  key: string;
+  name: string;
+}
+
+/** La hauteur de saut proposée, en mm (1 m). */
+export const DEFAULT_JUMP = 1000;
+
+/** La physique du jeu (14j) : sans (les objets ne tombent pas, comme en 14i), ou une gravité. */
+export const GRAVITY_CHOICES: readonly Choice<string>[] = [{ id: 'off', label: 'Sans physique : rien ne tombe' }, ...GRAVITIES.map((g) => ({ id: String(g.gravity), label: g.label }))];
+
+/** Le choix de gravité d'un jeu (« off » : sans physique ; une valeur à part est gardée telle quelle). */
+export const gravityChoice = (setup: PlaySetup): string => (setup.physics === undefined ? 'off' : String(setup.physics.gravity));
+
+/** Le jeu avec cette gravité (« off » : sans physique). */
+export function withGravity(setup: PlaySetup, choice: string): PlaySetup {
+  const { physics: _gone, ...rest } = setup;
+  const gravity = Number(choice);
+  return choice === 'off' || !Number.isInteger(gravity) ? rest : { ...rest, physics: { gravity } };
+}
 
 export const COMPARES: readonly Choice<PlayCompare>[] = [
   { id: 'atLeast', label: 'atteint au moins' },
@@ -150,8 +176,11 @@ export function newWhen(kind: PlayWhen['kind'], objects: readonly EditorObject[]
   }
 }
 
-/** Une action neuve de cette sorte ; dans une règle « … touche … », elle vise d'abord « celui-ci ». */
-export function newAction(kind: PlayAction['kind'], objects: readonly EditorObject[], setup: PlaySetup, when: PlayWhen): PlayAction {
+/**
+ * Une action neuve de cette sorte ; dans une règle « … touche … », elle vise d'abord « celui-ci ».
+ * Un son (14j) prend d'abord le premier des sons du jeu (`sounds`, leurs clés).
+ */
+export function newAction(kind: PlayAction['kind'], objects: readonly EditorObject[], setup: PlaySetup, when: PlayWhen, sounds: readonly string[] = []): PlayAction {
   const target: PlayTarget = itAllowed(when) ? { kind: 'it' } : firstTarget(objects, setup);
   switch (kind) {
     case 'hide':
@@ -172,6 +201,14 @@ export function newAction(kind: PlayAction['kind'], objects: readonly EditorObje
       return { kind, win: true, text: 'Gagné !' };
     case 'restart':
       return { kind };
+    case 'sound':
+      // D'où il vient : « celui-ci » dans une règle « … touche … », sinon partout pareil.
+      return { kind, sound: sounds[0] ?? '', ...(itAllowed(when) ? { target: { kind: 'it' as const } } : {}) };
+    case 'music':
+      return sounds[0] === undefined ? { kind } : { kind, sound: sounds[0] };
+    case 'jump':
+      // Le héros d'abord : c'est lui qui saute, le plus souvent.
+      return { kind, target: setup.hero ? { kind: 'hero' } : target, height: DEFAULT_JUMP };
   }
 }
 
@@ -250,8 +287,11 @@ export function whenSentence(when: PlayWhen, objects: readonly EditorObject[], s
   }
 }
 
+/** Le nom d'un son de la règle (sa clé seule ne dit rien). */
+export const soundName = (sounds: readonly SoundChoice[], key: string) => (key === '' ? 'un son à choisir' : (sounds.find((s) => s.key === key)?.name ?? 'un son introuvable'));
+
 /** Une action en français. */
-export function actionSentence(action: PlayAction, objects: readonly EditorObject[], setup: PlaySetup): string {
+export function actionSentence(action: PlayAction, objects: readonly EditorObject[], setup: PlaySetup, sounds: readonly SoundChoice[] = []): string {
   const t = (target: PlayTarget) => (target.kind === 'it' ? 'celui-ci' : targetLabel(target, objects));
   switch (action.kind) {
     case 'hide':
@@ -278,12 +318,18 @@ export function actionSentence(action: PlayAction, objects: readonly EditorObjec
       return `finir la partie : ${action.win ? 'gagné' : 'perdu'}${action.text ? ` (${quoted(action.text)})` : ''}`;
     case 'restart':
       return 'recommencer la partie';
+    case 'jump':
+      return `faire sauter ${t(action.target)} de ${thousandths(action.height)} m`;
+    case 'sound':
+      return `jouer le son ${quoted(soundName(sounds, action.sound))}${action.target ? ` depuis ${t(action.target)}` : ''}`;
+    case 'music':
+      return action.sound === undefined ? 'arrêter la musique' : `lancer la musique ${quoted(soundName(sounds, action.sound))}`;
   }
 }
 
 /** Toute la règle en une phrase : « Quand … → …, … ». */
-export function ruleSentence(rule: PlayRule, objects: readonly EditorObject[], setup: PlaySetup): string {
-  return `Quand ${whenSentence(rule.when, objects, setup)} → ${rule.actions.map((a) => actionSentence(a, objects, setup)).join(', ') || 'rien'}`;
+export function ruleSentence(rule: PlayRule, objects: readonly EditorObject[], setup: PlaySetup, sounds: readonly SoundChoice[] = []): string {
+  return `Quand ${whenSentence(rule.when, objects, setup)} → ${rule.actions.map((a) => actionSentence(a, objects, setup, sounds)).join(', ') || 'rien'}`;
 }
 
 /** Remplace l'élément `index` d'une liste (sans toucher à l'original). */

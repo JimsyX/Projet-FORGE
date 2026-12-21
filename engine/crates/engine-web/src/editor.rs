@@ -10,8 +10,8 @@ use engine_core::glam::{IVec3, Vec2, Vec3};
 use engine_render::UploadedModel;
 use engine_scene::demo;
 use engine_scene::editor::{
-    AssetShape, AssetSource, DocError, Editor, MAX_SIZE_MM, MIN_SIZE_MM, Object, ObjectId,
-    ObjectKind, SceneDoc, Tool,
+    AssetShape, AssetSource, BodyKind, DocError, Editor, MAX_SIZE_MM, MIN_SIZE_MM, Object,
+    ObjectId, ObjectKind, SceneDoc, Tool,
 };
 use js_sys::{Array, Float32Array, Object as JsObject, Reflect};
 use wasm_bindgen::prelude::*;
@@ -91,6 +91,13 @@ pub fn object_to_js(o: &Object) -> JsValue {
     if !o.group.is_empty() {
         set(&js, "group", o.group.as_str());
     }
+    // De même pour la physique (14j) : un objet fixe sans rebond reste tel qu'avant.
+    if o.body != BodyKind::Fixed {
+        set(&js, "body", o.body.id());
+    }
+    if o.bounce != 0 {
+        set(&js, "bounce", o.bounce);
+    }
     js.into()
 }
 
@@ -153,6 +160,17 @@ pub fn object_from_js(js: &JsValue) -> Result<Object, JsError> {
         v if v.is_undefined() => String::new(),
         v => v.as_string().ok_or_else(|| bad("group"))?,
     };
+    let body = match field(js, "body")? {
+        v if v.is_undefined() => BodyKind::Fixed,
+        v => v
+            .as_string()
+            .and_then(|s| BodyKind::parse(&s))
+            .ok_or_else(|| bad("body"))?,
+    };
+    let bounce = match field(js, "bounce")? {
+        v if v.is_undefined() => 0,
+        v => u8::try_from(int(&v, "bounce")?).map_err(|_| doc_error(DocError::InvalidBounce))?,
+    };
     let object = Object {
         id: ObjectId(id),
         name,
@@ -162,6 +180,8 @@ pub fn object_from_js(js: &JsValue) -> Result<Object, JsError> {
         size: read_triple(js, "size")?,
         color,
         group,
+        body,
+        bounce,
     };
     object.validate().map_err(doc_error)?;
     Ok(object)
@@ -400,6 +420,8 @@ impl Engine {
                 size,
                 color: [255; 3],
                 group: String::new(),
+                body: BodyKind::Fixed,
+                bounce: 0,
             })
             .map_err(doc_error)?;
         self.refresh_editor(false);
