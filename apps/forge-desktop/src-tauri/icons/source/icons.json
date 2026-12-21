@@ -1,0 +1,6 @@
+{
+  "default": "forge.svg",
+  "bg_color": "#050506",
+  "android_fg": "forge-android-fg.svg",
+  "android_fg_scale": 100
+}

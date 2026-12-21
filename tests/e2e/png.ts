@@ -1,7 +1,13 @@
 import { deflateSync, inflateSync } from 'node:zlib';
 
 /** Lit une capture PNG (8 bits, RGB ou RGBA, sans entrelacement) pour en vérifier les pixels. */
-export function decodePng(png: Buffer): { width: number; height: number; pixel(x: number, y: number): [number, number, number] } {
+export function decodePng(png: Buffer): {
+  width: number;
+  height: number;
+  pixel(x: number, y: number): [number, number, number];
+  /** L'opacité du point (0 à 255) ; toujours 255 pour une image sans transparence. */
+  alpha(x: number, y: number): number;
+} {
   let offset = 8;
   let width = 0;
   let height = 0;
@@ -49,6 +55,7 @@ export function decodePng(png: Buffer): { width: number; height: number; pixel(x
       const i = y * stride + x * channels;
       return [out[i]!, out[i + 1]!, out[i + 2]!];
     },
+    alpha: (x, y) => (channels === 4 ? out[y * stride + x * channels + 3]! : 255),
   };
 }
 
