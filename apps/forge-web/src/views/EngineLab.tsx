@@ -102,9 +102,9 @@ export default function EngineLab({ scene, project }: { scene?: string; project?
     return attachOrbit(engine, target, () => !editing.current);
   }, [engine]);
 
-  // Les choix faits pendant le démarrage (scène, effet…) sont ceux appliqués au moteur démarré.
-  const choices = useRef({ count, sceneId, effect, intensity });
-  choices.current = { count, sceneId, effect, intensity };
+  // Les choix faits pendant le démarrage (scène, nombre de cubes) sont ceux appliqués au moteur démarré.
+  const choices = useRef({ count, sceneId });
+  choices.current = { count, sceneId };
 
   const start = async () => {
     if (!canvas.current || starting) return;
@@ -120,7 +120,6 @@ export default function EngineLab({ scene, project }: { scene?: string; project?
       const now = choices.current;
       handle.setEntityCount(now.count);
       handle.setScene(now.sceneId);
-      handle.setEffect(now.effect, now.intensity);
       setPaused(false);
       setEngine(handle);
     } catch (e) {
@@ -240,8 +239,13 @@ export default function EngineLab({ scene, project }: { scene?: string; project?
   const changeEffect = (id: EffectId, amount: number) => {
     setEffect(id);
     setIntensity(amount);
-    engine?.setEffect(id, amount);
   };
+
+  // L'effet choisi ici vaut pour les scènes d'essai ; dans l'éditeur, c'est le style du jeu, gardé
+  // avec sa scène (SceneEditor). En quittant l'éditeur, l'effet d'ici revient.
+  useEffect(() => {
+    if (sceneId !== 'editeur') engine?.setEffect(effect, intensity);
+  }, [engine, sceneId, effect, intensity]);
 
   const togglePause = () => {
     if (!engine) return;
@@ -342,24 +346,28 @@ export default function EngineLab({ scene, project }: { scene?: string; project?
                 </select>
               </label>
             )}
-            <label className="field">
-              <span>Effet d’image</span>
-              <select value={effect} onChange={(e) => changeEffect(e.target.value as EffectId, intensity)} data-testid="engine-effect">
-                {EFFECTS.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {effect !== 'aucun' && (
-              <label className="field">
-                <span>Intensité : {Math.round(intensity * 100)} %</span>
-                <input type="range" min={0} max={1} step={0.05} value={intensity} onChange={(e) => changeEffect(effect, Number(e.target.value))} data-testid="engine-intensity" />
-              </label>
+            {sceneId !== 'editeur' && (
+              <>
+                <label className="field">
+                  <span>Effet d’image</span>
+                  <select value={effect} onChange={(e) => changeEffect(e.target.value as EffectId, intensity)} data-testid="engine-effect">
+                    {EFFECTS.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {effect !== 'aucun' && (
+                  <label className="field">
+                    <span>Intensité : {Math.round(intensity * 100)} %</span>
+                    <input type="range" min={0} max={1} step={0.05} value={intensity} onChange={(e) => changeEffect(effect, Number(e.target.value))} data-testid="engine-intensity" />
+                  </label>
+                )}
+              </>
             )}
           </div>
-          {effect !== 'aucun' && (
+          {sceneId !== 'editeur' && effect !== 'aucun' && (
             <p className="muted" data-testid="engine-effect-hint">
               <small>{EFFECTS.find((f) => f.id === effect)?.hint}</small>
             </p>
@@ -427,7 +435,7 @@ export default function EngineLab({ scene, project }: { scene?: string; project?
             </div>
           )}
           <p className="muted">
-            <small>{SCENES.find((s) => s.id === sceneId)?.hint} Les styles graphiques (animé, crayonné, comics, réaliste) sont dans « Effet d’image ».</small>
+            <small>{SCENES.find((s) => s.id === sceneId)?.hint} {sceneId === 'editeur' ? 'Le style graphique du jeu se choisit dans « Style du jeu ».' : 'Les styles graphiques (animé, crayonné, comics, réaliste) sont dans « Effet d’image ».'}</small>
           </p>
           <label className="check">
             <input type="checkbox" checked={forceWebgl2} disabled={Boolean(engine)} onChange={(e) => setForceWebgl2(e.target.checked)} />

@@ -8,6 +8,7 @@
  * calculs de position se font dans le moteur, en mètres : la même scène sort, au doigt comme à
  * la souris, sur un téléphone comme sur un grand écran.
  */
+import { checkLook, type SceneLook } from './look.ts';
 import { checkPlay, cleanName, hasPlay, playSoundKeys, usesPhysicsOrSound, type CheckPlayOptions, type PlaySetup } from './play.ts';
 
 /** Les formes de base (engine-scene : ObjectKind). */
@@ -129,31 +130,35 @@ export function toEditorError(error: unknown): EditorError {
 
 /**
  * Le format du fichier de scène. Version 2 (14i) : les groupes des objets et les règles du jeu.
- * Version 3 (14j) : la physique (le corps et le rebond des objets, la gravité). Une scène s'écrit
+ * Version 3 (14j) : la physique (le corps et le rebond des objets, la gravité). Version 4 (14k-2) :
+ * le style graphique de la scène. Une scène s'écrit
  * toujours dans la plus petite version qui lui suffit (une version plus ancienne de Forge ou de
  * Boreal la lit encore).
  */
 export const SCENE_FILE_FORMAT = 'forge-scene';
-export const SCENE_FILE_VERSION = 3;
+export const SCENE_FILE_VERSION = 4;
 export const SCENE_FILE_EXTENSION = '.forge-scene.json';
 /** Où la scène est gardée sur l'appareil (jamais synchronisée). */
 export const SCENE_STORAGE_KEY = 'forge.engine.scene.v1';
 /** Un fichier de scène plus lourd est refusé avant même d'être lu. */
 export const SCENE_FILE_MAX_BYTES = 2 * 1024 * 1024;
 
-export type SceneFileVersion = 1 | 2 | 3;
+export type SceneFileVersion = 1 | 2 | 3 | 4;
 
 export interface SceneFile {
   format: typeof SCENE_FILE_FORMAT;
   version: SceneFileVersion;
   objects: EditorObject[];
   play?: PlaySetup;
+  look?: SceneLook;
 }
 
-/** Une scène lue : ses objets, ses règles (s'il y en a) et la version de son fichier. */
+/** Une scène lue : ses objets, ses règles et son style (s'il y en a) et la version de son fichier. */
 export interface SceneData {
   objects: EditorObject[];
   play?: PlaySetup;
+  /** Son style graphique (14k-2) ; absent : l'image normale. */
+  look?: SceneLook;
   version: SceneFileVersion;
 }
 
@@ -208,32 +213,35 @@ export function checkObject(value: unknown, version: SceneFileVersion = SCENE_FI
 const keptPlay = (play: PlaySetup | undefined) => (hasPlay(play) ? play : undefined);
 
 /**
- * La version de fichier qu'il faut pour cette scène : 3 avec de la physique (gravité, corps ou
+ * La version de fichier qu'il faut pour cette scène : 4 avec un style graphique, 3 avec de la physique (gravité, corps ou
  * rebond) ou des actions de 14j (sauter, jouer un son, musique), 2 avec des groupes ou des règles,
  * 1 sinon.
  */
-export function sceneFileVersion(objects: readonly EditorObject[], play?: PlaySetup): SceneFileVersion {
+export function sceneFileVersion(objects: readonly EditorObject[], play?: PlaySetup, look?: SceneLook): SceneFileVersion {
+  if (look) return 4;
   const kept = keptPlay(play);
   if (usesPhysicsOrSound(kept) || objects.some((o) => o.body !== undefined || o.bounce !== undefined)) return 3;
   return kept || objects.some((o) => o.group !== undefined) ? 2 : 1;
 }
 
 /** Le texte d'un fichier de scène (objets rangés par numéro : le même document donne le même texte). */
-export function writeSceneFile(objects: readonly EditorObject[], play?: PlaySetup): string {
+export function writeSceneFile(objects: readonly EditorObject[], play?: PlaySetup, look?: SceneLook): string {
   const kept = keptPlay(play);
   const file: SceneFile = {
     format: SCENE_FILE_FORMAT,
-    version: sceneFileVersion(objects, play),
+    version: sceneFileVersion(objects, play, look),
     objects: [...objects].sort((a, b) => a.id - b.id),
     ...(kept ? { play: kept } : {}),
+    ...(look ? { look: { style: look.style, intensity: look.intensity } } : {}),
   };
   return JSON.stringify(file, null, 2) + '\n';
 }
 
 /**
- * Lit un fichier de scène (version 1, 2 ou 3) : tout est vérifié, règles comprises, ou rien n'est pris.
- * `strict: false` : les règles sont lues comme un brouillon (voir {@link CheckPlayOptions}), pour
- * l'éditeur, qui montre ce qu'il faut y reprendre au lieu de refuser toute la scène.
+ * Lit un fichier de scène (version 1 à 4) : tout est vérifié, règles et style compris, ou rien n'est
+ * pris. `strict: false` : les règles sont lues comme un brouillon (voir {@link CheckPlayOptions}), pour
+ * l'éditeur, qui montre ce qu'il faut y reprendre au lieu de refuser toute la scène ; un style
+ * illisible y laisse l'image normale.
  */
 export function readScene(text: string, options: CheckPlayOptions = {}): SceneData {
   const bad = (why: string) => new EditorError('bad-file', `${EDITOR_MESSAGES['bad-file']} (${why})`);
@@ -247,7 +255,7 @@ export function readScene(text: string, options: CheckPlayOptions = {}): SceneDa
   if (typeof data !== 'object' || data === null) throw bad('contenu inattendu');
   const file = data as Record<string, unknown>;
   if (file.format !== SCENE_FILE_FORMAT) throw bad('format inconnu');
-  if (file.version !== 1 && file.version !== 2 && file.version !== 3) throw bad(`version ${String(file.version)} non prise en charge`);
+  if (file.version !== 1 && file.version !== 2 && file.version !== 3 && file.version !== 4) throw bad(`version ${String(file.version)} non prise en charge`);
   const version = file.version;
   if (!Array.isArray(file.objects)) throw bad('liste d’objets absente');
   if (file.objects.length > EDITOR_LIMITS.maxObjects) throw new EditorError('too-many-objects', EDITOR_MESSAGES['too-many-objects']!);
@@ -260,7 +268,14 @@ export function readScene(text: string, options: CheckPlayOptions = {}): SceneDa
     ids.add(object.id);
     objects.push(object);
   }
-  if (file.play === undefined) return { objects, version };
+  let styled: { look?: SceneLook } = {};
+  if (file.look !== undefined) {
+    if (version < 4) throw bad(`un style graphique dans un fichier de version ${version}`);
+    const look = checkLook(file.look);
+    if (look) styled = { look };
+    else if (options.strict !== false) throw bad('style graphique invalide');
+  }
+  if (file.play === undefined) return { objects, version, ...styled };
   if (version < 2) throw bad('des règles dans un fichier de version 1');
   if (version < 3 && isPhysicsIn(file.play)) throw bad('de la physique dans un fichier de version 2');
   let play: PlaySetup;
@@ -270,10 +285,10 @@ export function readScene(text: string, options: CheckPlayOptions = {}): SceneDa
     throw bad(e instanceof Error ? e.message : String(e));
   }
   if (version < 3 && usesPhysicsOrSound(play)) throw bad('des actions de la version 3 dans un fichier de version 2');
-  return { objects, version, ...(hasPlay(play) ? { play } : {}) };
+  return { objects, version, ...(hasPlay(play) ? { play } : {}), ...styled };
 }
 
-/** Lit les objets d’un fichier de scène (version 1, 2 ou 3) ; voir {@link readScene}. */
+/** Lit les objets d’un fichier de scène (version 1 à 4) ; voir {@link readScene}. */
 export function readSceneFile(text: string): EditorObject[] {
   return readScene(text).objects;
 }
@@ -282,13 +297,13 @@ export function readSceneFile(text: string): EditorObject[] {
 export const projectSceneKey = (projectId: string) => `${SCENE_STORAGE_KEY}:${projectId}`;
 
 /**
- * Garde la scène sur l'appareil (sous `key`), avec ses règles (14i). Renvoie `false` si le
+ * Garde la scène sur l'appareil (sous `key`), avec ses règles (14i) et son style (14k-2). Renvoie `false` si le
  * stockage est plein ou refusé.
  */
-export function saveLocalScene(objects: readonly EditorObject[], storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined = globalThis.localStorage, key: string = SCENE_STORAGE_KEY, play?: PlaySetup): boolean {
+export function saveLocalScene(objects: readonly EditorObject[], storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined = globalThis.localStorage, key: string = SCENE_STORAGE_KEY, play?: PlaySetup, look?: SceneLook): boolean {
   try {
-    if (objects.length === 0 && !hasPlay(play)) storage?.removeItem(key);
-    else storage?.setItem(key, writeSceneFile(objects, play));
+    if (objects.length === 0 && !hasPlay(play) && !look) storage?.removeItem(key);
+    else storage?.setItem(key, writeSceneFile(objects, play, look));
     return storage !== undefined;
   } catch {
     return false;
@@ -296,7 +311,7 @@ export function saveLocalScene(objects: readonly EditorObject[], storage: Pick<S
 }
 
 /**
- * Retrouve la scène gardée sur l'appareil et ses règles (vide s'il n'y en a pas ou si elle est
+ * Retrouve la scène gardée sur l'appareil, ses règles et son style (vide s'il n'y en a pas ou si elle est
  * abîmée). Les règles sont un brouillon : une règle qui vise un objet supprimé depuis ne fait pas
  * perdre la scène (voir {@link playProblems}).
  */
@@ -304,8 +319,8 @@ export function loadLocalSceneData(storage: Pick<Storage, 'getItem'> | undefined
   try {
     const text = storage?.getItem(key);
     if (!text) return { objects: [] };
-    const { objects, play } = readScene(text, { strict: false });
-    return play ? { objects, play } : { objects };
+    const { version: _version, ...scene } = readScene(text, { strict: false });
+    return scene;
   } catch {
     return { objects: [] };
   }

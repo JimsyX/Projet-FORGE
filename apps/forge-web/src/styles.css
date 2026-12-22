@@ -596,6 +596,11 @@ textarea.code { max-height: none; white-space: pre; }
 .editor-tools, .editor-add { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
 .editor-snap { margin: 0 0 0 0.25rem; }
 .editor-hint { margin: 0; }
+.editor-look { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; align-items: end; }
+.editor-look .editor-field { flex: 0 1 14rem; }
+.editor-look .editor-field select { width: 100%; }
+.editor-look input[type='range'] { padding: 0; accent-color: var(--accent); min-height: 2.4rem; }
+.editor-look > small { flex: 1 1 100%; }
 .editor-panels { display: grid; grid-template-columns: minmax(10rem, 1fr) minmax(16rem, 2fr); gap: 0.75rem; align-items: start; }
 .editor-panels h3 { margin: 0 0 0.4rem; font-size: 0.95rem; }
 .editor-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.2rem; max-height: 16rem; overflow-y: auto; }

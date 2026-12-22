@@ -8,6 +8,7 @@
  *
  * Il ne dépend pas de Vite : l'application fournit `load` (voir apps/forge-web/src/engine.ts).
  */
+import { isEffectId, type EffectId } from './look.ts';
 import { toEditorError, type EditorObject, type EditorShape, type EditorState, type GestureTarget, type NdcPoint } from './editor.ts';
 import { toPlayError, type PlaySetup, type PlaySounds, type PlayState, type SoundSamples } from './play.ts';
 
@@ -99,18 +100,6 @@ export const SCENES: readonly { id: SceneId; label: string; hint: string }[] = [
   { id: 'editeur', label: 'Éditeur', hint: 'Construire une scène : ajouter, choisir, déplacer, tourner, agrandir, annuler.' },
 ];
 export const isSceneId = (id: string): id is SceneId => SCENES.some((s) => s.id === id);
-
-/** Les effets d'image (engine-render : PostEffect) : le noir et blanc (14c) et les styles graphiques (14k-1). */
-export type EffectId = 'aucun' | 'anime' | 'crayonne' | 'comics' | 'realiste' | 'noir-et-blanc';
-export const EFFECTS: readonly { id: EffectId; label: string; hint: string }[] = [
-  { id: 'aucun', label: 'Aucun', hint: 'L’image normale du moteur.' },
-  { id: 'anime', label: 'Animé', hint: 'Lumière en aplats, couleurs franches et trait fin, comme un dessin animé.' },
-  { id: 'crayonne', label: 'Crayonné', hint: 'Sur du papier : crayon de couleur, hachures dans l’ombre, contour repassé à la mine.' },
-  { id: 'comics', label: 'Comics', hint: 'Couleurs vives, trame de points dans l’ombre et trait épais, comme une bande dessinée.' },
-  { id: 'realiste', label: 'Réaliste', hint: 'Ombres du soleil, reflets selon la matière, lumière du ciel et creux plus sombres.' },
-  { id: 'noir-et-blanc', label: 'Noir et blanc', hint: 'Toutes les couleurs deviennent des gris.' },
-];
-export const isEffectId = (id: string): id is EffectId => EFFECTS.some((e) => e.id === id);
 
 /** Rotation de la caméra en orbite pour un glissement d'un pixel CSS, en radians. */
 export const ORBIT_RADIANS_PER_PIXEL = 0.008;
@@ -799,6 +788,7 @@ export const QUALITY_LABELS: Record<QualityProfile, string> = {
 };
 
 export * from './editor.ts';
+export * from './look.ts';
 // Le format v2 des jeux (14g) : un seul fichier .forgejeu, lu par le lecteur universel.
 export * from './game.ts';
 export { sha256Hex } from './sha256.ts';

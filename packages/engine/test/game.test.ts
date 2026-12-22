@@ -131,7 +131,7 @@ describe('jeu .forgejeu (format v2)', () => {
     expect(() => readGame(rezip(entries.filter((e) => e.path !== 'cover.png')))).toThrow(/introuvable/);
     // Un champ inconnu dans la fiche, une autre version, un autre format.
     expect(() => readGame(editManifest((m) => (m.run = 'code')))).toThrow(/champ inconnu/);
-    expect(() => readGame(editManifest((m) => (m.version = 5)))).toThrow(/format 5/);
+    expect(() => readGame(editManifest((m) => (m.version = 6)))).toThrow(/format 6/);
     expect(() => readGame(editManifest((m) => (m.format = 'autre')))).toThrow(/format inconnu/);
     // Un objet de la scène désigne un modèle qui n'est pas dans le jeu.
     const scene = JSON.parse(dec.decode(entries.find((e) => e.path === 'scenes/main.forge-scene.json')!.bytes));
@@ -216,6 +216,31 @@ describe('jeu .forgejeu v4 (14j) : la physique voyage avec le jeu', () => {
   it('refuse un saut sans gravité à l’écriture', () => {
     const { physics: _physics, ...noGravity } = PHYSICS_PLAY;
     expect(() => writeGame({ ...PHYSICS, scenes: [{ ...PHYSICS.scenes[0]!, play: noGravity }] })).toThrow(/demande la gravité/);
+  });
+});
+
+describe('jeu .forgejeu v5 (14k-2) : le style graphique voyage avec le jeu', () => {
+  const zipLimits = { maxEntries: 50, maxTotalBytes: GAME_LIMITS.maxBytes, maxPathChars: 180 };
+  const versionOf = (bytes: Uint8Array) => JSON.parse(dec.decode(readZip(bytes, zipLimits)[0]!.bytes)).version;
+  const STYLED: Game = { ...GAME, scenes: GAME.scenes.map((s) => ({ ...s, look: { style: 'comics' as const, intensity: 70 } })) };
+
+  it('un jeu avec un style s’écrit en version 5 et se relit à l’identique', () => {
+    const bytes = writeGame(STYLED);
+    expect(versionOf(bytes)).toBe(5);
+    expect(readGame(bytes)).toEqual(STYLED);
+    expect(writeGame(readGame(bytes))).toEqual(bytes);
+  });
+
+  it('sans style, un jeu garde sa version ; un style dans un jeu v4, ou un style faux, est refusé', () => {
+    expect(versionOf(writeGame(GAME))).toBe(2);
+    const entries = readZip(writeGame(STYLED), zipLimits);
+    const m = JSON.parse(dec.decode(entries[0]!.bytes));
+    m.version = 4;
+    expect(() => readGame(writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], zipLimits))).toThrow(/trop récente/);
+    m.version = 6;
+    expect(() => readGame(writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], zipLimits))).toThrow(/attendu de 2 à 5/);
+    const wrong = { style: 'neon', intensity: 70 } as never;
+    expect(() => writeGame({ ...STYLED, scenes: STYLED.scenes.map((s) => ({ ...s, look: wrong })) })).toThrow(/style de la scène/);
   });
 });
 

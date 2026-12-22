@@ -6,7 +6,7 @@
  * lesquels (le jeu doit se lancer ailleurs exactement comme ici). Les sons que jouent les règles
  * (14j) sont repris de la même façon, de la bibliothèque de sons de l'appareil.
  */
-import { GameFileError, hasPlay, playSoundKeys, readGame, writeGame, type EditorObject, type Game, type GameAsset, type PlaySetup } from '@eco/engine';
+import { GameFileError, hasPlay, playSoundKeys, readGame, writeGame, type EditorObject, type Game, type GameAsset, type PlaySetup, type SceneLook } from '@eco/engine';
 import { modelShelf, type KeptModel, type ModelShelf } from './models.ts';
 
 export const MAIN_SCENE = { id: 'main', name: 'Scène principale' } as const;
@@ -17,6 +17,8 @@ export interface GameSource {
   objects: readonly EditorObject[];
   /** Les règles du jeu (14i) ; sans elles, la scène se visite. */
   play?: PlaySetup;
+  /** Le style graphique de la scène (14k-2) ; sans lui, l'image normale. */
+  look?: SceneLook;
   cover?: Uint8Array;
 }
 
@@ -64,7 +66,7 @@ export async function gameFromScene(source: GameSource, shelf: Pick<ModelShelf, 
     version: source.version,
     madeWith: 'Forge',
     entry: MAIN_SCENE.id,
-    scenes: [{ ...MAIN_SCENE, objects: [...source.objects], ...(hasPlay(source.play) ? { play: source.play } : {}) }],
+    scenes: [{ ...MAIN_SCENE, objects: [...source.objects], ...(hasPlay(source.play) ? { play: source.play } : {}), ...(source.look ? { look: source.look } : {}) }],
     assets,
     ...(source.cover ? { cover: source.cover } : {}),
   };
@@ -76,7 +78,7 @@ export async function exportGame(source: GameSource, shelf?: Pick<ModelShelf, 'g
 }
 
 /** Ouvre un `.forgejeu` dans Forge : sa scène de départ, et ses modèles et ses sons gardés sur l'appareil. */
-export async function importGame(bytes: Uint8Array, shelf: Pick<ModelShelf, 'keep'> = modelShelf()): Promise<{ game: Game; objects: EditorObject[]; play?: PlaySetup; kept: number; refused: number }> {
+export async function importGame(bytes: Uint8Array, shelf: Pick<ModelShelf, 'keep'> = modelShelf()): Promise<{ game: Game; objects: EditorObject[]; play?: PlaySetup; look?: SceneLook; kept: number; refused: number }> {
   const game = readGame(bytes);
   const scene = game.scenes.find((s) => s.id === game.entry)!;
   let kept = 0;
@@ -87,7 +89,7 @@ export async function importGame(bytes: Uint8Array, shelf: Pick<ModelShelf, 'kee
     if (result === 'kept' || result === 'already') kept++;
     else refused++;
   }
-  return { game, objects: scene.objects, ...(scene.play ? { play: scene.play } : {}), kept, refused };
+  return { game, objects: scene.objects, ...(scene.play ? { play: scene.play } : {}), ...(scene.look ? { look: scene.look } : {}), kept, refused };
 }
 
 /** Une image PNG de la scène (pour la carte du jeu dans Boreal), à partir d'une photo du moteur. */

@@ -1,8 +1,8 @@
 /**
- * Le format des jeux (v2 en 14g, v3 en 14i, v4 en 14j) : un seul fichier `.forgejeu`, lu par le
+ * Le format des jeux (v2 en 14g, v3 en 14i, v4 en 14j, v5 en 14k-2) : un seul fichier `.forgejeu`, lu par le
  * lecteur universel (Forge, Boreal et les APK de 14h). La version 3 ajoute les règles du jeu et les
- * groupes d'objets, la version 4 la physique et les sons des règles. Un jeu s'écrit toujours dans la plus petite version
- * qui lui suffit (une version plus ancienne de Forge ou de Boreal le lit encore).
+ * groupes d'objets, la version 4 la physique et les sons des règles, la version 5 le style graphique
+ * de chaque scène. Un jeu s'écrit toujours dans la plus petite version qui lui suffit (une version plus ancienne de Forge ou de Boreal le lit encore).
  *
  * En clair : c'est une boîte (un ZIP sans compression, voir `zip.ts`) qui contient
  * - `game.json` : la fiche du jeu (nom, version, scène de départ, liste de tout ce qu'il y a dedans) ;
@@ -16,24 +16,28 @@
  * vérifiées, appliquées par le moteur. L'écriture est déterministe : le même jeu donne le même fichier.
  */
 import { readScene, SCENE_FILE_MAX_BYTES, sceneFileVersion, writeSceneFile, type EditorObject, type SceneFileVersion } from './editor.ts';
+import { checkLook, type SceneLook } from './look.ts';
 import { checkPlay, playSoundKeys, type PlaySetup } from './play.ts';
 import { sha256Hex } from './sha256.ts';
 import { isSafePath, readZip, writeZip, ZipError, type ZipEntry } from './zip.ts';
 
 export const GAME_FORMAT = 'forge-game';
-/** La version la plus récente : un jeu avec de la physique (14j). */
-export const GAME_VERSION = 4;
+/** La version la plus récente : un jeu avec un style graphique (14k-2). */
+export const GAME_VERSION = 5;
+/** La version d'un jeu avec de la physique ou des sons, sans style (14j), toujours lue. */
+export const GAME_VERSION_PHYSICS = 4;
 /** La version d'un jeu avec des règles ou des groupes, sans physique (14i), toujours lue. */
 export const GAME_VERSION_RULES = 3;
 /** La version d'un jeu sans règle ni groupe (14g), toujours lue. */
 export const GAME_VERSION_PLAIN = 2;
 /** Les versions lues, et la plus récente version de scène que chacune peut contenir. */
-const SCENES_IN_GAME: Record<number, SceneFileVersion> = { [GAME_VERSION_PLAIN]: 1, [GAME_VERSION_RULES]: 2, [GAME_VERSION]: 3 };
+const SCENES_IN_GAME: Record<number, SceneFileVersion> = { [GAME_VERSION_PLAIN]: 1, [GAME_VERSION_RULES]: 2, [GAME_VERSION_PHYSICS]: 3, [GAME_VERSION]: 4 };
+/** Dans l'autre sens : la version de jeu qu'il faut pour chaque version de scène. */
+const GAME_FOR_SCENE: Record<SceneFileVersion, number> = { 1: GAME_VERSION_PLAIN, 2: GAME_VERSION_RULES, 3: GAME_VERSION_PHYSICS, 4: GAME_VERSION };
 
 /** La version de jeu qu'il faut pour ces scènes. */
-export function gameVersion(scenes: readonly Pick<GameScene, 'objects' | 'play'>[]): number {
-  const newest = Math.max(1, ...scenes.map((s) => sceneFileVersion(s.objects, s.play)));
-  return newest === 3 ? GAME_VERSION : newest === 2 ? GAME_VERSION_RULES : GAME_VERSION_PLAIN;
+export function gameVersion(scenes: readonly Pick<GameScene, 'objects' | 'play' | 'look'>[]): number {
+  return Math.max(GAME_VERSION_PLAIN, ...scenes.map((s) => GAME_FOR_SCENE[sceneFileVersion(s.objects, s.play, s.look)]));
 }
 export const GAME_EXTENSION = '.forgejeu';
 
@@ -86,6 +90,8 @@ export interface GameScene {
   objects: EditorObject[];
   /** Les règles du jeu dans cette scène (14i). */
   play?: PlaySetup;
+  /** Son style graphique (14k-2) ; absent : l'image normale. */
+  look?: SceneLook;
 }
 
 export interface Game {
@@ -177,6 +183,7 @@ function checkGame(game: Game): void {
         throw fail(`les règles de la scène « ${s.name} » : ${(e instanceof Error ? e.message : String(e)).replace(/\.$/, '')}`);
       }
     }
+    if (s.look !== undefined && !checkLook(s.look)) throw fail(`le style de la scène « ${s.name} » est invalide`);
     ids.add(s.id);
   }
   if (!ids.has(game.entry)) throw fail('la scène de départ n’existe pas');
@@ -228,7 +235,7 @@ export function writeGame(game: Game): Uint8Array {
   };
   entries.push({ path: 'game.json', bytes: encoder.encode(JSON.stringify(manifest, null, 2) + '\n') });
   if (game.cover) entries.push({ path: 'cover.png', bytes: game.cover });
-  for (const s of scenes) entries.push({ path: scenePath(s.id), bytes: encoder.encode(writeSceneFile(s.objects, s.play)) });
+  for (const s of scenes) entries.push({ path: scenePath(s.id), bytes: encoder.encode(writeSceneFile(s.objects, s.play, s.look)) });
   for (const a of assets) for (const f of a.files) entries.push({ path: `assets/${a.key}/${f.name}`, bytes: f.bytes });
   for (const a of assets) {
     if (a.plan === undefined) continue;
@@ -322,9 +329,10 @@ export function readGame(bytes: Uint8Array): Game {
       if (e instanceof GameFileError) throw e;
       throw bad(`la scène « ${raw.name} » : ${e instanceof Error ? e.message : String(e)}`);
     }
-    // Un jeu de version 2 ne connaît ni les règles ni les groupes, un jeu de version 3 pas la physique.
+    // Un jeu de version 2 ne connaît ni les règles ni les groupes, un jeu de version 3 pas la physique,
+    // un jeu de version 4 pas le style graphique.
     if (scene.version > newestScene) throw bad(`la scène « ${raw.name} » est trop récente pour ce format de jeu`);
-    scenes.push({ id: raw.id, name: raw.name, objects: scene.objects, ...(scene.play ? { play: scene.play } : {}) });
+    scenes.push({ id: raw.id, name: raw.name, objects: scene.objects, ...(scene.play ? { play: scene.play } : {}), ...(scene.look ? { look: scene.look } : {}) });
   }
   if (!scenes.some((s) => s.id === m.entry)) throw bad('la scène de départ n’existe pas');
 

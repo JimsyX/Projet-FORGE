@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { COIN_OBJECTS, COIN_PLAY, SOUND_PLAY } from './coins.ts';
 import { PHYSICS_OBJECTS, PHYSICS_PLAY } from './physics.ts';
-import { checkObject, EDITOR_LIMITS, loadLocalSceneData, readScene, sceneFileVersion, EditorError, EditorGestures, loadLocalScene, projectSceneKey, readSceneFile, saveLocalScene, sceneModelKeys, SCENE_STORAGE_KEY, TAP_SLOP_PX, toEditorError, writeSceneFile, type EditorObject, type EditorTool, type GestureTarget, type NdcPoint } from '../src/index.ts';
+import { applyLook, checkObject, EDITOR_LIMITS, loadLocalSceneData, lookLabel, lookOf, readScene, sceneFileVersion, EditorError, EditorGestures, loadLocalScene, projectSceneKey, readSceneFile, saveLocalScene, sceneModelKeys, SCENE_STORAGE_KEY, TAP_SLOP_PX, toEditorError, writeSceneFile, type EditorObject, type EditorTool, type GestureTarget, type NdcPoint } from '../src/index.ts';
 
 const cube = (id: number, extra: Partial<EditorObject> = {}): EditorObject => ({
   id,
@@ -105,6 +105,58 @@ describe('fichier de scène v3 (14j) : la physique', () => {
   });
 });
 
+describe('fichier de scène v4 (14k-2) : le style graphique', () => {
+  const look = { style: 'crayonne', intensity: 80 } as const;
+
+  it('un style passe en version 4 et se relit à l’identique, avec ou sans règles', () => {
+    expect(sceneFileVersion([cube(1)], undefined, look)).toBe(4);
+    const text = writeSceneFile(PHYSICS_OBJECTS, PHYSICS_PLAY, look);
+    expect(JSON.parse(text)).toMatchObject({ version: 4, look });
+    expect(readScene(text)).toEqual({ objects: PHYSICS_OBJECTS, play: PHYSICS_PLAY, look, version: 4 });
+    expect(readScene(writeSceneFile([cube(1)], undefined, look))).toEqual({ objects: [cube(1)], look, version: 4 });
+  });
+
+  it('sans style, une scène s’écrit exactement comme avant', () => {
+    expect(JSON.parse(writeSceneFile([cube(1)]))).toEqual({ format: 'forge-scene', version: 1, objects: [cube(1)] });
+    expect(JSON.parse(writeSceneFile(COIN_OBJECTS, COIN_PLAY))).not.toHaveProperty('look');
+    expect(readScene(writeSceneFile(COIN_OBJECTS, COIN_PLAY))).not.toHaveProperty('look');
+  });
+
+  it('refuse un style faux, ou un style dans une version qui n’en a pas ; l’éditeur, lui, ouvre la scène', () => {
+    const file = (extra: object, version = 4) => JSON.stringify({ format: 'forge-scene', version, objects: [cube(1)], ...extra });
+    for (const bad of [null, [], 'comics', { style: 'aucun', intensity: 50 }, { style: 'neon', intensity: 50 }, { style: 'comics' }, { style: 'comics', intensity: 0 }, { style: 'comics', intensity: 101 }, { style: 'comics', intensity: 0.5 }, { ...look, code: 'x' }]) {
+      expect(() => readScene(file({ look: bad })), JSON.stringify(bad)).toThrow(/style graphique invalide/);
+      expect(readScene(file({ look: bad }), { strict: false })).toEqual({ objects: [cube(1)], version: 4 });
+    }
+    for (const version of [1, 2, 3]) expect(() => readScene(file({ look }, version))).toThrow(`version ${version}`);
+  });
+
+  it('le style est gardé sur l’appareil avec la scène, même encore vide', () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+    expect(saveLocalScene([], storage, 'k', undefined, look)).toBe(true);
+    expect(loadLocalSceneData(storage, 'k')).toEqual({ objects: [], look });
+    saveLocalScene([cube(1)], storage, 'k', undefined, undefined);
+    expect(loadLocalSceneData(storage, 'k')).toEqual({ objects: [cube(1)] });
+    saveLocalScene([], storage, 'k');
+    expect(store.size).toBe(0);
+  });
+
+  it('le choix de l’écran devient un style gardé, et le moteur le reçoit', () => {
+    expect(lookOf('comics', 80)).toEqual({ style: 'comics', intensity: 80 });
+    expect(lookOf('comics', 150)).toEqual({ style: 'comics', intensity: 100 });
+    expect(lookOf('comics', 0)).toBeUndefined();
+    expect(lookOf('comics', Number.NaN)).toBeUndefined();
+    expect(lookOf('aucun', 80)).toBeUndefined();
+    expect(lookLabel(look)).toBe('Crayonné 80 %');
+    const calls: [string, number][] = [];
+    const engine = { setEffect: (id: string, amount: number) => void calls.push([id, amount]) };
+    applyLook(engine, look);
+    applyLook(engine, undefined);
+    expect(calls).toEqual([['crayonne', 0.8], ['aucun', 1]]);
+  });
+});
+
 describe('fichier de scène', () => {
   it('s’écrit et se relit à l’identique, rangé par numéro', () => {
     const objects = [cube(4, { name: 'Table', position: [1200, 0, -300] }), cube(1), { ...cube(2), kind: 'asset' as const, asset: '00ff-12', color: '#FFFFFF' }];
@@ -129,7 +181,7 @@ describe('fichier de scène', () => {
     };
     expect(refused('{')).toBe('bad-file');
     expect(refused(JSON.stringify({ format: 'autre', version: 1, objects: [] }))).toBe('bad-file');
-    expect(refused(JSON.stringify({ format: 'forge-scene', version: 4, objects: [] }))).toBe('bad-file');
+    expect(refused(JSON.stringify({ format: 'forge-scene', version: 5, objects: [] }))).toBe('bad-file');
     expect(refused(wrap([cube(1), cube(1)]))).toBe('duplicate-id');
     expect(refused(wrap(Array.from({ length: EDITOR_LIMITS.maxObjects + 1 }, (_, i) => cube(i))))).toBe('too-many-objects');
     for (const bad of [

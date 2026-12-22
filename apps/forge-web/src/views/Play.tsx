@@ -4,6 +4,7 @@ import {
   GameFileError,
   hasPlay,
   loadLocalSceneData,
+  lookLabel,
   PlayError,
   playerHelp,
   playProblems,
@@ -15,6 +16,7 @@ import {
   type Player,
   type PlayerReport,
   type PlaySetup,
+  type SceneLook,
 } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
 import { Badge } from '../components/ui.tsx';
@@ -49,6 +51,7 @@ export default function Play({ project }: { project?: string }) {
   const [forceWebgl2, setForceWebgl2] = useState(false);
   const [note, setNote] = useState<string>();
   const [rules, setRules] = useState<PlaySetup>();
+  const [look, setLook] = useState<SceneLook>();
   const [summary, setSummary] = useState<string>();
   const sceneHref = project ? href({ name: 'moteur', scene: 'editeur', project }) : href({ name: 'moteur', scene: 'editeur' });
 
@@ -65,7 +68,7 @@ export default function Play({ project }: { project?: string }) {
       }
       if (cancelled) return;
       setTitle(name);
-      const { objects, play } = loadLocalSceneData(undefined, project ? projectSceneKey(project) : SCENE_STORAGE_KEY);
+      const { objects, play, look: chosen } = loadLocalSceneData(undefined, project ? projectSceneKey(project) : SCENE_STORAGE_KEY);
       if (objects.length === 0) return setStage({ kind: 'blocked', text: 'La scène est vide : place d’abord des objets, puis reviens jouer.', fix: { href: sceneHref, label: 'Ouvrir la scène' } });
       const setup = hasPlay(play) ? play : undefined;
       const problems = setup ? playProblems(setup, objects) : [];
@@ -74,10 +77,11 @@ export default function Play({ project }: { project?: string }) {
         return setStage({ kind: 'blocked', text: `Les règles du jeu sont à reprendre avant de jouer : ${list}${problems.length > 3 ? '…' : ''}`, fix: { href: sceneHref, label: 'Ouvrir la scène' } });
       }
       setRules(setup);
+      setLook(chosen);
       let game;
       try {
         // Le même chemin que Boreal : le fichier .forgejeu est écrit, puis relu et vérifié.
-        game = readGame(await exportGame({ name, version, objects, ...(setup ? { play: setup } : {}) }, modelShelf()));
+        game = readGame(await exportGame({ name, version, objects, ...(setup ? { play: setup } : {}), ...(chosen ? { look: chosen } : {}) }, modelShelf()));
       } catch (e) {
         return setStage({ kind: 'blocked', text: e instanceof GameFileError ? e.message : String(e), fix: { href: sceneHref, label: 'Ouvrir la scène' } });
       }
@@ -137,7 +141,10 @@ export default function Play({ project }: { project?: string }) {
             {playerHelp(rules)} C’est le lecteur de Boreal : ton jeu s’y lancera exactement comme ici.
           </p>
         </div>
-        <Badge tone="info">{rules ? `jeu · ${rules.rules.length} règle(s)` : 'visite'}</Badge>
+        <Badge tone="info">
+          {rules ? `jeu · ${rules.rules.length} règle(s)` : 'visite'}
+          {look ? ` · ${lookLabel(look)}` : ''}
+        </Badge>
       </header>
 
       {stage.kind === 'blocked' ? (
@@ -159,6 +166,7 @@ export default function Play({ project }: { project?: string }) {
             data-player-models={report?.ready ?? ''}
             data-player-api={player.current?.engine.info.api ?? ''}
             data-play-summary={summary ?? ''}
+            data-player-style={player.current?.look?.style ?? ''}
           >
             {/* Un canvas neuf pour réessayer en WebGL2 (un canvas ne change pas de type de dessin). */}
             <canvas key={String(forceWebgl2)} ref={canvas} className="player-canvas" aria-label="Le jeu" />

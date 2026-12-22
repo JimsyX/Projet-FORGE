@@ -1,4 +1,5 @@
 import {
+  applyLook,
   ASSET_ACCEPT,
   AssetLoadError,
   cleanName,
@@ -7,6 +8,7 @@ import {
   EDITOR_SHAPES,
   EDITOR_TOOLS,
   EditorGestures,
+  EFFECTS,
   GAME_EXTENSION,
   GAME_LIMITS,
   GameAudio,
@@ -14,6 +16,7 @@ import {
   gameFileName,
   hasPlay,
   loadLocalSceneData,
+  lookOf,
   playProblems,
   readScene,
   saveLocalScene,
@@ -28,11 +31,13 @@ import {
   type EditorState,
   type EditorBody,
   type EditorTool,
+  type EffectId,
   type EngineHandle,
   type GameFile,
   type GestureTarget,
   type PlaySetup,
   type PointerInput,
+  type SceneLook,
   type SoundSamples,
 } from '@eco/engine';
 import { describeSize, type Plan } from '@eco/architect';
@@ -235,6 +240,51 @@ function Properties({ object, groups, onChange }: { object: EditorObject; groups
   );
 }
 
+/**
+ * Le style graphique du jeu (14k-2) : une liste, une intensité et une phrase d'explication. La vue
+ * de l'éditeur le montre tout de suite ; `keep` : à garder avec la scène (la barre d'intensité ne
+ * l'est qu'une fois relâchée, la vue suit pendant qu'elle glisse).
+ */
+function LookPanel({ look, onChange }: { look: SceneLook | undefined; onChange: (next: SceneLook | undefined, keep: boolean) => void }) {
+  const range = useRef<HTMLInputElement>(null);
+  // La dernière intensité choisie est reprise quand on change de style.
+  const [percent, setPercent] = useState(look?.intensity ?? 100);
+  useEffect(() => {
+    if (look) setPercent(look.intensity);
+  }, [look]);
+  useEffect(() => {
+    const input = range.current;
+    if (!input || !look) return;
+    const done = () => onChange(lookOf(look.style, Number(input.value)), true);
+    input.addEventListener('change', done);
+    return () => input.removeEventListener('change', done);
+  }, [look, onChange]);
+  const style = look?.style ?? 'aucun';
+  return (
+    <section className="editor-look" aria-label="Style du jeu" data-testid="editor-look">
+      <label className="editor-field">
+        <span>🎨 Style du jeu</span>
+        <select value={style} onChange={(e) => onChange(lookOf(e.target.value as EffectId, percent), true)} data-testid="editor-style">
+          {EFFECTS.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {look && (
+        <label className="editor-field">
+          <span>Intensité : {look.intensity} %</span>
+          <input ref={range} type="range" min={5} max={100} step={5} value={look.intensity} onChange={(e) => onChange(lookOf(look.style, Number(e.target.value)), false)} data-testid="editor-style-intensity" />
+        </label>
+      )}
+      <small className="muted" data-testid="editor-style-hint">
+        {EFFECTS.find((f) => f.id === style)?.hint} {look ? 'Gardé avec la scène : le même dans ▶ Jouer, dans Boreal et dans l’application Android.' : 'Choisis un style : il suivra ton jeu partout.'}
+      </small>
+    </section>
+  );
+}
+
 /** Attend qu'une ressource soit lue par le moteur (prête ou refusée). */
 async function settled(engine: EngineHandle, id: number) {
   for (let i = 0; i < 600; i++) {
@@ -276,6 +326,8 @@ const isEditable = (el: EventTarget | null) => el instanceof HTMLElement && (el.
  * 14i : les règles du jeu (héros, compteurs, « Quand … alors … ») sont gardées avec la scène. Elles
  * ne sont pas dans l'historique des objets : supprimer un objet visé par une règle ne la supprime
  * pas, l'éditeur dit ce qu'il faut y reprendre (et « Annuler » rend l'objet, donc la règle marche).
+ *
+ * 14k-2 : le style graphique du jeu est gardé avec la scène, comme les règles (hors historique).
  */
 export default function SceneEditor({
   engine,
@@ -310,6 +362,8 @@ export default function SceneEditor({
   const decoded = useRef(new Map<string, SoundSamples>());
   const listening = useRef<GameAudio | null>(null);
   const playRef = useRef(play);
+  const [look, setLookState] = useState<SceneLook>();
+  const lookRef = useRef<SceneLook>(undefined);
   const toolRef = useRef(tool);
   toolRef.current = tool;
   const savedRevision = useRef<number>(-1);
@@ -325,10 +379,10 @@ export default function SceneEditor({
     [],
   );
 
-  /** Garde la scène et ses règles sur l'appareil. */
+  /** Garde la scène, ses règles et son style sur l'appareil. */
   const keepScene = useCallback(
     (objects: readonly EditorObject[], rules: PlaySetup) => {
-      if (!saveLocalScene(objects, undefined, sceneKey, rules)) setNote({ ok: false, text: 'La scène n’a pas pu être gardée sur cet appareil (stockage plein ou refusé). Enregistre-la dans un fichier.' });
+      if (!saveLocalScene(objects, undefined, sceneKey, rules, lookRef.current)) setNote({ ok: false, text: 'La scène n’a pas pu être gardée sur cet appareil (stockage plein ou refusé). Enregistre-la dans un fichier.' });
     },
     [sceneKey],
   );
@@ -351,6 +405,17 @@ export default function SceneEditor({
       if (keep) keepScene(editor.state().objects, next);
     },
     [editor, keepScene],
+  );
+
+  /** Change le style graphique du jeu (14k-2) : le moteur le montre aussitôt. */
+  const setLook = useCallback(
+    (next: SceneLook | undefined, keep = true) => {
+      lookRef.current = next;
+      setLookState(next);
+      applyLook(engine, next);
+      if (keep) keepScene(editor.state().objects, playRef.current);
+    },
+    [engine, editor, keepScene],
   );
 
   /** Lance un ordre ; un refus du moteur devient un message clair. */
@@ -380,9 +445,12 @@ export default function SceneEditor({
     try {
       // Les règles reviennent comme un brouillon : une règle à reprendre ne fait rien perdre.
       const saved = loadLocalSceneData(undefined, sceneKey);
+      // Avant tout : la vue prend le style du jeu (et quitte celui d'une autre scène d'essai).
+      setLook(saved.look, false);
       if (editor.state().objects.length === 0 && saved.objects.length) editor.load(saved.objects);
       if (saved.play) setPlay(saved.play, false);
     } catch (e) {
+      setLook(undefined, false);
       setNote({ ok: false, text: `La scène gardée n’a pas pu être rouverte : ${toEditorError(e).message}` });
     }
     const library = conceptionLibrary();
@@ -679,7 +747,7 @@ export default function SceneEditor({
   const saveFile = async () => {
     const name = `scene${SCENE_FILE_EXTENSION}`;
     try {
-      if (await saveBytes(name, writeSceneFile(state.objects, play), 'application/json')) setNote({ ok: true, text: `Scène enregistrée dans le fichier ${name}${hasPlay(play) ? ', avec ses règles' : ''}.` });
+      if (await saveBytes(name, writeSceneFile(state.objects, play, look), 'application/json')) setNote({ ok: true, text: `Scène enregistrée dans le fichier ${name}${hasPlay(play) ? ', avec ses règles' : ''}.` });
     } catch (e) {
       setNote({ ok: false, text: `La scène n’a pas pu être enregistrée : ${e instanceof Error ? e.message : String(e)}` });
     }
@@ -692,7 +760,7 @@ export default function SceneEditor({
       .capture(480, 270)
       .then(coverFromPhoto)
       .catch(() => undefined);
-    return exportGame({ name: game.name, version, objects: editor.state().objects, ...(hasPlay(playRef.current) ? { play: playRef.current } : {}), ...(cover ? { cover } : {}) });
+    return exportGame({ name: game.name, version, objects: editor.state().objects, ...(hasPlay(playRef.current) ? { play: playRef.current } : {}), ...(lookRef.current ? { look: lookRef.current } : {}), ...(cover ? { cover } : {}) });
   };
 
   /** La scène devient un jeu `.forgejeu` : la scène, ses modèles et une image de couverture. */
@@ -735,6 +803,7 @@ export default function SceneEditor({
     }
     const n = act(() => editor.load(opened.objects));
     if (n === undefined) return;
+    setLook(opened.look, false);
     setPlay(opened.play ?? EMPTY_PLAY);
     setNote(
       opened.refused
@@ -752,7 +821,7 @@ export default function SceneEditor({
       setNote({ ok: false, text: 'Ce fichier est trop lourd pour être une scène.' });
       return;
     }
-    let opened: { objects: EditorObject[]; play?: PlaySetup };
+    let opened: { objects: EditorObject[]; play?: PlaySetup; look?: SceneLook };
     try {
       opened = readScene(await file.text(), { strict: false });
     } catch (e) {
@@ -762,6 +831,7 @@ export default function SceneEditor({
     if (!confirmReplace('Ouvrir ce fichier ?')) return;
     const n = act(() => editor.load(opened.objects));
     if (n === undefined) return;
+    setLook(opened.look, false);
     setPlay(opened.play ?? EMPTY_PLAY);
     setNote({ ok: true, text: `${n} objet(s) ouvert(s) depuis ${file.name}${opened.play ? `, et ${opened.play.rules.length} règle(s)` : ''}.` });
   };
@@ -769,6 +839,7 @@ export default function SceneEditor({
   const clear = () => {
     if (!confirmReplace('Commencer une nouvelle scène ?')) return;
     act(() => editor.load([]));
+    setLook(undefined, false);
     setPlay(EMPTY_PLAY);
   };
 
@@ -863,6 +934,8 @@ export default function SceneEditor({
         <input ref={modelInput} type="file" multiple accept={ASSET_ACCEPT} hidden onChange={(e) => void importModel(e.target.files)} data-testid="editor-model-input" />
       </div>
 
+      <LookPanel look={look} onChange={setLook} />
+
       {note && (
         <p className={note.ok ? 'status-ok' : 'status-warn'} role={note.ok ? 'status' : 'alert'} data-testid="editor-note">
           {note.ok ? '✔ ' : '⚠ '}
@@ -928,7 +1001,7 @@ export default function SceneEditor({
         <button className="btn btn-small" onClick={() => sceneInput.current?.click()} data-testid="editor-open">
           📂 Ouvrir
         </button>
-        <button className="btn btn-small" onClick={clear} disabled={state.objects.length === 0 && !hasPlay(play)} data-testid="editor-new">
+        <button className="btn btn-small" onClick={clear} disabled={state.objects.length === 0 && !hasPlay(play) && !look} data-testid="editor-new">
           Nouvelle scène
         </button>
         <input ref={sceneInput} type="file" accept={`${SCENE_FILE_EXTENSION},.json,application/json,${GAME_EXTENSION}`} hidden onChange={(e) => void openFile(e.target.files)} data-testid="editor-open-input" />
