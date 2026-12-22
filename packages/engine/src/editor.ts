@@ -9,6 +9,8 @@
  * la souris, sur un téléphone comme sur un grand écran.
  */
 import { checkLook, type SceneLook } from './look.ts';
+import { checkMatter, type Matter } from './matter.ts';
+import { checkRecipes, type Recipe } from './recipe.ts';
 import { checkPlay, cleanName, hasPlay, playSoundKeys, usesPhysicsOrSound, type CheckPlayOptions, type PlaySetup } from './play.ts';
 
 /** Les formes de base (engine-scene : ObjectKind). */
@@ -61,6 +63,8 @@ export interface EditorObject {
   body?: Exclude<EditorBody, 'fixed'>;
   /** Son rebond, de 1 à 100 % (14j) ; absent : aucun. */
   bounce?: number;
+  /** Sa matière vivante (14k-3) : eau, lave… ; absente : une surface simple de sa couleur. */
+  matter?: Matter;
 }
 
 export interface EditorState {
@@ -97,6 +101,7 @@ export const EDITOR_MESSAGES: Record<string, string> = {
   'invalid-asset': 'Le modèle désigné n’est pas valable.',
   'invalid-group': 'Le nom du groupe doit faire de 1 à 40 caractères, sans espace au début ni à la fin.',
   'invalid-bounce': 'Le rebond va de 0 à 100 %.',
+  'invalid-matter': 'La matière est inconnue ou un de ses réglages sort de 0 à 100 %.',
   'duplicate-id': 'Deux objets ont le même numéro.',
   'unknown-object': 'Cet objet n’existe plus.',
   'invalid-object': 'Un objet de la scène est illisible.',
@@ -131,19 +136,20 @@ export function toEditorError(error: unknown): EditorError {
 /**
  * Le format du fichier de scène. Version 2 (14i) : les groupes des objets et les règles du jeu.
  * Version 3 (14j) : la physique (le corps et le rebond des objets, la gravité). Version 4 (14k-2) :
- * le style graphique de la scène. Une scène s'écrit
- * toujours dans la plus petite version qui lui suffit (une version plus ancienne de Forge ou de
- * Boreal la lit encore).
+ * le style graphique de la scène. Version 5 (14k-3) : les matières vivantes des objets. Version 6
+ * (14k-3b) : les recettes des matières faites soi-même. Une scène s'écrit toujours dans la plus petite
+ * version qui lui suffit (une version plus ancienne de Forge ou de Boreal la lit encore).
  */
 export const SCENE_FILE_FORMAT = 'forge-scene';
-export const SCENE_FILE_VERSION = 4;
+/** Toutes les versions lues. */
+export const SCENE_FILE_VERSIONS = [1, 2, 3, 4, 5, 6] as const;
+export type SceneFileVersion = (typeof SCENE_FILE_VERSIONS)[number];
+export const SCENE_FILE_VERSION: SceneFileVersion = 6;
 export const SCENE_FILE_EXTENSION = '.forge-scene.json';
 /** Où la scène est gardée sur l'appareil (jamais synchronisée). */
 export const SCENE_STORAGE_KEY = 'forge.engine.scene.v1';
 /** Un fichier de scène plus lourd est refusé avant même d'être lu. */
 export const SCENE_FILE_MAX_BYTES = 2 * 1024 * 1024;
-
-export type SceneFileVersion = 1 | 2 | 3 | 4;
 
 export interface SceneFile {
   format: typeof SCENE_FILE_FORMAT;
@@ -151,14 +157,17 @@ export interface SceneFile {
   objects: EditorObject[];
   play?: PlaySetup;
   look?: SceneLook;
+  matters?: Recipe[];
 }
 
-/** Une scène lue : ses objets, ses règles et son style (s'il y en a) et la version de son fichier. */
+/** Une scène lue : ses objets, ses règles, son style et ses matières (s'il y en a) et la version de son fichier. */
 export interface SceneData {
   objects: EditorObject[];
   play?: PlaySetup;
   /** Son style graphique (14k-2) ; absent : l'image normale. */
   look?: SceneLook;
+  /** Ses matières faites soi-même (14k-3b), que les objets désignent par leur numéro. */
+  matters?: Recipe[];
   version: SceneFileVersion;
 }
 
@@ -169,7 +178,8 @@ const isTriple = (v: unknown, min: number, max: number): v is [number, number, n
 
 /**
  * Vérifie un objet comme le moteur le fera (le moteur revérifie quand même tout). `version` : celle
- * du fichier (le groupe vient en version 2, le corps et le rebond en version 3).
+ * du fichier (le groupe vient en version 2, le corps et le rebond en version 3, la matière en version 5, une
+ * matière faite soi-même en version 6).
  */
 export function checkObject(value: unknown, version: SceneFileVersion = SCENE_FILE_VERSION): EditorObject | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
@@ -192,6 +202,9 @@ export function checkObject(value: unknown, version: SceneFileVersion = SCENE_FI
   if (o.group !== undefined && (version < 2 || !cleanName(o.group, L.maxGroupChars))) return null;
   if (o.body !== undefined && (version < 3 || (o.body !== 'fixed' && o.body !== 'mobile' && o.body !== 'ghost'))) return null;
   if (o.bounce !== undefined && (version < 3 || !isInt(o.bounce, 0, L.maxBounce))) return null;
+  const matter = o.matter === undefined ? null : checkMatter(o.matter);
+  if (o.matter !== undefined && (version < 5 || !matter)) return null;
+  if (matter?.kind === 'custom' && version < 6) return null;
   const object: EditorObject = {
     id: o.id,
     name: o.name,
@@ -206,6 +219,7 @@ export function checkObject(value: unknown, version: SceneFileVersion = SCENE_FI
   // « Fixe » et « sans rebond » ne s'écrivent pas : c'est ce que vaut un objet par défaut.
   if (o.body === 'mobile' || o.body === 'ghost') object.body = o.body;
   if (typeof o.bounce === 'number' && o.bounce > 0) object.bounce = o.bounce;
+  if (matter) object.matter = matter;
   return object;
 }
 
@@ -213,11 +227,25 @@ export function checkObject(value: unknown, version: SceneFileVersion = SCENE_FI
 const keptPlay = (play: PlaySetup | undefined) => (hasPlay(play) ? play : undefined);
 
 /**
- * La version de fichier qu'il faut pour cette scène : 4 avec un style graphique, 3 avec de la physique (gravité, corps ou
- * rebond) ou des actions de 14j (sauter, jouer un son, musique), 2 avec des groupes ou des règles,
- * 1 sinon.
+ * Les objets, sans les matières dont la recette n'existe plus (l'objet garde sa couleur) : un fichier
+ * ne désigne jamais une recette absente.
  */
-export function sceneFileVersion(objects: readonly EditorObject[], play?: PlaySetup, look?: SceneLook): SceneFileVersion {
+export function withKnownMatters(objects: readonly EditorObject[], matters: readonly Recipe[] = []): EditorObject[] {
+  return objects.map((o) => {
+    if (o.matter?.kind !== 'custom') return o;
+    const { matter, ...plain } = o;
+    return matters.some((r) => r.id === matter.recipe) ? o : plain;
+  });
+}
+
+/**
+ * La version de fichier qu'il faut pour cette scène : 6 avec une matière faite soi-même, 5 avec une matière vivante, 4 avec un style
+ * graphique, 3 avec de la physique (gravité, corps ou rebond) ou des actions de 14j (sauter, jouer un
+ * son, musique), 2 avec des groupes ou des règles, 1 sinon.
+ */
+export function sceneFileVersion(objects: readonly EditorObject[], play?: PlaySetup, look?: SceneLook, matters?: readonly Recipe[]): SceneFileVersion {
+  if (matters?.length) return 6;
+  if (withKnownMatters(objects).some((o) => o.matter !== undefined)) return 5;
   if (look) return 4;
   const kept = keptPlay(play);
   if (usesPhysicsOrSound(kept) || objects.some((o) => o.body !== undefined || o.bounce !== undefined)) return 3;
@@ -225,23 +253,24 @@ export function sceneFileVersion(objects: readonly EditorObject[], play?: PlaySe
 }
 
 /** Le texte d'un fichier de scène (objets rangés par numéro : le même document donne le même texte). */
-export function writeSceneFile(objects: readonly EditorObject[], play?: PlaySetup, look?: SceneLook): string {
+export function writeSceneFile(objects: readonly EditorObject[], play?: PlaySetup, look?: SceneLook, matters?: readonly Recipe[]): string {
   const kept = keptPlay(play);
   const file: SceneFile = {
     format: SCENE_FILE_FORMAT,
-    version: sceneFileVersion(objects, play, look),
-    objects: [...objects].sort((a, b) => a.id - b.id),
+    version: sceneFileVersion(objects, play, look, matters),
+    objects: withKnownMatters(objects, matters).sort((a, b) => a.id - b.id),
     ...(kept ? { play: kept } : {}),
     ...(look ? { look: { style: look.style, intensity: look.intensity } } : {}),
+    ...(matters?.length ? { matters: [...matters].sort((a, b) => a.id - b.id) } : {}),
   };
   return JSON.stringify(file, null, 2) + '\n';
 }
 
 /**
- * Lit un fichier de scène (version 1 à 4) : tout est vérifié, règles et style compris, ou rien n'est
- * pris. `strict: false` : les règles sont lues comme un brouillon (voir {@link CheckPlayOptions}), pour
+ * Lit un fichier de scène (version 1 à 6) : tout est vérifié, règles, style et matières compris, ou rien
+ * n'est pris. `strict: false` : les règles sont lues comme un brouillon (voir {@link CheckPlayOptions}), pour
  * l'éditeur, qui montre ce qu'il faut y reprendre au lieu de refuser toute la scène ; un style
- * illisible y laisse l'image normale.
+ * illisible y laisse l'image normale, et des matières illisibles la couleur des objets.
  */
 export function readScene(text: string, options: CheckPlayOptions = {}): SceneData {
   const bad = (why: string) => new EditorError('bad-file', `${EDITOR_MESSAGES['bad-file']} (${why})`);
@@ -255,11 +284,11 @@ export function readScene(text: string, options: CheckPlayOptions = {}): SceneDa
   if (typeof data !== 'object' || data === null) throw bad('contenu inattendu');
   const file = data as Record<string, unknown>;
   if (file.format !== SCENE_FILE_FORMAT) throw bad('format inconnu');
-  if (file.version !== 1 && file.version !== 2 && file.version !== 3 && file.version !== 4) throw bad(`version ${String(file.version)} non prise en charge`);
-  const version = file.version;
+  const version = SCENE_FILE_VERSIONS.find((v) => v === file.version);
+  if (version === undefined) throw bad(`version ${String(file.version)} non prise en charge`);
   if (!Array.isArray(file.objects)) throw bad('liste d’objets absente');
   if (file.objects.length > EDITOR_LIMITS.maxObjects) throw new EditorError('too-many-objects', EDITOR_MESSAGES['too-many-objects']!);
-  const objects: EditorObject[] = [];
+  let objects: EditorObject[] = [];
   const ids = new Set<number>();
   for (const [i, raw] of file.objects.entries()) {
     const object = checkObject(raw, version);
@@ -268,13 +297,26 @@ export function readScene(text: string, options: CheckPlayOptions = {}): SceneDa
     ids.add(object.id);
     objects.push(object);
   }
-  let styled: { look?: SceneLook } = {};
+  let styled: { look?: SceneLook; matters?: Recipe[] } = {};
   if (file.look !== undefined) {
     if (version < 4) throw bad(`un style graphique dans un fichier de version ${version}`);
     const look = checkLook(file.look);
     if (look) styled = { look };
     else if (options.strict !== false) throw bad('style graphique invalide');
   }
+  let matters: Recipe[] = [];
+  if (file.matters !== undefined) {
+    if (version < 6) throw bad(`des matières faites soi-même dans un fichier de version ${version}`);
+    try {
+      matters = checkRecipes(file.matters);
+    } catch (e) {
+      if (options.strict !== false) throw bad(e instanceof Error ? e.message : String(e));
+    }
+  }
+  const known = withKnownMatters(objects, matters);
+  if (options.strict !== false && known.some((o, n) => o !== objects[n])) throw bad('un objet désigne une matière absente');
+  objects = known;
+  if (matters.length) styled.matters = matters;
   if (file.play === undefined) return { objects, version, ...styled };
   if (version < 2) throw bad('des règles dans un fichier de version 1');
   if (version < 3 && isPhysicsIn(file.play)) throw bad('de la physique dans un fichier de version 2');
@@ -288,7 +330,7 @@ export function readScene(text: string, options: CheckPlayOptions = {}): SceneDa
   return { objects, version, ...(hasPlay(play) ? { play } : {}), ...styled };
 }
 
-/** Lit les objets d’un fichier de scène (version 1 à 4) ; voir {@link readScene}. */
+/** Lit les objets d’un fichier de scène (version 1 à 6) ; voir {@link readScene}. */
 export function readSceneFile(text: string): EditorObject[] {
   return readScene(text).objects;
 }
@@ -297,13 +339,13 @@ export function readSceneFile(text: string): EditorObject[] {
 export const projectSceneKey = (projectId: string) => `${SCENE_STORAGE_KEY}:${projectId}`;
 
 /**
- * Garde la scène sur l'appareil (sous `key`), avec ses règles (14i) et son style (14k-2). Renvoie `false` si le
- * stockage est plein ou refusé.
+ * Garde la scène sur l'appareil (sous `key`), avec ses règles (14i), son style (14k-2) et ses matières
+ * (14k-3b). Renvoie `false` si le stockage est plein ou refusé.
  */
-export function saveLocalScene(objects: readonly EditorObject[], storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined = globalThis.localStorage, key: string = SCENE_STORAGE_KEY, play?: PlaySetup, look?: SceneLook): boolean {
+export function saveLocalScene(objects: readonly EditorObject[], storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined = globalThis.localStorage, key: string = SCENE_STORAGE_KEY, play?: PlaySetup, look?: SceneLook, matters?: readonly Recipe[]): boolean {
   try {
-    if (objects.length === 0 && !hasPlay(play) && !look) storage?.removeItem(key);
-    else storage?.setItem(key, writeSceneFile(objects, play, look));
+    if (objects.length === 0 && !hasPlay(play) && !look && !matters?.length) storage?.removeItem(key);
+    else storage?.setItem(key, writeSceneFile(objects, play, look, matters));
     return storage !== undefined;
   } catch {
     return false;

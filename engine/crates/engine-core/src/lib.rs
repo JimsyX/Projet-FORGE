@@ -1,16 +1,18 @@
-//! Fondations du moteur graphique de l'écosystème (phases 14a à 14c).
+//! Fondations du moteur graphique de l'écosystème (phases 14a à 14k).
 //!
 //! Ce crate ne dépend d'aucune carte graphique : il décrit le temps de jeu ([`clock`]),
-//! la boucle de jeu à pas fixe ([`step`]), les caméras ([`camera`]), les capacités de l'appareil et le niveau de qualité
-//! choisi ([`caps`]), ce qu'il faut dessiner pour une image ([`frame`]), et les calculs de la
-//! scène de démonstration ([`demo`]). Tout y est
-//! testable sans GPU.
+//! la boucle de jeu à pas fixe ([`step`]), les caméras ([`camera`]), les capacités de l'appareil
+//! et le niveau de qualité choisi ([`caps`]), ce qu'il faut dessiner pour une image ([`frame`]),
+//! les matières vivantes ([`matter`]) et celles qu'on fait soi-même ([`recipe`]), et les calculs de la scène de démonstration ([`demo`]).
+//! Tout y est testable sans GPU.
 
 pub mod camera;
 pub mod caps;
 pub mod clock;
 pub mod demo;
 pub mod frame;
+pub mod matter;
+pub mod recipe;
 pub mod step;
 
 /// Les calculs 3D (vecteurs, matrices, quaternions) : glam, la bibliothèque qu'utilise aussi Bevy.

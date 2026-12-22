@@ -99,7 +99,7 @@ const ENGINE = {
   blueprint: {
     tools: [
       { item: { id: 'tool.engine-lab', name: 'Laboratoire moteur', description: LAB, maturity: 'prototype' } },
-      { item: { id: 'tool.shader-graph', name: 'Graphe de shaders', description: 'Créer des effets visuels en reliant des nœuds.', maturity: 'prévu' } },
+      { item: { id: 'tool.packager-desktop', name: 'Empaqueteur bureau', description: 'Générer les installateurs.', maturity: 'prévu' } },
       { item: { id: 'tool.scene-editor', name: 'Éditeur de scène', description: 'Placer objets, lumières et caméras.', maturity: 'prévu' } },
       { item: { id: 'tool.packager-mobile', name: 'Empaqueteur mobile', description: 'Paquets Android et iOS.', maturity: 'prototype' } },
     ],
@@ -107,7 +107,7 @@ const ENGINE = {
 } as unknown as Project;
 const ENGINE_PLAN = [
   { id: 'prepare', title: 'Préparation', tasks: [{ title: 'Répondre au questionnaire' }, { title: 'Valider le plan et la vision', tool: 'Forge AI' }] },
-  { id: 'create', title: 'Création', tasks: [{ title: LAB, tool: 'Laboratoire moteur' }, { title: 'Créer des effets visuels en reliant des nœuds.', tool: 'Graphe de shaders' }, { title: 'Placer objets, lumières et caméras.', tool: 'Éditeur de scène' }] },
+  { id: 'create', title: 'Création', tasks: [{ title: LAB, tool: 'Laboratoire moteur' }, { title: 'Générer les installateurs.', tool: 'Empaqueteur bureau' }, { title: 'Placer objets, lumières et caméras.', tool: 'Éditeur de scène' }] },
   { id: 'verify', title: 'Vérification', tasks: [{ title: 'Dérouler le plan de tests', tool: 'Forge AI · Tests' }, { title: 'Écrire le mode d’emploi' }] },
   { id: 'deliver', title: 'Livraison', tasks: [{ title: 'Paquets Android / iOS', tool: 'Empaqueteur mobile' }] },
 ];
@@ -132,7 +132,7 @@ describe('prochaine étape utile : on ne reste plus bloqué', () => {
   });
 
   it('un outil pas encore construit dit quand il arrive', () => {
-    expect(stepView(item('create', 'Créer des effets visuels en reliant des nœuds.', 'Graphe de shaders'), ENGINE).action).toEqual({ kind: 'later', tool: 'Graphe de shaders', phase: '14k' });
+    expect(stepView(item('create', 'Générer les installateurs.', 'Empaqueteur bureau'), ENGINE).action).toEqual({ kind: 'later', tool: 'Empaqueteur bureau', phase: '14l' });
     // 14h : la publication en APK est arrivée, dans la scène du projet.
     expect(stepView(item('deliver', 'Paquets Android / iOS', 'Empaqueteur mobile'), ENGINE).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur/prj_moteur', label: 'Ouvrir la scène (📦 Publier en APK)' });
     // 14i : les règles du jeu se font sous la scène du projet.
@@ -142,6 +142,9 @@ describe('prochaine étape utile : on ne reste plus bloqué', () => {
     const played = { ...ENGINE, blueprint: { tools: [{ item: { id: 'tool.physics', name: 'Physique', description: 'Gravité.', maturity: 'prototype' } }, { item: { id: 'tool.audio-studio', name: 'Studio audio', description: 'Sons.', maturity: 'prototype' } }] } } as unknown as typeof ENGINE;
     expect(stepView(item('create', 'Gravité.', 'Physique'), played).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur/prj_moteur', label: 'Ouvrir la scène (gravité et physique)' });
     expect(stepView(item('create', 'Sons.', 'Studio audio'), played).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur/prj_moteur', label: 'Ouvrir la scène (Sons du jeu)' });
+    // 14k-3b : le graphe de nœuds aussi, même pour un projet dont le plan date d'avant son arrivée.
+    const made = { ...ENGINE, blueprint: { tools: [{ item: { id: 'tool.shader-graph', name: 'Graphe de shaders', description: 'Des nœuds.', maturity: 'prévu' } }] } } as unknown as typeof ENGINE;
+    expect(stepView(item('create', 'Des nœuds.', 'Graphe de shaders'), made).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur/prj_moteur', label: 'Ouvrir la scène (🧪 matière d’un objet)' });
   });
 
   it('la prochaine étape saute celles qui attendent un outil, sans les cocher ni les retirer du compte', () => {
@@ -149,7 +152,7 @@ describe('prochaine étape utile : on ne reste plus bloqué', () => {
     const done = new Set([REVIEW_STEP, stepId('create', LAB)]);
     const p = progressOf(ENGINE_PLAN, [], done, canDo);
     expect(p.next?.title).toBe('Placer objets, lumières et caméras.');
-    expect(p.waiting.map((w) => w.tool)).toEqual(['Graphe de shaders']);
+    expect(p.waiting.map((w) => w.tool)).toEqual(['Empaqueteur bureau']);
     expect(p).toMatchObject({ done: 3, total: 8 });
     // Tout ce qui est faisable est fait : plus de prochaine étape, mais pas 100 %.
     const all = new Set([...done, stepId('create', 'Placer objets, lumières et caméras.'), stepId('verify', 'Dérouler le plan de tests'), stepId('verify', 'Écrire le mode d’emploi'), stepId('deliver', 'Paquets Android / iOS')]);

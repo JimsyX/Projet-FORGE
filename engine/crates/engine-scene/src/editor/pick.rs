@@ -131,6 +131,7 @@ mod tests {
             group: String::new(),
             body: BodyKind::Fixed,
             bounce: 0,
+            matter: None,
         }
     }
 

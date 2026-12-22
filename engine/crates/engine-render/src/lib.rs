@@ -1,6 +1,6 @@
 //! Rendu du moteur avec wgpu : formes de base et formes chargées éclairées, images de surface,
-//! couche 2D (sprites et texte), passe d'effets (14a à 14d) et styles graphiques (14k). Il dessine
-//! un [`engine_core::frame::FrameData`] et ne connaît pas l'ECS.
+//! couche 2D (sprites et texte), passe d'effets (14a à 14d), styles graphiques et matières vivantes
+//! (14k). Il dessine un [`engine_core::frame::FrameData`] et ne connaît pas l'ECS.
 //!
 //! wgpu dessine avec WebGPU dans les navigateurs qui le permettent, avec WebGL2 sinon, et avec
 //! Vulkan, Direct3D 12, Metal ou OpenGL en natif. Ce crate ne sait rien de la page web : il
@@ -9,6 +9,7 @@
 pub mod font;
 pub mod mesh;
 pub mod model;
+mod recipe;
 mod renderer;
 mod style;
 
@@ -38,14 +39,32 @@ pub const FORMS_SHADER: &str = concat!(
 );
 pub const SURFACE_SHADER: &str = concat!(
     include_str!("style/common.wgsl"),
+    include_str!("style/light.wgsl"),
     include_str!("style/surface.wgsl")
 );
 pub const IMAGE_SHADER: &str = concat!(
     include_str!("style/common.wgsl"),
     include_str!("style/image.wgsl")
 );
+/// Les matières vivantes (14k-3), sans style puis avec. Celles qu'on fait soi-même sont écrites par
+/// `recipe` à partir des mêmes morceaux.
+pub const LIVING_SHADER: &str = concat!(
+    include_str!("style/common.wgsl"),
+    include_str!("living/spot.wgsl"),
+    include_str!("living/matter.wgsl"),
+    include_str!("living/plain.wgsl"),
+    include_str!("living/surface.wgsl")
+);
+pub const LIVING_STYLED_SHADER: &str = concat!(
+    include_str!("style/common.wgsl"),
+    include_str!("living/spot.wgsl"),
+    include_str!("living/matter.wgsl"),
+    include_str!("style/light.wgsl"),
+    include_str!("living/styled.wgsl"),
+    include_str!("living/surface.wgsl")
+);
 /// Tous les shaders, avec leur nom.
-pub const SHADERS: [(&str, &str); 8] = [
+pub const SHADERS: [(&str, &str); 10] = [
     ("scene", SCENE_SHADER),
     ("contour", OUTLINE_SHADER),
     ("couche 2D", OVERLAY_SHADER),
@@ -54,6 +73,8 @@ pub const SHADERS: [(&str, &str); 8] = [
     ("formes", FORMS_SHADER),
     ("surface", SURFACE_SHADER),
     ("image du style", IMAGE_SHADER),
+    ("matières", LIVING_SHADER),
+    ("matières avec style", LIVING_STYLED_SHADER),
 ];
 
 /// Couleur du fond, telle qu'on la voit à l'écran (sRGB).
@@ -79,10 +100,10 @@ pub fn clear_color(target_is_srgb: bool) -> wgpu::Color {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn parse(name: &str, source: &str) -> (naga::Module, naga::valid::ModuleInfo) {
+    pub(crate) fn parse(name: &str, source: &str) -> (naga::Module, naga::valid::ModuleInfo) {
         let module = naga::front::wgsl::parse_str(source)
             .unwrap_or_else(|e| panic!("{name} : WGSL illisible\n{}", e.emit_to_string(source)));
         let info = naga::valid::Validator::new(
@@ -94,21 +115,24 @@ mod tests {
         (module, info)
     }
 
+    fn entries(module: &naga::Module) -> Vec<&str> {
+        module
+            .entry_points
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect()
+    }
+
     #[test]
     fn the_shaders_are_valid_wgsl() {
         for (name, source) in SHADERS {
             let (module, _) = parse(name, source);
-            let entries: Vec<_> = module
-                .entry_points
-                .iter()
-                .map(|e| e.name.as_str())
-                .collect();
-            assert_eq!(entries, ["vs_main", "fs_main"], "{name}");
+            assert_eq!(entries(&module)[..2], ["vs_main", "fs_main"], "{name}");
         }
     }
 
     /// Le premier endroit où `&&` et `||` se suivent sans parenthèses.
-    fn mixed_logic(source: &str) -> Option<usize> {
+    pub(crate) fn mixed_logic(source: &str) -> Option<usize> {
         // Un étage par parenthèse ouverte : (a-t-on vu « et », a-t-on vu « ou »).
         let mut levels = vec![(false, false)];
         for (number, line) in source.lines().enumerate() {
@@ -145,50 +169,58 @@ mod tests {
         }
     }
 
+    /// Avec WebGL2, wgpu traduit le WGSL en GLSL ES 3.00 : cette traduction doit réussir.
+    pub(crate) fn translate_to_webgl2(name: &str, source: &str) {
+        use naga::back::glsl;
+        let (module, info) = parse(name, source);
+        let options = glsl::Options {
+            version: glsl::Version::Embedded {
+                version: 300,
+                is_webgl: true,
+            },
+            ..Default::default()
+        };
+        for entry in &module.entry_points {
+            let pipeline = glsl::PipelineOptions {
+                shader_stage: entry.stage,
+                entry_point: entry.name.clone(),
+                multiview: None,
+            };
+            let mut out = String::new();
+            glsl::Writer::new(
+                &mut out,
+                &module,
+                &info,
+                &options,
+                &pipeline,
+                naga::proc::BoundsCheckPolicies::default(),
+            )
+            .and_then(|mut w| w.write())
+            .unwrap_or_else(|e| panic!("{name} {} : {e}", entry.name));
+            assert!(out.starts_with("#version 300 es"), "{out}");
+            // Un tableau constant global fait perdre à certaines cartes OpenGL ES (dont
+            // l'émulateur Android) les réglages de tout le nuanceur : ils y valent zéro.
+            let global_array = out
+                .lines()
+                .find(|l| l.starts_with("const ") && l.contains('['));
+            assert_eq!(
+                global_array, None,
+                "{name} {} : à mettre dans la fonction",
+                entry.name
+            );
+            // Les mêmes cartes rabotent les entiers plus grands que 2³¹ - 1.
+            let too_big = out
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .filter_map(|word| word.strip_suffix('u')?.parse::<u32>().ok())
+                .find(|&n| n > i32::MAX as u32);
+            assert_eq!(too_big, None, "{name} {} : entier trop grand", entry.name);
+        }
+    }
+
     #[test]
     fn the_shaders_translate_to_webgl2() {
-        // Avec WebGL2, wgpu traduit le WGSL en GLSL ES 3.00 : on vérifie que cette traduction réussit.
-        use naga::back::glsl;
         for (name, source) in SHADERS {
-            let (module, info) = parse(name, source);
-            let options = glsl::Options {
-                version: glsl::Version::Embedded {
-                    version: 300,
-                    is_webgl: true,
-                },
-                ..Default::default()
-            };
-            for (stage, entry) in [
-                (naga::ShaderStage::Vertex, "vs_main"),
-                (naga::ShaderStage::Fragment, "fs_main"),
-            ] {
-                let pipeline = glsl::PipelineOptions {
-                    shader_stage: stage,
-                    entry_point: entry.into(),
-                    multiview: None,
-                };
-                let mut out = String::new();
-                glsl::Writer::new(
-                    &mut out,
-                    &module,
-                    &info,
-                    &options,
-                    &pipeline,
-                    naga::proc::BoundsCheckPolicies::default(),
-                )
-                .and_then(|mut w| w.write())
-                .unwrap_or_else(|e| panic!("{name} {entry} : {e}"));
-                assert!(out.starts_with("#version 300 es"), "{out}");
-                // Un tableau constant global fait perdre à certaines cartes OpenGL ES (dont
-                // l'émulateur Android) les réglages de tout le nuanceur : ils y valent zéro.
-                let global_array = out
-                    .lines()
-                    .find(|l| l.starts_with("const ") && l.contains('['));
-                assert_eq!(
-                    global_array, None,
-                    "{name} {entry} : à mettre dans la fonction"
-                );
-            }
+            translate_to_webgl2(name, source);
         }
     }
 

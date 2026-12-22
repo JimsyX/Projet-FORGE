@@ -8,6 +8,7 @@
 //!
 //! Première version : elle deviendra le format v2 des projets en 14g.
 
+use engine_core::matter::Matter;
 use glam::{IVec3, Mat4, Quat, Vec3};
 
 /// Au plus tant d'objets dans un document (un téléphone reste fluide).
@@ -137,6 +138,8 @@ pub struct Object {
     pub body: BodyKind,
     /// Son rebond, en pour cent (14j).
     pub bounce: u8,
+    /// Sa matière vivante (14k-3) : eau, lave… Aucune : une surface simple de sa couleur.
+    pub matter: Option<Matter>,
 }
 
 /// Ce qui ne va pas dans un objet ou un document.
@@ -150,6 +153,7 @@ pub enum DocError {
     InvalidAsset,
     InvalidGroup,
     InvalidBounce,
+    InvalidMatter,
     DuplicateId,
     UnknownObject,
 }
@@ -166,6 +170,7 @@ impl DocError {
             DocError::InvalidAsset => "invalid-asset",
             DocError::InvalidGroup => "invalid-group",
             DocError::InvalidBounce => "invalid-bounce",
+            DocError::InvalidMatter => "invalid-matter",
             DocError::DuplicateId => "duplicate-id",
             DocError::UnknownObject => "unknown-object",
         }
@@ -190,6 +195,9 @@ impl std::fmt::Display for DocError {
                  espace, ou contient des caractères de contrôle."
             }
             DocError::InvalidBounce => "Le rebond va de 0 à 100 %.",
+            DocError::InvalidMatter => {
+                "La matière est inconnue ou un de ses réglages sort de 0 à 100 %."
+            }
             DocError::DuplicateId => "Deux objets ont le même identifiant.",
             DocError::UnknownObject => "Cet objet n'existe pas.",
         })
@@ -225,6 +233,9 @@ impl Object {
         }
         if self.bounce > MAX_BOUNCE {
             return Err(DocError::InvalidBounce);
+        }
+        if self.matter.is_some_and(|m| !m.is_valid()) {
+            return Err(DocError::InvalidMatter);
         }
         if let ObjectKind::Asset { key } = &self.kind {
             let ok = !key.is_empty()
@@ -363,6 +374,7 @@ mod tests {
             group: String::new(),
             body: BodyKind::Fixed,
             bounce: 0,
+            matter: None,
         }
     }
 
@@ -387,6 +399,17 @@ mod tests {
         assert_eq!(bad(|o| o.group = " Pièce".into()), DocError::InvalidGroup);
         assert_eq!(bad(|o| o.group = "Pièce\t".into()), DocError::InvalidGroup);
         assert_eq!(bad(|o| o.group = "a\u{7}b".into()), DocError::InvalidGroup);
+        let matter = |settings| {
+            Some(Matter {
+                kind: engine_core::matter::MatterKind::Water,
+                settings,
+            })
+        };
+        let mut wet = cube(0);
+        wet.matter = matter([0, 100, 50]);
+        assert_eq!(wet.validate(), Ok(()));
+        wet.matter = matter([0, 101, 50]);
+        assert_eq!(wet.validate(), Err(DocError::InvalidMatter));
         let mut grouped = cube(0);
         grouped.group = "Pièce d'or".into();
         assert_eq!(grouped.validate(), Ok(()));

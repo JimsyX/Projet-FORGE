@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { AssetLoadError, EditorError, EngineError, formatBytes, isSceneId, splitImport, toAssetLoadError, looksLikeTestScene, EFFECTS, isEffectId, PAPER, ORBIT_RADIANS_PER_PIXEL, pinchZoomFactor, wheelZoomFactor, probeGraphics, SAMPLE_MODEL_NAME, SCENE_BACKGROUND, startEngine, toEngineError, webgpuSelfTest, type AssetInfo, type EngineInfo, type EngineModule, type EngineStats, type RawEngine, type Scheduler } from '../src/index.ts';
+import { newRecipe, RecipeError, AssetLoadError, EditorError, EngineError, formatBytes, isSceneId, splitImport, toAssetLoadError, looksLikeTestScene, EFFECTS, isEffectId, PAPER, ORBIT_RADIANS_PER_PIXEL, pinchZoomFactor, wheelZoomFactor, probeGraphics, SAMPLE_MODEL_NAME, SCENE_BACKGROUND, startEngine, toEngineError, webgpuSelfTest, type AssetInfo, type EngineInfo, type EngineModule, type EngineStats, type RawEngine, type Scheduler } from '../src/index.ts';
 
 const INFO: EngineInfo = { version: '0.1.0', api: 'webgpu', adapter: 'test', software: false, mobile: false, compute: true, quality: 'rt-quality', msaa: 4, maxTexture: 8192, format: 'Bgra8Unorm', maxEntities: 50000, assetLimits: { maxFileBytes: 64 << 20, maxImageSide: 4096, maxVertices: 2e6, maxSoundSeconds: 180, budgetBytes: 512 << 20 } };
 
@@ -8,7 +8,7 @@ const ASSET: AssetInfo = { id: 42, name: 'maison.glb', kind: 'model', format: 'g
 
 function fakeRaw(overrides: Partial<RawEngine> = {}) {
   let frames = 0;
-  const calls = { loads: [] as [string, number, string[], number][], shown: [] as number[], released: [] as number[], resize: [] as number[][], freed: 0, counts: [] as number[], scenes: [] as string[], orbits: [] as number[][], zooms: [] as number[], effects: [] as [string, number][], editor: [] as string[], play: [] as string[] };
+  const calls = { loads: [] as [string, number, string[], number][], shown: [] as number[], released: [] as number[], resize: [] as number[][], freed: 0, counts: [] as number[], scenes: [] as string[], orbits: [] as number[][], zooms: [] as number[], effects: [] as [string, number][], recipes: [] as unknown[], editor: [] as string[], play: [] as string[] };
   const raw: RawEngine = {
     frame: () => void frames++,
     resize: (w, h, r) => void calls.resize.push([w, h, r]),
@@ -19,6 +19,7 @@ function fakeRaw(overrides: Partial<RawEngine> = {}) {
     orbit: (a, b) => (calls.orbits.push([a, b]), true),
     zoom: (f) => (calls.zooms.push(f), true),
     setEffect: (id, i) => void calls.effects.push([id, i]),
+    setRecipes: (recipes) => void calls.recipes.push(recipes),
     free: () => void calls.freed++,
     capture: async (w, h) => new Uint8Array(w * h * 4).fill(7),
     loadAsset: (name, bytes, names, files) => {
@@ -230,7 +231,7 @@ describe('diagnostic WebGPU', () => {
     const asked = vi.fn(async (w: number, h: number) => scene(w, h, true, PAPER).data);
     const styled = await webgpuSelfTest(async () => ({ ...moduleWith(fakeRaw().raw), webgpuSelfTest: asked }), 32, 20, 'crayonne');
     expect(styled.ok).toBe(true);
-    expect(asked).toHaveBeenCalledWith(32, 20, 'crayonne');
+    expect(asked).toHaveBeenCalledWith(32, 20, 'crayonne', undefined, undefined);
     const absent: EngineModule = { ...moduleWith(fakeRaw().raw), webgpuSelfTest: async () => Promise.reject(new Error('no-gpu: WebGPU absent')) };
     await expect(webgpuSelfTest(async () => absent)).rejects.toMatchObject({ code: 'no-gpu' });
     await expect(webgpuSelfTest(async () => Promise.reject(new EngineError('not-built')))).rejects.toMatchObject({ code: 'not-built' });
@@ -309,6 +310,28 @@ describe('scène (ECS)', () => {
     handle.stop();
     expect(handle.setScene('plan')).toBe(0);
     expect(handle.orbit(1, 1)).toBe(false);
+  });
+
+  it('donne les recettes au moteur une fois vérifiées ; un refus n’arrête pas le moteur, un plantage si', async () => {
+    let answer: string | undefined;
+    const { raw, calls } = fakeRaw({
+      setRecipes: (recipes) => {
+        if (answer) throw new Error(answer);
+        calls.recipes.push(recipes);
+      },
+    });
+    const handle = await startEngine(canvas, { load: async () => moduleWith(raw), scheduler: manualScheduler().scheduler, onError: vi.fn() });
+    const marble = newRecipe([], 'marble');
+    handle.setRecipes([marble]);
+    expect(calls.recipes).toEqual([[marble]]);
+    expect(() => handle.setRecipes([{ ...marble, id: 0 }])).toThrow(RecipeError);
+    answer = 'recipe-too-heavy: trop de motifs';
+    expect(() => handle.setRecipes([marble])).toThrow(new RecipeError('trop de motifs'));
+    expect(handle.stopped).toBe(false);
+    expect(calls.recipes).toHaveLength(1);
+    answer = 'unreachable';
+    handle.setRecipes([marble]);
+    expect(handle.stopped).toBe(true);
   });
 
   it('un plantage pendant l’orbite arrête le moteur proprement', async () => {

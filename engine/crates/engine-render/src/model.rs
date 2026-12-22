@@ -40,6 +40,7 @@ pub fn material(info: &MaterialInfo, texture: Option<TextureId>) -> MaterialData
         unlit: false,
         texture,
         double_sided: info.double_sided,
+        matter: None,
     }
 }
 

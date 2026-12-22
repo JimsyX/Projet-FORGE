@@ -16,6 +16,7 @@ fn object(id: u32, kind: ObjectKind, x: i32, z: i32, group: &str) -> Object {
         group: group.into(),
         body: BodyKind::Fixed,
         bounce: 0,
+        matter: None,
     }
 }
 
@@ -451,6 +452,42 @@ fn restart_and_return_bring_things_back() {
     assert_eq!(play.steps(), 0);
     assert_eq!(play.fingerprint(), start, "tout est comme au départ");
     assert_eq!(play.value(1), Some(5));
+}
+
+#[test]
+fn an_object_keeps_its_matter_while_playing() {
+    use engine_core::matter::{Matter, MatterKind};
+    let lava = Matter::new(MatterKind::Lava, [60, 40, 50]);
+    let mut pool = object(4, ObjectKind::Cube, 0, 3000, "");
+    pool.matter = lava;
+    let doc = SceneDoc::from_objects(vec![pool]).unwrap();
+    let setup = PlaySetup {
+        rules: vec![Rule {
+            when: When::Start,
+            actions: vec![Action::Color {
+                target: Target::Object(ObjectId(4)),
+                color: [0, 255, 0],
+            }],
+        }],
+        ..Default::default()
+    };
+    let mut play = Play::new(&doc, &setup, 0).unwrap();
+    let mut view = PlayView::new();
+    let mut scene = Scene::new();
+    let mut frame = engine_core::frame::FrameData::default();
+    for color in [None, Some(Vec3::Y)] {
+        view.sync(&play, &mut scene, &NoAssets, false);
+        scene.fixed_update();
+        scene.frame(&mut frame);
+        assert_eq!(frame.items[0].material.matter, lava);
+        // La couleur changée par une règle teinte la lave.
+        if let Some(color) = color {
+            assert_eq!(frame.items[0].material.color, color);
+        }
+        play.step();
+    }
+    // Le temps de la scène avance avec le jeu : c'est lui qui fait bouger la matière.
+    assert!((frame.time - 2.0 / 60.0).abs() < 1e-6, "{}", frame.time);
 }
 
 #[test]

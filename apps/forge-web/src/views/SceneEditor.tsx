@@ -2,7 +2,10 @@ import {
   applyLook,
   ASSET_ACCEPT,
   AssetLoadError,
+  checkRecipe,
   cleanName,
+  CUSTOM_SETTINGS,
+  customMatter,
   EDITOR_BODIES,
   EDITOR_LIMITS,
   EDITOR_SHAPES,
@@ -15,16 +18,24 @@ import {
   GameFileError,
   gameFileName,
   hasPlay,
+  isMatterId,
   loadLocalSceneData,
   lookOf,
+  matterInfo,
+  MATTERS,
+  newRecipe,
   playProblems,
   readScene,
+  RECIPE_LIMITS,
+  RECIPE_TEMPLATES,
   saveLocalScene,
   SCENE_FILE_EXTENSION,
   SCENE_FILE_MAX_BYTES,
   SCENE_STORAGE_KEY,
   splitImport,
   toEditorError,
+  usedSettings,
+  usualMatter,
   writeSceneFile,
   type AssetInfo,
   type EditorObject,
@@ -35,13 +46,16 @@ import {
   type EngineHandle,
   type GameFile,
   type GestureTarget,
+  type Matter,
+  type MatterSetting,
   type PlaySetup,
   type PointerInput,
+  type Recipe,
   type SceneLook,
   type SoundSamples,
 } from '@eco/engine';
 import { describeSize, type Plan } from '@eco/architect';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import { Badge } from '../components/ui.tsx';
 import { saveBytes } from '../platform.ts';
 import { conceptionLibrary } from './conception/library.ts';
@@ -52,6 +66,9 @@ import { modelShelf } from './engine/models.ts';
 import { loadWithSource, sourceOf } from './engine/sources.ts';
 import RulesEditor from './engine/RulesEditor.tsx';
 import { EMPTY_PLAY, sceneGroups, type SoundChoice } from './engine/rules.ts';
+import { setMode, useMode } from './project/mode.ts';
+
+const MatterGraph = lazy(() => import('./engine/MatterGraph.tsx'));
 
 type Note = { ok: boolean; text: string };
 /** Un modèle à placer dès qu'il sera prêt ; `plan` : un objet de la Conception 3D, posé à sa vraie taille. */
@@ -112,7 +129,7 @@ function NumberField({ label, value, unit, onCommit, testId }: { label: string; 
 }
 
 /** Le panneau des propriétés de l'objet choisi : nom, groupe, position, rotation, taille, couleur. */
-function Properties({ object, groups, onChange }: { object: EditorObject; groups: readonly string[]; onChange: (next: EditorObject) => void }) {
+function Properties({ object, groups, onChange, own }: { object: EditorObject; groups: readonly string[]; onChange: (next: EditorObject) => void; own: OwnMatters }) {
   const [name, setName] = useState(object.name);
   useEffect(() => setName(object.name), [object.name]);
   const [group, setGroup] = useState(object.group ?? '');
@@ -196,6 +213,7 @@ function Properties({ object, groups, onChange }: { object: EditorObject; groups
           <input ref={color} type="color" defaultValue={object.color} data-testid="editor-color" />
         </label>
       </div>
+      <MatterPanel object={object} onChange={onChange} own={own} />
       <fieldset className="editor-group">
         <legend>
           Physique <small className="muted">(si le jeu a une gravité)</small>
@@ -237,6 +255,141 @@ function Properties({ object, groups, onChange }: { object: EditorObject; groups
         </small>
       </fieldset>
     </div>
+  );
+}
+
+/**
+ * Un réglage d'une matière, de 0 à 100. La barre glisse librement ; la valeur n'est envoyée au moteur
+ * qu'une fois relâchée (événement « change ») : une seule étape à annuler.
+ */
+function MatterSlider({ setting, value, onCommit, testId }: { setting: MatterSetting; value: number; onCommit: (value: number) => void; testId: string }) {
+  const range = useRef<HTMLInputElement>(null);
+  const [shown, setShown] = useState(value);
+  useEffect(() => setShown(value), [value]);
+  useEffect(() => {
+    const input = range.current;
+    if (!input) return;
+    const done = () => {
+      if (Number(input.value) !== value) onCommit(Number(input.value));
+    };
+    input.addEventListener('change', done);
+    return () => input.removeEventListener('change', done);
+  }, [value, onCommit]);
+  return (
+    <label className="editor-field">
+      <span>
+        {setting.label} : {shown} %{' '}
+        <small className="muted">
+          ({setting.low} → {setting.high})
+        </small>
+      </span>
+      <input ref={range} type="range" min={0} max={100} step={5} value={shown} onChange={(e) => setShown(Number(e.target.value))} data-testid={testId} />
+    </label>
+  );
+}
+
+/** Les matières faites soi-même de la scène, et de quoi en créer ou en modifier une. */
+interface OwnMatters {
+  recipes: readonly Recipe[];
+  /** Crée une matière d'après un modèle, la donne à cet objet et l'ouvre. */
+  create: (templateId: string, object: EditorObject) => void;
+  edit: (recipeId: number) => void;
+}
+/** Dans la liste des matières, « recette:3 » désigne la recette n° 3. */
+const OWN = 'recette:';
+
+/**
+ * La matière vivante d'un objet (14k-3) : eau, lave, hologramme, métal, et ses trois réglages. La
+ * choisir lui donne aussi sa couleur habituelle, dans la même étape (« Annuler » rend l'ancienne).
+ *
+ * 14k-3b : les matières faites soi-même (« Mes matières ») se choisissent dans la même liste ; les
+ * fabriquer et les modifier est réservé au mode Expert.
+ */
+function MatterPanel({ object, onChange, own }: { object: EditorObject; onChange: (next: EditorObject) => void; own: OwnMatters }) {
+  const expert = useMode() === 'expert';
+  const [picking, setPicking] = useState(false);
+  const matter = object.matter;
+  const recipe = matter?.kind === 'custom' ? own.recipes.find((r) => r.id === matter.recipe) : undefined;
+  const info = matter && matter.kind !== 'custom' ? matterInfo(matter.kind) : undefined;
+  const used = recipe && usedSettings(recipe);
+  // Une matière faite soi-même ne montre que les barres dont elle se sert.
+  const bars = info?.settings.map((setting, n) => ({ setting, n })) ?? CUSTOM_SETTINGS.map((setting, n) => ({ setting, n })).filter(({ n }) => used?.[n]);
+  const choose = (id: string) => {
+    const { matter: _gone, ...rest } = object;
+    if (id.startsWith(OWN)) onChange({ ...rest, matter: customMatter(Number(id.slice(OWN.length))) });
+    else onChange(isMatterId(id) ? { ...rest, matter: usualMatter(id), color: matterInfo(id).color } : rest);
+  };
+  const set = useCallback(
+    (n: number, value: number) => {
+      if (!matter) return;
+      const settings = [...matter.settings] as Matter['settings'];
+      settings[n] = value;
+      onChange({ ...object, matter: { ...matter, settings } });
+    },
+    [matter, object, onChange],
+  );
+  return (
+    <fieldset className="editor-group editor-matter" data-testid="editor-matter-panel">
+      <legend>Matière</legend>
+      <label className="editor-field editor-wide">
+        <span>De quoi est-il fait ?</span>
+        <select value={recipe ? `${OWN}${recipe.id}` : (info?.id ?? '')} onChange={(e) => choose(e.target.value)} data-testid="editor-matter">
+          <option value="">Simple (sa couleur)</option>
+          {MATTERS.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.icon} {m.label}
+            </option>
+          ))}
+          {own.recipes.length > 0 && (
+            <optgroup label="Mes matières">
+              {own.recipes.map((r) => (
+                <option key={r.id} value={`${OWN}${r.id}`}>
+                  🧪 {r.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+      </label>
+      {matter && (info || recipe) && bars.map(({ setting, n }) => <MatterSlider key={`${info?.id ?? recipe?.id}-${setting.label}`} setting={setting} value={matter.settings[n]!} onCommit={(value) => set(n, value)} testId={`editor-matter-${n + 1}`} />)}
+      <small className="muted editor-wide" data-testid="editor-matter-hint">
+        {info?.hint ?? (recipe ? 'Une matière que tu as faite : plusieurs objets peuvent s’en servir, et la modifier les change tous.' : 'Eau, lave, hologramme ou métal : choisis, puis règle. La couleur se change aussi.')}
+      </small>
+      {expert ? (
+        <div className="editor-wide editor-tools">
+          {recipe && (
+            <button className="btn btn-small btn-primary" onClick={() => own.edit(recipe.id)} data-testid="editor-matter-edit">
+              🧪 Modifier « {recipe.name} »
+            </button>
+          )}
+          <button className="btn btn-small" onClick={() => setPicking(!picking)} aria-expanded={picking} disabled={own.recipes.length >= RECIPE_LIMITS.maxRecipes} data-testid="editor-matter-new">
+            🧪 Créer une matière…
+          </button>
+          {picking &&
+            RECIPE_TEMPLATES.map((t) => (
+              <button
+                key={t.id}
+                className="btn btn-small"
+                title={t.hint}
+                onClick={() => {
+                  setPicking(false);
+                  own.create(t.id, object);
+                }}
+                data-testid={`editor-matter-from-${t.id}`}
+              >
+                <span aria-hidden="true">{t.icon}</span> D’après « {t.label} »
+              </button>
+            ))}
+        </div>
+      ) : (
+        <small className="muted editor-wide">
+          Fabriquer tes propres matières fait partie du mode Expert.
+          <button className="link" onClick={() => setMode('expert')} data-testid="editor-matter-expert">
+            Passer en mode Expert
+          </button>
+        </small>
+      )}
+    </fieldset>
   );
 }
 
@@ -328,6 +481,9 @@ const isEditable = (el: EventTarget | null) => el instanceof HTMLElement && (el.
  * pas, l'éditeur dit ce qu'il faut y reprendre (et « Annuler » rend l'objet, donc la règle marche).
  *
  * 14k-2 : le style graphique du jeu est gardé avec la scène, comme les règles (hors historique).
+ *
+ * 14k-3b : les matières faites soi-même aussi. Leur atelier (MatterGraph, mode Expert) a son propre
+ * « Annuler ».
  */
 export default function SceneEditor({
   engine,
@@ -364,6 +520,10 @@ export default function SceneEditor({
   const playRef = useRef(play);
   const [look, setLookState] = useState<SceneLook>();
   const lookRef = useRef<SceneLook>(undefined);
+  const [matters, setMattersState] = useState<readonly Recipe[]>([]);
+  const mattersRef = useRef<readonly Recipe[]>([]);
+  /** La matière ouverte dans l'atelier. */
+  const [workshop, setWorkshop] = useState<number>();
   const toolRef = useRef(tool);
   toolRef.current = tool;
   const savedRevision = useRef<number>(-1);
@@ -379,10 +539,10 @@ export default function SceneEditor({
     [],
   );
 
-  /** Garde la scène, ses règles et son style sur l'appareil. */
+  /** Garde la scène, ses règles, son style et ses matières sur l'appareil. */
   const keepScene = useCallback(
     (objects: readonly EditorObject[], rules: PlaySetup) => {
-      if (!saveLocalScene(objects, undefined, sceneKey, rules, lookRef.current)) setNote({ ok: false, text: 'La scène n’a pas pu être gardée sur cet appareil (stockage plein ou refusé). Enregistre-la dans un fichier.' });
+      if (!saveLocalScene(objects, undefined, sceneKey, rules, lookRef.current, mattersRef.current)) setNote({ ok: false, text: 'La scène n’a pas pu être gardée sur cet appareil (stockage plein ou refusé). Enregistre-la dans un fichier.' });
     },
     [sceneKey],
   );
@@ -418,6 +578,23 @@ export default function SceneEditor({
     [engine, editor, keepScene],
   );
 
+  /** Change les matières faites soi-même (14k-3b) ; `false` si le moteur les refuse (rien ne change alors). */
+  const setMatters = useCallback(
+    (next: readonly Recipe[], keep = true): boolean => {
+      try {
+        engine.setRecipes(next);
+      } catch (e) {
+        setNote({ ok: false, text: `Cette matière n’a pas pu être dessinée : ${e instanceof Error ? e.message : String(e)}.` });
+        return false;
+      }
+      mattersRef.current = next;
+      setMattersState(next);
+      if (keep) keepScene(editor.state().objects, playRef.current);
+      return true;
+    },
+    [engine, editor, keepScene],
+  );
+
   /** Lance un ordre ; un refus du moteur devient un message clair. */
   const act = useCallback(
     <T,>(run: () => T): T | undefined => {
@@ -447,10 +624,12 @@ export default function SceneEditor({
       const saved = loadLocalSceneData(undefined, sceneKey);
       // Avant tout : la vue prend le style du jeu (et quitte celui d'une autre scène d'essai).
       setLook(saved.look, false);
+      setMatters(saved.matters ?? [], false);
       if (editor.state().objects.length === 0 && saved.objects.length) editor.load(saved.objects);
       if (saved.play) setPlay(saved.play, false);
     } catch (e) {
       setLook(undefined, false);
+      setMatters([], false);
       setNote({ ok: false, text: `La scène gardée n’a pas pu être rouverte : ${toEditorError(e).message}` });
     }
     const library = conceptionLibrary();
@@ -742,12 +921,12 @@ export default function SceneEditor({
 
   // Ouvrir ou vider remplace la scène et son historique : on demande d'abord.
   const confirmReplace = (what: string) =>
-    (state.objects.length === 0 && !hasPlay(play)) || window.confirm(`${what} La scène actuelle (${state.objects.length} objet(s)${hasPlay(play) ? `, ${play.rules.length} règle(s)` : ''}) sera remplacée, et l’historique effacé.`);
+    (state.objects.length === 0 && !hasPlay(play) && matters.length === 0) || window.confirm(`${what} La scène actuelle (${state.objects.length} objet(s)${hasPlay(play) ? `, ${play.rules.length} règle(s)` : ''}) sera remplacée, et l’historique effacé.`);
 
   const saveFile = async () => {
     const name = `scene${SCENE_FILE_EXTENSION}`;
     try {
-      if (await saveBytes(name, writeSceneFile(state.objects, play, look), 'application/json')) setNote({ ok: true, text: `Scène enregistrée dans le fichier ${name}${hasPlay(play) ? ', avec ses règles' : ''}.` });
+      if (await saveBytes(name, writeSceneFile(state.objects, play, look, matters), 'application/json')) setNote({ ok: true, text: `Scène enregistrée dans le fichier ${name}${hasPlay(play) ? ', avec ses règles' : ''}.` });
     } catch (e) {
       setNote({ ok: false, text: `La scène n’a pas pu être enregistrée : ${e instanceof Error ? e.message : String(e)}` });
     }
@@ -760,7 +939,7 @@ export default function SceneEditor({
       .capture(480, 270)
       .then(coverFromPhoto)
       .catch(() => undefined);
-    return exportGame({ name: game.name, version, objects: editor.state().objects, ...(hasPlay(playRef.current) ? { play: playRef.current } : {}), ...(lookRef.current ? { look: lookRef.current } : {}), ...(cover ? { cover } : {}) });
+    return exportGame({ name: game.name, version, objects: editor.state().objects, ...(hasPlay(playRef.current) ? { play: playRef.current } : {}), ...(lookRef.current ? { look: lookRef.current } : {}), ...(mattersRef.current.length ? { matters: mattersRef.current } : {}), ...(cover ? { cover } : {}) });
   };
 
   /** La scène devient un jeu `.forgejeu` : la scène, ses modèles et une image de couverture. */
@@ -775,6 +954,12 @@ export default function SceneEditor({
     } finally {
       if (mounted.current) setBusy(false);
     }
+  };
+
+  /** Les matières d'une autre scène remplacent celles-ci : l'atelier se ferme. */
+  const replaceMatters = (next: readonly Recipe[]) => {
+    setWorkshop(undefined);
+    setMatters(next, false);
   };
 
   /** Ouvre un jeu `.forgejeu` : ses modèles sont gardés sur l'appareil, puis sa scène est chargée. */
@@ -804,6 +989,7 @@ export default function SceneEditor({
     const n = act(() => editor.load(opened.objects));
     if (n === undefined) return;
     setLook(opened.look, false);
+    replaceMatters(opened.matters ?? []);
     setPlay(opened.play ?? EMPTY_PLAY);
     setNote(
       opened.refused
@@ -821,7 +1007,7 @@ export default function SceneEditor({
       setNote({ ok: false, text: 'Ce fichier est trop lourd pour être une scène.' });
       return;
     }
-    let opened: { objects: EditorObject[]; play?: PlaySetup; look?: SceneLook };
+    let opened: { objects: EditorObject[]; play?: PlaySetup; look?: SceneLook; matters?: Recipe[] };
     try {
       opened = readScene(await file.text(), { strict: false });
     } catch (e) {
@@ -832,6 +1018,7 @@ export default function SceneEditor({
     const n = act(() => editor.load(opened.objects));
     if (n === undefined) return;
     setLook(opened.look, false);
+    replaceMatters(opened.matters ?? []);
     setPlay(opened.play ?? EMPTY_PLAY);
     setNote({ ok: true, text: `${n} objet(s) ouvert(s) depuis ${file.name}${opened.play ? `, et ${opened.play.rules.length} règle(s)` : ''}.` });
   };
@@ -840,6 +1027,7 @@ export default function SceneEditor({
     if (!confirmReplace('Commencer une nouvelle scène ?')) return;
     act(() => editor.load([]));
     setLook(undefined, false);
+    replaceMatters([]);
     setPlay(EMPTY_PLAY);
   };
 
@@ -860,6 +1048,36 @@ export default function SceneEditor({
   };
 
   const commit = useCallback((next: EditorObject) => act(() => editor.update(next)), [act, editor]);
+
+  const own: OwnMatters = {
+    recipes: matters,
+    create: (templateId, object) => {
+      let made: Recipe;
+      try {
+        made = newRecipe(matters, templateId);
+      } catch (e) {
+        setNote({ ok: false, text: `Matière impossible à créer : ${e instanceof Error ? e.message : String(e)}.` });
+        return;
+      }
+      if (!setMatters([...matters, made], false)) return;
+      const color = RECIPE_TEMPLATES.find((t) => t.id === templateId)?.color ?? object.color;
+      commit({ ...object, color, matter: customMatter(made.id) });
+      setWorkshop(made.id);
+    },
+    edit: setWorkshop,
+  };
+  const opened = matters.find((r) => r.id === workshop);
+  const changeRecipe = (next: Recipe, keep: boolean) => setMatters(matters.map((r) => (r.id === next.id ? checkRecipe(next) : r)), keep);
+  const removeRecipe = (recipe: Recipe) => {
+    const users = state.objects.filter((o) => o.matter?.kind === 'custom' && o.matter.recipe === recipe.id);
+    const effect = users.length ? ` ${users.length === 1 ? `L’objet « ${users[0]!.name} » redeviendra simple` : `${users.length} objets redeviendront simples`}.` : '';
+    if (!window.confirm(`Supprimer la matière « ${recipe.name} » ?${effect}`)) return;
+    act(() => {
+      for (const { matter: _gone, ...plain } of users) editor.update(plain);
+    });
+    setMatters(matters.filter((r) => r.id !== recipe.id));
+    setWorkshop(undefined);
+  };
 
   const listKey = (e: ReactKeyboardEvent, id: number) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -936,6 +1154,12 @@ export default function SceneEditor({
 
       <LookPanel look={look} onChange={setLook} />
 
+      {opened && (
+        <Suspense fallback={<p className="muted">Ouverture de l’atelier…</p>}>
+          <MatterGraph key={opened.id} recipe={opened} onChange={changeRecipe} onRemove={() => removeRecipe(opened)} onClose={() => setWorkshop(undefined)} />
+        </Suspense>
+      )}
+
       {note && (
         <p className={note.ok ? 'status-ok' : 'status-warn'} role={note.ok ? 'status' : 'alert'} data-testid="editor-note">
           {note.ok ? '✔ ' : '⚠ '}
@@ -974,7 +1198,7 @@ export default function SceneEditor({
           </button>
           <div className="editor-sheet-body">
             <h3>Propriétés</h3>
-            {selected ? <Properties key={selected.id} object={selected} groups={groups} onChange={commit} /> : <p className="muted"><small>Touche un objet (ou choisis-le dans la liste) pour voir et changer ses mesures.</small></p>}
+            {selected ? <Properties key={selected.id} object={selected} groups={groups} onChange={commit} own={own} /> : <p className="muted"><small>Touche un objet (ou choisis-le dans la liste) pour voir et changer ses mesures.</small></p>}
           </div>
         </section>
       </div>
@@ -1001,7 +1225,7 @@ export default function SceneEditor({
         <button className="btn btn-small" onClick={() => sceneInput.current?.click()} data-testid="editor-open">
           📂 Ouvrir
         </button>
-        <button className="btn btn-small" onClick={clear} disabled={state.objects.length === 0 && !hasPlay(play) && !look} data-testid="editor-new">
+        <button className="btn btn-small" onClick={clear} disabled={state.objects.length === 0 && !hasPlay(play) && !look && matters.length === 0} data-testid="editor-new">
           Nouvelle scène
         </button>
         <input ref={sceneInput} type="file" accept={`${SCENE_FILE_EXTENSION},.json,application/json,${GAME_EXTENSION}`} hidden onChange={(e) => void openFile(e.target.files)} data-testid="editor-open-input" />

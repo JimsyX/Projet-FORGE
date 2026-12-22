@@ -131,7 +131,7 @@ describe('jeu .forgejeu (format v2)', () => {
     expect(() => readGame(rezip(entries.filter((e) => e.path !== 'cover.png')))).toThrow(/introuvable/);
     // Un champ inconnu dans la fiche, une autre version, un autre format.
     expect(() => readGame(editManifest((m) => (m.run = 'code')))).toThrow(/champ inconnu/);
-    expect(() => readGame(editManifest((m) => (m.version = 6)))).toThrow(/format 6/);
+    expect(() => readGame(editManifest((m) => (m.version = 8)))).toThrow(/format 8/);
     expect(() => readGame(editManifest((m) => (m.format = 'autre')))).toThrow(/format inconnu/);
     // Un objet de la scène désigne un modèle qui n'est pas dans le jeu.
     const scene = JSON.parse(dec.decode(entries.find((e) => e.path === 'scenes/main.forge-scene.json')!.bytes));
@@ -237,10 +237,31 @@ describe('jeu .forgejeu v5 (14k-2) : le style graphique voyage avec le jeu', () 
     const m = JSON.parse(dec.decode(entries[0]!.bytes));
     m.version = 4;
     expect(() => readGame(writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], zipLimits))).toThrow(/trop récente/);
-    m.version = 6;
-    expect(() => readGame(writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], zipLimits))).toThrow(/attendu de 2 à 5/);
+    m.version = 8;
+    expect(() => readGame(writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], zipLimits))).toThrow(/attendu de 2 à 7/);
     const wrong = { style: 'neon', intensity: 70 } as never;
     expect(() => writeGame({ ...STYLED, scenes: STYLED.scenes.map((s) => ({ ...s, look: wrong })) })).toThrow(/style de la scène/);
+  });
+});
+
+describe('jeu .forgejeu v6 (14k-3) : les matières vivantes voyagent avec le jeu', () => {
+  const zipLimits = { maxEntries: 50, maxTotalBytes: GAME_LIMITS.maxBytes, maxPathChars: 180 };
+  const versionOf = (bytes: Uint8Array) => JSON.parse(dec.decode(readZip(bytes, zipLimits)[0]!.bytes)).version;
+  const WET: Game = { ...GAME, scenes: GAME.scenes.map((s) => ({ ...s, objects: s.objects.map((o, n) => (n === 0 ? { ...o, matter: { kind: 'water' as const, settings: [20, 70, 0] as [number, number, number] } } : o)) })) };
+
+  it('un jeu avec une matière s’écrit en version 6 et se relit à l’identique', () => {
+    const bytes = writeGame(WET);
+    expect(versionOf(bytes)).toBe(6);
+    expect(readGame(bytes)).toEqual(WET);
+    expect(writeGame(readGame(bytes))).toEqual(bytes);
+    expect(versionOf(writeGame(GAME))).toBe(2);
+  });
+
+  it('une matière dans un jeu v5 est refusée', () => {
+    const entries = readZip(writeGame(WET), zipLimits);
+    const m = JSON.parse(dec.decode(entries[0]!.bytes));
+    m.version = 5;
+    expect(() => readGame(writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], zipLimits))).toThrow(/trop récente/);
   });
 });
 

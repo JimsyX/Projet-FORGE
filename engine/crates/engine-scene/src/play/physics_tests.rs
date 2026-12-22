@@ -20,6 +20,7 @@ fn thing(id: u32, kind: ObjectKind, body: BodyKind, position: [i32; 3], size: [i
         group: String::new(),
         body,
         bounce: 0,
+        matter: None,
     }
 }
 

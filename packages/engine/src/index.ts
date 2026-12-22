@@ -9,6 +9,8 @@
  * Il ne dépend pas de Vite : l'application fournit `load` (voir apps/forge-web/src/engine.ts).
  */
 import { isEffectId, type EffectId } from './look.ts';
+import type { Matter } from './matter.ts';
+import { checkRecipes, RecipeError, type Recipe } from './recipe.ts';
 import { toEditorError, type EditorObject, type EditorShape, type EditorState, type GestureTarget, type NdcPoint } from './editor.ts';
 import { toPlayError, type PlaySetup, type PlaySounds, type PlayState, type SoundSamples } from './play.ts';
 
@@ -91,11 +93,12 @@ export interface EngineStats {
 }
 
 /** Les scènes d'essai du Laboratoire (engine-scene : demo::Demo). */
-export type SceneId = 'cubes' | 'objets' | 'plan' | 'ressources' | 'editeur';
+export type SceneId = 'cubes' | 'objets' | 'plan' | 'matieres' | 'ressources' | 'editeur';
 export const SCENES: readonly { id: SceneId; label: string; hint: string }[] = [
   { id: 'cubes', label: 'Cubes', hint: 'De 1 à 10 000 cubes qui tournent.' },
   { id: 'objets', label: 'Objets 3D', hint: 'Formes, matériaux et lampes. Glisser pour tourner, molette ou pincement pour zoomer.' },
   { id: 'plan', label: 'Plan 2D', hint: 'Sprites, calques, transparence et texte.' },
+  { id: 'matieres', label: 'Matières', hint: 'Eau, lave, hologramme et métal : ils bougent tout seuls. Glisser pour tourner autour.' },
   { id: 'ressources', label: 'Ressources', hint: 'Importer un modèle 3D (glTF, GLB), une image (PNG, JPEG) ou un son (WAV, Ogg).' },
   { id: 'editeur', label: 'Éditeur', hint: 'Construire une scène : ajouter, choisir, déplacer, tourner, agrandir, annuler.' },
 ];
@@ -241,6 +244,7 @@ export interface RawEngine {
   orbit(dYaw: number, dPitch: number): boolean;
   zoom(factor: number): boolean;
   setEffect(id: string, intensity: number): void;
+  setRecipes(recipes: readonly Recipe[]): void;
   editorPick(x: number, y: number): number;
   editorSelect(id: number): boolean;
   editorBegin(id: number, tool: string, x: number, y: number): boolean;
@@ -287,7 +291,7 @@ export interface EnginePhoto {
 
 export interface EngineModule {
   startEngine(canvas: HTMLCanvasElement, forceWebgl2: boolean, mobile: boolean): Promise<RawEngine>;
-  webgpuSelfTest(width: number, height: number, effect?: string): Promise<Uint8Array>;
+  webgpuSelfTest(width: number, height: number, effect?: string, matter?: Matter, recipes?: readonly Recipe[]): Promise<Uint8Array>;
   engineVersion(): string;
 }
 
@@ -387,6 +391,11 @@ export interface EngineHandle {
   zoom(factor: number): boolean;
   /** Effet d'image et intensité (0 à 1). */
   setEffect(id: EffectId, intensity: number): void;
+  /**
+   * Les matières faites soi-même de la scène (14k-3b), à la place des précédentes. Lève une
+   * {@link RecipeError} si l'une d'elles est refusée : rien ne change alors.
+   */
+  setRecipes(recipes: readonly Recipe[]): void;
   /**
    * Importe un fichier (et, pour un `.gltf`, ceux qui l'accompagnent). Il est décodé par petites
    * étapes à chaque image. Renvoie son numéro ; lève {@link AssetLoadError} s'il est refusé tout
@@ -659,6 +668,18 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
         crash(e);
       }
     },
+    setRecipes(recipes) {
+      if (stopped) return;
+      const checked = checkRecipes(recipes);
+      try {
+        raw.setRecipes(checked);
+      } catch (e) {
+        // Le moteur a dit non (« recipe-too-heavy: … ») : rien n'a changé. Autrement, c'est une panne.
+        const refused = /^recipe-[a-z-]+: (.*)$/s.exec(e instanceof Error ? e.message : String(e));
+        if (refused) throw new RecipeError(refused[1]!);
+        crash(e);
+      }
+    },
     loadAsset(file, extra = []) {
       if (stopped) throw new AssetLoadError('stopped', 'moteur arrêté');
       try {
@@ -749,14 +770,19 @@ export function looksLikeTestScene(photo: EnginePhoto, effect: EffectId = 'aucun
   if (photo.data.length < photo.width * photo.height * 4 || photo.width < 8 || photo.height < 8) return false;
   const back = effect === 'crayonne' ? PAPER : SCENE_BACKGROUND;
   // Un style nuance un peu le fond (grain du papier, couleurs plus vives).
-  return near(pixelAt(photo, 2, 2), back, effect === 'aucun' ? 6 : 14) && !near(pixelAt(photo, photo.width >> 1, photo.height >> 1), back, 30);
+  if (!near(pixelAt(photo, 2, 2), back, effect === 'aucun' ? 6 : 14)) return false;
+  // Une matière peut être sombre par endroits (les veines d'énergie) : un point du cœur du cube suffit.
+  const [cx, cy, step] = [photo.width >> 1, photo.height >> 1, Math.max(1, Math.round(photo.height / 20))];
+  return [-1, 0, 1].some((dy) => [-1, 0, 1].some((dx) => !near(pixelAt(photo, cx + dx * step, cy + dy * step), back, 30)));
 }
 
 /**
  * Diagnostic WebGPU sans canvas : le moteur dessine la scène d'essai hors écran et la relit.
  * Le résultat dit si la carte graphique dessine juste avec WebGPU sur cet appareil, dans l'effet choisi.
+ * `matter` : la matière vivante du cube dessiné (une surface simple par défaut), avec `recipes` si elle est
+ * faite soi-même.
  */
-export async function webgpuSelfTest(load: () => Promise<EngineModule>, width = 160, height = 100, effect: EffectId = 'aucun'): Promise<EnginePhoto & { ok: boolean }> {
+export async function webgpuSelfTest(load: () => Promise<EngineModule>, width = 160, height = 100, effect: EffectId = 'aucun', matter?: Matter, recipes?: readonly Recipe[]): Promise<EnginePhoto & { ok: boolean }> {
   let module: EngineModule;
   try {
     module = await load();
@@ -764,7 +790,7 @@ export async function webgpuSelfTest(load: () => Promise<EngineModule>, width = 
     throw toEngineError(e, 'load-failed');
   }
   try {
-    const data = await module.webgpuSelfTest(width, height, effect);
+    const data = await module.webgpuSelfTest(width, height, effect, matter, recipes);
     const photo = { width, height, data };
     return { ...photo, ok: looksLikeTestScene(photo, effect) };
   } catch (e) {
@@ -789,6 +815,8 @@ export const QUALITY_LABELS: Record<QualityProfile, string> = {
 
 export * from './editor.ts';
 export * from './look.ts';
+export * from './matter.ts';
+export * from './recipe.ts';
 // Le format v2 des jeux (14g) : un seul fichier .forgejeu, lu par le lecteur universel.
 export * from './game.ts';
 export { sha256Hex } from './sha256.ts';

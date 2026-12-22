@@ -73,14 +73,28 @@ fn read_effect(id: &str) -> Result<PostEffect, JsError> {
 /// WebGPU et renvoie ses pixels (RGBA, sRGB). Sert au diagnostic d'un appareil (« la carte
 /// graphique dessine-t-elle juste ? ») et aux tests automatiques, car un navigateur sans écran
 /// perd sa carte graphique dès qu'un canvas WebGPU est configuré. `effect` : l'effet d'image à
-/// vérifier (aucun par défaut), à pleine intensité.
+/// vérifier (aucun par défaut), à pleine intensité. `matter` : la matière vivante du cube, à
+/// l'instant zéro (une surface simple par défaut). `recipes` : les matières faites soi-même, si
+/// c'en est une.
 #[wasm_bindgen(js_name = webgpuSelfTest)]
 pub async fn webgpu_self_test(
     width: u32,
     height: u32,
     effect: Option<String>,
+    matter: JsValue,
+    recipes: JsValue,
 ) -> Result<Uint8Array, JsError> {
     install_panic_hook();
+    let matter = if matter.is_undefined() {
+        None
+    } else {
+        Some(editor::matter_from_js(&matter)?)
+    };
+    let recipes = if recipes.is_undefined() {
+        Vec::new()
+    } else {
+        editor::recipes_from_js(&recipes)?
+    };
     let effect = read_effect(effect.as_deref().unwrap_or(PostEffect::None.id()))?;
     if !wgpu::util::is_browser_webgpu_supported().await {
         return Err(fail(
@@ -113,13 +127,19 @@ pub async fn webgpu_self_test(
         items: vec![DrawItem {
             model: cube_model(0.7),
             mesh: MeshKind::ColorCube,
-            material: MaterialData::default(),
+            material: MaterialData {
+                matter,
+                ..Default::default()
+            },
         }],
         ..Default::default()
     };
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let mut renderer = Renderer::new(&device, &queue, format, size.0, size.1, 1);
     renderer.set_effect(effect, 1.0);
+    renderer
+        .set_recipes(&recipes)
+        .map_err(editor::recipe_error)?;
     let pixels = capture(&device, &queue, renderer, size, &cube)
         .await
         .map_err(|e| fail("crashed", e))?;
@@ -831,6 +851,15 @@ impl Engine {
         Ok(())
     }
 
+    /// Donne les matières faites soi-même de la scène (14k-3b), à la place des précédentes. Une
+    /// recette refusée ne change rien.
+    #[wasm_bindgen(js_name = setRecipes)]
+    pub fn set_recipes(&mut self, recipes: JsValue) -> Result<(), JsError> {
+        self.renderer
+            .set_recipes(&editor::recipes_from_js(&recipes)?)
+            .map_err(editor::recipe_error)
+    }
+
     /// Ce que le moteur sait de l'appareil (objet simple, lu par l'interface).
     pub fn info(&self) -> JsValue {
         let o = Object::new();
@@ -990,6 +1019,7 @@ impl Engine {
                 demo::Demo::Objects => "objets",
                 demo::Demo::Flat => "plan",
                 demo::Demo::Showcase => "ressources",
+                demo::Demo::Matters => "matieres",
                 demo::Demo::Editor => "editeur",
             },
         );

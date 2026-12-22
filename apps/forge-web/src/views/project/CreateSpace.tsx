@@ -99,7 +99,7 @@ export function CreateSpace({ project, vision }: { project: Project; vision: Dos
   );
 }
 
-/** « Graphe de shaders (14k) ». */
+/** « Empaqueteur bureau (14l) ». */
 function later(v: StepView): string {
   return v.action.kind === 'later' && v.action.phase ? `${v.action.tool} (${v.action.phase})` : v.title;
 }

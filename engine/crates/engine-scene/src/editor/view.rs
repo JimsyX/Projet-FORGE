@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use engine_core::frame::ModelPiece;
+use engine_core::matter::{Matter, MatterKind};
 use glam::{Mat4, Quat, Vec3};
 
 use super::Editor;
@@ -146,7 +147,10 @@ fn spawn(scene: &mut Scene, object: &Object, assets: &dyn AssetSource) -> Shown 
         object.placement(),
         object.rotation(),
         object.size_m(),
-        object.color,
+        Paint {
+            color: object.color,
+            matter: object.matter,
+        },
         assets,
     );
     Shown {
@@ -156,19 +160,25 @@ fn spawn(scene: &mut Scene, object: &Object, assets: &dyn AssetSource) -> Shown 
     }
 }
 
+/// De quoi un objet a l'air : sa couleur et, s'il en a une, sa matière vivante.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Paint {
+    pub color: [u8; 3],
+    pub matter: Option<Matter>,
+}
+
 /// Ce qu'il faut ajouter à la scène pour montrer un objet de cette forme, à cette place
 /// (`placement` : voir [`Object::placement`]), tourné de `rotation`, de ces dimensions (en mètres)
-/// et de cette couleur. Le
-/// booléen dit si c'est la boîte grise d'un modèle encore absent. Sert à l'éditeur et au mode jeu.
+/// et peint ainsi. Le booléen dit si c'est la boîte grise d'un modèle encore absent. Sert à l'éditeur et au mode jeu.
 pub(crate) fn object_entities(
     kind: &ObjectKind,
     placement: Mat4,
     rotation: Quat,
     size_m: Vec3,
-    color: [u8; 3],
+    paint: Paint,
     assets: &dyn AssetSource,
 ) -> (Vec<EntityDesc>, bool) {
-    let tint = Vec3::from(color.map(super::srgb_to_linear));
+    let tint = Vec3::from(paint.color.map(super::srgb_to_linear));
     let mut descs = Vec::new();
     let mut placeholder = false;
     let builtin = match kind {
@@ -187,7 +197,17 @@ pub(crate) fn object_entities(
                         continue;
                     }
                     let mut material = piece.material;
-                    material.color *= tint;
+                    material.matter = paint.matter;
+                    // Un métal ou une matière faite soi-même gardent les couleurs du modèle
+                    // (« Couleur de l'objet ») ; l'eau, la lave ou un hologramme les remplacent.
+                    let keeps =
+                        |m: Matter| matches!(m.kind, MatterKind::Metal | MatterKind::Custom(_));
+                    if paint.matter.is_none_or(keeps) {
+                        material.color *= tint;
+                    } else {
+                        material.color = tint;
+                        material.texture = None;
+                    }
                     descs.push(EntityDesc::shape(
                         Shape::Loaded(piece.mesh),
                         Transform {
@@ -218,7 +238,10 @@ pub(crate) fn object_entities(
         } else {
             tint
         };
-        let material = Material::glossy(color, 0.2, 32.0);
+        let mut material = Material::glossy(color, 0.2, 32.0);
+        if !placeholder {
+            material.0.matter = paint.matter;
+        }
         descs.push(EntityDesc::shape(shape, transform, material));
     }
     (descs, placeholder)

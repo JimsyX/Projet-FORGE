@@ -17,7 +17,7 @@ use engine_core::glam::{Mat4, Vec3};
 
 use crate::mesh::Vertex;
 use crate::renderer::{
-    DEPTH_FORMAT, Instance, PipelineDesc, SCENE_FORMAT, pipeline, uniform_buffer, uniform_entry,
+    DEPTH_FORMAT, Instance, PipelineDesc, pipeline, uniform_buffer, uniform_entry,
 };
 
 /// Les effets d'image : aucun, noir et blanc, et les styles graphiques.
@@ -227,7 +227,8 @@ pub(crate) struct StyleKit {
     uniforms: wgpu::Buffer,
     uniforms_group: wgpu::BindGroup,
     shadow: wgpu::TextureView,
-    /// Réglages et image des ombres, pour la passe de surface.
+    /// Réglages et image des ombres, pour la passe de surface et les matières vivantes.
+    pub surface_layout: wgpu::BindGroupLayout,
     pub surface_group: wgpu::BindGroup,
     image_layout: wgpu::BindGroupLayout,
     images: Option<Images>,
@@ -250,7 +251,7 @@ fn loaded_texture(
     }
 }
 
-fn depth_state(bias: wgpu::DepthBiasState) -> wgpu::DepthStencilState {
+pub(crate) fn depth_state(bias: wgpu::DepthBiasState) -> wgpu::DepthStencilState {
     wgpu::DepthStencilState {
         format: DEPTH_FORMAT,
         depth_write_enabled: Some(true),
@@ -357,65 +358,56 @@ impl StyleKit {
         let shadow_pipeline = pipeline(
             device,
             PipelineDesc {
-                label: "ombres",
-                source: crate::SHADOW_SHADER,
-                layouts: &[globals_layout, &uniforms_layout],
-                buffers: &buffers,
                 format: None,
-                samples: 1,
-                blend: wgpu::BlendState::REPLACE,
-                cull: None,
                 depth: Some(depth_state(wgpu::DepthBiasState {
                     constant: 2,
                     slope_scale: 2.0,
                     clamp: 0.0,
                 })),
+                ..PipelineDesc::new(
+                    "ombres",
+                    crate::SHADOW_SHADER,
+                    &[globals_layout, &uniforms_layout],
+                    &buffers,
+                )
             },
         );
+        // Les deux côtés : une surface « double face » a aussi ses traits, et un objet plein cache
+        // toujours ses faces de dos.
         let forms_pipeline = pipeline(
             device,
             PipelineDesc {
-                label: "formes",
-                source: crate::FORMS_SHADER,
-                layouts: &[globals_layout, &uniforms_layout],
-                buffers: &buffers,
                 format: Some(FORMS_FORMAT),
-                samples: 1,
-                blend: wgpu::BlendState::REPLACE,
-                // Les deux côtés : une surface « double face » a aussi ses traits, et un objet
-                // plein cache toujours ses faces de dos.
-                cull: None,
                 depth: Some(depth_state(Default::default())),
+                ..PipelineDesc::new(
+                    "formes",
+                    crate::FORMS_SHADER,
+                    &[globals_layout, &uniforms_layout],
+                    &buffers,
+                )
             },
         );
         let surface = |label, cull| {
             pipeline(
                 device,
                 PipelineDesc {
-                    label,
-                    source: crate::SURFACE_SHADER,
-                    layouts: &[globals_layout, texture_layout, &surface_layout],
-                    buffers: &buffers,
-                    format: Some(SCENE_FORMAT),
                     samples,
-                    blend: wgpu::BlendState::REPLACE,
                     cull,
                     depth: Some(depth_state(Default::default())),
+                    ..PipelineDesc::new(
+                        label,
+                        crate::SURFACE_SHADER,
+                        &[globals_layout, texture_layout, &surface_layout],
+                        &buffers,
+                    )
                 },
             )
         };
         let image_pipeline = pipeline(
             device,
             PipelineDesc {
-                label: "image du style",
-                source: crate::IMAGE_SHADER,
-                layouts: &[&image_layout],
-                buffers: &[],
                 format: Some(screen),
-                samples: 1,
-                blend: wgpu::BlendState::REPLACE,
-                cull: None,
-                depth: None,
+                ..PipelineDesc::new("image du style", crate::IMAGE_SHADER, &[&image_layout], &[])
             },
         );
         Self {
@@ -427,6 +419,7 @@ impl StyleKit {
             uniforms,
             uniforms_group,
             shadow,
+            surface_layout,
             surface_group,
             image_layout,
             images: None,
