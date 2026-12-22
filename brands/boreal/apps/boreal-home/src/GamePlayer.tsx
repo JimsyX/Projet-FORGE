@@ -1,4 +1,4 @@
-import { ENGINE_MESSAGES, EngineError, hasPlay, PlayError, playerHelp, playSummary, startPlayer, type Game, type Player, type PlayerReport } from '@eco/engine';
+import { ENGINE_MESSAGES, EngineError, hasPlay, lookLabel, PlayError, playerHelp, playSummary, startPlayer, type Game, type Player, type PlayerReport } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
 import { android, logForAndroid, toBase64 } from './android.ts';
 import { engineBuilt, loadEngine, mobileDevice as mobile } from './engine.ts';
@@ -58,7 +58,7 @@ export function GamePlayer({ game, onClose }: { game: Game; onClose?: () => void
       const report = await started.ready;
       if (cancelled) return;
       setStage({ kind: 'playing', report });
-      logForAndroid(`prêt (${started.engine.info.api}), ${report.ready} modèle(s), ${report.failed.length} illisible(s)`);
+      logForAndroid(`prêt (${started.engine.info.api}), ${report.ready} modèle(s), ${report.failed.length} illisible(s)${started.look ? `, style ${lookLabel(started.look)}` : ''}`);
     };
     void run();
     return () => {
@@ -127,6 +127,7 @@ export function GamePlayer({ game, onClose }: { game: Game; onClose?: () => void
       data-player-state={stage.kind === 'playing' ? (report ? 'ready' : 'loading') : stage.kind}
       data-player-models={report?.ready ?? ''}
       data-player-api={player.current?.engine.info.api ?? ''}
+      data-player-style={player.current?.look?.style ?? ''}
     >
       {/* Un canvas neuf pour réessayer en WebGL2 (un canvas ne change pas de type de dessin). */}
       <canvas key={String(forceWebgl2)} ref={canvas} className="player-canvas" aria-label="Le jeu" />

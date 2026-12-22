@@ -16,6 +16,8 @@
 # 7. 14j · critère de sortie : la scène de référence de la physique (mise à jour 1.4.0) se joue
 #    seule et finit avec la même empreinte qu'en Rust natif et que dans le navigateur ; puis le jeu
 #    des sons (1.5.0) décode ses sons sur le téléphone et va jusqu'au bout, sans erreur.
+# 8. 14k-2 · critère de sortie : le jeu du début, avec le style « crayonné » choisi dans Forge (mise
+#    à jour 1.6.0), est dessiné sur du papier sur le téléphone aussi, à l'écran et en photo.
 #
 # Variables : FORGE_TEST_BIN (l'essai de publication compilé pour Android), LECTEUR (le lecteur
 # modèle), JEU (le jeu .forgejeu), BOREAL_APK, OUT (dossier des captures et journaux),
@@ -35,7 +37,7 @@ adb push "$LECTEUR" "$dev/lecteur-modele.apk" > /dev/null
 adb push "$JEU" "$dev/jeu.forgejeu" > /dev/null
 node --experimental-transform-types tests/android/make-game.ts "$OUT/pieces.forgejeu" pieces
 adb push "$OUT/pieces.forgejeu" "$dev/pieces.forgejeu" > /dev/null
-for game in physique concert; do
+for game in physique concert crayonne; do
   node --experimental-transform-types tests/android/make-game.ts "$OUT/$game.forgejeu" "$game"
   adb push "$OUT/$game.forgejeu" "$dev/$game.forgejeu" > /dev/null
 done
@@ -160,7 +162,7 @@ take_photo() {
   echo "Photo : $file"
   sleep 1
   adb exec-out "cat '$file'" > "$shot" || return 1
-  node --experimental-transform-types tests/android/check-screen.ts "$shot" --dump
+  node --experimental-transform-types tests/android/check-screen.ts "$shot" --dump "${@:2}"
 }
 
 # Le point de la croix (14i) où poser le doigt : à droite, à 90 % du rayon. La page ne se voit pas
@@ -181,16 +183,16 @@ pad_point() {
     printf "%d %d\n", x0 + (16 + 66 + 0.9 * 66) * px, y0 + vh - (16 + 66) * px }'
 }
 
-# Regarde l'écran du jeu (le rendu se fait sans carte graphique : on lui laisse un peu de temps).
+# Regarde l'écran du jeu, avec les options de check-screen.ts s'il y en a (le rendu se fait sans carte graphique : on lui laisse un peu de temps).
 check_game_screen() {
   local shot=$1
   for attempt in 1 2 3 4; do
     adb exec-out screencap -p > "$shot"
     if [ "$attempt" = 4 ]; then
-      node --experimental-transform-types tests/android/check-screen.ts "$shot" --dump
+      node --experimental-transform-types tests/android/check-screen.ts "$shot" --dump "${@:2}"
       return
     fi
-    if node --experimental-transform-types tests/android/check-screen.ts "$shot"; then return 0; fi
+    if node --experimental-transform-types tests/android/check-screen.ts "$shot" "${@:2}"; then return 0; fi
     sleep 5
   done
 }
@@ -266,6 +268,18 @@ adb shell pm install -r "$dev/jeu-1.5.0.apk"
 play_until "forge-lecteur: partie : sans compteur · fin : gagné (Fin)"
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-concert.txt"
 if grep -a -F "empreinte" "$OUT/journal-concert.txt" > /dev/null; then echo "Le jeu des sons n'a pas de physique : pas d'empreinte attendue."; exit 1; fi
+
+echo "== 8. 14k-2 : le jeu en crayonné, mis à jour en 1.6.0, est dessiné sur du papier"
+publish 1.6.0 "$dev/crayonne.forgejeu"
+adb shell pm install -r "$dev/jeu-1.6.0.apk"
+adb shell dumpsys package "$package" | tr -d '\r' | grep "versionName=1.6.0"
+play_until "illisible(s), style Crayonné 100 %"
+sleep 3
+photo_ok=1
+take_photo "$OUT/photo-crayonne.png" --papier || photo_ok=0
+check_game_screen "$OUT/crayonne.png" --papier
+if [ "$photo_ok" != 1 ]; then echo "La photo du jeu en crayonné n'a pas pu être vérifiée."; false; fi
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-crayonne.txt"
 
 # La clé d'essai ne quitte pas l'émulateur, et on l'efface.
 adb shell "rm -f $dev/cle-essai"

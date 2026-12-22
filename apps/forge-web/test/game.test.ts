@@ -88,6 +88,16 @@ describe('jeu .forgejeu fait d’une scène (14g)', () => {
     expect(await other.get(chair.key)).toEqual(chair);
   });
 
+  it('emporte le style graphique de la scène, et le rend en se rouvrant (14k-2)', async () => {
+    const shelf = new ModelShelf(memoryStore<KeptModel>(), memoryIndex());
+    const look = { style: 'anime', intensity: 65 } as const;
+    const styled = await exportGame({ name: 'Jeu', version: '1.0.0', objects: [cube(1)], look }, shelf);
+    expect(readGame(styled).scenes[0]?.look).toEqual(look);
+    expect((await importGame(styled, shelf)).look).toEqual(look);
+    const plain = await exportGame({ name: 'Jeu', version: '1.0.0', objects: [cube(1)] }, shelf);
+    expect(await importGame(plain, shelf)).not.toHaveProperty('look');
+  });
+
   it('n’est pas fait s’il manque un modèle, et dit lequel', async () => {
     const shelf = new ModelShelf(memoryStore<KeptModel>(), memoryIndex());
     const error = await gameFromScene({ name: 'Jeu', version: '1.0.0', objects }, shelf).catch((e: unknown) => e);

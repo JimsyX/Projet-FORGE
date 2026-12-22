@@ -5,12 +5,14 @@
  * Une scène sans règle se visite : glisser tourne autour, pincer (ou la molette) rapproche. Une
  * scène avec des règles (14i) se joue : le héros suit le clavier ou la croix à l'écran, la caméra le
  * suit, un toucher sur un objet peut déclencher une règle, et l'écran de jeu montre les compteurs,
- * les textes et la fin de partie. Ses sons (14j) s'entendent du côté de l'objet qui les joue.
+ * les textes et la fin de partie. Ses sons (14j) s'entendent du côté de l'objet qui les joue, et son
+ * style graphique (14k-2) est celui choisi dans Forge.
  */
 import { EditorGestures, type EditorObject, type GestureTarget, type NdcPoint, type PointerInput } from './editor.ts';
 import type { Game } from './game.ts';
 import { followPage, startEngine, type EditorApi, type EngineHandle, type PlayApi, type StartOptions } from './index.ts';
 import { GameAudio, type GameAudioOptions } from './audio.ts';
+import { applyLook, type SceneLook } from './look.ts';
 import { hasPlay, playSoundKeys, type PlayState } from './play.ts';
 import { attachPlayOverlay } from './play-ui.ts';
 
@@ -127,6 +129,8 @@ export interface Player {
   readonly ready: Promise<PlayerReport>;
   /** La scène se joue avec des règles (14i), au lieu de se visiter. */
   readonly playing: boolean;
+  /** Le style graphique de la scène (14k-2), s'il y en a un. */
+  readonly look: SceneLook | null;
   /** Le son de la partie (14j), si ses règles jouent des sons. */
   readonly audio: GameAudio | null;
   /** Arrête le jeu et libère le moteur. Sans effet la deuxième fois. */
@@ -212,6 +216,7 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
   const sounds: { id: number; name: string; key: string }[] = [];
   try {
     engine.setScene('editeur');
+    applyLook(engine, scene.look);
     for (const asset of game.assets) {
       const [main, ...extra] = asset.files;
       if (!main) continue;
@@ -276,6 +281,7 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
     game,
     ready,
     playing,
+    look: scene.look ?? null,
     audio,
     stop() {
       if (stopped) return;
