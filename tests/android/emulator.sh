@@ -53,6 +53,9 @@ adb shell chmod 755 "$dev/publier"
 # « Affichage en plein écran — balayez vers le bas pour quitter » (le joueur appuie sur « OK ») ; ici
 # il cacherait le jeu sur la capture : on le dit déjà vu.
 adb shell settings put secure immersive_mode_confirmations confirmed
+# « Démarré » ne veut pas dire « au calme » : on laisse Android finir d'annoncer son démarrage à toutes ses
+# applications (2 minutes au plus), sinon l'écran d'accueil lui-même peut ne plus répondre.
+timeout 120 adb shell am wait-for-broadcast-idle > /dev/null 2>&1 || echo "(Android est encore occupé : on continue.)"
 
 # Publie le jeu sur l'appareil (version $1, jeu $2, par défaut celui des formes) ; l'APK reste
 # dans $dev/jeu-$1.apk.
@@ -141,8 +144,10 @@ trap diagnose ERR
 # Sur un émulateur chargé, Android peut dire qu'une AUTRE application ne répond pas (vu sur la CI :
 # « Pixel Launcher isn't responding ») ; son message couvre le jeu. Comme le ferait le joueur, on touche
 # « Attendre ». Si c'est le jeu qui ne répond pas, c'est une panne : on n'y touche pas.
+cleared=0
 clear_dialogs() {
   local xml button
+  cleared=0
   for _ in 1 2 3; do
     adb shell uiautomator dump /sdcard/ecran.xml > /dev/null 2>&1 || return 0
     xml="$(adb shell cat /sdcard/ecran.xml | tr -d '\r')"
@@ -156,6 +161,7 @@ clear_dialogs() {
     # shellcheck disable=SC2086
     set -- $button
     adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)) || return 1
+    cleared=1
     sleep 2
   done
 }
@@ -250,6 +256,12 @@ look_at() {
   clear_dialogs || return 1
   take_photo "$OUT/photo-$name.png" "$@" || ok=0
   clear_dialogs || return 1
+  # Le message d'une autre application est revenu couvrir le jeu : le toucher n'a pas atteint 📷.
+  if [ "$ok" = 0 ] && [ "$cleared" = 1 ]; then
+    ok=1
+    take_photo "$OUT/photo-$name.png" "$@" || ok=0
+    clear_dialogs || return 1
+  fi
   check_game_screen "$OUT/$name.png" "$@" || ok=0
   [ "$ok" = 1 ]
 }

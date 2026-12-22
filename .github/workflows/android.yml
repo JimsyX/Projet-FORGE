@@ -359,7 +359,11 @@ jobs:
         with:
           api-level: 34
           arch: x86_64
-          target: google_apis
+          # L'Android nu, sans les ajouts de Google : sur un émulateur qui vient de démarrer, ils
+          # arrêtaient notre jeu (les services Google redémarrent et emportent les applications qui leur
+          # demandent une police) ou couvraient l'écran (« Pixel Launcher isn't responding »). Les jeux
+          # n'en ont pas besoin, et la WebView est la même (Chromium 113.0.5672.136).
+          target: default
           profile: pixel_5
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
