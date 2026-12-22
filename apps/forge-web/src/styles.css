@@ -396,6 +396,8 @@ textarea.code { max-height: none; white-space: pre; }
 .ember:nth-of-type(4) { left: 68%; }
 .ember:nth-of-type(5) { left: 77%; animation-delay: -3s; width: 3px; height: 3px; }
 .ember:nth-of-type(6) { left: 58%; animation-delay: -6s; width: 3px; height: 3px; }
+/* Derrière une vue 3D, le décor s'arrête : l'appareil garde ses forces pour le moteur (14m). */
+body:has(canvas.engine-canvas, canvas.player-canvas) .ambient > * { animation-play-state: paused; }
 @keyframes aura { 0%, 100% { transform: translate(0, 0) scale(1); } 50% { transform: translate(3%, -4%) scale(1.08); } }
 @keyframes ember { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: 0.9; } 100% { transform: translateY(-40vh); opacity: 0; } }
 [data-motion='still'] .aura, [data-motion='still'] .ember { animation-play-state: paused; }

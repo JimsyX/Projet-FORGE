@@ -130,6 +130,8 @@ pub struct Scene {
     camera: SceneCamera,
     environment: Environment,
     overlay_area: Vec2,
+    /// La couche 2D, avant d'être rangée par calques (mémoire réutilisée d'une image à l'autre).
+    quads: Vec<Quad>,
 }
 
 impl Default for Scene {
@@ -155,6 +157,7 @@ impl Scene {
             camera: SceneCamera::Fixed(engine_core::demo::camera()),
             environment: Environment::default(),
             overlay_area: engine_core::frame::DEFAULT_OVERLAY_AREA,
+            quads: Vec::new(),
         }
     }
 
@@ -320,42 +323,34 @@ impl Scene {
     }
 
     /// Remplit `out` avec tout ce qu'il faut dessiner (le contenu précédent est remplacé ; la
-    /// mémoire déjà réservée est réutilisée d'une image à l'autre).
-    pub fn frame(&mut self, out: &mut FrameData) {
-        out.camera = self.camera.camera();
+    /// mémoire déjà réservée est réutilisée d'une image à l'autre). Renvoie vrai si quelque chose a
+    /// changé par rapport à ce que `out` contenait, **le temps mis à part** : sinon, inutile de
+    /// redessiner (14m), sauf pour les matières qui bougent toutes seules.
+    pub fn frame(&mut self, out: &mut FrameData) -> bool {
+        let camera = self.camera.camera();
+        let mut changed = (out.camera, out.environment, out.overlay_area)
+            != (camera, self.environment, self.overlay_area);
+        out.camera = camera;
         out.time = self.elapsed;
         out.environment = self.environment;
         out.overlay_area = self.overlay_area;
 
-        out.items.clear();
+        let item = |(t, shape, material): (&Transform, &Shape, &Material)| DrawItem {
+            model: t.matrix(),
+            mesh: shape.mesh(),
+            material: material.0,
+        };
         let mut shapes = self.world.query::<(&Transform, &Shape, &Material)>();
-        out.items.extend(
-            shapes
-                .iter(&self.world)
-                .map(|(t, shape, material)| DrawItem {
-                    model: t.matrix(),
-                    mesh: shape.mesh(),
-                    material: material.0,
-                }),
-        );
+        changed |= refill(&mut out.items, shapes.iter(&self.world).map(item));
 
-        out.outlined.clear();
         let mut outlined = self
             .world
             .query_filtered::<(&Transform, &Shape, &Material), With<Outlined>>();
-        out.outlined.extend(
-            outlined
-                .iter(&self.world)
-                .map(|(t, shape, material)| DrawItem {
-                    model: t.matrix(),
-                    mesh: shape.mesh(),
-                    material: material.0,
-                }),
-        );
+        changed |= refill(&mut out.outlined, outlined.iter(&self.world).map(item));
 
-        out.lights.clear();
         let mut lights = self.world.query::<(&Transform, &Light)>();
-        out.lights.extend(
+        changed |= refill(
+            &mut out.lights,
             lights
                 .iter(&self.world)
                 .take(MAX_POINT_LIGHTS)
@@ -366,10 +361,10 @@ impl Scene {
                 }),
         );
 
-        out.quads.clear();
+        self.quads.clear();
         let mut sprites = self.world.query::<(&Transform, &Sprite)>();
         for (t, s) in sprites.iter(&self.world) {
-            out.quads.push(Quad {
+            self.quads.push(Quad {
                 center: t.translation.truncate(),
                 size: s.size * t.scale.truncate(),
                 rotation: t.angle_2d(),
@@ -383,11 +378,34 @@ impl Scene {
         }
         let mut texts = self.world.query::<(&Transform, &Text)>();
         for (t, text) in texts.iter(&self.world) {
-            layout_text(t.translation.truncate(), text, &mut out.quads);
+            layout_text(t.translation.truncate(), text, &mut self.quads);
         }
         // Du calque le plus bas au plus haut ; à calque égal, l'ordre de création.
-        out.quads.sort_by_key(|q| q.layer);
+        self.quads.sort_by_key(|q| q.layer);
+        changed | refill(&mut out.quads, self.quads.iter().copied())
     }
+}
+
+/// Remplace le contenu de `out`, élément par élément. Renvoie vrai s'il a changé.
+fn refill<T: PartialEq>(out: &mut Vec<T>, items: impl Iterator<Item = T>) -> bool {
+    let (mut n, mut changed) = (0, false);
+    for item in items {
+        match out.get_mut(n) {
+            Some(old) if *old == item => {}
+            Some(old) => {
+                *old = item;
+                changed = true;
+            }
+            None => {
+                out.push(item);
+                changed = true;
+            }
+        }
+        n += 1;
+    }
+    changed |= n < out.len();
+    out.truncate(n);
+    changed
 }
 
 /// Hauteur d'une ligne de texte, en tailles de lettre (un peu d'air entre les lignes).
@@ -438,6 +456,59 @@ mod tests {
 
     fn cube(at: Vec3) -> EntityDesc {
         EntityDesc::shape(Shape::Cube, Transform::at(at), Material::default())
+    }
+
+    #[test]
+    fn a_still_scene_says_nothing_changed() {
+        let mut scene = Scene::new();
+        let mut out = FrameData::default();
+        crate::demo::load(&mut scene, crate::demo::Demo::Flat);
+        assert!(scene.frame(&mut out));
+        let mut still = Scene::new();
+        still.spawn(cube(Vec3::ZERO));
+        let id = still.spawn(cube(Vec3::X)).unwrap();
+        let words = |layer, content: &str| Text {
+            content: content.into(),
+            layer,
+            size: 0.5,
+            color: Vec4::ONE,
+        };
+        // Créés dans l'ordre inverse de leurs calques : ils sont rangés à chaque image.
+        for (layer, content) in [(4, "devant"), (1, "derrière")] {
+            still.spawn(EntityDesc {
+                text: Some(words(layer, content)),
+                ..Default::default()
+            });
+        }
+        assert!(still.frame(&mut out));
+        for _ in 0..3 {
+            still.fixed_update();
+            assert!(
+                !still.frame(&mut out),
+                "le temps seul ne change pas l'image"
+            );
+        }
+        assert!(out.time > 0.0);
+        // Un objet de moins, puis un de plus, une caméra ou une lumière : l'image change.
+        assert!(still.despawn(id));
+        assert!(still.frame(&mut out) && !still.frame(&mut out));
+        assert_eq!(out.items.len(), 1);
+        still.spawn(cube(Vec3::Z));
+        assert!(still.frame(&mut out) && !still.frame(&mut out));
+        still.set_camera(SceneCamera::Fixed(engine_core::camera::Camera::flat(3.0)));
+        assert!(still.frame(&mut out) && !still.frame(&mut out));
+    }
+
+    #[test]
+    fn a_turning_object_changes_every_image() {
+        let mut scene = Scene::new();
+        crate::demo::fill(&mut scene, 1);
+        let mut out = FrameData::default();
+        scene.frame(&mut out);
+        for _ in 0..5 {
+            scene.fixed_update();
+            assert!(scene.frame(&mut out));
+        }
     }
 
     fn frame(scene: &mut Scene) -> FrameData {

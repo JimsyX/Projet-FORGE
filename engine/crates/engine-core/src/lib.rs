@@ -13,6 +13,7 @@ pub mod demo;
 pub mod frame;
 pub mod matter;
 pub mod recipe;
+pub mod sharpness;
 pub mod step;
 
 /// Les calculs 3D (vecteurs, matrices, quaternions) : glam, la bibliothèque qu'utilise aussi Bevy.

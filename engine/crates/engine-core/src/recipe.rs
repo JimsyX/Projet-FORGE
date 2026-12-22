@@ -364,6 +364,23 @@ impl Recipe {
         self.nodes.iter().position(|n| n.id == id)
     }
 
+    /// Bouge-t-elle toute seule ? Oui dès qu'un des nœuds de `used` (l'ordre rendu par
+    /// [`Recipe::check`]) suit le temps, avec une vitesse réglée ou reliée.
+    pub fn moves(&self, used: &[usize]) -> bool {
+        used.iter().filter_map(|&i| self.nodes.get(i)).any(|n| {
+            let inputs: &[usize] = match n.kind {
+                NodeKind::Cloud | NodeKind::Bands | NodeKind::Net => &[1],
+                // Un battement sans force ne se voit pas.
+                NodeKind::Pulse => &[0, 1],
+                _ => return false,
+            };
+            inputs.iter().all(|&k| {
+                n.links.get(k).is_some_and(Option::is_some)
+                    || n.values.get(k).is_some_and(|&v| v > 0)
+            })
+        })
+    }
+
     /// Voit-on à travers ? Oui dès que l'opacité n'est pas à fond.
     pub fn see_through(&self) -> bool {
         self.nodes

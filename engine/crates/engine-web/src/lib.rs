@@ -32,6 +32,7 @@ use engine_core::clock::FrameClock;
 use engine_core::demo::cube_model;
 use engine_core::frame::{DrawItem, FrameData, MaterialData, MeshKind, TextureId};
 use engine_core::glam::{Mat4, Quat, Vec2, Vec3};
+use engine_core::sharpness::Sharpness;
 use engine_core::step::{FixedStep, Smoothed};
 use engine_render::{PostEffect, Renderer, UploadedModel, supported_sample_count};
 use engine_scene::{
@@ -250,7 +251,7 @@ pub async fn start_engine(
     });
 
     let max_texture = device.limits().max_texture_dimension_2d;
-    let (width, height) = caps::drawing_size(css_width, css_height, 1.0, quality, max_texture);
+    let (width, height) = caps::drawing_size(css_width, css_height, 1.0, quality, max_texture, 1.0);
     let surface_caps = surface.get_capabilities(&adapter);
     // Un format d'écran sans sRGB : la passe d'effets du moteur encode elle-même la couleur
     // (`post.wgsl`), comme en WebGPU. En WebGL2, un format sRGB ferait ajouter à wgpu sa propre
@@ -299,6 +300,13 @@ pub async fn start_engine(
         errors,
         lost,
         skipped: 0,
+        css: (css_width, css_height, 1.0),
+        sharpness: Sharpness::new(),
+        changed: true,
+        drawn: 0,
+        still: 0,
+        just_drew: false,
+        refined: false,
         scene,
         step: FixedStep::new(),
         demo: demo::Demo::Cubes(1),
@@ -428,6 +436,9 @@ fn configure(
 /// Temps accordé au décodage des fichiers importés, à chaque image (millisecondes).
 const ASSET_BUDGET_MS: f64 = 3.0;
 
+/// Sans rien à dessiner pendant autant de tours de boucle (une demi-seconde), l'image est fixe.
+const STILL_TURNS: u32 = 30;
+
 /// Ce que montre la scène « ressources ».
 enum Shown {
     /// Un modèle 3D, posé au centre sur le sol.
@@ -513,6 +524,20 @@ pub struct Engine {
     errors: Arc<AtomicU32>,
     lost: Arc<AtomicU32>,
     skipped: u64,
+    /// La zone d'affichage : largeur et hauteur en pixels CSS, densité de l'écran.
+    css: (f32, f32, f32),
+    /// La finesse, qui baisse quand l'appareil peine (14m).
+    sharpness: Sharpness,
+    /// La scène a changé depuis la dernière image dessinée.
+    changed: bool,
+    /// Images vraiment dessinées.
+    drawn: u64,
+    /// Tours de boucle de suite sans rien à dessiner.
+    still: u32,
+    /// Le tour précédent a dessiné : la durée de ce tour dit si l'appareil suit.
+    just_drew: bool,
+    /// L'image est fixe et montrée en pleine finesse, quelle que soit celle du mouvement.
+    refined: bool,
     scene: Scene,
     step: FixedStep,
     demo: demo::Demo,
@@ -543,11 +568,42 @@ impl Engine {
 
     /// Recopie la scène dans la description de l'image envoyée au rendu.
     fn collect(&mut self) {
-        self.scene.frame(&mut self.frame);
+        self.changed |= self.scene.frame(&mut self.frame);
+    }
+
+    /// Rien ne peut plus changer sans qu'on le demande : l'image est fixe depuis un moment, aucune
+    /// partie n'est en cours (ses règles peuvent attendre leur heure) et aucun fichier n'arrive.
+    fn resting(&self) -> bool {
+        self.still >= STILL_TURNS && self.playing.is_none() && self.assets.pending() == 0
+    }
+
+    /// Met la zone de dessin à la taille de l'affichage, avec la finesse du moment.
+    fn fit(&mut self) {
+        let (css_width, css_height, pixel_ratio) = self.css;
+        let (width, height) = caps::drawing_size(
+            css_width,
+            css_height,
+            pixel_ratio,
+            self.quality,
+            self.max_texture,
+            if self.refined {
+                1.0
+            } else {
+                self.sharpness.scale()
+            },
+        );
+        if (width, height) == (self.config.width, self.config.height) {
+            return;
+        }
+        self.config.width = width;
+        self.config.height = height;
+        configure(&self.canvas, &self.surface, &self.device, &self.config);
+        self.renderer.resize(&self.device, width, height);
     }
 
     fn load(&mut self, which: demo::Demo) -> u32 {
         self.demo = which;
+        self.sharpness.forget();
         // Changer de scène arrête la partie (ses objets disparaissent avec la scène).
         self.playing = None;
         demo::load(&mut self.scene, which);
@@ -716,9 +772,10 @@ impl Engine {
 
 #[wasm_bindgen]
 impl Engine {
-    /// Fait avancer le jeu puis dessine une image. `now_ms` : l'horodatage donné par
-    /// requestAnimationFrame.
-    pub fn frame(&mut self, now_ms: f64) {
+    /// Fait avancer le jeu puis dessine une image, **si elle a changé** (14m) : l'écran garde la
+    /// précédente sinon. `now_ms` : l'horodatage donné par requestAnimationFrame. Renvoie vrai si
+    /// le moteur peut se reposer : rien ne changera sans un nouvel ordre.
+    pub fn frame(&mut self, now_ms: f64) -> bool {
         self.pump_assets();
         let delta = self.clock.tick(now_ms);
         let steps = self.step.advance(delta);
@@ -734,41 +791,71 @@ impl Engine {
             self.update_ms.push(self.now() - start);
             self.collect();
         }
+        // La taille change toujours avant de dessiner, jamais après : le canvas serait vide un
+        // instant. Une image fixe est montrée en pleine finesse et ne mesure rien.
+        if std::mem::take(&mut self.just_drew)
+            && !self.refined
+            && self.sharpness.drawn(self.clock.last_delta_ms())
+        {
+            self.fit();
+        }
+        if self.changed || self.renderer.needs_drawing(&self.frame) {
+            if std::mem::take(&mut self.refined) {
+                self.fit();
+            }
+        } else {
+            self.still = self.still.saturating_add(1);
+            if self.still == STILL_TURNS && self.playing.is_none() && !self.refined {
+                // Le mouvement est fini : si la finesse avait baissé, une dernière image, nette.
+                self.refined = true;
+                self.fit();
+            }
+            if !self.renderer.needs_drawing(&self.frame) {
+                let resting = self.resting();
+                if resting {
+                    // Le temps de repos ne doit pas passer pour une image lente.
+                    self.clock.pause();
+                }
+                return resting;
+            }
+        }
+        self.still = 0;
         let texture = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
             | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 configure(&self.canvas, &self.surface, &self.device, &self.config);
                 self.skipped += 1;
-                return;
+                return false;
             }
             _ => {
                 self.skipped += 1;
-                return;
+                return false;
             }
         };
         let view = texture.texture.create_view(&Default::default());
         self.renderer
             .render(&self.device, &self.queue, &view, &self.frame);
         self.queue.present(texture);
+        self.changed = false;
+        self.drawn += 1;
+        self.just_drew = true;
+        false
+    }
+
+    /// La boucle d'images reprend après une pause (page cachée) : redessine au prochain tour.
+    pub fn wake(&mut self) {
+        self.clock.pause();
+        self.renderer.request_redraw();
     }
 
     /// La zone d'affichage a changé : taille en pixels CSS et densité de l'écran.
     pub fn resize(&mut self, css_width: f32, css_height: f32, pixel_ratio: f32) {
-        let (width, height) = caps::drawing_size(
-            css_width,
-            css_height,
-            pixel_ratio,
-            self.quality,
-            self.max_texture,
-        );
-        if (width, height) == (self.config.width, self.config.height) {
-            return;
+        if self.css != (css_width, css_height, pixel_ratio) {
+            self.css = (css_width, css_height, pixel_ratio);
+            self.sharpness.forget();
         }
-        self.config.width = width;
-        self.config.height = height;
-        configure(&self.canvas, &self.surface, &self.device, &self.config);
-        self.renderer.resize(&self.device, width, height);
+        self.fit();
     }
 
     /// Photo de la scène telle qu'elle est maintenant, en `width` × `height` pixels : une promesse
@@ -847,7 +934,11 @@ impl Engine {
     /// style graphique (« anime », « crayonne », « comics », « realiste »).
     #[wasm_bindgen(js_name = setEffect)]
     pub fn set_effect(&mut self, id: &str, intensity: f32) -> Result<(), JsError> {
-        self.renderer.set_effect(read_effect(id)?, intensity);
+        let effect = read_effect(id)?;
+        if self.renderer.effect().0 != effect {
+            self.sharpness.forget();
+        }
+        self.renderer.set_effect(effect, intensity);
         Ok(())
     }
 
@@ -1005,6 +1096,9 @@ impl Engine {
         set(&o, "fps", self.clock.fps());
         set(&o, "frameMs", self.clock.average_frame_ms());
         set(&o, "frames", self.clock.frames() as f64);
+        set(&o, "drawn", self.drawn as f64);
+        set(&o, "resting", self.resting());
+        set(&o, "sharpness", self.sharpness.scale());
         set(&o, "skipped", self.skipped as f64);
         set(&o, "errors", self.errors.load(Ordering::Relaxed));
         set(&o, "lost", self.lost.load(Ordering::Relaxed) == 1);

@@ -383,6 +383,10 @@ pub struct Renderer {
     /// Les matières faites soi-même, par numéro de recette.
     made: HashMap<u8, Made>,
     made_layout: wgpu::BindGroupLayout,
+    /// Quelque chose a changé ici (taille, effet, matières, ressources) depuis la dernière image.
+    redraw: bool,
+    /// Le temps de jeu de la dernière image dessinée.
+    drawn_at: f64,
     /// Le contour de l'objet choisi (éditeur de scène).
     outline_pipeline: wgpu::RenderPipeline,
     overlay_pipeline: wgpu::RenderPipeline,
@@ -833,6 +837,8 @@ impl Renderer {
             living: HashMap::new(),
             made: HashMap::new(),
             made_layout,
+            redraw: true,
+            drawn_at: 0.0,
             outline_pipeline,
             overlay_pipeline,
             post_pipeline,
@@ -987,6 +993,7 @@ impl Renderer {
         };
         let id = MeshId(self.take_id());
         self.loaded.insert(id, gpu);
+        self.redraw = true;
         Ok(id)
     }
 
@@ -1021,16 +1028,19 @@ impl Renderer {
         // Les niveaux réduits ajoutent un tiers.
         let bytes = rgba.len() as u64 * 4 / 3;
         self.textures.insert(id, GpuTexture { group, bytes });
+        self.redraw = true;
         Ok(id)
     }
 
     /// Libère une forme chargée (les objets qui la montrent ne sont plus dessinés).
     pub fn remove_mesh(&mut self, id: MeshId) -> bool {
+        self.redraw = true;
         self.loaded.remove(&id).is_some()
     }
 
     /// Libère une image de surface (les objets qui l'utilisent passent en couleur unie).
     pub fn remove_texture(&mut self, id: TextureId) -> bool {
+        self.redraw = true;
         self.textures.remove(&id).is_some()
     }
 
@@ -1138,6 +1148,7 @@ impl Renderer {
         );
         self.width = width;
         self.height = height;
+        self.redraw = true;
         if let Some(kit) = &mut self.style {
             kit.forget_images();
         }
@@ -1145,12 +1156,13 @@ impl Renderer {
 
     /// Choisit l'effet d'image et son intensité (de 0 à 1).
     pub fn set_effect(&mut self, effect: PostEffect, intensity: f32) {
-        self.effect = effect;
-        self.intensity = if intensity.is_finite() {
+        let intensity = if intensity.is_finite() {
             intensity.clamp(0.0, 1.0)
         } else {
             0.0
         };
+        self.redraw |= (self.effect, self.intensity) != (effect, intensity);
+        (self.effect, self.intensity) = (effect, intensity);
     }
 
     pub fn effect(&self) -> (PostEffect, f32) {
@@ -1160,6 +1172,7 @@ impl Renderer {
     /// Finesse des ombres des styles : côté de leur image, en points (de 256 à 4096).
     pub fn set_shadow_size(&mut self, size: u32) {
         self.shadow_size = size.clamp(256, 4096);
+        self.redraw = true;
     }
 
     /// Un style est-il à dessiner ? À une intensité nulle, l'image est l'image normale : on
@@ -1389,7 +1402,33 @@ impl Renderer {
             old.changed |= old.prepared.values != prepared.values;
             old.prepared = prepared;
         }
+        self.redraw = true;
         Ok(())
+    }
+
+    /// Demande que la prochaine image soit dessinée, même si rien n'a changé.
+    pub fn request_redraw(&mut self) {
+        self.redraw = true;
+    }
+
+    /// Faut-il dessiner `frame` ? Non si l'écran montre déjà la même image : rien n'a changé dans le
+    /// moteur de rendu, et aucune matière ne bouge toute seule. Ce que la scène a changé (objets,
+    /// caméra, lumières), c'est elle qui le dit (`Scene::frame`).
+    pub fn needs_drawing(&self, frame: &FrameData) -> bool {
+        self.redraw
+            || frame
+                .items
+                .iter()
+                .filter_map(|item| item.material.matter)
+                .any(|m| {
+                    let moves = match m.kind {
+                        MatterKind::Custom(id) => {
+                            self.made.get(&id).is_some_and(|made| made.prepared.moves)
+                        }
+                        kind => kind.moves(),
+                    };
+                    moves && m.phase(self.drawn_at) != m.phase(frame.time)
+                })
     }
 
     /// Envoie à la carte graphique les valeurs des recettes que cette image dessine.
@@ -1581,6 +1620,8 @@ impl Renderer {
         target: &wgpu::TextureView,
         frame: &FrameData,
     ) {
+        self.redraw = false;
+        self.drawn_at = frame.time;
         self.batch(frame);
         self.overlay(frame);
         self.instances

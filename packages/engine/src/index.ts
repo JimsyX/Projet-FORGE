@@ -51,6 +51,12 @@ export interface EngineStats {
   fps: number;
   frameMs: number;
   frames: number;
+  /** Images vraiment dessinées : une image qui n'a pas changé ne l'est pas (14m). */
+  drawn?: number;
+  /** Rien ne bouge : le moteur attend le prochain ordre. */
+  resting?: boolean;
+  /** Finesse de l'image pendant le mouvement, de 0,5 à 1 : elle baisse si l'appareil peine. */
+  sharpness?: number;
   skipped: number;
   errors: number;
   /** La carte graphique a été perdue (pilote redémarré, veille…) : il faut redémarrer le moteur. */
@@ -234,7 +240,10 @@ export function toAssetLoadError(error: unknown): AssetLoadError {
 
 /** Le moteur tel que wasm-bindgen l'expose (packages/engine/pkg/engine_web.d.ts). */
 export interface RawEngine {
-  frame(nowMs: number): void;
+  /** Vrai si le moteur peut se reposer jusqu'au prochain ordre. */
+  frame(nowMs: number): boolean;
+  /** La boucle reprend après une pause : l'image est redessinée. */
+  wake(): void;
   resize(cssWidth: number, cssHeight: number, pixelRatio: number): void;
   info(): EngineInfo;
   stats(): EngineStats;
@@ -354,7 +363,31 @@ export async function probeGraphics(env: ProbeEnv = globalThis as unknown as Pro
 export interface Scheduler {
   request(callback: (nowMs: number) => void): number;
   cancel(id: number): void;
+  /** Rappelle dans `ms` millisecondes ; renvoie de quoi l'annuler. Absent : pas de repos. */
+  later?(callback: () => void, ms: number): () => void;
 }
+
+/** Au repos, le moteur ne jette plus qu'un coup d'œil de temps en temps (au lieu de 60 par seconde). */
+export const REST_MS = 250;
+
+/** Ce qui lit le moteur sans rien y changer : tout autre appel réveille la boucle au repos. */
+const READS: ReadonlySet<PropertyKey> = new Set<keyof RawEngine>([
+  'info', 'stats', 'capture', 'editorPick', 'editorState', 'editorProject', 'playState', 'playSounds',
+  'sampleModelBytes', 'assetInfo', 'assetSound', 'assetList', 'free',
+]);
+
+/** Le même moteur, qui appelle `wake` à chaque ordre. */
+const waking = (engine: RawEngine, wake: () => void): RawEngine =>
+  new Proxy(engine, {
+    get(target, name) {
+      const value: unknown = Reflect.get(target, name);
+      if (typeof value !== 'function') return value;
+      return (...args: unknown[]) => {
+        if (!READS.has(name)) wake();
+        return value.apply(target, args) as unknown;
+      };
+    },
+  });
 
 export interface StartOptions {
   /** Charge le module WebAssembly déjà initialisé. */
@@ -478,6 +511,10 @@ const EMPTY_EDITOR: EditorState = { objects: [], selection: null, canUndo: false
 const browserScheduler = (): Scheduler => ({
   request: (cb) => requestAnimationFrame(cb),
   cancel: (id) => cancelAnimationFrame(id),
+  later: (cb, ms) => {
+    const timer = setTimeout(cb, ms);
+    return () => clearTimeout(timer);
+  },
 });
 
 /** Démarre le moteur dans `canvas` et lance la boucle d'images. */
@@ -488,29 +525,42 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
   } catch (e) {
     throw toEngineError(e, 'load-failed');
   }
-  let raw: RawEngine;
+  let engine: RawEngine;
   try {
-    raw = await module.startEngine(canvas, options.forceWebgl2 ?? false, options.mobile ?? false);
+    engine = await module.startEngine(canvas, options.forceWebgl2 ?? false, options.mobile ?? false);
   } catch (e) {
     throw toEngineError(e, 'no-gpu');
   }
   const scheduler = options.scheduler ?? browserScheduler();
   const ratio = options.pixelRatio ?? (() => (typeof devicePixelRatio === 'number' ? devicePixelRatio : 1));
-  const info = raw.info();
   let frameId: number | null = null;
+  /** Au repos : de quoi annuler le prochain coup d'œil. */
+  let endRest: (() => void) | null = null;
+  const next = () => {
+    endRest = null;
+    frameId = scheduler.request(tick);
+  };
+  const raw = waking(engine, () => {
+    if (!endRest) return;
+    endRest();
+    next();
+  });
+  const info = raw.info();
   let stopped = false;
   let lastStats: EngineStats = raw.stats();
 
   const tick = (now: number) => {
     frameId = null;
     if (stopped) return;
+    let resting: boolean;
     try {
-      raw.frame(now);
+      resting = engine.frame(now);
     } catch (e) {
       crash(e);
       return;
     }
-    frameId = scheduler.request(tick);
+    if (resting && scheduler.later) endRest = scheduler.later(next, REST_MS);
+    else next();
   };
   const crash = (e: unknown) => {
     handle.stop();
@@ -587,7 +637,7 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
     editor,
     play,
     get running() {
-      return frameId !== null;
+      return frameId !== null || endRest !== null;
     },
     get stopped() {
       return stopped;
@@ -599,9 +649,13 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
     pause() {
       if (frameId !== null) scheduler.cancel(frameId);
       frameId = null;
+      endRest?.();
+      endRest = null;
     },
     resume() {
-      if (!stopped && frameId === null) frameId = scheduler.request(tick);
+      if (stopped || handle.running) return;
+      raw.wake();
+      next();
     },
     async capture(width, height) {
       if (stopped) throw new EngineError('crashed', 'moteur arrêté');
