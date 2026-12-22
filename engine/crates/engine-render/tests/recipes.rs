@@ -170,6 +170,27 @@ fn a_recipe_draws_its_pattern_and_its_settings_reach_it() {
 }
 
 #[test]
+fn a_photo_keeps_the_recipes() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let mut studio = Studio::new(gpu);
+    let screen = studio.with(&[checks(50)]).shot(&alone([50, 50, 0]));
+    assert!(share(&screen, is_red) > 0.02 && share(&screen, is_white) > 0.02);
+    // La photo (et la couverture d'un jeu) est prise par un second moteur de rendu.
+    let gpu = &studio.gpu;
+    let mut copy = studio.renderer.sharing(
+        &gpu.device,
+        &gpu.queue,
+        SIZE.format,
+        SIZE.width,
+        SIZE.height,
+    );
+    let photo = capture(gpu, &SIZE, &mut copy, &alone([50, 50, 0]));
+    assert_eq!(changed(&screen, &photo), 0.0);
+}
+
+#[test]
 fn without_its_recipe_an_object_keeps_its_plain_colour() {
     let Some(gpu) = gpu() else {
         return;

@@ -311,6 +311,16 @@ struct Made {
     changed: bool,
 }
 
+impl Made {
+    fn new(prepared: Prepared) -> Self {
+        Self {
+            prepared,
+            gpu: None,
+            changed: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum LivingStep {
     /// Les matières opaques.
@@ -555,7 +565,8 @@ impl Renderer {
     }
 
     /// Un second moteur de rendu qui partage les formes et images chargées de celui-ci (sans les
-    /// recopier) : pour une photo hors écran d'une autre taille, sans anticrénelage.
+    /// recopier), avec le même effet et les mêmes matières faites soi-même : pour une photo hors écran
+    /// d'une autre taille, sans anticrénelage.
     pub fn sharing(
         &self,
         device: &wgpu::Device,
@@ -571,6 +582,11 @@ impl Renderer {
         copy.next_id = self.next_id;
         copy.set_effect(self.effect, self.intensity);
         copy.shadow_size = self.shadow_size;
+        copy.made = self
+            .made
+            .iter()
+            .map(|(&id, made)| (id, Made::new(made.prepared.clone())))
+            .collect();
         copy
     }
 
@@ -1367,11 +1383,9 @@ impl Renderer {
         });
         made.retain(|id, _| ready.contains_key(id));
         for (id, prepared) in ready {
-            let old = made.entry(id).or_insert_with(|| Made {
-                prepared: prepared.clone(),
-                gpu: None,
-                changed: true,
-            });
+            let old = made
+                .entry(id)
+                .or_insert_with(|| Made::new(prepared.clone()));
             old.changed |= old.prepared.values != prepared.values;
             old.prepared = prepared;
         }

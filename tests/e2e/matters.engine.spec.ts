@@ -234,8 +234,12 @@ test('14k-3b · critère de sortie : une matière faite en reliant des boîtes s
 
   await page.getByTestId('editor-play').click();
   await ready(page);
+  const onScreen = share(decodePng(await page.getByTestId('player').locator('canvas').screenshot({ timeout: 10_000 })), glow);
   const inForge = await playerPhoto(page);
-  expect(share(inForge, glow)).toBeGreaterThan(0.002);
+  // La photo montre les veines comme l'écran : en couleur unie, tout l'objet serait de cette couleur.
+  expect(onScreen).toBeGreaterThan(0.002);
+  expect(share(inForge, glow) / onScreen).toBeGreaterThan(0.8);
+  expect(share(inForge, glow) / onScreen).toBeLessThan(1.25);
 
   const boreal = await page.context().newPage();
   const borealErrors = watchErrors(boreal);
