@@ -45,6 +45,8 @@ const TOOL_PAGES: Record<string, { route: (p: Project) => Route; label: string }
   // les sons du jeu, sous les règles.
   'tool.physics': { route: (p) => ({ name: 'moteur', scene: 'editeur', project: p.id }), label: 'Ouvrir la scène (gravité et physique)' },
   'tool.audio-studio': { route: (p) => ({ name: 'moteur', scene: 'editeur', project: p.id }), label: 'Ouvrir la scène (Sons du jeu)' },
+  // 14k-3b : « 🧪 Créer une matière… » est dans les propriétés d'un objet, en mode Expert.
+  'tool.shader-graph': { route: (p) => ({ name: 'moteur', scene: 'editeur', project: p.id }), label: 'Ouvrir la scène (🧪 matière d’un objet)' },
 };
 
 /** Les étapes générales du plan et la section du projet où elles se font. */
@@ -58,7 +60,6 @@ const SECTION_OF: Record<string, { tab: string; label: string }> = {
 
 /** Les outils prévus et la phase de la feuille de route qui les apporte (docs/ROADMAP.md). */
 export const PLANNED_PHASE: Readonly<Record<string, string>> = {
-  'tool.shader-graph': '14k',
   'tool.packager-desktop': '14l',
 };
 

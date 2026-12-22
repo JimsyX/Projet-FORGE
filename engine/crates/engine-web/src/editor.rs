@@ -8,6 +8,7 @@ use engine_assets::{Asset, AssetId, Status};
 use engine_core::camera::Ray;
 use engine_core::glam::{IVec3, Vec2, Vec3};
 use engine_core::matter::{Matter, MatterKind};
+use engine_core::recipe::{MAX_NODES, MAX_RECIPES, Node, NodeKind, Recipe, RecipeProblem};
 use engine_render::UploadedModel;
 use engine_scene::demo;
 use engine_scene::editor::{
@@ -103,6 +104,9 @@ pub fn object_to_js(o: &Object) -> JsValue {
     if let Some(m) = &o.matter {
         let matter = JsObject::new();
         set(&matter, "kind", m.kind.id());
+        if let MatterKind::Custom(recipe) = m.kind {
+            set(&matter, "recipe", recipe);
+        }
         let settings: Array = m.settings.iter().map(|&s| JsValue::from(s)).collect();
         set(&matter, "settings", settings);
         set(&js, "matter", matter);
@@ -143,13 +147,17 @@ fn read_triple(js: &JsValue, key: &str) -> Result<IVec3, JsError> {
     ))
 }
 
-/// Une matière venue de la page : un nom de la liste et trois réglages de 0 à 100.
+/// Une matière venue de la page : un nom de la liste (ou « custom » et le numéro de sa recette) et
+/// trois réglages de 0 à 100.
 pub(crate) fn matter_from_js(js: &JsValue) -> Result<Matter, JsError> {
     let wrong = || doc_error(DocError::InvalidMatter);
-    let kind = field(js, "kind")?
-        .as_string()
-        .and_then(|s| MatterKind::parse(&s))
-        .ok_or_else(wrong)?;
+    let kind = match field(js, "kind")?.as_string().as_deref() {
+        Some("custom") => {
+            let recipe = int(&field(js, "recipe")?, "recipe")?;
+            MatterKind::Custom(u8::try_from(recipe).map_err(|_| wrong())?)
+        }
+        name => name.and_then(MatterKind::parse).ok_or_else(wrong)?,
+    };
     let settings = field(js, "settings")?;
     let list: &Array = settings.dyn_ref().ok_or_else(wrong)?;
     if list.length() != 3 {
@@ -160,6 +168,74 @@ pub(crate) fn matter_from_js(js: &JsValue) -> Result<Matter, JsError> {
         *value = u8::try_from(int(&list.get(n as u32), "matter")?).map_err(|_| wrong())?;
     }
     Matter::new(kind, values).ok_or_else(wrong)
+}
+
+pub(crate) fn recipe_error(e: RecipeProblem) -> JsError {
+    fail(e.code(), e)
+}
+
+/// Une liste de la page, refusée au-delà de `max` éléments (avant même de la lire).
+fn short_list(js: &JsValue, max: usize, problem: RecipeProblem) -> Result<Array, JsError> {
+    let list: &Array = js.dyn_ref().ok_or_else(|| recipe_error(problem))?;
+    if list.length() as usize > max {
+        return Err(recipe_error(problem));
+    }
+    Ok(list.clone())
+}
+
+/// Les recettes venues de la page. Seuls les nœuds, leurs valeurs et leurs liens comptent ici (le
+/// nom et la place à l'écran restent dans la page) ; le moteur les vérifie toutes avant de s'en
+/// servir (`Recipe::check`).
+pub(crate) fn recipes_from_js(js: &JsValue) -> Result<Vec<Recipe>, JsError> {
+    let id = |js: &JsValue| {
+        let id = int(&field(js, "id")?, "id")?;
+        u8::try_from(id).map_err(|_| recipe_error(RecipeProblem::BadId))
+    };
+    let node = |js: JsValue| {
+        let kind = field(&js, "kind")?
+            .as_string()
+            .and_then(|s| NodeKind::parse(&s))
+            .ok_or_else(|| bad("nœud inconnu"))?;
+        let count = kind.inputs().len();
+        let values = short_list(&field(&js, "values")?, count, RecipeProblem::BadValue)?;
+        let links = short_list(&field(&js, "links")?, count, RecipeProblem::BadLink)?;
+        Ok(Node {
+            id: id(&js)?,
+            kind,
+            values: values
+                .iter()
+                .map(|v| {
+                    u32::try_from(int(&v, "values")?)
+                        .map_err(|_| recipe_error(RecipeProblem::BadValue))
+                })
+                .collect::<Result<_, _>>()?,
+            links: links
+                .iter()
+                .map(|v| {
+                    if v.is_null() {
+                        return Ok(None);
+                    }
+                    u8::try_from(int(&v, "links")?)
+                        .map(Some)
+                        .map_err(|_| recipe_error(RecipeProblem::BadLink))
+                })
+                .collect::<Result<_, _>>()?,
+        })
+    };
+    short_list(js, MAX_RECIPES, RecipeProblem::TooManyRecipes)?
+        .iter()
+        .map(|js| {
+            let nodes = short_list(
+                &field(&js, "nodes")?,
+                MAX_NODES,
+                RecipeProblem::TooManyNodes,
+            )?;
+            Ok(Recipe {
+                id: id(&js)?,
+                nodes: nodes.iter().map(node).collect::<Result<_, JsError>>()?,
+            })
+        })
+        .collect()
 }
 
 /// Lit un objet venu de la page (panneau des propriétés, fichier ouvert). Chaque valeur est

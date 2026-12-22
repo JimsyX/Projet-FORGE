@@ -1,11 +1,14 @@
 //! Les matières vivantes (14k-3) : de quoi un objet a l'air d'être fait (eau, lave, hologramme,
 //! métal). Une matière est une **donnée** : un nom pris dans une liste fermée et trois réglages
-//! entiers de 0 à 100. Elle ne contient jamais de code.
+//! entiers de 0 à 100. Elle ne contient jamais de code. Une matière faite soi-même désigne une
+//! recette de la scène ([`crate::recipe`]) par son numéro.
+
+use crate::recipe::MAX_RECIPES;
 
 /// Un réglage va de 0 à 100.
 pub const MAX_SETTING: u8 = 100;
 
-/// Les matières prêtes à l'emploi.
+/// De quoi l'objet est fait.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum MatterKind {
     /// Réglages : vagues, transparence, mouvement.
@@ -16,9 +19,12 @@ pub enum MatterKind {
     Hologram,
     /// Réglages : poli, brossage, rouille.
     Metal,
+    /// Une matière faite soi-même : le numéro de sa recette. Réglages : A, B, mouvement.
+    Custom(u8),
 }
 
 impl MatterKind {
+    /// Les matières prêtes à l'emploi.
     pub const ALL: [MatterKind; 4] = [
         MatterKind::Water,
         MatterKind::Lava,
@@ -33,15 +39,19 @@ impl MatterKind {
             MatterKind::Lava => "lava",
             MatterKind::Hologram => "hologram",
             MatterKind::Metal => "metal",
+            MatterKind::Custom(_) => "custom",
         }
     }
 
+    /// Une matière prête à l'emploi, d'après son nom. (Une matière faite soi-même a aussi besoin
+    /// du numéro de sa recette.)
     pub fn parse(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|k| k.id() == id)
     }
 
     /// Voit-on à travers ? Ces objets sont dessinés après les autres, du plus loin au plus près,
-    /// et ne font pas d'ombre.
+    /// et ne font pas d'ombre. Pour une matière faite soi-même, c'est sa recette qui le dit
+    /// ([`crate::recipe::Recipe::see_through`]).
     pub fn see_through(self) -> bool {
         matches!(self, MatterKind::Water | MatterKind::Hologram)
     }
@@ -67,7 +77,11 @@ impl Matter {
     }
 
     pub fn is_valid(&self) -> bool {
-        self.settings.iter().all(|&s| s <= MAX_SETTING)
+        let known = match self.kind {
+            MatterKind::Custom(recipe) => (1..=MAX_RECIPES).contains(&usize::from(recipe)),
+            _ => true,
+        };
+        known && self.settings.iter().all(|&s| s <= MAX_SETTING)
     }
 
     /// Les réglages, de 0 à 1.
@@ -99,6 +113,11 @@ mod tests {
             assert!(Matter::new(kind, [0, 50, 100]).is_some());
             assert!(Matter::new(kind, [0, 101, 0]).is_none());
         }
+        for (recipe, ok) in [(0, false), (1, true), (8, true), (9, false)] {
+            let made = Matter::new(MatterKind::Custom(recipe), [0, 0, 0]);
+            assert_eq!(made.is_some(), ok, "{recipe}");
+        }
+        assert_eq!(MatterKind::parse("custom"), None);
         assert_eq!(MatterKind::parse("Water"), None);
         assert_eq!(MatterKind::parse("fn main() {}"), None);
     }

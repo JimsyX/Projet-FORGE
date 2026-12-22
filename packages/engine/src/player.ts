@@ -217,6 +217,7 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
   try {
     engine.setScene('editeur');
     applyLook(engine, scene.look);
+    engine.setRecipes(scene.matters ?? []);
     for (const asset of game.assets) {
       const [main, ...extra] = asset.files;
       if (!main) continue;

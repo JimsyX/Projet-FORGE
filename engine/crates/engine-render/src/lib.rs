@@ -9,6 +9,7 @@
 pub mod font;
 pub mod mesh;
 pub mod model;
+mod recipe;
 mod renderer;
 mod style;
 
@@ -45,15 +46,18 @@ pub const IMAGE_SHADER: &str = concat!(
     include_str!("style/common.wgsl"),
     include_str!("style/image.wgsl")
 );
-/// Les matières vivantes (14k-3), sans style puis avec.
+/// Les matières vivantes (14k-3), sans style puis avec. Celles qu'on fait soi-même sont écrites par
+/// `recipe` à partir des mêmes morceaux.
 pub const LIVING_SHADER: &str = concat!(
     include_str!("style/common.wgsl"),
+    include_str!("living/spot.wgsl"),
     include_str!("living/matter.wgsl"),
     include_str!("living/plain.wgsl"),
     include_str!("living/surface.wgsl")
 );
 pub const LIVING_STYLED_SHADER: &str = concat!(
     include_str!("style/common.wgsl"),
+    include_str!("living/spot.wgsl"),
     include_str!("living/matter.wgsl"),
     include_str!("style/light.wgsl"),
     include_str!("living/styled.wgsl"),
@@ -96,10 +100,10 @@ pub fn clear_color(target_is_srgb: bool) -> wgpu::Color {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn parse(name: &str, source: &str) -> (naga::Module, naga::valid::ModuleInfo) {
+    pub(crate) fn parse(name: &str, source: &str) -> (naga::Module, naga::valid::ModuleInfo) {
         let module = naga::front::wgsl::parse_str(source)
             .unwrap_or_else(|e| panic!("{name} : WGSL illisible\n{}", e.emit_to_string(source)));
         let info = naga::valid::Validator::new(
@@ -128,7 +132,7 @@ mod tests {
     }
 
     /// Le premier endroit où `&&` et `||` se suivent sans parenthèses.
-    fn mixed_logic(source: &str) -> Option<usize> {
+    pub(crate) fn mixed_logic(source: &str) -> Option<usize> {
         // Un étage par parenthèse ouverte : (a-t-on vu « et », a-t-on vu « ou »).
         let mut levels = vec![(false, false)];
         for (number, line) in source.lines().enumerate() {
@@ -165,54 +169,58 @@ mod tests {
         }
     }
 
+    /// Avec WebGL2, wgpu traduit le WGSL en GLSL ES 3.00 : cette traduction doit réussir.
+    pub(crate) fn translate_to_webgl2(name: &str, source: &str) {
+        use naga::back::glsl;
+        let (module, info) = parse(name, source);
+        let options = glsl::Options {
+            version: glsl::Version::Embedded {
+                version: 300,
+                is_webgl: true,
+            },
+            ..Default::default()
+        };
+        for entry in &module.entry_points {
+            let pipeline = glsl::PipelineOptions {
+                shader_stage: entry.stage,
+                entry_point: entry.name.clone(),
+                multiview: None,
+            };
+            let mut out = String::new();
+            glsl::Writer::new(
+                &mut out,
+                &module,
+                &info,
+                &options,
+                &pipeline,
+                naga::proc::BoundsCheckPolicies::default(),
+            )
+            .and_then(|mut w| w.write())
+            .unwrap_or_else(|e| panic!("{name} {} : {e}", entry.name));
+            assert!(out.starts_with("#version 300 es"), "{out}");
+            // Un tableau constant global fait perdre à certaines cartes OpenGL ES (dont
+            // l'émulateur Android) les réglages de tout le nuanceur : ils y valent zéro.
+            let global_array = out
+                .lines()
+                .find(|l| l.starts_with("const ") && l.contains('['));
+            assert_eq!(
+                global_array, None,
+                "{name} {} : à mettre dans la fonction",
+                entry.name
+            );
+            // Les mêmes cartes rabotent les entiers plus grands que 2³¹ - 1.
+            let too_big = out
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .filter_map(|word| word.strip_suffix('u')?.parse::<u32>().ok())
+                .find(|&n| n > i32::MAX as u32);
+            assert_eq!(too_big, None, "{name} {} : entier trop grand", entry.name);
+        }
+    }
+
     #[test]
     fn the_shaders_translate_to_webgl2() {
-        // Avec WebGL2, wgpu traduit le WGSL en GLSL ES 3.00 : on vérifie que cette traduction réussit.
-        use naga::back::glsl;
         for (name, source) in SHADERS {
-            let (module, info) = parse(name, source);
-            let options = glsl::Options {
-                version: glsl::Version::Embedded {
-                    version: 300,
-                    is_webgl: true,
-                },
-                ..Default::default()
-            };
-            for entry in &module.entry_points {
-                let pipeline = glsl::PipelineOptions {
-                    shader_stage: entry.stage,
-                    entry_point: entry.name.clone(),
-                    multiview: None,
-                };
-                let mut out = String::new();
-                glsl::Writer::new(
-                    &mut out,
-                    &module,
-                    &info,
-                    &options,
-                    &pipeline,
-                    naga::proc::BoundsCheckPolicies::default(),
-                )
-                .and_then(|mut w| w.write())
-                .unwrap_or_else(|e| panic!("{name} {} : {e}", entry.name));
-                assert!(out.starts_with("#version 300 es"), "{out}");
-                // Un tableau constant global fait perdre à certaines cartes OpenGL ES (dont
-                // l'émulateur Android) les réglages de tout le nuanceur : ils y valent zéro.
-                let global_array = out
-                    .lines()
-                    .find(|l| l.starts_with("const ") && l.contains('['));
-                assert_eq!(
-                    global_array, None,
-                    "{name} {} : à mettre dans la fonction",
-                    entry.name
-                );
-                // Les mêmes cartes rabotent les entiers plus grands que 2³¹ - 1.
-                let too_big = out
-                    .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-                    .filter_map(|word| word.strip_suffix('u')?.parse::<u32>().ok())
-                    .find(|&n| n > i32::MAX as u32);
-                assert_eq!(too_big, None, "{name} {} : entier trop grand", entry.name);
-            }
+            translate_to_webgl2(name, source);
         }
     }
 

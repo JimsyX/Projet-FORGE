@@ -74,7 +74,7 @@ fn alone(kind: MatterKind, settings: [u8; 3]) -> FrameData {
         MatterKind::Water => srgb(40, 130, 210),
         MatterKind::Lava => srgb(255, 84, 20),
         MatterKind::Hologram => srgb(60, 220, 255),
-        MatterKind::Metal => srgb(190, 196, 206),
+        MatterKind::Metal | MatterKind::Custom(_) => srgb(190, 196, 206),
     };
     frame(vec![made_of(
         kind,

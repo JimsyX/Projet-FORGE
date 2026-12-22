@@ -68,7 +68,7 @@ export default function Play({ project }: { project?: string }) {
       }
       if (cancelled) return;
       setTitle(name);
-      const { objects, play, look: chosen } = loadLocalSceneData(undefined, project ? projectSceneKey(project) : SCENE_STORAGE_KEY);
+      const { objects, play, look: chosen, matters } = loadLocalSceneData(undefined, project ? projectSceneKey(project) : SCENE_STORAGE_KEY);
       if (objects.length === 0) return setStage({ kind: 'blocked', text: 'La scène est vide : place d’abord des objets, puis reviens jouer.', fix: { href: sceneHref, label: 'Ouvrir la scène' } });
       const setup = hasPlay(play) ? play : undefined;
       const problems = setup ? playProblems(setup, objects) : [];
@@ -81,7 +81,7 @@ export default function Play({ project }: { project?: string }) {
       let game;
       try {
         // Le même chemin que Boreal : le fichier .forgejeu est écrit, puis relu et vérifié.
-        game = readGame(await exportGame({ name, version, objects, ...(setup ? { play: setup } : {}), ...(chosen ? { look: chosen } : {}) }, modelShelf()));
+        game = readGame(await exportGame({ name, version, objects, ...(setup ? { play: setup } : {}), ...(chosen ? { look: chosen } : {}), ...(matters ? { matters } : {}) }, modelShelf()));
       } catch (e) {
         return setStage({ kind: 'blocked', text: e instanceof GameFileError ? e.message : String(e), fix: { href: sceneHref, label: 'Ouvrir la scène' } });
       }

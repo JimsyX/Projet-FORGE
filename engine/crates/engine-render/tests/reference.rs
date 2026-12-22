@@ -15,7 +15,10 @@ mod common;
 use std::path::PathBuf;
 
 use common::{Gpu, Image, Options, capture, draw, gpu, renderer};
-use engine_core::frame::FrameData;
+use engine_core::frame::{FrameData, MeshKind, srgb};
+use engine_core::glam::{Mat4, Vec3};
+use engine_core::matter::{Matter, MatterKind};
+use engine_core::recipe::{Node, NodeKind, Recipe};
 use engine_render::{PostEffect, Renderer, UploadedModel};
 use engine_scene::{Scene, demo};
 
@@ -269,6 +272,107 @@ fn the_living_matters_reference_scene_matches() {
     let share =
         differing(&image, &draw(&gpu, &options(), &frame)) as f32 / image.pixels.len() as f32;
     assert!(share > MAX_DIFFERING * 2.0, "écart trop faible : {share}");
+}
+
+/// Quatre matières faites soi-même (14k-3b) : de la pierre enneigée, un cristal, des veines
+/// d'énergie et du marbre. Les modèles proposés par Forge leur ressemblent
+/// (packages/engine/src/recipe.ts).
+fn homemade() -> [Recipe; 4] {
+    use NodeKind::*;
+    // Un nœud : son numéro, ses valeurs et ses liens (0 : aucun).
+    let node = |id, kind, values: &[u32], links: &[u8]| Node {
+        id,
+        kind,
+        values: values.to_vec(),
+        links: links.iter().map(|&l| (l > 0).then_some(l)).collect(),
+    };
+    let snow = vec![
+        node(
+            1,
+            Output,
+            &[0, 0, 0, 90, 0, 80, 100],
+            &[2, 0, 0, 0, 4, 0, 0],
+        ),
+        node(2, Mix, &[0, 0xf2f7ff, 0], &[3, 0, 5]),
+        node(3, Mix, &[0x33363e, 0x8f939c, 0], &[0, 0, 4]),
+        node(4, Cloud, &[38, 0], &[0, 0]),
+        node(5, Top, &[22], &[0]),
+    ];
+    let crystal = vec![
+        node(1, Output, &[0, 0, 70, 8, 0, 0, 0], &[2, 3, 0, 0, 0, 0, 5]),
+        node(2, Tint, &[], &[]),
+        node(3, Multiply, &[0, 0], &[2, 4]),
+        node(4, Edge, &[35], &[0]),
+        node(5, Add, &[0xa8a8a8, 0], &[0, 4]),
+    ];
+    let energy = vec![
+        node(
+            1,
+            Output,
+            &[0x14161c, 0, 25, 40, 0, 0, 100],
+            &[0, 2, 0, 0, 0, 0, 0],
+        ),
+        node(2, Mix, &[0, 0, 0], &[0, 3, 5]),
+        node(3, Tint, &[], &[]),
+        node(4, Bands, &[45, 30, 70], &[0, 0, 0]),
+        node(5, Threshold, &[0, 80, 25], &[4, 0, 0]),
+    ];
+    let marble = vec![
+        node(
+            1,
+            Output,
+            &[0, 0, 22, 15, 0, 0, 100],
+            &[2, 0, 0, 0, 0, 0, 0],
+        ),
+        node(2, Mix, &[0xeeeae4, 0x3a4250, 0], &[0, 0, 3]),
+        node(3, Threshold, &[0, 88, 60], &[4, 0, 0]),
+        node(4, Bands, &[62, 0, 100], &[0, 0, 0]),
+    ];
+    let mut id = 0;
+    [snow, crystal, energy, marble].map(|nodes| {
+        id += 1;
+        Recipe { id, nodes }
+    })
+}
+
+#[test]
+fn the_homemade_matters_reference_scene_matches() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let mut frame = scene_frame(demo::Demo::Matters);
+    let floor = frame.items[0];
+    let made = |recipe, x: f32, z: f32, mesh, color| {
+        let mut item = floor;
+        item.model = Mat4::from_translation(Vec3::new(x, 0.55, z))
+            * Mat4::from_rotation_y(0.4)
+            * Mat4::from_scale(Vec3::splat(1.1));
+        item.mesh = mesh;
+        item.material.color = color;
+        item.material.matter = Matter::new(MatterKind::Custom(recipe), [50, 50, 50]);
+        item
+    };
+    frame.items = vec![
+        floor,
+        made(1, -1.6, 0.2, MeshKind::Sphere, srgb(255, 255, 255)),
+        made(2, -0.4, 1.4, MeshKind::Cube, srgb(120, 110, 255)),
+        made(3, 0.4, -0.4, MeshKind::Cylinder, srgb(40, 230, 190)),
+        made(4, 1.5, 0.9, MeshKind::Cube, srgb(255, 255, 255)),
+    ];
+    frame.time = 2.0;
+    let draw = |effect| {
+        let options = Options {
+            effect,
+            ..options()
+        };
+        let mut renderer = renderer(&gpu, &options);
+        renderer
+            .set_recipes(&homemade())
+            .expect("recettes valables");
+        capture(&gpu, &options, &mut renderer, &frame)
+    };
+    compare_image("recettes", &draw(PostEffect::None));
+    compare_image("recettes-crayonne", &draw(PostEffect::Crayon));
 }
 
 /// La scène de l'éditeur (14e) : quatre formes posées avec l'éditeur, la sphère choisie.

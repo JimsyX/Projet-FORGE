@@ -434,10 +434,11 @@ test('projet Moteur graphique sur téléphone : chaque prochaine étape mène qu
   // 2. Le Laboratoire moteur : un titre court, et un bouton qui l'ouvre.
   await expect(title).toHaveText('Laboratoire moteur');
   await expect(card.getByRole('link', { name: /Ouvrir le Laboratoire moteur/ })).toHaveAttribute('href', '#/moteur');
-  // Les étapes dont l'outil n'existe pas encore ne bloquent plus : elles disent quand il arrive.
-  await expect(card.getByTestId('next-waiting')).toContainText('Graphe de shaders (14k)');
-  // 14h : l'Empaqueteur mobile est arrivé (« 📦 Publier en APK » dans la scène) : il n'attend plus.
-  await expect(card.getByTestId('next-waiting')).not.toContainText('Empaqueteur mobile');
+  // Plus aucune étape n'attend un outil : l'Empaqueteur mobile est arrivé en 14h, le graphe de nœuds en 14k-3b.
+  await expect(card.getByTestId('next-waiting')).toHaveCount(0);
+  await card.getByRole('button', { name: /C’est fait/ }).click();
+  await expect(title).toHaveText('Graphe de shaders');
+  await expect(card.getByRole('link', { name: /Ouvrir la scène \(🧪 matière d’un objet\)/ })).toHaveAttribute('href', /^#\/moteur\/editeur\/[^/]+$/);
   await card.getByRole('button', { name: /C’est fait/ }).click();
 
   // 3. L'éditeur s'ouvre directement sur la scène du projet (14g : une scène par projet).
@@ -448,8 +449,7 @@ test('projet Moteur graphique sur téléphone : chaque prochaine étape mène qu
   await expect(page.getByTestId('engine-scene')).toHaveValue('editeur');
   await page.goBack();
 
-  // Le plan les montre toujours, avec leur phase ; « Reprendre » donne le titre court.
-  await expect(page.locator('.checklist li').filter({ hasText: 'Graphe de shaders' })).toContainText('Prévu · 14k');
+  // « Reprendre » donne le titre court.
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.goto('/');
   await expect(page.locator('a.project small').first()).toHaveText(/Prochaine étape : Éditeur de scène$/);

@@ -7,9 +7,11 @@ use engine_core::frame::{
 };
 use engine_core::glam::Vec3;
 use engine_core::matter::MatterKind;
+use engine_core::recipe::{MAX_RECIPES, MAX_VALUES, Recipe, RecipeProblem, check_recipes};
 
 use crate::font;
 use crate::mesh::{self, Vertex};
+use crate::recipe::Prepared;
 use crate::style::{self, Bounds, DEFAULT_SHADOW_SIZE, PostEffect, StyleKit, StyleUniforms};
 
 /// Format de la profondeur : disponible partout, WebGL2 compris.
@@ -236,12 +238,14 @@ struct Draw {
     mesh: MeshKind,
     texture: Option<TextureId>,
     double_sided: bool,
+    /// Le numéro de la recette d'une matière faite soi-même, 0 sinon.
+    recipe: u8,
     range: Range<u32>,
 }
 
 /// La clé de tri d'un objet : les objets semblables se suivent. Le nombre ne sert qu'aux objets
-/// qu'on voit à travers : le plus lointain d'abord ([`far_first`]).
-type BatchKey = (Turn, u32, bool, MeshKind, Option<TextureId>);
+/// qu'on voit à travers : le plus lointain d'abord ([`far_first`]). Vient ensuite la recette.
+type BatchKey = (Turn, u32, u8, bool, MeshKind, Option<TextureId>);
 
 /// Plus `distance` est grande, plus le nombre est petit. (Les bits d'un nombre à virgule positif
 /// se rangent dans le même ordre que lui.)
@@ -254,9 +258,12 @@ fn far_first(distance: f32) -> u32 {
 }
 
 /// Le numéro d'une matière dans les shaders (living/matter.wgsl). Au-dessus de 0,5, l'objet ne
-/// fait pas d'ombre (style/shadow.wgsl), comme une surface sans éclairage (1).
-fn matter_code(kind: MatterKind) -> f32 {
+/// fait pas d'ombre (style/shadow.wgsl), comme une surface sans éclairage (1). Une matière faite
+/// soi-même a son propre programme : son numéro dit seulement si on voit au travers.
+fn matter_code(kind: MatterKind, see_through: bool) -> f32 {
     match kind {
+        MatterKind::Custom(_) if see_through => 4.0,
+        MatterKind::Custom(_) => -4.0,
         MatterKind::Water => 2.0,
         MatterKind::Hologram => 3.0,
         MatterKind::Lava => -2.0,
@@ -265,13 +272,15 @@ fn matter_code(kind: MatterKind) -> f32 {
 }
 
 /// Comment le shader reçoit un objet. Une matière vivante se sert des mêmes places pour ses
-/// réglages ; `time` : le temps de jeu, en secondes.
-fn instance(item: &DrawItem, time: f64) -> Instance {
+/// réglages ; `time` : le temps de jeu, en secondes. `turn` : son tour ; une matière dont la recette
+/// est inconnue passe avec les surfaces simples.
+fn instance(item: &DrawItem, turn: Turn, time: f64) -> Instance {
     let m = item.material;
-    let (force, params) = match &m.matter {
+    let (force, params) = match m.matter.as_ref().filter(|_| turn != Turn::Plain) {
         Some(matter) => {
             let [a, b, c] = matter.amounts();
-            (a, [b, matter.phase(time), matter_code(matter.kind), c])
+            let code = matter_code(matter.kind, turn == Turn::Glass);
+            (a, [b, matter.phase(time), code, c])
         }
         None => (
             m.specular,
@@ -291,6 +300,15 @@ struct LivingKey {
     styled: bool,
     step: LivingStep,
     double_sided: bool,
+    recipe: u8,
+}
+
+/// Une matière faite soi-même, prête à être dessinée.
+struct Made {
+    prepared: Prepared,
+    /// Ses valeurs sur la carte graphique ; créées et remplies juste avant d'être dessinées.
+    gpu: Option<(wgpu::Buffer, wgpu::BindGroup)>,
+    changed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -352,6 +370,9 @@ pub struct Renderer {
     double_pipeline: wgpu::RenderPipeline,
     /// Les programmes des matières vivantes ; aucun tant que la scène n'en contient pas.
     living: HashMap<LivingKey, wgpu::RenderPipeline>,
+    /// Les matières faites soi-même, par numéro de recette.
+    made: HashMap<u8, Made>,
+    made_layout: wgpu::BindGroupLayout,
     /// Le contour de l'objet choisi (éditeur de scène).
     outline_pipeline: wgpu::RenderPipeline,
     overlay_pipeline: wgpu::RenderPipeline,
@@ -768,6 +789,19 @@ impl Renderer {
                 ..PipelineDesc::new("effets", crate::POST_SHADER, &[&post_layout], &[])
             },
         );
+        let made_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("matiere faite soi-meme"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
         let targets = Self::targets(
             device,
             &post_layout,
@@ -781,6 +815,8 @@ impl Renderer {
             scene_pipeline,
             double_pipeline,
             living: HashMap::new(),
+            made: HashMap::new(),
+            made_layout,
             outline_pipeline,
             overlay_pipeline,
             post_pipeline,
@@ -1221,29 +1257,47 @@ impl Renderer {
                 .material
                 .texture
                 .filter(|t| self.textures.contains_key(t));
-            let (turn, rank) = match item.material.matter {
-                None => (Turn::Plain, 0),
-                Some(m) if m.kind.see_through() => (
+            // (Numéro de recette, voit-on à travers ?) ; rien pour une surface simple.
+            let living = item.material.matter.and_then(|m| match m.kind {
+                MatterKind::Custom(id) => self
+                    .made
+                    .get(&id)
+                    .map(|made| (id, made.prepared.see_through)),
+                kind => Some((0, kind.see_through())),
+            });
+            let (turn, rank, recipe) = match living {
+                None => (Turn::Plain, 0, 0),
+                Some((recipe, true)) => (
                     Turn::Glass,
                     far_first(self.distance(item, frame.camera.eye)),
+                    recipe,
                 ),
-                Some(_) => (Turn::Living, 0),
+                Some((recipe, false)) => (Turn::Living, 0, recipe),
             };
-            let key = (turn, rank, item.material.double_sided, item.mesh, texture);
+            let key = (
+                turn,
+                rank,
+                recipe,
+                item.material.double_sided,
+                item.mesh,
+                texture,
+            );
             self.order.push((key, i as u32));
         }
         // L'ordre d'origine départage : le résultat ne dépend que de l'image demandée.
         self.order.sort_unstable();
         self.batch.clear();
         self.draws.clear();
-        for (n, &((turn, _, double_sided, mesh, texture), i)) in self.order.iter().enumerate() {
+        for (n, &((turn, _, recipe, double_sided, mesh, texture), i)) in
+            self.order.iter().enumerate()
+        {
             self.batch
-                .push(instance(&frame.items[i as usize], frame.time));
+                .push(instance(&frame.items[i as usize], turn, frame.time));
             let n = n as u32;
             match self.draws.last_mut() {
                 Some(d)
-                    if (d.turn, d.mesh, d.texture, d.double_sided)
-                        == (turn, mesh, texture, double_sided) =>
+                    if (d.turn, d.recipe, d.mesh, d.texture, d.double_sided)
+                        == (turn, recipe, mesh, texture, double_sided) =>
                 {
                     d.range.end = n + 1;
                 }
@@ -1252,6 +1306,7 @@ impl Renderer {
                     mesh,
                     texture,
                     double_sided,
+                    recipe,
                     range: n..n + 1,
                 }),
             }
@@ -1293,6 +1348,65 @@ impl Renderer {
         }
     }
 
+    /// Les matières faites soi-même de la scène. Tout est vérifié d'abord : une recette refusée ne
+    /// change rien. Un objet dont la recette n'est pas là est dessiné avec sa couleur unie.
+    pub fn set_recipes(&mut self, recipes: &[Recipe]) -> Result<(), RecipeProblem> {
+        check_recipes(recipes)?;
+        let mut ready = HashMap::with_capacity(MAX_RECIPES);
+        for recipe in recipes {
+            ready.insert(recipe.id, Prepared::new(recipe)?);
+        }
+        let Self { made, living, .. } = self;
+        // Un programme ne se refait que si la recette a changé de nœuds ou de liens.
+        living.retain(|key, _| {
+            key.recipe == 0
+                || match (made.get(&key.recipe), ready.get(&key.recipe)) {
+                    (Some(old), Some(new)) => old.prepared.same_program(new),
+                    _ => false,
+                }
+        });
+        made.retain(|id, _| ready.contains_key(id));
+        for (id, prepared) in ready {
+            let old = made.entry(id).or_insert_with(|| Made {
+                prepared: prepared.clone(),
+                gpu: None,
+                changed: true,
+            });
+            old.changed |= old.prepared.values != prepared.values;
+            old.prepared = prepared;
+        }
+        Ok(())
+    }
+
+    /// Envoie à la carte graphique les valeurs des recettes que cette image dessine.
+    fn prepare_made(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        for draw in &self.draws {
+            let Some(made) = self.made.get_mut(&draw.recipe) else {
+                continue;
+            };
+            let (buffer, _) = made.gpu.get_or_insert_with(|| {
+                let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("valeurs d'une recette"),
+                    size: (MAX_VALUES * std::mem::size_of::<[f32; 4]>()) as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("valeurs d'une recette"),
+                    layout: &self.made_layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: buffer.as_entire_binding(),
+                    }],
+                });
+                (buffer, group)
+            });
+            if std::mem::take(&mut made.changed) {
+                queue.write_buffer(buffer, 0, bytemuck::cast_slice(&made.prepared.values));
+            }
+        }
+    }
+
     /// Crée les programmes des matières vivantes dont cette image a besoin.
     fn prepare_living(&mut self, device: &wgpu::Device, styled: bool) {
         let kit = self.style.as_ref().filter(|_| styled);
@@ -1302,14 +1416,20 @@ impl Renderer {
                     styled,
                     step,
                     double_sided: draw.double_sided,
+                    recipe: draw.recipe,
                 };
                 self.living.entry(key).or_insert_with(|| {
                     let mut layouts = vec![&self.globals_layout, &self.texture_layout];
                     layouts.extend(kit.map(|k| &k.surface_layout));
-                    let source = if styled {
-                        crate::LIVING_STYLED_SHADER
-                    } else {
-                        crate::LIVING_SHADER
+                    let made = self.made.get(&draw.recipe);
+                    let written = made.map(|m| m.prepared.source(styled));
+                    let source = match &written {
+                        Some(source) => {
+                            layouts.push(&self.made_layout);
+                            source
+                        }
+                        None if styled => crate::LIVING_STYLED_SHADER,
+                        None => crate::LIVING_SHADER,
                     };
                     let glass = step == LivingStep::Glass;
                     let mut depth = style::depth_state(Default::default());
@@ -1369,9 +1489,14 @@ impl Renderer {
                         styled,
                         step,
                         double_sided: draw.double_sided,
+                        recipe: draw.recipe,
                     };
                     if let Some(pipeline) = self.living.get(&key) {
                         pass.set_pipeline(pipeline);
+                        let made = self.made.get(&draw.recipe).and_then(|m| m.gpu.as_ref());
+                        if let Some((_, values)) = made {
+                            pass.set_bind_group(if styled { 3 } else { 2 }, values, &[]);
+                        }
                         self.draw_batch(pass, draw);
                     }
                 }
@@ -1464,6 +1589,7 @@ impl Renderer {
             // Plus de style : ses images de travail rendent leur mémoire.
             kit.forget_images();
         }
+        self.prepare_made(device, queue);
         self.prepare_living(device, styled);
         let kit = self.style.as_ref().filter(|_| styled);
 
@@ -1611,7 +1737,14 @@ mod tests {
     fn only_what_is_seen_through_casts_no_shadow() {
         // Même seuil que style/shadow.wgsl.
         for kind in MatterKind::ALL {
-            assert_eq!(matter_code(kind) > 0.5, kind.see_through(), "{kind:?}");
+            assert_eq!(
+                matter_code(kind, false) > 0.5,
+                kind.see_through(),
+                "{kind:?}"
+            );
+        }
+        for seen in [false, true] {
+            assert_eq!(matter_code(MatterKind::Custom(1), seen) > 0.5, seen);
         }
     }
 

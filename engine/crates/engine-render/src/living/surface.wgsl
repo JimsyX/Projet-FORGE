@@ -12,6 +12,7 @@ struct VertexOut {
     @location(4) settings: vec4<f32>,
     // xy : place dans l'image de surface, z : numéro de la matière.
     @location(5) uv: vec3<f32>,
+    @location(6) local_normal: vec3<f32>,
 };
 
 @vertex
@@ -20,7 +21,9 @@ fn vs_main(v: VertexIn, i: InstanceIn) -> VertexOut {
     let world = to_world(v, i);
     out.clip = g.view_proj * world;
     out.world = world.xyz;
-    out.local = v.position * vec3<f32>(length(i.model_0.xyz), length(i.model_1.xyz), length(i.model_2.xyz));
+    let size = vec3<f32>(length(i.model_0.xyz), length(i.model_1.xyz), length(i.model_2.xyz));
+    out.local = v.position * size;
+    out.local_normal = v.normal / size;
     out.normal = world_normal(v, i);
     out.color = v.color * i.color.rgb;
     out.settings = vec4<f32>(i.color.a, i.params.x, i.params.y, i.params.w);
@@ -49,9 +52,11 @@ fn painted(in: VertexOut, front: bool) -> Painted {
     // Lues avant tout choix : ces lectures doivent se faire pour tous les points.
     let color = in.color * textureSample(base_color, base_sampler, in.uv.xy).rgb;
     let wide = fwidth(in.world);
-    let n = normalize(select(-in.normal, in.normal, front));
+    let side = select(-1.0, 1.0, front);
+    let n = normalize(in.normal * side);
     let v = normalize(g.eye.xyz - in.world);
-    let look = matter(in.uv.z, Spot(in.world, in.local, n, v, max(wide.x, max(wide.y, wide.z)), color,
+    let look = matter(in.uv.z, Spot(in.world, in.local, n,
+        normalize(in.local_normal * side), v, max(wide.x, max(wide.y, wide.z)), color,
         in.settings.x, in.settings.y, in.settings.z, in.settings.w));
     let lit = gather(in.world, look.normal, v, look.shininess);
     let seen = look.base * lit.diffuse + lit.spec * look.specular

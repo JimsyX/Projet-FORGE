@@ -618,6 +618,44 @@ textarea.code { max-height: none; white-space: pre; }
 .editor-matter .editor-field.editor-wide { flex-basis: 100%; }
 .editor-matter input[type='range'] { width: 100%; padding: 0; accent-color: var(--accent); min-height: 2.4rem; }
 .editor-input { display: flex; align-items: center; gap: 0.3rem; }
+/* 14k-3b : l'atelier des matières. La scène reste visible au-dessus pendant qu'on relie les boîtes. */
+.engine-lab:has(.matter-lab) { grid-template-columns: minmax(0, 1fr); }
+.engine-view:has(~ .editor .matter-lab) { position: sticky; top: 0.5rem; z-index: 4; aspect-ratio: auto; height: min(38vh, 24rem); }
+.matter-lab { display: grid; gap: 0.6rem; padding: 0.75rem; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 12px; min-width: 0; scroll-margin-top: calc(min(38vh, 24rem) + 1rem); }
+.matter-lab p { margin: 0; }
+.mg-head { display: flex; flex-wrap: wrap; gap: 0.4rem 0.6rem; align-items: end; }
+.mg-head .editor-field { flex: 1 1 12rem; }
+.mg-add { display: flex; flex-wrap: wrap; gap: 0.5rem 1.2rem; }
+.mg-add > div { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
+.mg-add small { flex-basis: 100%; }
+.mg-body { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; gap: 0.75rem; align-items: start; }
+.mg-canvas { height: 26rem; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--bg); }
+.mg-canvas .react-flow { --xy-background-color: var(--bg); --xy-edge-stroke: #8f89a6; }
+.mg-canvas .react-flow__node-box { padding: 0; border: none; background: transparent; box-shadow: none; }
+.mg-canvas .react-flow__handle { width: 14px; height: 14px; border: 2px solid var(--surface-solid); }
+.mg-canvas .react-flow__handle::after { content: ''; position: absolute; inset: -9px; }
+.mg-canvas .react-flow__handle.mg-number { background: #9fb4ff; }
+.mg-canvas .react-flow__handle.mg-color { background: #ffb35c; }
+.mg-edge-number path.react-flow__edge-path { stroke: #9fb4ff; stroke-width: 2; }
+.mg-edge-color path.react-flow__edge-path { stroke: #ffb35c; stroke-width: 2; }
+.mg-box { width: 160px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-solid); font-size: 0.78rem; }
+.mg-box.mg-chosen { box-shadow: 0 0 0 2px var(--accent); }
+.mg-box.mg-idle { border-style: dashed; opacity: 0.7; }
+.mg-title { padding: 0.35rem 0.6rem; font-weight: 600; }
+.mg-row { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; min-height: 1.6rem; padding: 0 0.7rem; border-top: 1px solid var(--border); }
+.mg-row small { color: var(--muted); }
+.mg-swatch { width: 1rem; height: 1rem; border-radius: 4px; border: 1px solid var(--border); }
+.mg-side { display: grid; gap: 0.5rem; min-width: 0; }
+.mg-input { display: grid; grid-template-columns: minmax(0, 1fr) 8.5rem; align-items: center; gap: 0 0.5rem; font-size: 0.85rem; }
+.mg-input select { width: 100%; min-width: 0; padding: 0.3rem 0.5rem; font-size: 0.8rem; }
+.mg-input input[type='range'] { grid-column: 1 / -1; width: 100%; min-width: 0; padding: 0; accent-color: var(--accent); min-height: 1.9rem; }
+.mg-input input[type='color'] { width: 3rem; height: 2rem; padding: 0.1rem; }
+@media (max-width: 760px) {
+  .engine-view:has(~ .editor .matter-lab) { top: 3.6rem; height: 30vh; }
+  .matter-lab { scroll-margin-top: calc(30vh + 4.2rem); }
+  .mg-body { grid-template-columns: minmax(0, 1fr); }
+  .mg-canvas { height: 20rem; }
+}
 .editor-input input { width: 100%; min-width: 0; }
 .editor-field input[type='color'] { width: 3rem; height: 2rem; padding: 0.1rem; }
 .editor-files { margin: 0; }

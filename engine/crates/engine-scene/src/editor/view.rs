@@ -198,9 +198,11 @@ pub(crate) fn object_entities(
                     }
                     let mut material = piece.material;
                     material.matter = paint.matter;
-                    // Un métal garde les couleurs du modèle ; l'eau, la lave ou un hologramme
-                    // les remplacent.
-                    if paint.matter.is_none_or(|m| m.kind == MatterKind::Metal) {
+                    // Un métal ou une matière faite soi-même gardent les couleurs du modèle
+                    // (« Couleur de l'objet ») ; l'eau, la lave ou un hologramme les remplacent.
+                    let keeps =
+                        |m: Matter| matches!(m.kind, MatterKind::Metal | MatterKind::Custom(_));
+                    if paint.matter.is_none_or(keeps) {
                         material.color *= tint;
                     } else {
                         material.color = tint;

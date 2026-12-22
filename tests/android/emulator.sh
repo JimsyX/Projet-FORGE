@@ -20,6 +20,8 @@
 #    à jour 1.6.0), est dessiné sur du papier sur le téléphone aussi, à l'écran et en photo.
 # 9. 14k-3 · critère de sortie : le même jeu, le cube en lave et la boule en eau (mise à jour 1.7.0),
 #    montre ses matières sur le téléphone aussi, à l'écran et en photo.
+# 10. 14k-3b · critère de sortie : le même jeu, le cube en damier (une matière faite soi-même, mise à
+#    jour 1.8.0), le montre sur le téléphone aussi, à l'écran et en photo.
 #
 # Variables : FORGE_TEST_BIN (l'essai de publication compilé pour Android), LECTEUR (le lecteur
 # modèle), JEU (le jeu .forgejeu), BOREAL_APK, OUT (dossier des captures et journaux),
@@ -39,7 +41,7 @@ adb push "$LECTEUR" "$dev/lecteur-modele.apk" > /dev/null
 adb push "$JEU" "$dev/jeu.forgejeu" > /dev/null
 node --experimental-transform-types tests/android/make-game.ts "$OUT/pieces.forgejeu" pieces
 adb push "$OUT/pieces.forgejeu" "$dev/pieces.forgejeu" > /dev/null
-for game in physique concert crayonne matieres; do
+for game in physique concert crayonne matieres recette; do
   node --experimental-transform-types tests/android/make-game.ts "$OUT/$game.forgejeu" "$game"
   adb push "$OUT/$game.forgejeu" "$dev/$game.forgejeu" > /dev/null
 done
@@ -294,6 +296,18 @@ take_photo "$OUT/photo-matieres.png" --matieres || photo_ok=0
 check_game_screen "$OUT/matieres.png" --matieres
 if [ "$photo_ok" != 1 ]; then echo "La photo du jeu en lave et en eau n'a pas pu être vérifiée."; false; fi
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-matieres.txt"
+
+echo "== 10. 14k-3b : le jeu avec une matière faite soi-même, mis à jour en 1.8.0, montre son damier"
+publish 1.8.0 "$dev/recette.forgejeu"
+adb shell pm install -r "$dev/jeu-1.8.0.apk"
+adb shell dumpsys package "$package" | tr -d '\r' | grep "versionName=1.8.0"
+play_until "forge-lecteur: prêt"
+sleep 3
+photo_ok=1
+take_photo "$OUT/photo-recette.png" --recette || photo_ok=0
+check_game_screen "$OUT/recette.png" --recette
+if [ "$photo_ok" != 1 ]; then echo "La photo du jeu avec une matière faite soi-même n'a pas pu être vérifiée."; false; fi
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-recette.txt"
 
 # La clé d'essai ne quitte pas l'émulateur, et on l'efface.
 adb shell "rm -f $dev/cle-essai"
