@@ -15,8 +15,11 @@ import {
   GameFileError,
   gameFileName,
   hasPlay,
+  isMatterId,
   loadLocalSceneData,
   lookOf,
+  matterInfo,
+  MATTERS,
   playProblems,
   readScene,
   saveLocalScene,
@@ -25,6 +28,7 @@ import {
   SCENE_STORAGE_KEY,
   splitImport,
   toEditorError,
+  usualMatter,
   writeSceneFile,
   type AssetInfo,
   type EditorObject,
@@ -35,6 +39,8 @@ import {
   type EngineHandle,
   type GameFile,
   type GestureTarget,
+  type Matter,
+  type MatterSetting,
   type PlaySetup,
   type PointerInput,
   type SceneLook,
@@ -196,6 +202,7 @@ function Properties({ object, groups, onChange }: { object: EditorObject; groups
           <input ref={color} type="color" defaultValue={object.color} data-testid="editor-color" />
         </label>
       </div>
+      <MatterPanel object={object} onChange={onChange} />
       <fieldset className="editor-group">
         <legend>
           Physique <small className="muted">(si le jeu a une gravité)</small>
@@ -237,6 +244,78 @@ function Properties({ object, groups, onChange }: { object: EditorObject; groups
         </small>
       </fieldset>
     </div>
+  );
+}
+
+/**
+ * Un réglage d'une matière, de 0 à 100. La barre glisse librement ; la valeur n'est envoyée au moteur
+ * qu'une fois relâchée (événement « change ») : une seule étape à annuler.
+ */
+function MatterSlider({ setting, value, onCommit, testId }: { setting: MatterSetting; value: number; onCommit: (value: number) => void; testId: string }) {
+  const range = useRef<HTMLInputElement>(null);
+  const [shown, setShown] = useState(value);
+  useEffect(() => setShown(value), [value]);
+  useEffect(() => {
+    const input = range.current;
+    if (!input) return;
+    const done = () => {
+      if (Number(input.value) !== value) onCommit(Number(input.value));
+    };
+    input.addEventListener('change', done);
+    return () => input.removeEventListener('change', done);
+  }, [value, onCommit]);
+  return (
+    <label className="editor-field">
+      <span>
+        {setting.label} : {shown} %{' '}
+        <small className="muted">
+          ({setting.low} → {setting.high})
+        </small>
+      </span>
+      <input ref={range} type="range" min={0} max={100} step={5} value={shown} onChange={(e) => setShown(Number(e.target.value))} data-testid={testId} />
+    </label>
+  );
+}
+
+/**
+ * La matière vivante d'un objet (14k-3) : eau, lave, hologramme, métal, et ses trois réglages. La
+ * choisir lui donne aussi sa couleur habituelle, dans la même étape (« Annuler » rend l'ancienne).
+ */
+function MatterPanel({ object, onChange }: { object: EditorObject; onChange: (next: EditorObject) => void }) {
+  const matter = object.matter;
+  const info = matter && matterInfo(matter.kind);
+  const choose = (id: string) => {
+    const { matter: _gone, ...rest } = object;
+    onChange(isMatterId(id) ? { ...rest, matter: usualMatter(id), color: matterInfo(id).color } : rest);
+  };
+  const set = useCallback(
+    (n: number, value: number) => {
+      if (!matter) return;
+      const settings = [...matter.settings] as Matter['settings'];
+      settings[n] = value;
+      onChange({ ...object, matter: { ...matter, settings } });
+    },
+    [matter, object, onChange],
+  );
+  return (
+    <fieldset className="editor-group editor-matter" data-testid="editor-matter-panel">
+      <legend>Matière</legend>
+      <label className="editor-field editor-wide">
+        <span>De quoi est-il fait ?</span>
+        <select value={matter?.kind ?? ''} onChange={(e) => choose(e.target.value)} data-testid="editor-matter">
+          <option value="">Simple (sa couleur)</option>
+          {MATTERS.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.icon} {m.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {matter && info?.settings.map((s, n) => <MatterSlider key={`${info.id}-${s.label}`} setting={s} value={matter.settings[n]!} onCommit={(value) => set(n, value)} testId={`editor-matter-${n + 1}`} />)}
+      <small className="muted editor-wide" data-testid="editor-matter-hint">
+        {info?.hint ?? 'Eau, lave, hologramme ou métal : choisis, puis règle. La couleur se change aussi.'}
+      </small>
+    </fieldset>
   );
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { COIN_OBJECTS, COIN_PLAY, SOUND_PLAY } from './coins.ts';
 import { PHYSICS_OBJECTS, PHYSICS_PLAY } from './physics.ts';
-import { applyLook, checkObject, EDITOR_LIMITS, loadLocalSceneData, lookLabel, lookOf, readScene, sceneFileVersion, EditorError, EditorGestures, loadLocalScene, projectSceneKey, readSceneFile, saveLocalScene, sceneModelKeys, SCENE_STORAGE_KEY, TAP_SLOP_PX, toEditorError, writeSceneFile, type EditorObject, type EditorTool, type GestureTarget, type NdcPoint } from '../src/index.ts';
+import { applyLook, checkMatter, checkObject, isMatterId, matterLabel, MATTERS, usualMatter, EDITOR_LIMITS, loadLocalSceneData, lookLabel, lookOf, readScene, sceneFileVersion, EditorError, EditorGestures, loadLocalScene, projectSceneKey, readSceneFile, saveLocalScene, sceneModelKeys, SCENE_STORAGE_KEY, TAP_SLOP_PX, toEditorError, writeSceneFile, type EditorObject, type EditorTool, type GestureTarget, type NdcPoint } from '../src/index.ts';
 
 const cube = (id: number, extra: Partial<EditorObject> = {}): EditorObject => ({
   id,
@@ -157,6 +157,47 @@ describe('fichier de scène v4 (14k-2) : le style graphique', () => {
   });
 });
 
+describe('fichier de scène v5 (14k-3) : les matières vivantes', () => {
+  const lava = { kind: 'lava', settings: [55, 40, 50] } as const;
+  const hot = cube(1, { matter: { kind: 'lava', settings: [55, 40, 50] } });
+
+  it('une matière passe en version 5 et se relit à l’identique, avec un style et des règles', () => {
+    const look = { style: 'comics', intensity: 80 } as const;
+    expect(sceneFileVersion([hot])).toBe(5);
+    const objects = [...PHYSICS_OBJECTS.map((o, n) => (n === 0 ? { ...o, matter: usualMatter('metal') } : o))];
+    expect(readScene(writeSceneFile(objects, PHYSICS_PLAY, look))).toEqual({ objects, play: PHYSICS_PLAY, look, version: 5 });
+    expect(readScene(writeSceneFile([hot]))).toEqual({ objects: [hot], version: 5 });
+  });
+
+  it('sans matière, une scène s’écrit exactement comme avant', () => {
+    expect(JSON.parse(writeSceneFile([cube(1)]))).toEqual({ format: 'forge-scene', version: 1, objects: [cube(1)] });
+    expect(sceneFileVersion(PHYSICS_OBJECTS, PHYSICS_PLAY)).toBe(3);
+  });
+
+  it('refuse une matière fausse, ou une matière dans une version qui n’en a pas', () => {
+    const file = (matter: unknown, version = 5) => JSON.stringify({ format: 'forge-scene', version, objects: [{ ...cube(1), matter }] });
+    expect(readScene(file(lava)).objects).toEqual([hot]);
+    const bads = [null, [], 'lava', { kind: 'fire', settings: [1, 2, 3] }, { kind: 'lava' }, { kind: 'lava', settings: [1, 2] }, { kind: 'lava', settings: [1, 2, 101] }, { kind: 'lava', settings: [1, -1, 3] }, { kind: 'lava', settings: [1, 2.5, 3] }, { kind: 'lava', settings: ['1', 2, 3] }, { ...lava, code: 'x' }];
+    for (const bad of bads) expect(() => readScene(file(bad)), JSON.stringify(bad)).toThrow(EditorError);
+    for (const version of [1, 2, 3, 4]) expect(() => readScene(file(lava, version)), `version ${version}`).toThrow(EditorError);
+  });
+
+  it('la liste des matières est complète et ses réglages de départ sont justes', () => {
+    expect(MATTERS.map((m) => m.id)).toEqual(['water', 'lava', 'hologram', 'metal']);
+    for (const m of MATTERS) {
+      expect(checkMatter(usualMatter(m.id))).toEqual({ kind: m.id, settings: m.usual });
+      expect(m.color).toMatch(/^#[0-9a-f]{6}$/);
+    }
+    // Une copie à chaque fois : régler un objet ne change pas les réglages de départ.
+    usualMatter('water').settings[0] = 1;
+    expect(usualMatter('water').settings[0]).toBe(50);
+    // Un tableau à trous n'est pas une matière.
+    expect(checkMatter({ kind: 'water', settings: new Array(3) })).toBeNull();
+    expect(matterLabel(usualMatter('hologram'))).toBe('Hologramme');
+    expect(isMatterId('toString')).toBe(false);
+  });
+});
+
 describe('fichier de scène', () => {
   it('s’écrit et se relit à l’identique, rangé par numéro', () => {
     const objects = [cube(4, { name: 'Table', position: [1200, 0, -300] }), cube(1), { ...cube(2), kind: 'asset' as const, asset: '00ff-12', color: '#FFFFFF' }];
@@ -181,7 +222,7 @@ describe('fichier de scène', () => {
     };
     expect(refused('{')).toBe('bad-file');
     expect(refused(JSON.stringify({ format: 'autre', version: 1, objects: [] }))).toBe('bad-file');
-    expect(refused(JSON.stringify({ format: 'forge-scene', version: 5, objects: [] }))).toBe('bad-file');
+    expect(refused(JSON.stringify({ format: 'forge-scene', version: 6, objects: [] }))).toBe('bad-file');
     expect(refused(wrap([cube(1), cube(1)]))).toBe('duplicate-id');
     expect(refused(wrap(Array.from({ length: EDITOR_LIMITS.maxObjects + 1 }, (_, i) => cube(i))))).toBe('too-many-objects');
     for (const bad of [

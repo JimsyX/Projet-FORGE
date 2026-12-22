@@ -1,8 +1,9 @@
 /**
- * Le format des jeux (v2 en 14g, v3 en 14i, v4 en 14j, v5 en 14k-2) : un seul fichier `.forgejeu`, lu par le
+ * Le format des jeux (v2 en 14g, v3 en 14i, v4 en 14j, v5 en 14k-2, v6 en 14k-3) : un seul fichier `.forgejeu`, lu par le
  * lecteur universel (Forge, Boreal et les APK de 14h). La version 3 ajoute les règles du jeu et les
  * groupes d'objets, la version 4 la physique et les sons des règles, la version 5 le style graphique
- * de chaque scène. Un jeu s'écrit toujours dans la plus petite version qui lui suffit (une version plus ancienne de Forge ou de Boreal le lit encore).
+ * de chaque scène, la version 6 les matières vivantes des objets. Un jeu s'écrit toujours dans la plus
+ * petite version qui lui suffit (une version plus ancienne de Forge ou de Boreal le lit encore).
  *
  * En clair : c'est une boîte (un ZIP sans compression, voir `zip.ts`) qui contient
  * - `game.json` : la fiche du jeu (nom, version, scène de départ, liste de tout ce qu'il y a dedans) ;
@@ -22,8 +23,10 @@ import { sha256Hex } from './sha256.ts';
 import { isSafePath, readZip, writeZip, ZipError, type ZipEntry } from './zip.ts';
 
 export const GAME_FORMAT = 'forge-game';
-/** La version la plus récente : un jeu avec un style graphique (14k-2). */
-export const GAME_VERSION = 5;
+/** La version la plus récente : un jeu avec des matières vivantes (14k-3). */
+export const GAME_VERSION = 6;
+/** La version d'un jeu avec un style graphique, sans matière vivante (14k-2), toujours lue. */
+export const GAME_VERSION_LOOK = 5;
 /** La version d'un jeu avec de la physique ou des sons, sans style (14j), toujours lue. */
 export const GAME_VERSION_PHYSICS = 4;
 /** La version d'un jeu avec des règles ou des groupes, sans physique (14i), toujours lue. */
@@ -31,9 +34,9 @@ export const GAME_VERSION_RULES = 3;
 /** La version d'un jeu sans règle ni groupe (14g), toujours lue. */
 export const GAME_VERSION_PLAIN = 2;
 /** Les versions lues, et la plus récente version de scène que chacune peut contenir. */
-const SCENES_IN_GAME: Record<number, SceneFileVersion> = { [GAME_VERSION_PLAIN]: 1, [GAME_VERSION_RULES]: 2, [GAME_VERSION_PHYSICS]: 3, [GAME_VERSION]: 4 };
+const SCENES_IN_GAME: Record<number, SceneFileVersion> = { [GAME_VERSION_PLAIN]: 1, [GAME_VERSION_RULES]: 2, [GAME_VERSION_PHYSICS]: 3, [GAME_VERSION_LOOK]: 4, [GAME_VERSION]: 5 };
 /** Dans l'autre sens : la version de jeu qu'il faut pour chaque version de scène. */
-const GAME_FOR_SCENE: Record<SceneFileVersion, number> = { 1: GAME_VERSION_PLAIN, 2: GAME_VERSION_RULES, 3: GAME_VERSION_PHYSICS, 4: GAME_VERSION };
+const GAME_FOR_SCENE: Record<SceneFileVersion, number> = { 1: GAME_VERSION_PLAIN, 2: GAME_VERSION_RULES, 3: GAME_VERSION_PHYSICS, 4: GAME_VERSION_LOOK, 5: GAME_VERSION };
 
 /** La version de jeu qu'il faut pour ces scènes. */
 export function gameVersion(scenes: readonly Pick<GameScene, 'objects' | 'play' | 'look'>[]): number {

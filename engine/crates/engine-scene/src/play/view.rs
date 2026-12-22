@@ -4,7 +4,7 @@
 use glam::I64Vec3;
 
 use super::{Body, Play};
-use crate::editor::{AssetSource, despawn, object_entities};
+use crate::editor::{AssetSource, Paint, despawn, object_entities};
 use crate::{EntityDesc, EntityId, Scene};
 
 #[derive(Debug)]
@@ -30,7 +30,10 @@ fn descs(body: &Body, assets: &dyn AssetSource) -> (Vec<EntityDesc>, bool) {
         body.placement(),
         body.rotation(),
         body.object.size_m(),
-        body.color,
+        Paint {
+            color: body.color,
+            matter: body.object.matter,
+        },
         assets,
     )
 }

@@ -230,7 +230,7 @@ describe('diagnostic WebGPU', () => {
     const asked = vi.fn(async (w: number, h: number) => scene(w, h, true, PAPER).data);
     const styled = await webgpuSelfTest(async () => ({ ...moduleWith(fakeRaw().raw), webgpuSelfTest: asked }), 32, 20, 'crayonne');
     expect(styled.ok).toBe(true);
-    expect(asked).toHaveBeenCalledWith(32, 20, 'crayonne');
+    expect(asked).toHaveBeenCalledWith(32, 20, 'crayonne', undefined);
     const absent: EngineModule = { ...moduleWith(fakeRaw().raw), webgpuSelfTest: async () => Promise.reject(new Error('no-gpu: WebGPU absent')) };
     await expect(webgpuSelfTest(async () => absent)).rejects.toMatchObject({ code: 'no-gpu' });
     await expect(webgpuSelfTest(async () => Promise.reject(new EngineError('not-built')))).rejects.toMatchObject({ code: 'not-built' });

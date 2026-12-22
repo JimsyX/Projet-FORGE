@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use engine_assets::{Asset, AssetId, Status};
 use engine_core::camera::Ray;
 use engine_core::glam::{IVec3, Vec2, Vec3};
+use engine_core::matter::{Matter, MatterKind};
 use engine_render::UploadedModel;
 use engine_scene::demo;
 use engine_scene::editor::{
@@ -98,6 +99,14 @@ pub fn object_to_js(o: &Object) -> JsValue {
     if o.bounce != 0 {
         set(&js, "bounce", o.bounce);
     }
+    // Et pour la matière vivante (14k-3).
+    if let Some(m) = &o.matter {
+        let matter = JsObject::new();
+        set(&matter, "kind", m.kind.id());
+        let settings: Array = m.settings.iter().map(|&s| JsValue::from(s)).collect();
+        set(&matter, "settings", settings);
+        set(&js, "matter", matter);
+    }
     js.into()
 }
 
@@ -132,6 +141,25 @@ fn read_triple(js: &JsValue, key: &str) -> Result<IVec3, JsError> {
         int(&a.get(1), key)?,
         int(&a.get(2), key)?,
     ))
+}
+
+/// Une matière venue de la page : un nom de la liste et trois réglages de 0 à 100.
+pub(crate) fn matter_from_js(js: &JsValue) -> Result<Matter, JsError> {
+    let wrong = || doc_error(DocError::InvalidMatter);
+    let kind = field(js, "kind")?
+        .as_string()
+        .and_then(|s| MatterKind::parse(&s))
+        .ok_or_else(wrong)?;
+    let settings = field(js, "settings")?;
+    let list: &Array = settings.dyn_ref().ok_or_else(wrong)?;
+    if list.length() != 3 {
+        return Err(wrong());
+    }
+    let mut values = [0u8; 3];
+    for (n, value) in values.iter_mut().enumerate() {
+        *value = u8::try_from(int(&list.get(n as u32), "matter")?).map_err(|_| wrong())?;
+    }
+    Matter::new(kind, values).ok_or_else(wrong)
 }
 
 /// Lit un objet venu de la page (panneau des propriétés, fichier ouvert). Chaque valeur est
@@ -171,6 +199,11 @@ pub fn object_from_js(js: &JsValue) -> Result<Object, JsError> {
         v if v.is_undefined() => 0,
         v => u8::try_from(int(&v, "bounce")?).map_err(|_| doc_error(DocError::InvalidBounce))?,
     };
+    let matter = match field(js, "matter")? {
+        v if v.is_undefined() => None,
+        v if v.is_object() => Some(matter_from_js(&v)?),
+        _ => return Err(bad("matter")),
+    };
     let object = Object {
         id: ObjectId(id),
         name,
@@ -182,6 +215,7 @@ pub fn object_from_js(js: &JsValue) -> Result<Object, JsError> {
         group,
         body,
         bounce,
+        matter,
     };
     object.validate().map_err(doc_error)?;
     Ok(object)
@@ -422,6 +456,7 @@ impl Engine {
                 group: String::new(),
                 body: BodyKind::Fixed,
                 bounce: 0,
+                matter: None,
             })
             .map_err(doc_error)?;
         self.refresh_editor(false);

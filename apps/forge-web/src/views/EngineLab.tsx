@@ -1,4 +1,4 @@
-import { API_LABELS, ASSET_ACCEPT, ASSET_KIND_LABELS, ASSET_STATUS_LABELS, AssetLoadError, EFFECTS, ENGINE_MESSAGES, ENTITY_COUNTS, EngineError, followPage, formatBytes, isSceneId, probeGraphics, projectSceneKey, QUALITY_LABELS, SCENES, splitImport, startEngine, UPDATE_BUDGET_MS, webgpuSelfTest, type AssetInfo, type EffectId, type EngineHandle, type EnginePhoto, type EngineStats, type GraphicsSupport, type SceneId } from '@eco/engine';
+import { API_LABELS, ASSET_ACCEPT, ASSET_KIND_LABELS, ASSET_STATUS_LABELS, AssetLoadError, EFFECTS, ENGINE_MESSAGES, ENTITY_COUNTS, EngineError, followPage, formatBytes, isSceneId, MATTERS, probeGraphics, projectSceneKey, QUALITY_LABELS, SCENES, splitImport, startEngine, UPDATE_BUDGET_MS, usualMatter, webgpuSelfTest, type AssetInfo, type EffectId, type EngineHandle, type EnginePhoto, type EngineStats, type GraphicsSupport, type SceneId } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
 import { Badge, Card, Empty } from '../components/ui.tsx';
 import { attachOrbit, engineBuilt, loadEngine, mobileDevice as mobile } from '../engine.ts';
@@ -210,13 +210,22 @@ export default function EngineLab({ scene, project }: { scene?: string; project?
   };
 
   // Diagnostic WebGPU : dessin hors écran, dans l'effet choisi, relu puis vérifié (fond dans un coin, cube au centre).
+  // Avec la scène « Matières », le cube est dessiné dans chacune des matières vivantes (14k-3).
   const verifyWebgpu = async () => {
     setChecking(true);
     setVerdict(undefined);
     try {
-      const result = await webgpuSelfTest(loadEngine, CHECK.width, CHECK.height, effect);
-      draw(check.current, result);
-      setVerdict(result.ok ? { ok: true, text: `WebGPU dessine correctement sur cet appareil${effect === 'aucun' ? '' : ` (effet « ${EFFECTS.find((f) => f.id === effect)?.label} »)`}.` } : { ok: false, text: 'WebGPU répond, mais l’image n’est pas celle attendue : le moteur utilisera WebGL2 si besoin.' });
+      const matters = sceneId === 'matieres' ? MATTERS : [undefined];
+      for (const m of matters) {
+        const result = await webgpuSelfTest(loadEngine, CHECK.width, CHECK.height, effect, m && usualMatter(m.id));
+        draw(check.current, result);
+        if (!result.ok) {
+          setVerdict({ ok: false, text: `WebGPU répond, mais l’image n’est pas celle attendue${m ? ` (${m.label})` : ''} : le moteur utilisera WebGL2 si besoin.` });
+          return;
+        }
+      }
+      const checked = [sceneId === 'matieres' ? 'les quatre matières' : '', effect === 'aucun' ? '' : `effet « ${EFFECTS.find((f) => f.id === effect)?.label} »`].filter(Boolean).join(', ');
+      setVerdict({ ok: true, text: `WebGPU dessine correctement sur cet appareil${checked && ` (${checked})`}.` });
     } catch (e) {
       setVerdict({ ok: false, text: e instanceof Error ? e.message : String(e) });
     } finally {

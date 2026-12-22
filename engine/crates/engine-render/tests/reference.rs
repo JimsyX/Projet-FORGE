@@ -244,6 +244,33 @@ fn the_comparison_catches_a_missing_object() {
     assert!(share > MAX_DIFFERING * 2.0, "écart trop faible : {share}");
 }
 
+/// Les matières vivantes (14k-3), deux secondes après le début : sans style, puis en comics.
+#[test]
+fn the_living_matters_reference_scene_matches() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let mut frame = scene_frame(demo::Demo::Matters);
+    frame.time = 2.0;
+    let image = draw(&gpu, &options(), &frame);
+    compare_image("matieres", &image);
+    let comics = Options {
+        effect: PostEffect::Comics,
+        ..options()
+    };
+    compare_image("matieres-comics", &draw(&gpu, &comics, &frame));
+
+    // Un réglage de moins, et la comparaison le voit.
+    for item in &mut frame.items {
+        if let Some(matter) = &mut item.material.matter {
+            matter.settings[0] = 0;
+        }
+    }
+    let share =
+        differing(&image, &draw(&gpu, &options(), &frame)) as f32 / image.pixels.len() as f32;
+    assert!(share > MAX_DIFFERING * 2.0, "écart trop faible : {share}");
+}
+
 /// La scène de l'éditeur (14e) : quatre formes posées avec l'éditeur, la sphère choisie.
 fn editor_frame(selected: bool) -> FrameData {
     use engine_core::glam::IVec3;

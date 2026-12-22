@@ -5,6 +5,7 @@
 use glam::{Mat4, Vec2, Vec3, Vec4};
 
 use crate::camera::Camera;
+use crate::matter::Matter;
 
 /// Au plus autant de lumières ponctuelles par image (les suivantes sont ignorées). Quatre suffisent
 /// à une scène d'objet et restent légères sur téléphone.
@@ -65,6 +66,8 @@ pub struct MaterialData {
     pub texture: Option<TextureId>,
     /// Surface visible des deux côtés (feuille, tissu). Sinon, seul l'extérieur est dessiné.
     pub double_sided: bool,
+    /// Une matière vivante (14k-3) : elle remplace alors reflets, lumière propre et éclairage.
+    pub matter: Option<Matter>,
 }
 
 impl Default for MaterialData {
@@ -77,6 +80,7 @@ impl Default for MaterialData {
             unlit: false,
             texture: None,
             double_sided: false,
+            matter: None,
         }
     }
 }
@@ -156,6 +160,8 @@ pub struct Quad {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FrameData {
     pub camera: Camera,
+    /// Temps de jeu écoulé, en secondes : les matières vivantes bougent avec lui.
+    pub time: f64,
     pub environment: Environment,
     pub items: Vec<DrawItem>,
     pub lights: Vec<PointLightData>,
@@ -172,6 +178,7 @@ impl Default for FrameData {
     fn default() -> Self {
         Self {
             camera: crate::demo::camera(),
+            time: 0.0,
             environment: Environment::default(),
             items: Vec::new(),
             lights: Vec::new(),

@@ -21,7 +21,7 @@ pub use doc::{
 };
 pub use pick::{hit, hit_placed, pick};
 pub use view::{AssetShape, AssetSource, EditorView, NoAssets};
-pub(crate) use view::{despawn, object_entities};
+pub(crate) use view::{Paint, despawn, object_entities};
 
 use engine_core::camera::Ray;
 use glam::{IVec3, Vec3};
@@ -273,6 +273,7 @@ impl Editor {
             group: String::new(),
             body: BodyKind::Fixed,
             bounce: 0,
+            matter: None,
         })
     }
 

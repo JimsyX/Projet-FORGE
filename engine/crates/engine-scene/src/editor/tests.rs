@@ -208,6 +208,7 @@ fn the_document_has_a_limit() {
             group: String::new(),
             body: BodyKind::Fixed,
             bounce: 0,
+            matter: None,
         })
         .collect();
     let mut e = Editor::new();
@@ -482,6 +483,61 @@ fn the_view_follows_the_document_and_the_selection() {
     assert_eq!(scene.len(), 1);
     view.clear(&mut scene);
     assert!(scene.is_empty());
+}
+
+#[test]
+fn a_matter_covers_the_whole_object() {
+    use engine_core::matter::{Matter, MatterKind};
+    let mut scene = Scene::new();
+    let mut view = EditorView::new();
+    let (mut e, cube) = with_cube();
+    let house = e
+        .add(
+            ObjectKind::Asset {
+                key: "maison".into(),
+            },
+            IVec3::new(2000, 0, 0),
+        )
+        .unwrap();
+    let brown = Vec3::new(0.3, 0.2, 0.1);
+    let model = OneModel(vec![engine_core::frame::ModelPiece {
+        mesh: engine_core::frame::MeshId(1),
+        material: engine_core::frame::MaterialData {
+            color: brown,
+            texture: Some(engine_core::frame::TextureId(4)),
+            ..Default::default()
+        },
+        transform: glam::Mat4::IDENTITY,
+    }]);
+    let mut materials = |e: &Editor| {
+        view.sync(e, &mut scene, &model, false);
+        let mut frame = engine_core::frame::FrameData::default();
+        scene.frame(&mut frame);
+        let mut all: Vec<_> = frame.items.iter().map(|i| i.material).collect();
+        all.sort_by_key(|m| m.texture.is_some() || m.color == brown);
+        all
+    };
+    assert!(materials(&e).iter().all(|m| m.matter.is_none()));
+
+    let mut put = |id, kind| {
+        let matter = Matter::new(kind, [10, 20, 30]);
+        let mut o = obj(&e, id);
+        o.matter = matter;
+        e.update(o).unwrap();
+        (matter, materials(&e))
+    };
+    let (water, seen) = put(cube, MatterKind::Water);
+    assert_eq!(seen.iter().filter(|m| m.matter == water).count(), 1);
+    // Un métal garde les couleurs et l'image du modèle ; la lave les remplace.
+    let (metal, seen) = put(house, MatterKind::Metal);
+    let piece = seen.iter().find(|m| m.matter == metal).unwrap();
+    assert!(piece.texture.is_some() && piece.color == brown);
+    let (lava, seen) = put(house, MatterKind::Lava);
+    let piece = seen.iter().find(|m| m.matter == lava).unwrap();
+    assert!(piece.texture.is_none() && piece.color == Vec3::ONE);
+    // C'est un geste comme un autre : il s'annule.
+    e.undo();
+    assert_eq!(obj(&e, house).matter, metal);
 }
 
 #[test]

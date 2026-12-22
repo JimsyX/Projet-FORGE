@@ -1,6 +1,6 @@
 //! Rendu du moteur avec wgpu : formes de base et formes chargées éclairées, images de surface,
-//! couche 2D (sprites et texte), passe d'effets (14a à 14d) et styles graphiques (14k). Il dessine
-//! un [`engine_core::frame::FrameData`] et ne connaît pas l'ECS.
+//! couche 2D (sprites et texte), passe d'effets (14a à 14d), styles graphiques et matières vivantes
+//! (14k). Il dessine un [`engine_core::frame::FrameData`] et ne connaît pas l'ECS.
 //!
 //! wgpu dessine avec WebGPU dans les navigateurs qui le permettent, avec WebGL2 sinon, et avec
 //! Vulkan, Direct3D 12, Metal ou OpenGL en natif. Ce crate ne sait rien de la page web : il
@@ -38,14 +38,29 @@ pub const FORMS_SHADER: &str = concat!(
 );
 pub const SURFACE_SHADER: &str = concat!(
     include_str!("style/common.wgsl"),
+    include_str!("style/light.wgsl"),
     include_str!("style/surface.wgsl")
 );
 pub const IMAGE_SHADER: &str = concat!(
     include_str!("style/common.wgsl"),
     include_str!("style/image.wgsl")
 );
+/// Les matières vivantes (14k-3), sans style puis avec.
+pub const LIVING_SHADER: &str = concat!(
+    include_str!("style/common.wgsl"),
+    include_str!("living/matter.wgsl"),
+    include_str!("living/plain.wgsl"),
+    include_str!("living/surface.wgsl")
+);
+pub const LIVING_STYLED_SHADER: &str = concat!(
+    include_str!("style/common.wgsl"),
+    include_str!("living/matter.wgsl"),
+    include_str!("style/light.wgsl"),
+    include_str!("living/styled.wgsl"),
+    include_str!("living/surface.wgsl")
+);
 /// Tous les shaders, avec leur nom.
-pub const SHADERS: [(&str, &str); 8] = [
+pub const SHADERS: [(&str, &str); 10] = [
     ("scene", SCENE_SHADER),
     ("contour", OUTLINE_SHADER),
     ("couche 2D", OVERLAY_SHADER),
@@ -54,6 +69,8 @@ pub const SHADERS: [(&str, &str); 8] = [
     ("formes", FORMS_SHADER),
     ("surface", SURFACE_SHADER),
     ("image du style", IMAGE_SHADER),
+    ("matières", LIVING_SHADER),
+    ("matières avec style", LIVING_STYLED_SHADER),
 ];
 
 /// Couleur du fond, telle qu'on la voit à l'écran (sRGB).
@@ -94,16 +111,19 @@ mod tests {
         (module, info)
     }
 
+    fn entries(module: &naga::Module) -> Vec<&str> {
+        module
+            .entry_points
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect()
+    }
+
     #[test]
     fn the_shaders_are_valid_wgsl() {
         for (name, source) in SHADERS {
             let (module, _) = parse(name, source);
-            let entries: Vec<_> = module
-                .entry_points
-                .iter()
-                .map(|e| e.name.as_str())
-                .collect();
-            assert_eq!(entries, ["vs_main", "fs_main"], "{name}");
+            assert_eq!(entries(&module)[..2], ["vs_main", "fs_main"], "{name}");
         }
     }
 
@@ -158,13 +178,10 @@ mod tests {
                 },
                 ..Default::default()
             };
-            for (stage, entry) in [
-                (naga::ShaderStage::Vertex, "vs_main"),
-                (naga::ShaderStage::Fragment, "fs_main"),
-            ] {
+            for entry in &module.entry_points {
                 let pipeline = glsl::PipelineOptions {
-                    shader_stage: stage,
-                    entry_point: entry.into(),
+                    shader_stage: entry.stage,
+                    entry_point: entry.name.clone(),
                     multiview: None,
                 };
                 let mut out = String::new();
@@ -177,7 +194,7 @@ mod tests {
                     naga::proc::BoundsCheckPolicies::default(),
                 )
                 .and_then(|mut w| w.write())
-                .unwrap_or_else(|e| panic!("{name} {entry} : {e}"));
+                .unwrap_or_else(|e| panic!("{name} {} : {e}", entry.name));
                 assert!(out.starts_with("#version 300 es"), "{out}");
                 // Un tableau constant global fait perdre à certaines cartes OpenGL ES (dont
                 // l'émulateur Android) les réglages de tout le nuanceur : ils y valent zéro.
@@ -186,8 +203,15 @@ mod tests {
                     .find(|l| l.starts_with("const ") && l.contains('['));
                 assert_eq!(
                     global_array, None,
-                    "{name} {entry} : à mettre dans la fonction"
+                    "{name} {} : à mettre dans la fonction",
+                    entry.name
                 );
+                // Les mêmes cartes rabotent les entiers plus grands que 2³¹ - 1.
+                let too_big = out
+                    .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                    .filter_map(|word| word.strip_suffix('u')?.parse::<u32>().ok())
+                    .find(|&n| n > i32::MAX as u32);
+                assert_eq!(too_big, None, "{name} {} : entier trop grand", entry.name);
             }
         }
     }

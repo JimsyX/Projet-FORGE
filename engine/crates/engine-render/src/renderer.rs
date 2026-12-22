@@ -2,7 +2,11 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use bytemuck::{Pod, Zeroable};
-use engine_core::frame::{FrameData, MAX_POINT_LIGHTS, MeshId, MeshKind, QuadKind, TextureId};
+use engine_core::frame::{
+    DrawItem, FrameData, MAX_POINT_LIGHTS, MeshId, MeshKind, QuadKind, TextureId,
+};
+use engine_core::glam::Vec3;
+use engine_core::matter::MatterKind;
 
 use crate::font;
 use crate::mesh::{self, Vertex};
@@ -216,17 +220,89 @@ impl std::fmt::Display for UploadError {
 
 impl std::error::Error for UploadError {}
 
+/// Quand un objet est dessiné : les surfaces simples, puis les matières vivantes opaques, puis
+/// celles qu'on voit à travers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Turn {
+    Plain,
+    Living,
+    Glass,
+}
+
 /// Un paquet d'objets dessinés d'un seul appel : même forme, même image, même côté visible.
 #[derive(Debug, Clone, PartialEq)]
 struct Draw {
+    turn: Turn,
     mesh: MeshKind,
     texture: Option<TextureId>,
     double_sided: bool,
     range: Range<u32>,
 }
 
-/// La clé de tri d'un objet : les objets semblables se suivent.
-type BatchKey = (bool, MeshKind, Option<TextureId>);
+/// La clé de tri d'un objet : les objets semblables se suivent. Le nombre ne sert qu'aux objets
+/// qu'on voit à travers : le plus lointain d'abord ([`far_first`]).
+type BatchKey = (Turn, u32, bool, MeshKind, Option<TextureId>);
+
+/// Plus `distance` est grande, plus le nombre est petit. (Les bits d'un nombre à virgule positif
+/// se rangent dans le même ordre que lui.)
+fn far_first(distance: f32) -> u32 {
+    if distance.is_finite() && distance > 0.0 {
+        u32::MAX - distance.to_bits()
+    } else {
+        u32::MAX
+    }
+}
+
+/// Le numéro d'une matière dans les shaders (living/matter.wgsl). Au-dessus de 0,5, l'objet ne
+/// fait pas d'ombre (style/shadow.wgsl), comme une surface sans éclairage (1).
+fn matter_code(kind: MatterKind) -> f32 {
+    match kind {
+        MatterKind::Water => 2.0,
+        MatterKind::Hologram => 3.0,
+        MatterKind::Lava => -2.0,
+        MatterKind::Metal => -3.0,
+    }
+}
+
+/// Comment le shader reçoit un objet. Une matière vivante se sert des mêmes places pour ses
+/// réglages ; `time` : le temps de jeu, en secondes.
+fn instance(item: &DrawItem, time: f64) -> Instance {
+    let m = item.material;
+    let (force, params) = match &m.matter {
+        Some(matter) => {
+            let [a, b, c] = matter.amounts();
+            (a, [b, matter.phase(time), matter_code(matter.kind), c])
+        }
+        None => (
+            m.specular,
+            [m.shininess, m.emissive, f32::from(u8::from(m.unlit)), 0.0],
+        ),
+    };
+    Instance {
+        model: item.model.to_cols_array_2d(),
+        color: [m.color.x, m.color.y, m.color.z, force],
+        params,
+    }
+}
+
+/// Un programme de dessin des matières vivantes ; chacun est créé à son premier usage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct LivingKey {
+    styled: bool,
+    step: LivingStep,
+    double_sided: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum LivingStep {
+    /// Les matières opaques.
+    Solid,
+    /// Avec un style, l'opacité de l'image dit si un point est éclairé : elle est écrite à part
+    /// pour ce qu'on voit à travers.
+    Light,
+    /// La couleur de ce qu'on voit à travers, mélangée à ce qu'il y a derrière.
+    Glass,
+}
 
 /// Les niveaux réduits d'une image (moitié, quart…), pour qu'une image vue de loin reste nette
 /// sans scintiller. Moyenne de 2 × 2 points, faite sur le carré des valeurs (proche de la
@@ -274,6 +350,8 @@ pub struct Renderer {
     scene_pipeline: wgpu::RenderPipeline,
     /// La même, sans écarter les faces de dos (matériaux « double face »).
     double_pipeline: wgpu::RenderPipeline,
+    /// Les programmes des matières vivantes ; aucun tant que la scène n'en contient pas.
+    living: HashMap<LivingKey, wgpu::RenderPipeline>,
     /// Le contour de l'objet choisi (éditeur de scène).
     outline_pipeline: wgpu::RenderPipeline,
     overlay_pipeline: wgpu::RenderPipeline,
@@ -353,17 +431,46 @@ pub(crate) fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
+/// Ce qu'il faut pour créer un programme de dessin ; les valeurs courantes sont dans
+/// [`PipelineDesc::new`].
 pub(crate) struct PipelineDesc<'a> {
     pub label: &'a str,
     pub source: &'a str,
     pub layouts: &'a [&'a wgpu::BindGroupLayout],
     pub buffers: &'a [wgpu::VertexBufferLayout<'a>],
+    pub fragment: &'a str,
     /// `None` : la passe n'écrit que la profondeur (ombres).
     pub format: Option<wgpu::TextureFormat>,
+    pub mask: wgpu::ColorWrites,
     pub samples: u32,
     pub blend: wgpu::BlendState,
     pub cull: Option<wgpu::Face>,
     pub depth: Option<wgpu::DepthStencilState>,
+}
+
+impl<'a> PipelineDesc<'a> {
+    /// Un programme qui remplace les couleurs, sans anticrénelage ni profondeur, et dessine les
+    /// deux côtés des formes.
+    pub fn new(
+        label: &'a str,
+        source: &'a str,
+        layouts: &'a [&'a wgpu::BindGroupLayout],
+        buffers: &'a [wgpu::VertexBufferLayout<'a>],
+    ) -> Self {
+        Self {
+            label,
+            source,
+            layouts,
+            buffers,
+            fragment: "fs_main",
+            format: Some(SCENE_FORMAT),
+            mask: wgpu::ColorWrites::ALL,
+            samples: 1,
+            blend: wgpu::BlendState::REPLACE,
+            cull: None,
+            depth: None,
+        }
+    }
 }
 
 pub(crate) fn pipeline(device: &wgpu::Device, d: PipelineDesc) -> wgpu::RenderPipeline {
@@ -382,7 +489,7 @@ pub(crate) fn pipeline(device: &wgpu::Device, d: PipelineDesc) -> wgpu::RenderPi
         Some(wgpu::ColorTargetState {
             format,
             blend: Some(d.blend),
-            write_mask: wgpu::ColorWrites::ALL,
+            write_mask: d.mask,
         })
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -405,7 +512,7 @@ pub(crate) fn pipeline(device: &wgpu::Device, d: PipelineDesc) -> wgpu::RenderPi
         },
         fragment: Some(wgpu::FragmentState {
             module: &module,
-            entry_point: Some("fs_main"),
+            entry_point: Some(d.fragment),
             compilation_options: Default::default(),
             targets: target.as_slice(),
         }),
@@ -592,13 +699,7 @@ impl Renderer {
             pipeline(
                 device,
                 PipelineDesc {
-                    label,
-                    source: crate::SCENE_SHADER,
-                    layouts: &[&globals_layout, &texture_layout],
-                    buffers: &[Vertex::layout(), Instance::layout()],
-                    format: Some(SCENE_FORMAT),
                     samples: sample_count,
-                    blend: wgpu::BlendState::REPLACE,
                     cull,
                     depth: Some(wgpu::DepthStencilState {
                         format: DEPTH_FORMAT,
@@ -607,6 +708,12 @@ impl Renderer {
                         stencil: Default::default(),
                         bias: Default::default(),
                     }),
+                    ..PipelineDesc::new(
+                        label,
+                        crate::SCENE_SHADER,
+                        &[&globals_layout, &texture_layout],
+                        &[Vertex::layout(), Instance::layout()],
+                    )
                 },
             )
         };
@@ -616,13 +723,7 @@ impl Renderer {
         let outline_pipeline = pipeline(
             device,
             PipelineDesc {
-                label: "contour",
-                source: crate::OUTLINE_SHADER,
-                layouts: &[&globals_layout],
-                buffers: &[Vertex::layout(), Instance::layout()],
-                format: Some(SCENE_FORMAT),
                 samples: sample_count,
-                blend: wgpu::BlendState::REPLACE,
                 cull: Some(wgpu::Face::Front),
                 depth: Some(wgpu::DepthStencilState {
                     format: DEPTH_FORMAT,
@@ -631,20 +732,20 @@ impl Renderer {
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
+                ..PipelineDesc::new(
+                    "contour",
+                    crate::OUTLINE_SHADER,
+                    &[&globals_layout],
+                    &[Vertex::layout(), Instance::layout()],
+                )
             },
         );
         // La couche 2D se dessine par-dessus tout, dans l'ordre des calques, sans profondeur.
         let overlay_pipeline = pipeline(
             device,
             PipelineDesc {
-                label: "couche 2D",
-                source: crate::OVERLAY_SHADER,
-                layouts: &[&globals_layout, &atlas_layout],
-                buffers: &[QuadInstance::layout()],
-                format: Some(SCENE_FORMAT),
                 samples: sample_count,
                 blend: wgpu::BlendState::ALPHA_BLENDING,
-                cull: None,
                 depth: Some(wgpu::DepthStencilState {
                     format: DEPTH_FORMAT,
                     depth_write_enabled: Some(false),
@@ -652,20 +753,19 @@ impl Renderer {
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
+                ..PipelineDesc::new(
+                    "couche 2D",
+                    crate::OVERLAY_SHADER,
+                    &[&globals_layout, &atlas_layout],
+                    &[QuadInstance::layout()],
+                )
             },
         );
         let post_pipeline = pipeline(
             device,
             PipelineDesc {
-                label: "effets",
-                source: crate::POST_SHADER,
-                layouts: &[&post_layout],
-                buffers: &[],
                 format: Some(format),
-                samples: 1,
-                blend: wgpu::BlendState::REPLACE,
-                cull: None,
-                depth: None,
+                ..PipelineDesc::new("effets", crate::POST_SHADER, &[&post_layout], &[])
             },
         );
         let targets = Self::targets(
@@ -680,6 +780,7 @@ impl Renderer {
         Self {
             scene_pipeline,
             double_pipeline,
+            living: HashMap::new(),
             outline_pipeline,
             overlay_pipeline,
             post_pipeline,
@@ -1072,6 +1173,7 @@ impl Renderer {
                 self.sample_count,
                 shadow_size,
             ));
+            self.living.retain(|key, _| !key.styled);
         }
         if let Some(kit) = &mut self.style {
             kit.prepare(
@@ -1119,29 +1221,34 @@ impl Renderer {
                 .material
                 .texture
                 .filter(|t| self.textures.contains_key(t));
-            self.order
-                .push(((item.material.double_sided, item.mesh, texture), i as u32));
+            let (turn, rank) = match item.material.matter {
+                None => (Turn::Plain, 0),
+                Some(m) if m.kind.see_through() => (
+                    Turn::Glass,
+                    far_first(self.distance(item, frame.camera.eye)),
+                ),
+                Some(_) => (Turn::Living, 0),
+            };
+            let key = (turn, rank, item.material.double_sided, item.mesh, texture);
+            self.order.push((key, i as u32));
         }
         // L'ordre d'origine départage : le résultat ne dépend que de l'image demandée.
         self.order.sort_unstable();
         self.batch.clear();
         self.draws.clear();
-        for (n, &((double_sided, mesh, texture), i)) in self.order.iter().enumerate() {
-            let item = &frame.items[i as usize];
-            let m = item.material;
-            self.batch.push(Instance {
-                model: item.model.to_cols_array_2d(),
-                color: [m.color.x, m.color.y, m.color.z, m.specular],
-                params: [m.shininess, m.emissive, f32::from(u8::from(m.unlit)), 0.0],
-            });
+        for (n, &((turn, _, double_sided, mesh, texture), i)) in self.order.iter().enumerate() {
+            self.batch
+                .push(instance(&frame.items[i as usize], frame.time));
             let n = n as u32;
             match self.draws.last_mut() {
                 Some(d)
-                    if d.mesh == mesh && d.texture == texture && d.double_sided == double_sided =>
+                    if (d.turn, d.mesh, d.texture, d.double_sided)
+                        == (turn, mesh, texture, double_sided) =>
                 {
                     d.range.end = n + 1;
                 }
                 _ => self.draws.push(Draw {
+                    turn,
                     mesh,
                     texture,
                     double_sided,
@@ -1162,6 +1269,113 @@ impl Renderer {
                 color: [r, g, b, 0.0],
                 params: [OUTLINE_WIDTH, 0.0, 0.0, 0.0],
             });
+        }
+    }
+
+    /// Distance de l'œil au point le plus proche de la boîte d'un objet : un objet posé sur une
+    /// grande dalle d'eau est ainsi plus proche qu'elle.
+    fn distance(&self, item: &DrawItem, eye: Vec3) -> f32 {
+        self.gpu_mesh(item.mesh)
+            .and_then(|m| m.bounds)
+            .map_or(0.0, |b| {
+                let b = b.placed(&item.model);
+                ((eye - b.center).abs() - b.half).max(Vec3::ZERO).length()
+            })
+    }
+
+    /// Les étapes de dessin des matières vivantes d'un paquet, dans l'ordre.
+    fn living_steps(turn: Turn, styled: bool) -> &'static [LivingStep] {
+        match (turn, styled) {
+            (Turn::Plain, _) => &[],
+            (Turn::Living, _) => &[LivingStep::Solid],
+            (Turn::Glass, true) => &[LivingStep::Light, LivingStep::Glass],
+            (Turn::Glass, false) => &[LivingStep::Glass],
+        }
+    }
+
+    /// Crée les programmes des matières vivantes dont cette image a besoin.
+    fn prepare_living(&mut self, device: &wgpu::Device, styled: bool) {
+        let kit = self.style.as_ref().filter(|_| styled);
+        for draw in &self.draws {
+            for &step in Self::living_steps(draw.turn, styled) {
+                let key = LivingKey {
+                    styled,
+                    step,
+                    double_sided: draw.double_sided,
+                };
+                self.living.entry(key).or_insert_with(|| {
+                    let mut layouts = vec![&self.globals_layout, &self.texture_layout];
+                    layouts.extend(kit.map(|k| &k.surface_layout));
+                    let source = if styled {
+                        crate::LIVING_STYLED_SHADER
+                    } else {
+                        crate::LIVING_SHADER
+                    };
+                    let glass = step == LivingStep::Glass;
+                    let mut depth = style::depth_state(Default::default());
+                    // La lumière d'abord, sans profondeur : la couleur doit encore passer.
+                    depth.depth_write_enabled = Some(step != LivingStep::Light);
+                    pipeline(
+                        device,
+                        PipelineDesc {
+                            fragment: if glass { "fs_glass" } else { "fs_main" },
+                            mask: match step {
+                                LivingStep::Solid => wgpu::ColorWrites::ALL,
+                                LivingStep::Light => wgpu::ColorWrites::ALPHA,
+                                LivingStep::Glass => wgpu::ColorWrites::COLOR,
+                            },
+                            blend: if glass {
+                                wgpu::BlendState::ALPHA_BLENDING
+                            } else {
+                                wgpu::BlendState::REPLACE
+                            },
+                            samples: self.sample_count,
+                            cull: (!key.double_sided).then_some(wgpu::Face::Back),
+                            depth: Some(depth),
+                            ..PipelineDesc::new(
+                                "matiere vivante",
+                                source,
+                                &layouts,
+                                &[Vertex::layout(), Instance::layout()],
+                            )
+                        },
+                    )
+                });
+            }
+        }
+    }
+
+    /// Dessine un paquet avec le programme déjà choisi.
+    fn draw_batch(&self, pass: &mut wgpu::RenderPass<'_>, draw: &Draw) {
+        let Some(mesh) = self.gpu_mesh(draw.mesh) else {
+            return;
+        };
+        let group = draw
+            .texture
+            .and_then(|t| self.textures.get(&t))
+            .map_or(&self.white, |t| &t.group);
+        pass.set_bind_group(1, group, &[]);
+        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+        pass.set_index_buffer(mesh.indices.slice(..), mesh.index_format);
+        pass.draw_indexed(0..mesh.index_count, 0, draw.range.clone());
+    }
+
+    /// Dessine les matières vivantes, après les surfaces simples.
+    fn draw_living(&self, pass: &mut wgpu::RenderPass<'_>, styled: bool) {
+        for turn in [Turn::Living, Turn::Glass] {
+            for &step in Self::living_steps(turn, styled) {
+                for draw in self.draws.iter().filter(|d| d.turn == turn) {
+                    let key = LivingKey {
+                        styled,
+                        step,
+                        double_sided: draw.double_sided,
+                    };
+                    if let Some(pipeline) = self.living.get(&key) {
+                        pass.set_pipeline(pipeline);
+                        self.draw_batch(pass, draw);
+                    }
+                }
+            }
         }
     }
 
@@ -1250,6 +1464,7 @@ impl Renderer {
             // Plus de style : ses images de travail rendent leur mémoire.
             kit.forget_images();
         }
+        self.prepare_living(device, styled);
         let kit = self.style.as_ref().filter(|_| styled);
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1302,10 +1517,7 @@ impl Renderer {
                     None => (&self.scene_pipeline, &self.double_pipeline),
                 };
                 let mut double = None;
-                for draw in &self.draws {
-                    let Some(mesh) = self.gpu_mesh(draw.mesh) else {
-                        continue;
-                    };
+                for draw in self.draws.iter().filter(|d| d.turn == Turn::Plain) {
                     if double != Some(draw.double_sided) {
                         double = Some(draw.double_sided);
                         pass.set_pipeline(if draw.double_sided {
@@ -1314,15 +1526,9 @@ impl Renderer {
                             one_sided
                         });
                     }
-                    let group = draw
-                        .texture
-                        .and_then(|t| self.textures.get(&t))
-                        .map_or(&self.white, |t| &t.group);
-                    pass.set_bind_group(1, group, &[]);
-                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                    pass.set_index_buffer(mesh.indices.slice(..), mesh.index_format);
-                    pass.draw_indexed(0..mesh.index_count, 0, draw.range.clone());
+                    self.draw_batch(&mut pass, draw);
                 }
+                self.draw_living(&mut pass, styled);
                 if !self.outlines.is_empty() {
                     pass.set_pipeline(&self.outline_pipeline);
                     for &(kind, at) in &self.outlines {
@@ -1387,6 +1593,26 @@ mod tests {
         assert_eq!(std::mem::size_of::<QuadInstance>(), 48);
         // WebGL2 permet 16 entrées de sommets au plus.
         assert!(Vertex::ATTRIBUTES.len() + Instance::ATTRIBUTES.len() <= 16);
+    }
+
+    #[test]
+    fn what_is_seen_through_is_drawn_from_far_to_near() {
+        for pair in [100.0, 7.5, 7.4, 0.01].windows(2) {
+            assert!(far_first(pair[0]) < far_first(pair[1]), "{pair:?}");
+        }
+        // Dans l'objet, ou une place impossible : en dernier, sans erreur.
+        for d in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+            assert_eq!(far_first(d), u32::MAX);
+        }
+        assert!(Turn::Plain < Turn::Living && Turn::Living < Turn::Glass);
+    }
+
+    #[test]
+    fn only_what_is_seen_through_casts_no_shadow() {
+        // Même seuil que style/shadow.wgsl.
+        for kind in MatterKind::ALL {
+            assert_eq!(matter_code(kind) > 0.5, kind.see_through(), "{kind:?}");
+        }
     }
 
     #[test]

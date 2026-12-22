@@ -2,6 +2,7 @@
 //! - **cubes** : une grille de 1 à 10 000 cubes qui tournent (phase 14b) ;
 //! - **objets** : la scène 3D de référence (formes, matériaux, deux lampes colorées, soleil) ;
 //! - **plan** : la scène 2D de référence (sprites, calques, transparence, texte accentué) ;
+//! - **matières** : l'eau, la lave, l'hologramme et le métal (phase 14k-3) ;
 //! - **ressources** : une scène vide prête à recevoir un modèle chargé (phase 14d) : un sol,
 //!   des lumières, une caméra qui tourne autour.
 //!
@@ -10,7 +11,8 @@
 
 use engine_core::camera::Orbit;
 use engine_core::demo::EYE;
-use engine_core::frame::{Environment, srgb};
+use engine_core::frame::{Environment, MaterialData, srgb};
+use engine_core::matter::{Matter, MatterKind};
 use glam::{Quat, Vec2, Vec3, Vec4};
 
 use crate::components::{Light, Material, Shape, Spin, Sprite, SpriteShape, Text, Transform};
@@ -29,6 +31,7 @@ pub enum Demo {
     Cubes(usize),
     Objects,
     Flat,
+    Matters,
     Showcase,
     /// L'éditeur de scène (14e) : un sol quadrillé, vide ; les objets viennent du document.
     Editor,
@@ -41,6 +44,7 @@ impl Demo {
             "cubes" => Some(Demo::Cubes(count)),
             "objets" => Some(Demo::Objects),
             "plan" => Some(Demo::Flat),
+            "matieres" => Some(Demo::Matters),
             "ressources" => Some(Demo::Showcase),
             "editeur" => Some(Demo::Editor),
             _ => None,
@@ -54,6 +58,7 @@ pub fn load(scene: &mut Scene, demo: Demo) -> usize {
         Demo::Cubes(count) => fill(scene, count),
         Demo::Objects => objects(scene),
         Demo::Flat => flat(scene),
+        Demo::Matters => matters(scene),
         Demo::Showcase => showcase(scene),
         Demo::Editor => editor(scene),
     }
@@ -267,6 +272,113 @@ pub fn objects(scene: &mut Scene) -> usize {
             )
         });
     }
+    scene.len()
+}
+
+/// Point visé et position de départ de la caméra de la scène « matières ».
+pub const MATTERS_TARGET: Vec3 = Vec3::new(0.0, 0.35, 0.2);
+pub const MATTERS_EYE: Vec3 = Vec3::new(0.0, 2.4, 5.0);
+
+/// Les matières vivantes réunies : un bassin d'eau, une boule et une dalle de lave, un hologramme
+/// posé devant un mur (on le voit à travers), un métal poli et un métal rouillé.
+pub fn matters(scene: &mut Scene) -> usize {
+    scene.clear();
+    scene.set_environment(Environment {
+        ambient: Vec3::splat(0.25),
+        sun_direction: Vec3::new(0.4, 1.0, 0.6),
+        sun_color: Vec3::splat(0.75),
+    });
+    scene.set_camera(SceneCamera::Orbit(Orbit::looking_at(
+        MATTERS_EYE,
+        MATTERS_TARGET,
+        45.0,
+    )));
+    let mut put = |shape, at: Vec3, size: Vec3, color, matter: Option<(MatterKind, [u8; 3])>| {
+        scene.spawn(EntityDesc::shape(
+            shape,
+            Transform::at(at).with_size(size),
+            Material(MaterialData {
+                color,
+                matter: matter.and_then(|(kind, settings)| Matter::new(kind, settings)),
+                ..MaterialData::default()
+            }),
+        ));
+    };
+    use MatterKind::{Hologram, Lava, Metal, Water};
+    let v = Vec3::new;
+    let stone = srgb(120, 124, 134);
+    put(
+        Shape::Plane,
+        Vec3::ZERO,
+        v(9.0, 1.0, 9.0),
+        srgb(84, 92, 110),
+        None,
+    );
+    // Le bassin : un fond clair, un galet, et l'eau par-dessus.
+    put(
+        Shape::Cube,
+        v(-1.0, 0.02, 1.35),
+        v(2.5, 0.04, 1.5),
+        stone,
+        None,
+    );
+    put(
+        Shape::Sphere,
+        v(-1.5, 0.12, 1.3),
+        v(0.5, 0.3, 0.5),
+        srgb(225, 120, 60),
+        None,
+    );
+    put(
+        Shape::Cube,
+        v(-1.0, 0.15, 1.35),
+        v(2.5, 0.3, 1.5),
+        srgb(40, 130, 210),
+        Some((Water, [50, 55, 50])),
+    );
+    put(
+        Shape::Cube,
+        v(1.35, 0.1, 1.35),
+        v(1.6, 0.2, 1.3),
+        srgb(255, 84, 20),
+        Some((Lava, [55, 50, 50])),
+    );
+    put(
+        Shape::Sphere,
+        v(-1.75, 0.5, -0.4),
+        Vec3::ONE,
+        srgb(255, 84, 20),
+        Some((Lava, [35, 25, 50])),
+    );
+    // Le mur derrière l'hologramme : à moitié caché, il se voit au travers.
+    put(
+        Shape::Cube,
+        v(-0.3, 0.45, -1.0),
+        v(0.7, 0.9, 0.2),
+        srgb(225, 120, 60),
+        None,
+    );
+    put(
+        Shape::Cylinder,
+        v(-0.55, 0.55, -0.2),
+        v(0.7, 1.1, 0.7),
+        srgb(60, 220, 255),
+        Some((Hologram, [60, 60, 50])),
+    );
+    put(
+        Shape::Sphere,
+        v(0.65, 0.45, -0.1),
+        Vec3::splat(0.9),
+        srgb(200, 205, 214),
+        Some((Metal, [90, 10, 0])),
+    );
+    put(
+        Shape::Cube,
+        v(1.8, 0.45, -0.3),
+        Vec3::splat(0.9),
+        srgb(178, 186, 198),
+        Some((Metal, [55, 60, 55])),
+    );
     scene.len()
 }
 

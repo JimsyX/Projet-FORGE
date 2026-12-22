@@ -323,6 +323,7 @@ impl Scene {
     /// mémoire déjà réservée est réutilisée d'une image à l'autre).
     pub fn frame(&mut self, out: &mut FrameData) {
         out.camera = self.camera.camera();
+        out.time = self.elapsed;
         out.environment = self.environment;
         out.overlay_area = self.overlay_area;
 
