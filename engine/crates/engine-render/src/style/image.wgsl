@@ -68,10 +68,6 @@ fn hollow(c: f32, a: f32, b: f32) -> f32 {
     return (c - 0.5 * (a + b)) * style.size.z / 660.0;
 }
 
-const TAPS: array<vec2<f32>, 6> = array<vec2<f32>, 6>(
-    vec2<f32>(1.0, 0.0), vec2<f32>(0.5, 0.866), vec2<f32>(-0.5, 0.866),
-    vec2<f32>(0.433, 0.25), vec2<f32>(0.0, 0.5), vec2<f32>(-0.433, 0.25));
-
 // Le trait autour des formes, au point `p`, pour un trait de rayon `r` points (0 à 1). Un trait
 // passe là où la distance saute ou là où la surface tourne d'un coup. Si presque tous les voisins
 // sont ailleurs, le détail est plus fin que le trait : il s'efface pour laisser voir la couleur.
@@ -80,7 +76,11 @@ fn contour(p: vec2<f32>, r: f32) -> f32 {
         return 0.0;
     }
     let c = form(p);
-    var taps = TAPS;
+    // Ces six directions restent ici : en constante globale, certaines cartes OpenGL ES (dont
+    // l'émulateur Android) perdent les réglages de tout le nuanceur, et le style disparaît.
+    var taps = array<vec2<f32>, 6>(
+        vec2<f32>(1.0, 0.0), vec2<f32>(0.5, 0.866), vec2<f32>(-0.5, 0.866),
+        vec2<f32>(0.433, 0.25), vec2<f32>(0.0, 0.5), vec2<f32>(-0.433, 0.25));
     var sum = 0.0;
     for (var k = 0; k < 6; k++) {
         let o = taps[k] * r;

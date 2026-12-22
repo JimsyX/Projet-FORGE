@@ -179,6 +179,15 @@ mod tests {
                 .and_then(|mut w| w.write())
                 .unwrap_or_else(|e| panic!("{name} {entry} : {e}"));
                 assert!(out.starts_with("#version 300 es"), "{out}");
+                // Un tableau constant global fait perdre à certaines cartes OpenGL ES (dont
+                // l'émulateur Android) les réglages de tout le nuanceur : ils y valent zéro.
+                let global_array = out
+                    .lines()
+                    .find(|l| l.starts_with("const ") && l.contains('['));
+                assert_eq!(
+                    global_array, None,
+                    "{name} {entry} : à mettre dans la fonction"
+                );
             }
         }
     }

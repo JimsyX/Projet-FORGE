@@ -67,7 +67,7 @@ apps/forge-web/src/views/EngineLab.tsx   Page « Laboratoire moteur »
 
 - **Une seule direction** : la page parle à `@eco/engine`, qui parle au WebAssembly. Le moteur ne connaît ni React, ni Forge Core, ni le stockage.
 - **Chargé à la demande** : le WebAssembly (≈ 5,3 Mo, ≈ 2 Mo compressé) n'est téléchargé qu'à l'ouverture du Laboratoire.
-- **Un seul nuanceur** écrit en WGSL ; wgpu le traduit pour WebGPU, WebGL2, Vulkan, Metal ou DirectX. Un test vérifie qu'il se traduit bien en GLSL ES 3.0 (WebGL2).
+- **Un seul nuanceur** écrit en WGSL ; wgpu le traduit pour WebGPU, WebGL2, Vulkan, Metal ou DirectX. Un test vérifie qu'il se traduit bien en GLSL ES 3.0 (WebGL2), et sans tableau constant global : avec le moteur graphique de l'émulateur Android, un tel tableau remettait à zéro les réglages de tout le nuanceur.
 - **La couleur est encodée par le moteur** : sa passe d'effets écrit une image déjà en sRGB dans un écran **sans sRGB**, en WebGPU comme en WebGL2 ; la page n'a plus qu'à la copier. En WebGL2, un écran sRGB faisait ajouter à wgpu une passe de copie de plus, et sur l'émulateur Android (WebView 113) rien n'apparaissait à l'écran (corrigé en 14h-3).
 - **La scène ne connaît pas la carte graphique** : `engine-scene` produit une liste d'objets à dessiner (matrice et teinte) ; `engine-web` la passe à `engine-render`.
 - **Plus tard** (après 14g) : le même code Rust pourra être compilé **nativement** (sans WebAssembly) pour les exports Windows/Linux (14l).
