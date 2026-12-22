@@ -100,11 +100,15 @@ export const SCENES: readonly { id: SceneId; label: string; hint: string }[] = [
 ];
 export const isSceneId = (id: string): id is SceneId => SCENES.some((s) => s.id === id);
 
-/** Les effets d'image de la passe d'effets (engine-render : PostEffect). Les styles graphiques viendront ici. */
-export type EffectId = 'aucun' | 'noir-et-blanc';
-export const EFFECTS: readonly { id: EffectId; label: string }[] = [
-  { id: 'aucun', label: 'Aucun' },
-  { id: 'noir-et-blanc', label: 'Noir et blanc' },
+/** Les effets d'image (engine-render : PostEffect) : le noir et blanc (14c) et les styles graphiques (14k-1). */
+export type EffectId = 'aucun' | 'anime' | 'crayonne' | 'comics' | 'realiste' | 'noir-et-blanc';
+export const EFFECTS: readonly { id: EffectId; label: string; hint: string }[] = [
+  { id: 'aucun', label: 'Aucun', hint: 'L’image normale du moteur.' },
+  { id: 'anime', label: 'Animé', hint: 'Lumière en aplats, couleurs franches et trait fin, comme un dessin animé.' },
+  { id: 'crayonne', label: 'Crayonné', hint: 'Sur du papier : crayon de couleur, hachures dans l’ombre, contour repassé à la mine.' },
+  { id: 'comics', label: 'Comics', hint: 'Couleurs vives, trame de points dans l’ombre et trait épais, comme une bande dessinée.' },
+  { id: 'realiste', label: 'Réaliste', hint: 'Ombres du soleil, reflets selon la matière, lumière du ciel et creux plus sombres.' },
+  { id: 'noir-et-blanc', label: 'Noir et blanc', hint: 'Toutes les couleurs deviennent des gris.' },
 ];
 export const isEffectId = (id: string): id is EffectId => EFFECTS.some((e) => e.id === id);
 
@@ -294,7 +298,7 @@ export interface EnginePhoto {
 
 export interface EngineModule {
   startEngine(canvas: HTMLCanvasElement, forceWebgl2: boolean, mobile: boolean): Promise<RawEngine>;
-  webgpuSelfTest(width: number, height: number): Promise<Uint8Array>;
+  webgpuSelfTest(width: number, height: number, effect?: string): Promise<Uint8Array>;
   engineVersion(): string;
 }
 
@@ -747,18 +751,23 @@ export function pixelAt(photo: EnginePhoto, x: number, y: number): [number, numb
   return [photo.data[i] ?? 0, photo.data[i + 1] ?? 0, photo.data[i + 2] ?? 0];
 }
 
-/** La photo montre-t-elle la scène d'essai : le fond dans un coin, le cube au centre ? */
-export function looksLikeTestScene(photo: EnginePhoto): boolean {
+/** Couleur du papier du style « crayonné », en sRGB (engine-render : style/image.wgsl). */
+export const PAPER: readonly [number, number, number] = [240, 235, 224];
+
+/** La photo montre-t-elle la scène d'essai : le fond (ou le papier du style) dans un coin, le cube au centre ? */
+export function looksLikeTestScene(photo: EnginePhoto, effect: EffectId = 'aucun'): boolean {
   const near = (a: number[], b: readonly number[], tolerance: number) => a.every((v, i) => Math.abs(v - b[i]!) <= tolerance);
   if (photo.data.length < photo.width * photo.height * 4 || photo.width < 8 || photo.height < 8) return false;
-  return near(pixelAt(photo, 2, 2), SCENE_BACKGROUND, 6) && !near(pixelAt(photo, photo.width >> 1, photo.height >> 1), SCENE_BACKGROUND, 30);
+  const back = effect === 'crayonne' ? PAPER : SCENE_BACKGROUND;
+  // Un style nuance un peu le fond (grain du papier, couleurs plus vives).
+  return near(pixelAt(photo, 2, 2), back, effect === 'aucun' ? 6 : 14) && !near(pixelAt(photo, photo.width >> 1, photo.height >> 1), back, 30);
 }
 
 /**
  * Diagnostic WebGPU sans canvas : le moteur dessine la scène d'essai hors écran et la relit.
- * Le résultat dit si la carte graphique dessine juste avec WebGPU sur cet appareil.
+ * Le résultat dit si la carte graphique dessine juste avec WebGPU sur cet appareil, dans l'effet choisi.
  */
-export async function webgpuSelfTest(load: () => Promise<EngineModule>, width = 160, height = 100): Promise<EnginePhoto & { ok: boolean }> {
+export async function webgpuSelfTest(load: () => Promise<EngineModule>, width = 160, height = 100, effect: EffectId = 'aucun'): Promise<EnginePhoto & { ok: boolean }> {
   let module: EngineModule;
   try {
     module = await load();
@@ -766,9 +775,9 @@ export async function webgpuSelfTest(load: () => Promise<EngineModule>, width = 
     throw toEngineError(e, 'load-failed');
   }
   try {
-    const data = await module.webgpuSelfTest(width, height);
+    const data = await module.webgpuSelfTest(width, height, effect);
     const photo = { width, height, data };
-    return { ...photo, ok: looksLikeTestScene(photo) };
+    return { ...photo, ok: looksLikeTestScene(photo, effect) };
   } catch (e) {
     throw toEngineError(e, 'no-gpu');
   }
