@@ -1,6 +1,6 @@
-//! Rendu du moteur avec wgpu (phases 14a à 14d) : formes de base et formes chargées éclairées,
-//! images de surface, couche 2D (sprites et texte) et passe d'effets. Il dessine un [`engine_core::frame::FrameData`] et ne connaît pas
-//! l'ECS.
+//! Rendu du moteur avec wgpu : formes de base et formes chargées éclairées, images de surface,
+//! couche 2D (sprites et texte), passe d'effets (14a à 14d) et styles graphiques (14k). Il dessine
+//! un [`engine_core::frame::FrameData`] et ne connaît pas l'ECS.
 //!
 //! wgpu dessine avec WebGPU dans les navigateurs qui le permettent, avec WebGL2 sinon, et avec
 //! Vulkan, Direct3D 12, Metal ou OpenGL en natif. Ce crate ne sait rien de la page web : il
@@ -10,12 +10,14 @@ pub mod font;
 pub mod mesh;
 pub mod model;
 mod renderer;
+mod style;
 
 pub use model::UploadedModel;
 pub use renderer::{
-    DEPTH_FORMAT, OUTLINE_COLOR, OUTLINE_WIDTH, PostEffect, Renderer, SCENE_FORMAT, UploadError,
+    DEPTH_FORMAT, OUTLINE_COLOR, OUTLINE_WIDTH, Renderer, SCENE_FORMAT, UploadError,
     supported_sample_count,
 };
+pub use style::{DEFAULT_SHADOW_SIZE, PostEffect};
 
 /// Le shader de la passe 3D.
 pub const SCENE_SHADER: &str = include_str!("scene.wgsl");
@@ -25,12 +27,33 @@ pub const OUTLINE_SHADER: &str = include_str!("outline.wgsl");
 pub const OVERLAY_SHADER: &str = include_str!("overlay.wgsl");
 /// Le shader de la passe d'effets.
 pub const POST_SHADER: &str = include_str!("post.wgsl");
+/// Les passes des styles graphiques (14k-1) ; elles partagent `style/common.wgsl`.
+pub const SHADOW_SHADER: &str = concat!(
+    include_str!("style/common.wgsl"),
+    include_str!("style/shadow.wgsl")
+);
+pub const FORMS_SHADER: &str = concat!(
+    include_str!("style/common.wgsl"),
+    include_str!("style/forms.wgsl")
+);
+pub const SURFACE_SHADER: &str = concat!(
+    include_str!("style/common.wgsl"),
+    include_str!("style/surface.wgsl")
+);
+pub const IMAGE_SHADER: &str = concat!(
+    include_str!("style/common.wgsl"),
+    include_str!("style/image.wgsl")
+);
 /// Tous les shaders, avec leur nom.
-pub const SHADERS: [(&str, &str); 4] = [
+pub const SHADERS: [(&str, &str); 8] = [
     ("scene", SCENE_SHADER),
     ("contour", OUTLINE_SHADER),
     ("couche 2D", OVERLAY_SHADER),
     ("effets", POST_SHADER),
+    ("ombres", SHADOW_SHADER),
+    ("formes", FORMS_SHADER),
+    ("surface", SURFACE_SHADER),
+    ("image du style", IMAGE_SHADER),
 ];
 
 /// Couleur du fond, telle qu'on la voit à l'écran (sRGB).
@@ -81,6 +104,44 @@ mod tests {
                 .map(|e| e.name.as_str())
                 .collect();
             assert_eq!(entries, ["vs_main", "fs_main"], "{name}");
+        }
+    }
+
+    /// Le premier endroit où `&&` et `||` se suivent sans parenthèses.
+    fn mixed_logic(source: &str) -> Option<usize> {
+        // Un étage par parenthèse ouverte : (a-t-on vu « et », a-t-on vu « ou »).
+        let mut levels = vec![(false, false)];
+        for (number, line) in source.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or_default().as_bytes();
+            for (i, c) in code.iter().enumerate() {
+                match c {
+                    b'(' => levels.push((false, false)),
+                    b')' if levels.len() > 1 => {
+                        levels.pop();
+                    }
+                    b',' | b';' | b'{' | b'}' => *levels.last_mut()? = (false, false),
+                    b'&' if code.get(i + 1) == Some(&b'&') => levels.last_mut()?.0 = true,
+                    b'|' if code.get(i + 1) == Some(&b'|') => levels.last_mut()?.1 = true,
+                    _ => {}
+                }
+                if levels.last() == Some(&(true, true)) {
+                    return Some(number + 1);
+                }
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn the_shaders_follow_the_stricter_rules_of_browsers() {
+        // naga accepte `a && b || c` ; Chrome refuse tout le shader, et l'image reste noire.
+        assert_eq!(mixed_logic("x\nif (a && b || c) {}"), Some(2));
+        assert_eq!(
+            mixed_logic("f(a && b, c || d); (a && b) || c; // a && b || c"),
+            None
+        );
+        for (name, source) in SHADERS {
+            assert_eq!(mixed_logic(source), None, "{name}");
         }
     }
 

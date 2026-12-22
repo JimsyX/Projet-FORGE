@@ -633,7 +633,9 @@ export default function Conception({ id }: { id?: string }) {
                 </div>
               )}
               <p className="muted">
-                <small>Le style change l’image, pas l’objet. D’autres styles (animé, crayonné, comics, réaliste…) arriveront avec l’étape 14k.</small>
+                <small>
+                  {EFFECTS.find((f) => f.id === effect)?.hint} Le style change l’image, pas l’objet : l’export .glb reste le même.
+                </small>
               </p>
             </details>
           </div>

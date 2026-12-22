@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { AssetLoadError, EditorError, EngineError, formatBytes, isSceneId, splitImport, toAssetLoadError, looksLikeTestScene, ORBIT_RADIANS_PER_PIXEL, pinchZoomFactor, wheelZoomFactor, probeGraphics, SAMPLE_MODEL_NAME, SCENE_BACKGROUND, startEngine, toEngineError, webgpuSelfTest, type AssetInfo, type EngineInfo, type EngineModule, type EngineStats, type RawEngine, type Scheduler } from '../src/index.ts';
+import { AssetLoadError, EditorError, EngineError, formatBytes, isSceneId, splitImport, toAssetLoadError, looksLikeTestScene, EFFECTS, isEffectId, PAPER, ORBIT_RADIANS_PER_PIXEL, pinchZoomFactor, wheelZoomFactor, probeGraphics, SAMPLE_MODEL_NAME, SCENE_BACKGROUND, startEngine, toEngineError, webgpuSelfTest, type AssetInfo, type EngineInfo, type EngineModule, type EngineStats, type RawEngine, type Scheduler } from '../src/index.ts';
 
 const INFO: EngineInfo = { version: '0.1.0', api: 'webgpu', adapter: 'test', software: false, mobile: false, compute: true, quality: 'rt-quality', msaa: 4, maxTexture: 8192, format: 'Bgra8Unorm', maxEntities: 50000, assetLimits: { maxFileBytes: 64 << 20, maxImageSide: 4096, maxVertices: 2e6, maxSoundSeconds: 180, budgetBytes: 512 << 20 } };
 
@@ -95,12 +96,12 @@ function manualScheduler() {
 }
 
 /** Une fausse photo : le fond partout, un carré coloré au centre. */
-function scene(width: number, height: number, cube = true) {
+function scene(width: number, height: number, cube = true, back: readonly number[] = SCENE_BACKGROUND) {
   const data = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
       const inside = cube && Math.abs(x - width / 2) < width / 5 && Math.abs(y - height / 2) < height / 5;
-      data.set([...(inside ? [240, 110, 30] : SCENE_BACKGROUND), 255], (y * width + x) * 4);
+      data.set([...(inside ? [240, 110, 30] : back), 255], (y * width + x) * 4);
     }
   return { width, height, data };
 }
@@ -195,17 +196,41 @@ describe('chargeur du moteur', () => {
   });
 });
 
+describe('effets d’image et styles graphiques', () => {
+  it('chaque effet a un nom et une explication, et le moteur connaît exactement les mêmes', () => {
+    const rust = readFileSync(new URL('../../../engine/crates/engine-render/src/style.rs', import.meta.url), 'utf8');
+    const known = [...rust.matchAll(/PostEffect::\w+ => "([a-z-]+)"/g)].map((m) => m[1]!);
+    expect(known).toHaveLength(6);
+    expect(EFFECTS.map((e) => e.id).sort()).toEqual([...known].sort());
+    for (const e of EFFECTS) {
+      expect(e.label.length, e.id).toBeGreaterThan(3);
+      expect(e.hint, e.id).toMatch(/^[A-ZÀ-Ý].{15,}\.$/);
+    }
+    expect(isEffectId('comics')).toBe(true);
+    expect(isEffectId('Comics')).toBe(false);
+  });
+});
+
 describe('diagnostic WebGPU', () => {
   it('reconnaît la scène d’essai sur une photo', () => {
     expect(looksLikeTestScene(scene(40, 30))).toBe(true);
     expect(looksLikeTestScene(scene(40, 30, false))).toBe(false);
     expect(looksLikeTestScene({ width: 40, height: 30, data: new Uint8Array(40 * 30 * 4) })).toBe(false);
     expect(looksLikeTestScene({ width: 40, height: 30, data: new Uint8Array(10) })).toBe(false);
+    // En crayonné, le fond doit être du papier.
+    expect(looksLikeTestScene(scene(40, 30, true, PAPER), 'crayonne')).toBe(true);
+    expect(looksLikeTestScene(scene(40, 30), 'crayonne')).toBe(false);
+    expect(looksLikeTestScene(scene(40, 30, false, PAPER), 'crayonne')).toBe(false);
+    expect(looksLikeTestScene(scene(40, 30), 'comics')).toBe(true);
   });
 
   it('renvoie la photo et son verdict, ou une erreur claire', async () => {
     const result = await webgpuSelfTest(async () => moduleWith(fakeRaw().raw), 32, 20);
     expect([result.width, result.height, result.ok]).toEqual([32, 20, true]);
+    const asked = vi.fn(async (w: number, h: number) => scene(w, h, true, PAPER).data);
+    const styled = await webgpuSelfTest(async () => ({ ...moduleWith(fakeRaw().raw), webgpuSelfTest: asked }), 32, 20, 'crayonne');
+    expect(styled.ok).toBe(true);
+    expect(asked).toHaveBeenCalledWith(32, 20, 'crayonne');
     const absent: EngineModule = { ...moduleWith(fakeRaw().raw), webgpuSelfTest: async () => Promise.reject(new Error('no-gpu: WebGPU absent')) };
     await expect(webgpuSelfTest(async () => absent)).rejects.toMatchObject({ code: 'no-gpu' });
     await expect(webgpuSelfTest(async () => Promise.reject(new EngineError('not-built')))).rejects.toMatchObject({ code: 'not-built' });
@@ -275,9 +300,11 @@ describe('scène (ECS)', () => {
     handle.setEffect('noir-et-blanc', 1.7);
     handle.setEffect('noir-et-blanc', Number.NaN);
     handle.setEffect('crayonné' as 'aucun', 0.5);
+    handle.setEffect('crayonne', 0.5);
     expect(calls.effects).toEqual([
       ['noir-et-blanc', 1],
       ['noir-et-blanc', 0],
+      ['crayonne', 0.5],
     ]);
     handle.stop();
     expect(handle.setScene('plan')).toBe(0);

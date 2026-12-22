@@ -6,6 +6,7 @@ use engine_core::frame::{FrameData, MAX_POINT_LIGHTS, MeshId, MeshKind, QuadKind
 
 use crate::font;
 use crate::mesh::{self, Vertex};
+use crate::style::{self, Bounds, DEFAULT_SHADOW_SIZE, PostEffect, StyleKit, StyleUniforms};
 
 /// Format de la profondeur : disponible partout, WebGL2 compris.
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
@@ -13,24 +14,6 @@ pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 /// Format de l'image intermédiaire de la scène, avant la passe d'effets : sRGB, pour garder la
 /// précision dans les couleurs sombres ; accepté partout, WebGL2 compris.
 pub const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-
-/// Les effets d'image de la passe d'effets. Les styles graphiques (phase 14k) viendront ici.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum PostEffect {
-    #[default]
-    None,
-    /// Noir et blanc (sert à vérifier que la passe d'effets fonctionne).
-    Monochrome,
-}
-
-impl PostEffect {
-    fn code(self) -> f32 {
-        match self {
-            PostEffect::None => 0.0,
-            PostEffect::Monochrome => 1.0,
-        }
-    }
-}
 
 /// Les valeurs communes à toute l'image (même disposition que `Globals` dans les shaders).
 #[repr(C)]
@@ -56,7 +39,7 @@ struct PostUniforms {
 /// Un objet 3D tel que le shader le reçoit : matrice, couleur et réglages du matériau.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
-struct Instance {
+pub(crate) struct Instance {
     model: [[f32; 4]; 4],
     color: [f32; 4],
     params: [f32; 4],
@@ -68,7 +51,7 @@ impl Instance {
         8 => Float32x4
     ];
 
-    fn layout() -> wgpu::VertexBufferLayout<'static> {
+    pub(crate) fn layout() -> wgpu::VertexBufferLayout<'static> {
         wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Self>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
@@ -163,7 +146,7 @@ fn filled_buffer(
     buffer
 }
 
-fn uniform_buffer(device: &wgpu::Device, label: &str, size: usize) -> wgpu::Buffer {
+pub(crate) fn uniform_buffer(device: &wgpu::Device, label: &str, size: usize) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
         size: size as u64,
@@ -199,6 +182,8 @@ struct GpuMesh {
     index_count: u32,
     index_format: wgpu::IndexFormat,
     bytes: u64,
+    /// Boîte de la forme, pour cadrer les ombres des styles.
+    bounds: Option<Bounds>,
 }
 
 /// Une image de surface envoyée à la carte graphique.
@@ -303,6 +288,7 @@ pub struct Renderer {
     instances: Growing,
     quads: Growing,
     globals: wgpu::Buffer,
+    globals_layout: wgpu::BindGroupLayout,
     globals_group: wgpu::BindGroup,
     atlas_group: wgpu::BindGroup,
     post_uniforms: wgpu::Buffer,
@@ -311,6 +297,9 @@ pub struct Renderer {
     targets: Targets,
     effect: PostEffect,
     intensity: f32,
+    /// Les passes des styles graphiques ; rien tant qu'aucun style n'a été choisi.
+    style: Option<StyleKit>,
+    shadow_size: u32,
     format: wgpu::TextureFormat,
     sample_count: u32,
     width: u32,
@@ -351,7 +340,7 @@ fn sampler_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+pub(crate) fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -364,19 +353,20 @@ fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-struct PipelineDesc<'a> {
-    label: &'a str,
-    source: &'a str,
-    layouts: &'a [&'a wgpu::BindGroupLayout],
-    buffers: &'a [wgpu::VertexBufferLayout<'a>],
-    format: wgpu::TextureFormat,
-    samples: u32,
-    blend: wgpu::BlendState,
-    cull: Option<wgpu::Face>,
-    depth: Option<wgpu::DepthStencilState>,
+pub(crate) struct PipelineDesc<'a> {
+    pub label: &'a str,
+    pub source: &'a str,
+    pub layouts: &'a [&'a wgpu::BindGroupLayout],
+    pub buffers: &'a [wgpu::VertexBufferLayout<'a>],
+    /// `None` : la passe n'écrit que la profondeur (ombres).
+    pub format: Option<wgpu::TextureFormat>,
+    pub samples: u32,
+    pub blend: wgpu::BlendState,
+    pub cull: Option<wgpu::Face>,
+    pub depth: Option<wgpu::DepthStencilState>,
 }
 
-fn pipeline(device: &wgpu::Device, d: PipelineDesc) -> wgpu::RenderPipeline {
+pub(crate) fn pipeline(device: &wgpu::Device, d: PipelineDesc) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(d.label),
         source: wgpu::ShaderSource::Wgsl(d.source.into()),
@@ -388,6 +378,13 @@ fn pipeline(device: &wgpu::Device, d: PipelineDesc) -> wgpu::RenderPipeline {
         immediate_size: 0,
     });
     let buffers: Vec<_> = d.buffers.iter().cloned().map(Some).collect();
+    let target = d.format.map(|format| {
+        Some(wgpu::ColorTargetState {
+            format,
+            blend: Some(d.blend),
+            write_mask: wgpu::ColorWrites::ALL,
+        })
+    });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(d.label),
         layout: Some(&layout),
@@ -410,11 +407,7 @@ fn pipeline(device: &wgpu::Device, d: PipelineDesc) -> wgpu::RenderPipeline {
             module: &module,
             entry_point: Some("fs_main"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: d.format,
-                blend: Some(d.blend),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: target.as_slice(),
         }),
         multiview_mask: None,
         cache: None,
@@ -449,6 +442,7 @@ impl Renderer {
         copy.textures = self.textures.clone();
         copy.next_id = self.next_id;
         copy.set_effect(self.effect, self.intensity);
+        copy.shadow_size = self.shadow_size;
         copy
     }
 
@@ -485,6 +479,7 @@ impl Renderer {
                     index_count: indices.len() as u32,
                     index_format: wgpu::IndexFormat::Uint16,
                     bytes: 0,
+                    bounds: Bounds::of(vertices.iter().map(|v| v.position.into())),
                 }
             })
             .collect();
@@ -601,7 +596,7 @@ impl Renderer {
                     source: crate::SCENE_SHADER,
                     layouts: &[&globals_layout, &texture_layout],
                     buffers: &[Vertex::layout(), Instance::layout()],
-                    format: SCENE_FORMAT,
+                    format: Some(SCENE_FORMAT),
                     samples: sample_count,
                     blend: wgpu::BlendState::REPLACE,
                     cull,
@@ -625,7 +620,7 @@ impl Renderer {
                 source: crate::OUTLINE_SHADER,
                 layouts: &[&globals_layout],
                 buffers: &[Vertex::layout(), Instance::layout()],
-                format: SCENE_FORMAT,
+                format: Some(SCENE_FORMAT),
                 samples: sample_count,
                 blend: wgpu::BlendState::REPLACE,
                 cull: Some(wgpu::Face::Front),
@@ -646,7 +641,7 @@ impl Renderer {
                 source: crate::OVERLAY_SHADER,
                 layouts: &[&globals_layout, &atlas_layout],
                 buffers: &[QuadInstance::layout()],
-                format: SCENE_FORMAT,
+                format: Some(SCENE_FORMAT),
                 samples: sample_count,
                 blend: wgpu::BlendState::ALPHA_BLENDING,
                 cull: None,
@@ -666,7 +661,7 @@ impl Renderer {
                 source: crate::POST_SHADER,
                 layouts: &[&post_layout],
                 buffers: &[],
-                format,
+                format: Some(format),
                 samples: 1,
                 blend: wgpu::BlendState::REPLACE,
                 cull: None,
@@ -698,6 +693,7 @@ impl Renderer {
             instances: Growing::new(device, "instances", std::mem::size_of::<Instance>()),
             quads: Growing::new(device, "couche 2D", std::mem::size_of::<QuadInstance>()),
             globals,
+            globals_layout,
             globals_group,
             atlas_group,
             post_uniforms,
@@ -706,6 +702,8 @@ impl Renderer {
             targets,
             effect: PostEffect::None,
             intensity: 1.0,
+            style: None,
+            shadow_size: DEFAULT_SHADOW_SIZE,
             format,
             sample_count,
             width: width.max(1),
@@ -832,6 +830,7 @@ impl Renderer {
             index_count: indices.len() as u32,
             index_format: wgpu::IndexFormat::Uint32,
             bytes: (vertex_bytes.len() + index_bytes.len()) as u64,
+            bounds: Bounds::of(positions.iter().map(|&p| p.into())),
         };
         let id = MeshId(self.take_id());
         self.loaded.insert(id, gpu);
@@ -986,6 +985,9 @@ impl Renderer {
         );
         self.width = width;
         self.height = height;
+        if let Some(kit) = &mut self.style {
+            kit.forget_images();
+        }
     }
 
     /// Choisit l'effet d'image et son intensité (de 0 à 1).
@@ -1000,6 +1002,103 @@ impl Renderer {
 
     pub fn effect(&self) -> (PostEffect, f32) {
         (self.effect, self.intensity)
+    }
+
+    /// Finesse des ombres des styles : côté de leur image, en points (de 256 à 4096).
+    pub fn set_shadow_size(&mut self, size: u32) {
+        self.shadow_size = size.clamp(256, 4096);
+    }
+
+    /// Un style est-il à dessiner ? À une intensité nulle, l'image est l'image normale : on
+    /// prend le chemin normal.
+    fn styled(&self) -> bool {
+        self.effect.is_style() && self.intensity > 0.0
+    }
+
+    /// Prépare les passes du style pour cette image. Renvoie vrai si le soleil fait des ombres.
+    fn prepare_style(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame: &FrameData,
+        encode: f32,
+    ) -> bool {
+        let env = frame.environment;
+        let bounds = (env.sun_color.max_element() > 0.0)
+            .then(|| {
+                frame
+                    .items
+                    .iter()
+                    .filter(|i| !i.material.unlit && i.model.is_finite())
+                    .filter_map(|i| Some(self.gpu_mesh(i.mesh)?.bounds?.placed(&i.model)))
+                    .reduce(Bounds::union)
+            })
+            .flatten();
+        let shadow_size = self
+            .shadow_size
+            .min(device.limits().max_texture_dimension_2d);
+        let sun =
+            bounds.and_then(|b| style::sun_view(b, &frame.camera, env.sun_direction, shadow_size));
+        let (look, far, unit, perspective) = style::camera_data(&frame.camera, self.height);
+        let [r, g, b] = crate::BACKGROUND_SRGB.map(|c| crate::srgb_to_linear(c) as f32);
+        let uniforms = StyleUniforms {
+            params: [
+                self.effect.code(),
+                self.intensity,
+                encode,
+                style::line_scale(self.width, self.height),
+            ],
+            size: [self.width as f32, self.height as f32, unit, perspective],
+            look: look.extend(far).to_array(),
+            sun: [
+                1.0 / shadow_size as f32,
+                sun.map_or(0.0, |s| s.texel * 2.0),
+                if sun.is_some() { self.intensity } else { 0.0 },
+                0.0,
+            ],
+            back: [r, g, b, 1.0],
+            sun_matrix: sun.map_or(Default::default(), |s| s.matrix.to_cols_array_2d()),
+        };
+        if self
+            .style
+            .as_ref()
+            .is_none_or(|kit| kit.shadow_size != shadow_size)
+        {
+            self.style = Some(StyleKit::new(
+                device,
+                &self.globals_layout,
+                &self.texture_layout,
+                self.format,
+                self.sample_count,
+                shadow_size,
+            ));
+        }
+        if let Some(kit) = &mut self.style {
+            kit.prepare(
+                device,
+                queue,
+                &self.targets.scene,
+                (self.width, self.height),
+                &uniforms,
+            );
+        }
+        sun.is_some()
+    }
+
+    /// Dessine tous les objets avec le programme déjà choisi (passes « ombres » et « formes »).
+    fn draw_shapes(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if self.batch.is_empty() {
+            return;
+        }
+        pass.set_bind_group(0, &self.globals_group, &[]);
+        pass.set_vertex_buffer(1, self.instances.buffer.slice(..));
+        for draw in &self.draws {
+            if let Some(mesh) = self.gpu_mesh(draw.mesh) {
+                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_index_buffer(mesh.indices.slice(..), mesh.index_format);
+                pass.draw_indexed(0..mesh.index_count, 0, draw.range.clone());
+            }
+        }
     }
 
     /// Nombre d'objets 3D que le tampon actuel peut contenir.
@@ -1145,10 +1244,20 @@ impl Renderer {
             params: [self.effect.code(), self.intensity, encode, 0.0],
         };
         queue.write_buffer(&self.post_uniforms, 0, bytemuck::bytes_of(&post));
+        let styled = self.styled();
+        let shadows = styled && self.prepare_style(device, queue, frame, encode);
+        if !styled && let Some(kit) = &mut self.style {
+            // Plus de style : ses images de travail rendent leur mémoire.
+            kit.forget_images();
+        }
+        let kit = self.style.as_ref().filter(|_| styled);
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("image"),
         });
+        if let Some(kit) = kit {
+            kit.before_scene(&mut encoder, shadows, |pass| self.draw_shapes(pass));
+        }
         {
             let t = &self.targets;
             let (view, resolve_target) = match &t.msaa {
@@ -1162,7 +1271,11 @@ impl Renderer {
                     depth_slice: None,
                     resolve_target,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(crate::clear_color(true)),
+                        // Avec un style, l'opacité 0 marque le fond (style/surface.wgsl).
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            a: if styled { 0.0 } else { 1.0 },
+                            ..crate::clear_color(true)
+                        }),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -1181,6 +1294,13 @@ impl Renderer {
             if !self.batch.is_empty() {
                 pass.set_bind_group(0, &self.globals_group, &[]);
                 pass.set_vertex_buffer(1, self.instances.buffer.slice(..));
+                if let Some(kit) = kit {
+                    pass.set_bind_group(2, &kit.surface_group, &[]);
+                }
+                let (one_sided, two_sided) = match kit {
+                    Some(kit) => (&kit.surface_pipeline, &kit.double_pipeline),
+                    None => (&self.scene_pipeline, &self.double_pipeline),
+                };
                 let mut double = None;
                 for draw in &self.draws {
                     let Some(mesh) = self.gpu_mesh(draw.mesh) else {
@@ -1189,9 +1309,9 @@ impl Renderer {
                     if double != Some(draw.double_sided) {
                         double = Some(draw.double_sided);
                         pass.set_pipeline(if draw.double_sided {
-                            &self.double_pipeline
+                            two_sided
                         } else {
-                            &self.scene_pipeline
+                            one_sided
                         });
                     }
                     let group = draw
@@ -1240,9 +1360,13 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.post_pipeline);
-            pass.set_bind_group(0, &self.targets.post_group, &[]);
-            pass.draw(0..3, 0..1);
+            if let Some(kit) = kit {
+                kit.finish(&mut pass);
+            } else {
+                pass.set_pipeline(&self.post_pipeline);
+                pass.set_bind_group(0, &self.targets.post_group, &[]);
+                pass.draw(0..3, 0..1);
+            }
         }
         queue.submit([encoder.finish()]);
     }
@@ -1286,12 +1410,6 @@ mod tests {
         assert_eq!(sizes, [(3, 2, 24), (1, 1, 4)]);
         assert_eq!(mip_chain(1, 1, &[1, 2, 3, 4]).len(), 1);
         assert_eq!(mip_chain(256, 64, &vec![0; 256 * 64 * 4]).len(), 9);
-    }
-
-    #[test]
-    fn effect_codes_match_the_shader() {
-        assert_eq!(PostEffect::default().code(), 0.0);
-        assert_eq!(PostEffect::Monochrome.code(), 1.0);
     }
 
     #[test]

@@ -210,14 +210,14 @@ export default function EngineLab({ scene, project }: { scene?: string; project?
     }
   };
 
-  // Diagnostic WebGPU : dessin hors écran, relu puis vérifié (fond dans un coin, cube au centre).
+  // Diagnostic WebGPU : dessin hors écran, dans l'effet choisi, relu puis vérifié (fond dans un coin, cube au centre).
   const verifyWebgpu = async () => {
     setChecking(true);
     setVerdict(undefined);
     try {
-      const result = await webgpuSelfTest(loadEngine, CHECK.width, CHECK.height);
+      const result = await webgpuSelfTest(loadEngine, CHECK.width, CHECK.height, effect);
       draw(check.current, result);
-      setVerdict(result.ok ? { ok: true, text: 'WebGPU dessine correctement sur cet appareil.' } : { ok: false, text: 'WebGPU répond, mais l’image n’est pas celle attendue : le moteur utilisera WebGL2 si besoin.' });
+      setVerdict(result.ok ? { ok: true, text: `WebGPU dessine correctement sur cet appareil${effect === 'aucun' ? '' : ` (effet « ${EFFECTS.find((f) => f.id === effect)?.label} »)`}.` } : { ok: false, text: 'WebGPU répond, mais l’image n’est pas celle attendue : le moteur utilisera WebGL2 si besoin.' });
     } catch (e) {
       setVerdict({ ok: false, text: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -359,6 +359,11 @@ export default function EngineLab({ scene, project }: { scene?: string; project?
               </label>
             )}
           </div>
+          {effect !== 'aucun' && (
+            <p className="muted" data-testid="engine-effect-hint">
+              <small>{EFFECTS.find((f) => f.id === effect)?.hint}</small>
+            </p>
+          )}
           {engine && sceneId === 'editeur' && !project && <SceneEditor engine={engine} canvas={canvas} assets={assets} playHref={href({ name: 'jouer' })} />}
           {engine && sceneId === 'editeur' && projectInfo && (
             <SceneEditor engine={engine} canvas={canvas} assets={assets} sceneKey={projectSceneKey(projectInfo.id)} game={{ name: projectInfo.name, version: projectInfo.version, projectId: projectInfo.id }} playHref={href({ name: 'jouer', project: projectInfo.id })} />
@@ -422,7 +427,7 @@ export default function EngineLab({ scene, project }: { scene?: string; project?
             </div>
           )}
           <p className="muted">
-            <small>{SCENES.find((s) => s.id === sceneId)?.hint} Les styles graphiques (animé, crayonné, comics, réaliste…) viendront dans la liste des effets.</small>
+            <small>{SCENES.find((s) => s.id === sceneId)?.hint} Les styles graphiques (animé, crayonné, comics, réaliste) sont dans « Effet d’image ».</small>
           </p>
           <label className="check">
             <input type="checkbox" checked={forceWebgl2} disabled={Boolean(engine)} onChange={(e) => setForceWebgl2(e.target.checked)} />

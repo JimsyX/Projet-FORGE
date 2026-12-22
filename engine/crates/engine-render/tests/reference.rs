@@ -14,8 +14,9 @@ mod common;
 
 use std::path::PathBuf;
 
-use common::{Image, Options, capture, draw, gpu, renderer};
+use common::{Gpu, Image, Options, capture, draw, gpu, renderer};
 use engine_core::frame::FrameData;
+use engine_render::{PostEffect, Renderer, UploadedModel};
 use engine_scene::{Scene, demo};
 
 const W: u32 = 320;
@@ -144,21 +145,15 @@ fn the_2d_reference_scene_matches() {
     compare("plan", demo::Demo::Flat);
 }
 
-/// La scène « ressources » avec la maison d'exemple : un modèle GLB décodé (formes, matériaux,
-/// image de briques) puis envoyé à la carte graphique (phase 14d).
-#[test]
-fn the_textured_reference_scene_matches() {
-    let Some(gpu) = gpu() else {
-        return;
-    };
+/// Envoie la maison d'exemple (un modèle GLB décodé : formes, matériaux, image de briques) et
+/// la pose dans la scène « ressources ».
+fn house(gpu: &Gpu, renderer: &mut Renderer) -> (UploadedModel, FrameData) {
     let model = engine_assets::decode_model(
         &engine_assets::sample::house_glb(),
         engine_assets::Bundle::new(),
         engine_assets::Limits::default(),
     )
     .expect("maison d'exemple");
-    let options = options();
-    let mut renderer = renderer(&gpu, &options);
     let uploaded = renderer
         .upload_model(&gpu.device, &gpu.queue, &model)
         .expect("maison envoyée");
@@ -174,6 +169,18 @@ fn the_textured_reference_scene_matches() {
     assert_eq!(scene.spawn_model(&uploaded.pieces, placement).len(), 3);
     let mut frame = FrameData::default();
     scene.frame(&mut frame);
+    (uploaded, frame)
+}
+
+/// La maison d'exemple, avec ses briques (phase 14d).
+#[test]
+fn the_textured_reference_scene_matches() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let options = options();
+    let mut renderer = renderer(&gpu, &options);
+    let (uploaded, frame) = house(&gpu, &mut renderer);
     let image = capture(&gpu, &options, &mut renderer, &frame);
     compare_image("ressources", &image);
 
@@ -182,6 +189,41 @@ fn the_textured_reference_scene_matches() {
     let plain = capture(&gpu, &options, &mut renderer, &frame);
     let share = differing(&image, &plain) as f32 / image.pixels.len() as f32;
     assert!(share > MAX_DIFFERING * 2.0, "écart trop faible : {share}");
+}
+
+/// Les styles graphiques (14k-1), à pleine intensité : la maison et la scène « objets ».
+#[test]
+fn the_styled_reference_scenes_match() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let objects = scene_frame(demo::Demo::Objects);
+    let mut seen = Vec::new();
+    for (effect, on_house) in [
+        (PostEffect::Anime, false),
+        (PostEffect::Crayon, true),
+        (PostEffect::Comics, false),
+        (PostEffect::Realistic, true),
+    ] {
+        let options = Options {
+            effect,
+            ..options()
+        };
+        let mut renderer = renderer(&gpu, &options);
+        let image = if on_house {
+            let (_, frame) = house(&gpu, &mut renderer);
+            capture(&gpu, &options, &mut renderer, &frame)
+        } else {
+            capture(&gpu, &options, &mut renderer, &objects)
+        };
+        compare_image(&format!("style-{}", effect.id()), &image);
+        // Aucun style n'en vaut un autre : la comparaison les distingue tous.
+        for other in &seen {
+            let share = differing(&image, other) as f32 / image.pixels.len() as f32;
+            assert!(share > 0.1, "deux styles trop proches : {share}");
+        }
+        seen.push(image);
+    }
 }
 
 #[test]

@@ -65,13 +65,23 @@ pub fn engine_version() -> String {
     engine_core::ENGINE_VERSION.to_string()
 }
 
+fn read_effect(id: &str) -> Result<PostEffect, JsError> {
+    PostEffect::from_id(id).ok_or_else(|| fail("bad-effect", format!("effet inconnu : {id}")))
+}
+
 /// Vérification de WebGPU sans canvas : le moteur dessine la scène d'essai hors écran avec
 /// WebGPU et renvoie ses pixels (RGBA, sRGB). Sert au diagnostic d'un appareil (« la carte
 /// graphique dessine-t-elle juste ? ») et aux tests automatiques, car un navigateur sans écran
-/// perd sa carte graphique dès qu'un canvas WebGPU est configuré.
+/// perd sa carte graphique dès qu'un canvas WebGPU est configuré. `effect` : l'effet d'image à
+/// vérifier (aucun par défaut), à pleine intensité.
 #[wasm_bindgen(js_name = webgpuSelfTest)]
-pub async fn webgpu_self_test(width: u32, height: u32) -> Result<Uint8Array, JsError> {
+pub async fn webgpu_self_test(
+    width: u32,
+    height: u32,
+    effect: Option<String>,
+) -> Result<Uint8Array, JsError> {
     install_panic_hook();
+    let effect = read_effect(effect.as_deref().unwrap_or(PostEffect::None.id()))?;
     if !wgpu::util::is_browser_webgpu_supported().await {
         return Err(fail(
             "no-gpu",
@@ -108,7 +118,8 @@ pub async fn webgpu_self_test(width: u32, height: u32) -> Result<Uint8Array, JsE
         ..Default::default()
     };
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    let renderer = Renderer::new(&device, &queue, format, size.0, size.1, 1);
+    let mut renderer = Renderer::new(&device, &queue, format, size.0, size.1, 1);
+    renderer.set_effect(effect, 1.0);
     let pixels = capture(&device, &queue, renderer, size, &cube)
         .await
         .map_err(|e| fail("crashed", e))?;
@@ -249,7 +260,8 @@ pub async fn start_engine(
     };
     configure(&canvas, &surface, &device, &config);
     let samples = supported_sample_count(&adapter, quality.settings().msaa);
-    let renderer = Renderer::new(&device, &queue, format, width, height, samples);
+    let mut renderer = Renderer::new(&device, &queue, format, width, height, samples);
+    renderer.set_shadow_size(quality.settings().shadow_size);
     let mut scene = Scene::new();
     demo::fill(&mut scene, 1);
 
@@ -811,15 +823,11 @@ impl Engine {
         moved
     }
 
-    /// Choisit l'effet d'image (« aucun » ou « noir-et-blanc ») et son intensité, de 0 à 1.
+    /// Choisit l'effet d'image et son intensité, de 0 à 1 : « aucun », « noir-et-blanc », ou un
+    /// style graphique (« anime », « crayonne », « comics », « realiste »).
     #[wasm_bindgen(js_name = setEffect)]
     pub fn set_effect(&mut self, id: &str, intensity: f32) -> Result<(), JsError> {
-        let effect = match id {
-            "aucun" => PostEffect::None,
-            "noir-et-blanc" => PostEffect::Monochrome,
-            _ => return Err(fail("bad-effect", format!("effet inconnu : {id}"))),
-        };
-        self.renderer.set_effect(effect, intensity);
+        self.renderer.set_effect(read_effect(id)?, intensity);
         Ok(())
     }
 
@@ -986,14 +994,7 @@ impl Engine {
             },
         );
         let (effect, intensity) = self.renderer.effect();
-        set(
-            &o,
-            "effect",
-            match effect {
-                PostEffect::None => "aucun",
-                PostEffect::Monochrome => "noir-et-blanc",
-            },
-        );
+        set(&o, "effect", effect.id());
         set(&o, "intensity", intensity);
         set(&o, "updateMs", self.update_ms.value());
         set(&o, "steps", self.step.steps() as f64);

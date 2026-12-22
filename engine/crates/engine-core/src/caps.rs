@@ -84,6 +84,8 @@ pub struct QualitySettings {
     pub max_pixel_ratio: f32,
     /// Anticrénelage (1 = aucun).
     pub msaa: u32,
+    /// Finesse des ombres des styles graphiques : côté de leur image, en points.
+    pub shadow_size: u32,
 }
 
 impl Quality {
@@ -100,10 +102,12 @@ impl Quality {
             Quality::Standard => QualitySettings {
                 max_pixel_ratio: 2.0,
                 msaa: 4,
+                shadow_size: 2048,
             },
             Quality::Light => QualitySettings {
                 max_pixel_ratio: 1.5,
                 msaa: 1,
+                shadow_size: 1024,
             },
         }
     }
@@ -181,6 +185,7 @@ mod tests {
         );
         assert_eq!(Quality::Light.profile_id(), "rt-low");
         assert_eq!(Quality::Light.settings().msaa, 1);
+        assert!(Quality::Light.settings().shadow_size < Quality::Standard.settings().shadow_size);
     }
 
     #[test]
