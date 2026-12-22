@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { SOUND_FILES, SOUND_GAME, soundGame } from '../android/sound-game.ts';
 import { androidBridge, withoutWebgpu } from './android.ts';
-import { ears, heardOf, listen } from './audio.ts';
+import { audioNow, ears, heardOf, listen, untilSaid } from './audio.ts';
 
 // Les sons (14j), joués par le lecteur universel de Boreal. Le critère de sortie de 14j : un son
 // arrive au bon moment (le même pas que le texte de la règle) et du bon côté (on mesure ce qui sort
@@ -74,19 +74,19 @@ test('14j · critère de sortie : chaque son au bon moment, du bon côté ; la m
   const mute = page.getByTestId('play-mute');
   await expect(mute).toHaveAttribute('aria-label', 'Couper le son');
   // Pendant la musique : 🔇 coupe tout (la partie, elle, continue).
-  await expect(page.getByTestId('play-message')).toHaveText('Musique', { timeout: 30_000 });
+  await untilSaid(page, 'Musique', 30_000);
   await page.waitForTimeout(300);
   await mute.click();
   await expect(mute).toHaveAttribute('aria-pressed', 'true');
+  const mutedAt = await audioNow(page);
   const h = await checkConcert(page);
   const music = h.starts[3]!;
   const playing = ears(h, music.at, 250);
   expect(playing.l).toBeGreaterThan(0.01);
-  // Les dernières 500 ms (heure audio) : toutes après 🔇, puisque la fin vient au moins 1,2 s de jeu plus tard.
-  const now = await heardOf(page);
-  const last = now.levels.at(-1)!.at;
-  const after = now.levels.filter((s) => s.at > last - 500);
-  expect(after.length).toBeGreaterThan(45);
+  // Tout ce qui suit 🔇 (heure audio), quel que soit le moment où cette machine a pu l'appuyer.
+  const silence = async () => (await heardOf(page)).levels.filter((s) => s.at > mutedAt + 50);
+  await expect.poll(async () => (await silence()).length).toBeGreaterThan(45);
+  const after = await silence();
   expect(after.every((s) => s.l < 0.001 && s.r < 0.001), 'son coupé').toBe(true);
   // Le choix est retenu sur l'appareil.
   expect(await page.evaluate(() => localStorage.getItem('forge.jeu.muet'))).toBe('1');

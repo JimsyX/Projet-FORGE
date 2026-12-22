@@ -15,6 +15,8 @@ pub(crate) struct Prepared {
     body: String,
     pub values: Vec<[f32; 4]>,
     pub see_through: bool,
+    /// Elle change avec le temps : il faut la redessiner sans cesse.
+    pub moves: bool,
 }
 
 impl Prepared {
@@ -59,6 +61,7 @@ impl Prepared {
             body,
             values,
             see_through: recipe.see_through(),
+            moves: recipe.moves(&order),
         })
     }
 

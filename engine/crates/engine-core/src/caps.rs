@@ -122,13 +122,19 @@ impl Quality {
     }
 }
 
+/// La finesse qui s'adapte ne descend pas sous cette taille (petit côté, en points) : une petite
+/// vignette resterait illisible, et elle ne coûte presque rien.
+pub const MIN_SIDE: f32 = 240.0;
+
 /// Taille de la zone de dessin en pixels réels, bornée par la qualité et par la carte graphique.
+/// `sharpness` : la part de cette taille à garder ([`crate::sharpness`]), 1 pour toute la finesse.
 pub fn drawing_size(
     css_width: f32,
     css_height: f32,
     pixel_ratio: f32,
     quality: Quality,
     max_texture: u32,
+    sharpness: f32,
 ) -> (u32, u32) {
     let ratio = if pixel_ratio.is_finite() && pixel_ratio > 0.0 {
         pixel_ratio
@@ -136,6 +142,12 @@ pub fn drawing_size(
         1.0
     };
     let ratio = ratio.min(quality.settings().max_pixel_ratio);
+    let side = css_width.min(css_height) * ratio;
+    let ratio = if side > MIN_SIDE {
+        ratio * sharpness.max(MIN_SIDE / side).min(1.0)
+    } else {
+        ratio
+    };
     let clamp = |css: f32| -> u32 {
         let px = if css.is_finite() && css > 0.0 {
             (css * ratio).round()
@@ -204,23 +216,33 @@ mod tests {
     }
 
     #[test]
+    fn a_lighter_image_keeps_its_proportions_and_stays_readable() {
+        let size = |w, h, sharpness| drawing_size(w, h, 1.0, Quality::Standard, 8192, sharpness);
+        assert_eq!(size(1600.0, 900.0, 0.5), (800, 450));
+        // Pas sous 240 points de petit côté, et jamais agrandie.
+        assert_eq!(size(640.0, 360.0, 0.5), (427, 240));
+        assert_eq!(size(320.0, 180.0, 0.5), (320, 180));
+        assert_eq!(size(640.0, 360.0, 3.0), (640, 360));
+    }
+
+    #[test]
     fn drawing_size_respects_quality_and_gpu_limits() {
         // Un téléphone à densité 3 est limité à 1,5 en qualité légère.
         assert_eq!(
-            drawing_size(400.0, 300.0, 3.0, Quality::Light, 8192),
+            drawing_size(400.0, 300.0, 3.0, Quality::Light, 8192, 1.0),
             (600, 450)
         );
         assert_eq!(
-            drawing_size(400.0, 300.0, 3.0, Quality::Standard, 8192),
+            drawing_size(400.0, 300.0, 3.0, Quality::Standard, 8192, 1.0),
             (800, 600)
         );
         // Jamais au-delà de la taille de texture maximale, jamais zéro.
         assert_eq!(
-            drawing_size(10_000.0, 0.0, 1.0, Quality::Standard, 2048),
+            drawing_size(10_000.0, 0.0, 1.0, Quality::Standard, 2048, 1.0),
             (2048, 1)
         );
         assert_eq!(
-            drawing_size(f32::NAN, -5.0, f32::NAN, Quality::Light, 2048),
+            drawing_size(f32::NAN, -5.0, f32::NAN, Quality::Light, 2048, 1.0),
             (1, 1)
         );
     }

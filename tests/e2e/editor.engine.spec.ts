@@ -69,6 +69,14 @@ const touchOf =
   (type: 'touchStart' | 'touchMove' | 'touchEnd', points: { x: number; y: number }[]) =>
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p, id) => ({ x: p.x, y: p.y, id })) });
 
+/**
+ * Un doigt s'arrête un instant avant de se lever. Levé en plein mouvement, il donnerait un élan : Chrome
+ * croit alors à un défilement lancé, et le toucher suivant sert à l'arrêter au lieu d'appuyer sur le
+ * bouton. Le robot, qui touche « Annuler » 50 ms plus tard, perdait ainsi un appui sur dix ou plus
+ * (aucun à partir de 300 ms, le temps d'une vraie main).
+ */
+const settle = (page: Page) => page.waitForTimeout(100);
+
 function touchHand(page: Page, cdp: CDPSession): Hand {
   const touch = touchOf(cdp);
   return {
@@ -79,6 +87,7 @@ function touchHand(page: Page, cdp: CDPSession): Hand {
     drag: async (a, b) => {
       await touch('touchStart', [a]);
       for (let i = 1; i <= STEPS; i++) await touch('touchMove', [{ x: a.x + ((b.x - a.x) * i) / STEPS, y: a.y + ((b.y - a.y) * i) / STEPS }]);
+      await settle(page);
       await touch('touchEnd', []);
     },
     press: async (id) => page.getByTestId(id).tap(),
@@ -225,6 +234,7 @@ test('Éditeur : la même scène au doigt (téléphone) et à la souris (ordinat
   // Le second doigt, au-dessus du premier, s'écarte de 40 à 60 points : ×1,5.
   await touch('touchStart', [center, { x: center.x, y: center.y - 40 }]);
   for (let i = 1; i <= STEPS; i++) await touch('touchMove', [center, { x: center.x, y: center.y - 40 - i * 2 }]);
+  await settle(mobile);
   await touch('touchEnd', [center]);
   await touch('touchEnd', []);
   await expectSelection(mobile, 2);

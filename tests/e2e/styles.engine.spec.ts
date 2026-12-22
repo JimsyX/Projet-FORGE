@@ -76,9 +76,10 @@ test('Laboratoire (WebGL2) : chaque style se voit à l’écran et en photo, sui
   await expect.poll(async () => share(await canvasShot(page), paper), { timeout: 15_000 }).toBe(0);
   await page.getByTestId('engine-intensity').fill('1');
 
-  // Comics : trait noir et couleurs vives.
+  // Comics : trait noir et couleurs vives. Sur un appareil lent, l'image du mouvement est moins fine (14m)
+  // et le trait un peu moins noir : 0,5 % des points au moins, contre 0,03 % en animé.
   await effect.selectOption('comics');
-  await expect.poll(async () => share(await canvasShot(page), ink), { timeout: 15_000 }).toBeGreaterThan(0.006);
+  await expect.poll(async () => share(await canvasShot(page), ink), { timeout: 15_000 }).toBeGreaterThan(0.003);
   expect(share(await canvasShot(page), vividYellow)).toBeGreaterThan(0.01);
 
   // Animé et réaliste : pas de papier, une image différente de la normale et l'une de l'autre.
@@ -88,7 +89,7 @@ test('Laboratoire (WebGL2) : chaque style se voit à l’écran et en photo, sui
     return (n * 9) / (a.width * a.height);
   };
   await effect.selectOption('anime');
-  await expect.poll(async () => share(await canvasShot(page), ink), { timeout: 15_000 }).toBeLessThan(0.006);
+  await expect.poll(async () => share(await canvasShot(page), ink), { timeout: 15_000 }).toBeLessThan(0.003);
   const anime = await canvasShot(page);
   expect(differ(anime, normal)).toBeGreaterThan(0.05);
   await effect.selectOption('realiste');

@@ -170,6 +170,27 @@ fn a_recipe_draws_its_pattern_and_its_settings_reach_it() {
 }
 
 #[test]
+fn a_photo_keeps_the_recipes() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let mut studio = Studio::new(gpu);
+    let screen = studio.with(&[checks(50)]).shot(&alone([50, 50, 0]));
+    assert!(share(&screen, is_red) > 0.02 && share(&screen, is_white) > 0.02);
+    // La photo (et la couverture d'un jeu) est prise par un second moteur de rendu.
+    let gpu = &studio.gpu;
+    let mut copy = studio.renderer.sharing(
+        &gpu.device,
+        &gpu.queue,
+        SIZE.format,
+        SIZE.width,
+        SIZE.height,
+    );
+    let photo = capture(gpu, &SIZE, &mut copy, &alone([50, 50, 0]));
+    assert_eq!(changed(&screen, &photo), 0.0);
+}
+
+#[test]
 fn without_its_recipe_an_object_keeps_its_plain_colour() {
     let Some(gpu) = gpu() else {
         return;
@@ -346,5 +367,70 @@ fn every_style_keeps_the_pattern() {
         let plain = capture(&gpu, &options, &mut renderer, &alone([50, 50, 0]));
         assert!(changed(&plain, &seen[0]) > 0.05, "{effect:?}");
         assert!(changed(&seen[0], &seen[1]) > 0.02, "{effect:?}");
+    }
+}
+
+#[test]
+fn an_image_is_drawn_again_only_when_it_would_differ() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let mut studio = Studio::new(gpu);
+    let at = |frame: &FrameData, time: f64| FrameData {
+        time,
+        ..frame.clone()
+    };
+    let plain = frame(vec![cube(None, [0; 3])]);
+    assert!(studio.renderer.needs_drawing(&plain), "la première image");
+    studio.shot(&plain);
+    assert!(!studio.renderer.needs_drawing(&at(&plain, 9.0)));
+
+    // Ce qui change dans le moteur de rendu, une seule fois.
+    studio.renderer.set_effect(PostEffect::None, 1.0);
+    assert!(!studio.renderer.needs_drawing(&plain), "le même effet");
+    studio.renderer.set_effect(PostEffect::Monochrome, 1.0);
+    assert!(studio.renderer.needs_drawing(&plain));
+    studio.renderer.set_effect(PostEffect::None, 1.0);
+    studio.shot(&plain);
+    studio.with(&[checks(50)]);
+    assert!(studio.renderer.needs_drawing(&plain));
+    studio.shot(&plain);
+    studio.renderer.request_redraw();
+    assert!(studio.renderer.needs_drawing(&plain));
+    studio.renderer.resize(&studio.gpu.device, 100, 80);
+    studio
+        .renderer
+        .resize(&studio.gpu.device, SIZE.width, SIZE.height);
+    studio.shot(&plain);
+
+    // Les matières : seules celles qui bougent, et seulement si leur objet les fait bouger.
+    let ready = |kind, movement| frame(vec![cube(Some(kind), [50, 50, movement])]);
+    for (kind, movement, moves) in [
+        (MatterKind::Water, 50, true),
+        (MatterKind::Water, 0, false),
+        (MatterKind::Lava, 1, true),
+        (MatterKind::Metal, 100, false),
+        (MatterKind::Custom(1), 100, false),
+        // Recette absente : l'objet a sa couleur unie.
+        (MatterKind::Custom(2), 100, false),
+    ] {
+        let scene = ready(kind, movement);
+        studio.shot(&scene);
+        assert!(!studio.renderer.needs_drawing(&scene), "{kind:?}");
+        assert_eq!(
+            studio.renderer.needs_drawing(&at(&scene, 1.0)),
+            moves,
+            "{kind:?} {movement}"
+        );
+    }
+    // Une recette qui suit le temps, puis la même à l'arrêt.
+    let clouds = |speed| recipe(1, 2, vec![node(2, NodeKind::Cloud, [40, speed], [0, 0])]);
+    for (speed, moves) in [(60, true), (0, false)] {
+        let scene = ready(MatterKind::Custom(1), 50);
+        studio.with(&[clouds(speed)]).shot(&scene);
+        assert_eq!(studio.renderer.needs_drawing(&at(&scene, 1.0)), moves);
+        // Et ce que dit la réponse est vrai : à l'arrêt, une seconde plus tard, la même image.
+        let (now, later) = (studio.shot(&scene), studio.shot(&at(&scene, 1.0)));
+        assert_eq!(changed(&now, &later) > 0.0, moves);
     }
 }

@@ -22,7 +22,9 @@ export interface Heard {
 export const listen = (page: Page) =>
   page.addInitScript(() => {
     const heard = { starts: [], levels: [], messages: [] } as unknown as Heard;
-    (window as unknown as { __heard: Heard }).__heard = heard;
+    const w = window as unknown as { __heard: Heard; __audioNow: () => number };
+    w.__heard = heard;
+    w.__audioNow = () => (tap?.ctx.currentTime ?? 0) * 1000;
     const SIZE = 32_768;
     const SLICE = 10;
     const connect = AudioNode.prototype.connect as (this: AudioNode, ...args: unknown[]) => unknown;
@@ -95,6 +97,13 @@ export const listen = (page: Page) =>
   });
 
 export const heardOf = (page: Page) => page.evaluate(() => (window as unknown as { __heard: Heard }).__heard);
+
+/** L'heure audio de la page (ms), celle de `starts` et de `levels`. */
+export const audioNow = (page: Page) => page.evaluate(() => (window as unknown as { __audioNow: () => number }).__audioNow());
+
+/** Attend un texte de la partie, à l'image près (`toHaveText` ne regarde parfois qu'une fois par seconde). */
+export const untilSaid = (page: Page, text: string, timeout: number) =>
+  page.waitForFunction((t) => (window as unknown as { __heard: Heard }).__heard.messages.some((m) => m.text === t), text, { timeout });
 
 /** Le niveau moyen de chaque oreille pendant un son, `from` et `ms` en heure audio (sans le tout début). */
 export function ears(h: Heard, from: number, ms: number) {

@@ -53,6 +53,9 @@ adb shell chmod 755 "$dev/publier"
 # « Affichage en plein écran — balayez vers le bas pour quitter » (le joueur appuie sur « OK ») ; ici
 # il cacherait le jeu sur la capture : on le dit déjà vu.
 adb shell settings put secure immersive_mode_confirmations confirmed
+# « Démarré » ne veut pas dire « au calme » : on laisse Android finir d'annoncer son démarrage à toutes ses
+# applications (2 minutes au plus), sinon l'écran d'accueil lui-même peut ne plus répondre.
+timeout 120 adb shell am wait-for-broadcast-idle > /dev/null 2>&1 || echo "(Android est encore occupé : on continue.)"
 
 # Publie le jeu sur l'appareil (version $1, jeu $2, par défaut celui des formes) ; l'APK reste
 # dans $dev/jeu-$1.apk.
@@ -138,6 +141,31 @@ diagnose() {
 }
 trap diagnose ERR
 
+# Sur un émulateur chargé, Android peut dire qu'une AUTRE application ne répond pas (vu sur la CI :
+# « Pixel Launcher isn't responding ») ; son message couvre le jeu. Comme le ferait le joueur, on touche
+# « Attendre ». Si c'est le jeu qui ne répond pas, c'est une panne : on n'y touche pas.
+cleared=0
+clear_dialogs() {
+  local xml button
+  cleared=0
+  for _ in 1 2 3; do
+    adb shell uiautomator dump /sdcard/ecran.xml > /dev/null 2>&1 || return 0
+    xml="$(adb shell cat /sdcard/ecran.xml | tr -d '\r')"
+    button="$(grep -oE '<node [^>]*resource-id="android:id/aerr_wait"[^>]*>' <<< "$xml" | grep -oE 'bounds="[^"]*"' | head -1 | tr -c '0-9\n' ' ' || true)"
+    [ -n "$button" ] || return 0
+    if adb logcat -d | tr -d '\r' | grep -a -F "ANR in $package" > /dev/null; then
+      echo "Le jeu lui-même ne répond pas."
+      return 1
+    fi
+    echo "⚠ Android dit : $(grep -oE 'text="[^"]+"' <<< "$xml" | head -1). Ce n'est pas le jeu : « Attendre »."
+    # shellcheck disable=SC2086
+    set -- $button
+    adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)) || return 1
+    cleared=1
+    sleep 2
+  done
+}
+
 # 📷 Photo : touche le bouton (en bas à droite de l'image 16:9, au centre de la WebView), puis
 # récupère la photo rangée dans « Images/<nom du jeu> ». La photo est dessinée par le moteur hors
 # écran : elle montre ce que le moteur dessine, même si l'affichage à l'écran avait un défaut.
@@ -157,7 +185,8 @@ take_photo() {
     printf "%d %d\n", x0 + vw - (9.6 + 22) * px, y0 + vh - (9.6 + 16) * px }')"
   echo "📷 touché en $x,$y (WebView $bounds, densité $density)"
   adb shell input tap "$x" "$y" || return 1
-  for _ in $(seq 1 30); do
+  # Un peu plus que la patience du moteur (30 s) : s'il renonce, son message est à l'écran.
+  for _ in $(seq 1 40); do
     file="$(adb shell "find /sdcard/Pictures -name '*.png'" 2> /dev/null | tr -d '\r' | head -1)"
     [ -n "$file" ] && break
     sleep 1
@@ -201,6 +230,42 @@ check_game_screen() {
   done
 }
 
+# Lance le jeu, attend $1 dans son journal, puis regarde sa photo et son écran ($2 : leur nom ; le reste :
+# les options de check-screen.ts). Même règle que play_until : une seule relance, et seulement si Android
+# a arrêté le jeu avec les services Google pendant qu'on le regardait (vu sur la CI, 14k-3b).
+show() {
+  local text=$1 name=$2
+  shift 2
+  play_until "$text"
+  if look_at "$name" "$@"; then return 0; fi
+  if ! killed_with_gms; then
+    echo "La photo ou l'écran du jeu ($name) ne montre pas ce qui est attendu."
+    return 1
+  fi
+  echo "⚠ Android a arrêté le jeu avec les services Google pendant qu'on le regardait : ce n'est pas le jeu qui a échoué. Nouvel essai (une seule fois)."
+  play_until "$text"
+  look_at "$name" "$@"
+}
+
+# La photo d'abord (elle dit ce que le moteur dessine), puis l'écran, regardé même si la photo manque.
+look_at() {
+  local name=$1 ok=1
+  shift
+  sleep 3
+  focused
+  clear_dialogs || return 1
+  take_photo "$OUT/photo-$name.png" "$@" || ok=0
+  clear_dialogs || return 1
+  # Le message d'une autre application est revenu couvrir le jeu : le toucher n'a pas atteint 📷.
+  if [ "$ok" = 0 ] && [ "$cleared" = 1 ]; then
+    ok=1
+    take_photo "$OUT/photo-$name.png" "$@" || ok=0
+    clear_dialogs || return 1
+  fi
+  check_game_screen "$OUT/$name.png" "$@" || ok=0
+  [ "$ok" = 1 ]
+}
+
 echo "== 1. Publication sur l'appareil (version 1.2.3)"
 publish 1.2.3
 package="$(sed -n 's/^forge-apk: package=\([^ ]*\) .*/\1/p' "$OUT/publication-1.2.3.txt")"
@@ -209,15 +274,8 @@ test -n "$package"
 echo "== 2. Installation et lancement de $package"
 adb shell pm install "$dev/jeu-1.2.3.apk"
 adb shell dumpsys package "$package" | tr -d '\r' | grep -E "versionCode=1002003|versionName=1.2.3"
-launch "$package"
-wait_log "forge-lecteur: prêt"
+show "forge-lecteur: prêt" jeu-1.2.3
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-jeu.txt"
-sleep 3
-focused
-photo_ok=1
-take_photo "$OUT/photo-1.2.3.png" || photo_ok=0
-check_game_screen "$OUT/jeu-1.2.3.png"
-if [ "$photo_ok" != 1 ]; then echo "La photo du jeu n'a pas pu être vérifiée."; false; fi
 
 echo "== 3. « Retour » ferme le jeu"
 adb shell input keyevent KEYCODE_BACK
@@ -247,6 +305,7 @@ adb shell dumpsys package "$package" | tr -d '\r' | grep "versionName=1.3.0"
 launch "$package"
 wait_log "forge-lecteur: partie : Score=0"
 sleep 2
+clear_dialogs
 read -r x y <<< "$(pad_point)"
 echo "Doigt posé sur la croix en $x,$y, gardé 30 s au plus"
 # Un appui long (glisser sur place) : le héros avance tant que le doigt reste posé.
@@ -277,36 +336,21 @@ echo "== 8. 14k-2 : le jeu en crayonné, mis à jour en 1.6.0, est dessiné sur 
 publish 1.6.0 "$dev/crayonne.forgejeu"
 adb shell pm install -r "$dev/jeu-1.6.0.apk"
 adb shell dumpsys package "$package" | tr -d '\r' | grep "versionName=1.6.0"
-play_until "illisible(s), style Crayonné 100 %"
-sleep 3
-photo_ok=1
-take_photo "$OUT/photo-crayonne.png" --papier || photo_ok=0
-check_game_screen "$OUT/crayonne.png" --papier
-if [ "$photo_ok" != 1 ]; then echo "La photo du jeu en crayonné n'a pas pu être vérifiée."; false; fi
+show "illisible(s), style Crayonné 100 %" crayonne --papier
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-crayonne.txt"
 
 echo "== 9. 14k-3 : le jeu en lave et en eau, mis à jour en 1.7.0, montre ses matières"
 publish 1.7.0 "$dev/matieres.forgejeu"
 adb shell pm install -r "$dev/jeu-1.7.0.apk"
 adb shell dumpsys package "$package" | tr -d '\r' | grep "versionName=1.7.0"
-play_until "forge-lecteur: prêt"
-sleep 3
-photo_ok=1
-take_photo "$OUT/photo-matieres.png" --matieres || photo_ok=0
-check_game_screen "$OUT/matieres.png" --matieres
-if [ "$photo_ok" != 1 ]; then echo "La photo du jeu en lave et en eau n'a pas pu être vérifiée."; false; fi
+show "forge-lecteur: prêt" matieres --matieres
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-matieres.txt"
 
 echo "== 10. 14k-3b : le jeu avec une matière faite soi-même, mis à jour en 1.8.0, montre son damier"
 publish 1.8.0 "$dev/recette.forgejeu"
 adb shell pm install -r "$dev/jeu-1.8.0.apk"
 adb shell dumpsys package "$package" | tr -d '\r' | grep "versionName=1.8.0"
-play_until "forge-lecteur: prêt"
-sleep 3
-photo_ok=1
-take_photo "$OUT/photo-recette.png" --recette || photo_ok=0
-check_game_screen "$OUT/recette.png" --recette
-if [ "$photo_ok" != 1 ]; then echo "La photo du jeu avec une matière faite soi-même n'a pas pu être vérifiée."; false; fi
+show "forge-lecteur: prêt" recette --recette
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-recette.txt"
 
 # La clé d'essai ne quitte pas l'émulateur, et on l'efface.

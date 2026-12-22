@@ -15,6 +15,9 @@ const mods = (...ids: ForgeModuleId[]): Recommendation[] => ids.map((id) => ({ k
 const publish = (...ids: string[]): Recommendation[] => ids.map((id) => ({ kind: 'publish', id }));
 const warn = (text: string, level: Warning['level'] = 'attention'): Recommendation => ({ kind: 'warning', warning: { level, text } });
 
+/** Le moteur graphique de Forge : ce que ses jeux, ses scènes et ses objets 3D utilisent vraiment (14m). */
+const FORGE_ENGINE = ['wgpu', 'rust', 'wasm', 'webgpu', 'webgl2'] as const;
+
 /**
  * Règles de Forge : réponses → outils, technologies, modules, cibles de publication, alertes.
  * Elles constituent le premier niveau de décision ; l'IA n'intervient jamais ici.
@@ -46,17 +49,18 @@ export const FORGE_RULES: Rule<Recommendation>[] = [
   { id: 'color', when: { tag: 'color-grading' }, because: 'Étalonnage demandé', then: [...tools('tool.color'), ...tech('webgpu')] },
 
   // 3D
-  { id: 'model3d', when: { tag: 'type:model3d' }, because: 'Conception 3D', then: [...tools('tool.architect', 'tool.modeler-3d', 'tool.scene-editor'), ...tech('threejs', 'gltf'), ...mods(M.render)] },
+  { id: 'model3d', when: { tag: 'type:model3d' }, because: 'Conception 3D', then: [...tools('tool.architect', 'tool.modeler-3d', 'tool.scene-editor'), ...tech(...FORGE_ENGINE, 'gltf'), ...mods(M.render)] },
   { id: 'print', when: { tag: 'print' }, because: 'Impression 3D', then: [...tools('tool.print-3d'), ...tech('stl'), ...publish('model-file')] },
   { id: 'vr', when: { tag: 'vr' }, because: 'Réalité virtuelle', then: [...tools('tool.xr'), ...tech('webxr')] },
 
   // 2D & animation
   { id: 'animation', when: { any: [{ tag: 'type:animation' }, { tag: 'animation' }] }, because: 'Animation', then: [...tools('tool.animator-2d'), ...tech('lottie'), ...mods(M.render)] },
-  { id: '2d-render', when: { all: [{ tag: '2d' }, { any: [{ tag: 'type:game' }, { tag: 'type:engine' }, { tag: 'type:animation' }] }] }, because: 'Rendu 2D', then: tech('pixijs') },
+  { id: '2d-render', when: { all: [{ tag: '2d' }, { any: [{ tag: 'type:game' }, { tag: 'type:engine' }] }] }, because: 'Rendu 2D par le moteur de Forge', then: tech(...FORGE_ENGINE) },
+  { id: '2d-animation', when: { all: [{ tag: '2d' }, { tag: 'type:animation' }] }, because: 'Dessin animé en 2D', then: tech('pixijs') },
 
   // Jeu
   { id: 'game', when: { tag: 'type:game' }, because: 'Jeu vidéo', then: [...tools('tool.game-logic', 'tool.scene-editor'), ...mods(M.render, M.data)] },
-  { id: 'game-3d', when: { all: [{ tag: 'type:game' }, { tag: '3d' }] }, because: 'Jeu en 3D', then: [...tools('tool.modeler-3d'), ...tech('babylonjs', 'gltf', 'webgpu')] },
+  { id: 'game-3d', when: { all: [{ tag: 'type:game' }, { tag: '3d' }] }, because: 'Jeu en 3D, par le moteur de Forge', then: [...tools('tool.modeler-3d'), ...tech(...FORGE_ENGINE, 'gltf')] },
   { id: 'physics', when: { tag: 'physics' }, because: 'Le genre ou les fonctions demandent de la physique', then: [...tools('tool.physics'), ...tech('rapier')] },
   { id: 'game-audio', when: { tag: 'type:game' }, because: 'Sons et musique du jeu', then: [...tools('tool.audio-studio'), ...tech('web-audio')] },
 

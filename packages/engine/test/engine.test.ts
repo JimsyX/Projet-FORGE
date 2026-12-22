@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { newRecipe, RecipeError, AssetLoadError, EditorError, EngineError, formatBytes, isSceneId, splitImport, toAssetLoadError, looksLikeTestScene, EFFECTS, isEffectId, PAPER, ORBIT_RADIANS_PER_PIXEL, pinchZoomFactor, wheelZoomFactor, probeGraphics, SAMPLE_MODEL_NAME, SCENE_BACKGROUND, startEngine, toEngineError, webgpuSelfTest, type AssetInfo, type EngineInfo, type EngineModule, type EngineStats, type RawEngine, type Scheduler } from '../src/index.ts';
+import { newRecipe, RecipeError, AssetLoadError, EditorError, EngineError, formatBytes, isSceneId, splitImport, toAssetLoadError, looksLikeTestScene, EFFECTS, isEffectId, PAPER, ORBIT_RADIANS_PER_PIXEL, pinchZoomFactor, wheelZoomFactor, probeGraphics, SAMPLE_MODEL_NAME, SCENE_BACKGROUND, startEngine, REST_MS, toEngineError, webgpuSelfTest, type AssetInfo, type EngineInfo, type EngineModule, type EngineStats, type RawEngine, type Scheduler } from '../src/index.ts';
 
 const INFO: EngineInfo = { version: '0.1.0', api: 'webgpu', adapter: 'test', software: false, mobile: false, compute: true, quality: 'rt-quality', msaa: 4, maxTexture: 8192, format: 'Bgra8Unorm', maxEntities: 50000, assetLimits: { maxFileBytes: 64 << 20, maxImageSide: 4096, maxVertices: 2e6, maxSoundSeconds: 180, budgetBytes: 512 << 20 } };
 
@@ -10,7 +10,8 @@ function fakeRaw(overrides: Partial<RawEngine> = {}) {
   let frames = 0;
   const calls = { loads: [] as [string, number, string[], number][], shown: [] as number[], released: [] as number[], resize: [] as number[][], freed: 0, counts: [] as number[], scenes: [] as string[], orbits: [] as number[][], zooms: [] as number[], effects: [] as [string, number][], recipes: [] as unknown[], editor: [] as string[], play: [] as string[] };
   const raw: RawEngine = {
-    frame: () => void frames++,
+    frame: () => (frames++, false),
+    wake: () => {},
     resize: (w, h, r) => void calls.resize.push([w, h, r]),
     info: () => INFO,
     stats: (): EngineStats => ({ fps: 60, frameMs: 16.7, frames, skipped: 0, errors: 0, lost: false, width: 1, height: 1, entities: 1, updateMs: 0.1, steps: frames, droppedSteps: 0, scene: 'cubes', effect: 'aucun', intensity: 1, drawCalls: 1, assetsPending: 0, assetsBytes: 0, assetMs: 0, gpuMeshes: 0, gpuTextures: 0, gpuBytes: 0, shownAsset: 0, wantedAsset: 0 }),
@@ -129,6 +130,87 @@ describe('chargeur du moteur', () => {
     expect(handle.running).toBe(true);
     handle.resize(640, 360);
     expect(calls.resize.at(-1)).toEqual([640, 360, 3]);
+  });
+
+  it('au repos, ne regarde plus que quatre fois par seconde, et se réveille au premier ordre', async () => {
+    let resting = true;
+    let woken = 0;
+    let frames = 0;
+    const { raw } = fakeRaw({ frame: () => (frames++, resting), wake: () => void woken++ });
+    const loop = manualScheduler();
+    const naps: { callback: () => void; ms: number; on: boolean }[] = [];
+    loop.scheduler.later = (callback, ms) => {
+      const nap = { callback, ms, on: true };
+      naps.push(nap);
+      return () => void (nap.on = false);
+    };
+    const nap = () => naps.at(-1)!;
+    const handle = await startEngine(canvas, { load: async () => moduleWith(raw), scheduler: loop.scheduler });
+    loop.step(16);
+    expect([frames, loop.pending.size, nap().ms, nap().on]).toEqual([1, 0, REST_MS, true]);
+    expect(handle.running, 'au repos, il tourne toujours').toBe(true);
+
+    // Regarder ne réveille pas.
+    handle.stats();
+    handle.editor.state();
+    handle.editor.pick({ x: 0, y: 0 });
+    handle.play.state();
+    handle.assets();
+    await handle.capture(4, 4);
+    expect([loop.pending.size, nap().on]).toEqual([0, true]);
+
+    // Un coup d'œil, puis il se rendort.
+    nap().callback();
+    expect(loop.pending.size).toBe(1);
+    loop.step(300);
+    expect([frames, naps.length, loop.pending.size]).toEqual([2, 2, 0]);
+
+    // Chaque ordre réveille tout de suite, une seule fois.
+    const orders: (() => unknown)[] = [
+      () => handle.orbit(5, 0),
+      () => handle.zoom(1.1),
+      () => handle.resize(10, 10),
+      () => handle.setScene('cubes'),
+      () => handle.setEffect('anime', 1),
+      () => handle.setRecipes([]),
+      () => handle.showAsset(42),
+      () => handle.releaseAsset(42),
+      () => handle.editor.add('cube'),
+      () => handle.editor.drag({ x: 0, y: 0 }),
+      () => handle.editor.undo(),
+      () => handle.play.start({ counters: [], rules: [] }),
+      () => handle.play.stop(),
+    ];
+    for (const give of orders) {
+      give();
+      give();
+      expect([loop.pending.size, nap().on], String(give)).toEqual([1, false]);
+      loop.step(400);
+      expect([loop.pending.size, nap().on], String(give)).toEqual([0, true]);
+    }
+
+    // Tant que quelque chose bouge, la boucle garde son rythme.
+    resting = false;
+    handle.orbit(1, 0);
+    const before = naps.length;
+    loop.step(500);
+    loop.step(516);
+    expect([naps.length, loop.pending.size]).toEqual([before, 1]);
+
+    // Page cachée pendant le repos, puis de retour : l'image est redessinée.
+    resting = true;
+    loop.step(532);
+    handle.pause();
+    expect([handle.running, nap().on, loop.pending.size]).toEqual([false, false, 0]);
+    handle.orbit(1, 0);
+    expect(loop.pending.size, 'en pause, un ordre ne relance rien').toBe(0);
+    const already = woken;
+    handle.resume();
+    handle.resume();
+    expect([woken - already, loop.pending.size]).toEqual([1, 1]);
+    loop.step(600);
+    handle.stop();
+    expect([nap().on, loop.pending.size, handle.running]).toEqual([false, 0, false]);
   });
 
   it('se met en pause, reprend, puis s’arrête en libérant la mémoire une seule fois', async () => {

@@ -510,7 +510,11 @@ export default function EngineLab({ scene, project }: { scene?: string; project?
                 <dt>Anticrénelage</dt>
                 <dd>{info.msaa > 1 ? `×${info.msaa}` : 'non'}</dd>
                 <dt>Images par seconde</dt>
-                <dd data-testid="engine-fps">{stats ? Math.round(stats.fps) : '…'}</dd>
+                <dd data-testid="engine-fps">{stats ? (stats.resting ? 'au repos (rien ne bouge)' : Math.round(stats.fps)) : '…'}</dd>
+                <dt>Images dessinées</dt>
+                <dd data-testid="engine-drawn" data-drawn={stats?.drawn ?? ''} data-resting={stats?.resting ?? ''}>
+                  {stats ? `${number.format(stats.drawn ?? stats.frames)} (seulement quand l’image change)` : '…'}
+                </dd>
                 <dt>Objets</dt>
                 <dd data-testid="engine-entities">{stats ? number.format(stats.entities) : '…'}</dd>
                 <dt>Mise à jour de la scène</dt>
@@ -529,7 +533,11 @@ export default function EngineLab({ scene, project }: { scene?: string; project?
                 <dt>Pas de jeu</dt>
                 <dd>{stats ? `60 par seconde (${number.format(stats.steps)} depuis le démarrage)` : '…'}</dd>
                 <dt>Taille de dessin</dt>
-                <dd>{stats ? `${stats.width} × ${stats.height}` : '…'}</dd>
+                <dd data-testid="engine-size" data-sharpness={stats?.sharpness ?? ''}>
+                  {stats
+                    ? `${stats.width} × ${stats.height}${(stats.sharpness ?? 1) < 1 ? ` · allégée à ${Math.round(stats.sharpness! * 100)} % pendant le mouvement, pour rester fluide` : ''}`
+                    : '…'}
+                </dd>
                 <dt>Version</dt>
                 <dd>{info.version}</dd>
               </dl>

@@ -86,7 +86,7 @@ describe('Forge — du questionnaire au projet', () => {
     const tools = bp.tools.map((t) => t.item.id);
     const techs = bp.technologies.map((t) => t.item.id);
     expect(tools).toEqual(expect.arrayContaining(['tool.realtime', 'tool.physics', 'tool.modeler-3d', 'tool.packager-mobile', 'tool.packager-desktop']));
-    expect(techs).toEqual(expect.arrayContaining(['websocket', 'webrtc', 'rapier', 'babylonjs', 'capacitor', 'tauri']));
+    expect(techs).toEqual(expect.arrayContaining(['websocket', 'webrtc', 'rapier', 'wgpu', 'capacitor', 'tauri']));
     expect(bp.publishTargets.map((t) => t.item.id)).toEqual(expect.arrayContaining(['web-link', 'play-store', 'pc-stores', 'download']));
     expect(bp.warnings.length).toBeGreaterThanOrEqual(3);
     // Chaque recommandation est justifiée.
@@ -95,6 +95,27 @@ describe('Forge — du questionnaire au projet', () => {
     const a = forge.ai().dossier('Mon jeu', bp).analysis;
     expect(a.feasibility).toBe('irréaliste');
     expect(a.risks[0]?.level).toBe('élevé');
+  });
+
+  it('les jeux, les moteurs et les objets 3D s’appuient sur le moteur de Forge, pas sur un autre', async () => {
+    const core = (await started()).core();
+    const others = ['threejs', 'babylonjs', 'pixijs'];
+    const projects: Record<string, string | string[]>[] = [
+      { type: 'game', game_dimension: '3d' },
+      { type: 'game', game_dimension: '2d' },
+      { type: 'engine', engine_target: '2d' },
+      { type: 'engine', engine_target: 'realtime-3d' },
+      { type: 'model3d', model_usage: ['viz'] },
+    ];
+    for (const answers of projects) {
+      const bp = core.blueprint(answers);
+      const techs = bp.technologies.map((t) => t.item.id);
+      const used = [...techs, ...bp.tools.flatMap((t) => t.item.technologies)];
+      expect(used, JSON.stringify(answers)).toEqual(expect.arrayContaining(['webgpu', 'webgl2', 'wasm']));
+      expect(used.filter((id) => others.includes(id)), JSON.stringify(answers)).toEqual([]);
+    }
+    // Les fiches restent : les projets créés avant ce choix affichent encore ce qu'ils citent.
+    for (const id of others) expect(core.catalogs.technologies.get(id)?.name, id).toBeTruthy();
   });
 
   it('crée, modifie, versionne et restaure un projet', async () => {
