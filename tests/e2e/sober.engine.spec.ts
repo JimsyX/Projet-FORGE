@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
 import { shapesGame } from '../android/shapes-game.ts';
 import { withoutWebgpu } from './android.ts';
@@ -137,4 +138,31 @@ test('14m · quand l’appareil peine, la finesse baisse ; si cela n’aide pas,
   // Le rythme ne vient pas du dessin : inutile de garder une image moins fine.
   await expect(size).toHaveAttribute('data-sharpness', '1', { timeout: 25_000 });
   expect(Number((await size.innerText()).split(' ')[0])).toBe(full);
+});
+
+test('14m · une carte graphique très lente rend quand même la photo du jeu', async ({ page }) => {
+  test.setTimeout(60_000);
+  await withoutWebgpu(page);
+  await page.goto(BOREAL);
+  await page.getByLabel('Jeu ou archive de Forge').setInputFiles({ name: 'aurore.forgejeu', mimeType: 'application/zip', buffer: Buffer.from(shapesGame()) });
+  await page.getByRole('button', { name: 'Jouer à « Aurore boréale »' }).click();
+  await expect(page.getByTestId('player')).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
+
+  // Pendant 8 secondes, la carte répond « pas encore fini », comme sur l'émulateur Android où la photo de
+  // la lave en a demandé plus de 5.
+  await page.evaluate(() => {
+    const until = performance.now() + 8000;
+    const gl = WebGL2RenderingContext.prototype;
+    const read = gl.getSyncParameter;
+    gl.getSyncParameter = function (sync, name) {
+      return performance.now() < until ? gl.UNSIGNALED : read.call(this, sync, name);
+    };
+  });
+  const asked = Date.now();
+  const download = page.waitForEvent('download', { timeout: 30_000 });
+  await page.getByTestId('player-photo').click();
+  const photo = decodePng(await readFile(await (await download).path()));
+  expect(Date.now() - asked, 'la carte a bien été lente').toBeGreaterThan(7000);
+  expect([photo.width, photo.height]).toEqual([960, 540]);
+  await expect(page.getByText('Photo enregistrée.')).toBeVisible();
 });

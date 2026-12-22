@@ -179,7 +179,8 @@ take_photo() {
     printf "%d %d\n", x0 + vw - (9.6 + 22) * px, y0 + vh - (9.6 + 16) * px }')"
   echo "📷 touché en $x,$y (WebView $bounds, densité $density)"
   adb shell input tap "$x" "$y" || return 1
-  for _ in $(seq 1 30); do
+  # Un peu plus que la patience du moteur (30 s) : s'il renonce, son message est à l'écran.
+  for _ in $(seq 1 40); do
     file="$(adb shell "find /sdcard/Pictures -name '*.png'" 2> /dev/null | tr -d '\r' | head -1)"
     [ -n "$file" ] && break
     sleep 1

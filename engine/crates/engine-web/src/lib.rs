@@ -327,6 +327,16 @@ pub async fn start_engine(
     Ok(engine)
 }
 
+/// Temps laissé à la carte graphique pour rendre une photo : large, car la photo a ses propres
+/// programmes de dessin, qu'un appareil lent met des secondes à préparer (plus de 5 s pour la lave sur
+/// l'émulateur Android). La page reste libre pendant ce temps.
+const PHOTO_PATIENCE_MS: f64 = 30_000.0;
+
+/// L'heure, en millisecondes.
+fn now() -> f64 {
+    js_sys::Date::now()
+}
+
 /// Attend `ms` millisecondes sans bloquer la page.
 async fn sleep(ms: i32) {
     let promise = Promise::new(&mut |resolve, _| {
@@ -401,7 +411,8 @@ async fn capture(
     buffer
         .slice(..)
         .map_async(wgpu::MapMode::Read, move |r| signal.set(Some(r)));
-    for _ in 0..1000 {
+    let started = now();
+    loop {
         let _ = device.poll(wgpu::PollType::Poll);
         if let Some(result) = done.take() {
             result.map_err(|e| format!("lecture de la photo impossible ({e})"))?;
@@ -416,9 +427,11 @@ async fn capture(
             }
             return Ok(pixels);
         }
+        if now() - started > PHOTO_PATIENCE_MS {
+            return Err("la carte graphique n'a pas rendu la photo à temps".into());
+        }
         sleep(5).await;
     }
-    Err("la carte graphique n'a pas rendu la photo à temps".into())
 }
 
 /// Règle la surface et la taille réelle du canvas (en pixels de l'écran).
