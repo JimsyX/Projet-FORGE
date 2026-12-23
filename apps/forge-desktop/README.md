@@ -76,6 +76,8 @@ ouvrir depuis le téléphone (sans compte GitHub, sans fichier .zip) :
 <https://github.com/JimsyX/Projet-FORGE/releases/download/android-latest/forge-android.apk>.
 Le numéro de version Android augmente à chaque construction (numéro de la construction + 1000) :
 le téléphone installe chaque nouvelle version par-dessus la précédente, sans perdre les données.
+Sur une demande de fusion, la même tâche vérifie ce qui sera publié (« Lien de téléchargement prêt »), sans rien
+publier : le lien ne change qu'après la fusion.
 
 **Signature.** Sans réglage, une clé **temporaire** est créée à chaque construction : l'APK
 s'installe, mais il faut désinstaller l'ancienne version avant d'installer la suivante. Pour que
