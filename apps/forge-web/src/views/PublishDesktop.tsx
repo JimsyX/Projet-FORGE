@@ -25,10 +25,10 @@ function WindowsRule() {
       </p>
       <ul>
         <li>
-          <strong>« Windows a protégé votre ordinateur » :</strong> le joueur clique sur « Informations complémentaires », puis sur « Exécuter quand même ».
+          <strong>« Windows a protégé votre ordinateur » :</strong> le joueur clique sur « Informations complémentaires », puis sur « Exécuter quand même ».
         </li>
         <li>
-          <strong>Sur certains Windows 11, le jeu est bloqué</strong> par le « contrôle intelligent des applications ». Il n’y a pas d’exception possible pour un seul programme. Donne alors la page web du jeu.
+          <strong>Sur certains Windows 11, le jeu est bloqué</strong> par le « contrôle intelligent des applications ». Il n’y a pas d’exception possible pour un seul programme. Donne alors la page web du jeu.
         </li>
       </ul>
       <p className="muted">

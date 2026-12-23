@@ -37,8 +37,9 @@ const TOOL_PAGES: Record<string, { route: (p: Project) => Route; label: string }
   'tool.data-studio': { route: (p) => ({ name: 'projet', id: p.id, tab: 'donnees' }), label: 'Ouvrir les données' },
   'tool.blueprint': { route: (p) => ({ name: 'projet', id: p.id, tab: 'plan' }), label: 'Ouvrir le plan détaillé' },
   'tool.publisher': { route: (p) => ({ name: 'projet', id: p.id, tab: 'diffuser' }), label: 'Ouvrir Publier' },
-  // 14h : « 🚀 Publier » (application Android, et page web depuis 14l) est dans la scène du projet.
+  // 14h, 14l : « 🚀 Publier » (page web, Windows et Linux, Android) est dans la scène du projet.
   'tool.packager-mobile': { route: (p) => ({ name: 'moteur', scene: 'editeur', project: p.id }), label: 'Ouvrir la scène (🚀 Publier)' },
+  'tool.packager-desktop': { route: (p) => ({ name: 'moteur', scene: 'editeur', project: p.id }), label: 'Ouvrir la scène (🚀 Publier)' },
   // 14i : « 🎮 Règles du jeu » est sous la scène du projet.
   'tool.game-logic': { route: (p) => ({ name: 'moteur', scene: 'editeur', project: p.id }), label: 'Ouvrir la scène (🎮 Règles du jeu)' },
   // 14j : la gravité est dans les règles, le corps et le rebond dans les propriétés d'un objet ;
@@ -60,7 +61,7 @@ const SECTION_OF: Record<string, { tab: string; label: string }> = {
 
 /** Les outils prévus et la phase de la feuille de route qui les apporte (docs/ROADMAP.md). */
 export const PLANNED_PHASE: Readonly<Record<string, string>> = {
-  'tool.packager-desktop': '14l',
+  'tool.site-builder': '15',
 };
 
 /** Titre court, détail et geste d'une étape du plan d'un projet. */

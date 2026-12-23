@@ -25,7 +25,7 @@ async function reader(system: DesktopSystem): Promise<Uint8Array> {
 export async function desktopAppOf(bytes: Uint8Array, projectId: string, system: DesktopSystem): Promise<{ name: string; bytes: Uint8Array }> {
   const { name, version, cover } = readGame(bytes);
   const [model, page] = await Promise.all([reader(system), webPageOf(bytes, projectId)]);
-  // La même sauvegarde que la page web a le même nom, mais chaque application garde la sienne, dans son dossier.
+  // Le même numéro que la page web du jeu ; mais une application garde sa partie à elle, dans son dossier.
   const app = { name, id: webPageSaveId(projectId), page };
   const picture = (side: number) => cover && iconPixels(cover, side);
   let file: { name: string; bytes: Uint8Array };

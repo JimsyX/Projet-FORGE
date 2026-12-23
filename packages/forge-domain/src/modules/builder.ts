@@ -74,7 +74,7 @@ const definition: ModuleDefinition<ForgeBuilderAPI> = {
             tasks: [
               { title: 'Rendu et export final', tool: 'Forge Render' },
               ...(toolOf(bp, 'tool.packager-mobile') ? [{ title: 'Paquets Android / iOS', tool: toolOf(bp, 'tool.packager-mobile') }] : []),
-              ...(toolOf(bp, 'tool.packager-desktop') ? [{ title: 'Installateurs bureau', tool: toolOf(bp, 'tool.packager-desktop') }] : []),
+              ...(toolOf(bp, 'tool.packager-desktop') ? [{ title: 'Applications Windows / Linux', tool: toolOf(bp, 'tool.packager-desktop') }] : []),
               ...(bp.publishTargets.length ? [{ title: `Publier : ${bp.publishTargets.map((p) => p.item.name).join(', ')}`, tool: 'Forge Network' }] : []),
             ],
           },

@@ -99,7 +99,7 @@ export function CreateSpace({ project, vision }: { project: Project; vision: Dos
   );
 }
 
-/** « Empaqueteur bureau (14l) ». */
+/** « Constructeur de site (15) ». */
 function later(v: StepView): string {
   return v.action.kind === 'later' && v.action.phase ? `${v.action.tool} (${v.action.phase})` : v.title;
 }

@@ -59,10 +59,18 @@ function key(which: keyof typeof KEYS, how: 'press' | 'down' | 'up' = 'press') {
   powershell(which === 'close' ? send(0x12, 0) + pressed + send(0x12, 2) : pressed);
 }
 const activeWindow = () => (WINDOWS ? powershell('$t = New-Object Text.StringBuilder 300; [void][U]::GetWindowText([U]::GetForegroundWindow(), $t, 300); $t.ToString()') : execFileSync('xdotool', ['getactivewindow', 'getwindowname'], { encoding: 'utf8' }).trim());
-function screen(file: string) {
+/** Une photo de tout l'écran, comme la voit le joueur ; renvoie le nombre de couleurs différentes sur une grille de 40 × 22 points. */
+async function screen(file: string): Promise<number> {
+  // Le temps que l'image arrive à l'écran.
+  await wait(1000);
   const path = join(shots!, `${file}.png`);
   if (WINDOWS) powershell(`$b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save('${path}')`);
   else execFileSync('import', ['-window', 'root', path]);
+  const colours = WINDOWS
+    ? powershell(`$i = New-Object Drawing.Bitmap '${path}'; $s = @{}; foreach ($x in 0..39) { foreach ($y in 0..21) { $s[$i.GetPixel([int](($x + 0.5) * $i.Width / 40), [int](($y + 0.5) * $i.Height / 22)).ToArgb()] = 1 } }; $s.Count`)
+    : execFileSync('convert', [path, '-sample', '40x22!', '-format', '%k', 'info:'], { encoding: 'utf8' });
+  console.log(`écran « ${file} » : ${colours} couleurs`);
+  return Number(colours);
 }
 
 // ---------------------------------------------------------------- Le jeu et sa page
@@ -168,8 +176,7 @@ const first = await open(program);
 // Le nom du jeu est celui de la fenêtre, et elle a le clavier dès l'ouverture.
 await until('la fenêtre du jeu devant', () => activeWindow() === name, 10_000);
 assert.equal(await first.read('isSecureContext && typeof indexedDB'), 'object');
-await wait(1000);
-screen('ouverture');
+await screen('ouverture');
 
 // Aucune adresse d'Internet : ni demande, ni page, ni fenêtre.
 assert.equal(await first.read(`fetch('https://example.com/').then(() => 'reçu', () => 'refusé')`), 'refusé');
@@ -182,12 +189,12 @@ await wait(300);
 key('right', 'down');
 await until('la partie gagnée', async () => (await first.read(`${at('play-end')}?.dataset.win`)) === 'true', 30_000);
 key('right', 'up');
-screen('gagne');
+await screen('gagne');
 
 const full = () => first.read('[!!document.fullscreenElement, innerWidth === screen.width && innerHeight === screen.height].join()');
 key('f11');
 await until('le plein écran', async () => (await full()) === 'true,true', 10_000);
-screen('plein-ecran');
+await screen('plein-ecran');
 key('f11');
 await until('la fenêtre', async () => (await full()) === 'false,false', 10_000);
 
@@ -204,7 +211,7 @@ await first.closed();
 
 const again = await open(program);
 assert.equal(await again.read(`[${at('opening-title')}?.innerText, ${at('opening-where')}?.innerText, ${at('opening-record')}?.innerText].join(' / ')`), 'Te revoilà ! / Niveau 3/3 : La cave · Score : 1 / 🏆 Record · Score : 1');
-screen('reprise');
+await screen('reprise');
 key('close');
 await again.closed();
 console.log('forge-lecteur: gagné, photographié, plein écran, fermé, repris');
@@ -215,7 +222,7 @@ console.log('forge-lecteur: gagné, photographié, plein écran, fermé, repris'
 async function says(what: string, title: string, program: string, extra: NodeJS.ProcessEnv = {}) {
   const child = spawn(program, [], { env: { ...env, ...extra }, stdio: 'inherit' });
   await until(what, () => activeWindow() === title, 20_000);
-  screen(what);
+  await screen(what);
   child.kill();
 }
 if (WINDOWS) {
