@@ -109,6 +109,12 @@ describe('Carte des zones du dépôt', () => {
       'apps/player-android/app/src/main/AndroidManifest.xml',
       'brands/boreal/apps/boreal-home/src/android.ts',
       'tests/android/shapes-game.ts',
+      // 14l-2 : le programme donné aux joueurs (Windows, Linux) et ce qui y range un jeu.
+      'apps/player-desktop/Cargo.toml',
+      'apps/player-desktop/src/main.rs',
+      'apps/player-desktop/src/windows.rs',
+      'packages/desktop-app/src/pe.ts',
+      '.github/workflows/lecteur-bureau.yml',
       // 14h : la clé de publication et sa copie de secours passent par ce panneau.
       'apps/forge-web/src/views/PublishApk.tsx',
       'apps/forge-desktop/src-tauri/src/publication.rs',

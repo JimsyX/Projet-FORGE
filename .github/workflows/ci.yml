@@ -17,8 +17,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 14l-2 : les programmes Windows et Linux où Forge range les jeux publiés.
+  lecteurs:
+    name: Lecteurs
+    uses: ./.github/workflows/lecteur-bureau.yml
+
   web:
     name: Web · types, tests, build, parcours complets
+    needs: lecteurs
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -31,13 +37,82 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - uses: ./.github/actions/engine
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bureau-*
+          merge-multiple: true
+          path: apps/forge-web/public/lecteur
       - run: pnpm build
+      - uses: ./.github/actions/paquets-ubuntu
+        with:
+          nom: navigateurs
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
+        env:
+          FORGE_APPS_OUT: ${{ runner.temp }}/jeu-publie
+      # Les applications Windows et Linux que ces parcours viennent de publier (14l-2), pour « publie ».
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jeu-publie
+          path: ${{ runner.temp }}/jeu-publie
+          retention-days: 7
+          if-no-files-found: error
       # Un jeu publié en page web (14l-1) s'ouvre aussi dans Firefox et dans WebKit (la famille de
       # Safari). Tous deux dessinent en 3D sans carte graphique seulement avec un écran, ici virtuel.
       - run: pnpm exec playwright install --with-deps firefox webkit
       - run: xvfb-run -a pnpm test:e2e:browsers
+
+  # 14l-2 · critère de sortie : le jeu publié par les vrais boutons de Forge démarre sous Windows et sous
+  # Linux. Il y est joué comme par un joueur : gagné au clavier, photographié, fermé, repris.
+  publie:
+    name: Jeu publié, lancé sous ${{ matrix.name }}
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+          - name: Linux
+            os: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: jeu-publie
+          path: jeu-publie
+      - uses: actions/download-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: bureau-windows
+          path: lecteur
+      - name: Sous Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mv lecteur/lecteur-windows.bin lecteur/lecteur.exe
+          node --experimental-transform-types tests/desktop/play.ts jeu-publie captures lecteur/lecteur.exe
+      # Seulement ce qu'un joueur installerait (libwebkit2gtk-4.1-0), et les outils de l'essai.
+      - name: Sous Linux
+        if: runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 webkit2gtk-driver xvfb openbox xdotool imagemagick
+          xvfb-run -a -s "-screen 0 1600x900x24" bash -c 'openbox & sleep 1; node --experimental-transform-types tests/desktop/play.ts jeu-publie captures'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures-${{ matrix.name }}
+          path: captures
+          retention-days: 7
+          if-no-files-found: warn
 
   # Moteur graphique (14a) : format, analyse (natif et WebAssembly) et tests, dont un vrai rendu
   # hors écran avec lavapipe (Vulkan logiciel) : ENGINE_REQUIRE_GPU interdit de sauter ces tests.

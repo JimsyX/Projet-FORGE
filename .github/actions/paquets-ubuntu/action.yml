@@ -1,0 +1,28 @@
+# Paquets Ubuntu (apt) sans dépendre d'un serveur lent. À appeler avant les étapes qui en installent.
+# Certains jours, le serveur habituel de GitHub (azure.archive.ubuntu.com) descend à 100 Ko/s : les
+# 199 Mo dont Firefox et WebKit ont besoin prenaient alors 40 minutes au lieu d'une.
+#   1. Les paquets déjà téléchargés sont repris d'une fois sur l'autre, après vérification de leur
+#      empreinte ; apt ne télécharge que ceux qui manquent ou qui ont changé.
+#   2. Pour le reste, le plus rapide des serveurs officiels d'Ubuntu passe en premier.
+name: Paquets Ubuntu
+description: Garde les paquets apt d'une fois sur l'autre et choisit le serveur Ubuntu le plus rapide.
+inputs:
+  nom:
+    description: Nom de la réserve de paquets (une par ensemble d'étapes).
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Serveur le plus rapide et dossier des paquets
+      id: apt
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/preparer.sh" /var/tmp/paquets-ubuntu
+    # Une machine plus récente installe d'autres paquets : elle a sa propre réserve, partie de la dernière.
+    - uses: actions/cache@v4
+      with:
+        path: /var/tmp/paquets-ubuntu/*.deb
+        key: paquets-ubuntu-${{ inputs.nom }}-${{ steps.apt.outputs.machine }}
+        restore-keys: paquets-ubuntu-${{ inputs.nom }}-
+    - name: Vérification des paquets gardés
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/verifier.sh" /var/tmp/paquets-ubuntu

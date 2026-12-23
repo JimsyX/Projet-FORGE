@@ -1,0 +1,26 @@
+[package]
+name = "lecteur-bureau"
+version = "1.0.0"
+description = "Lecteur pour ordinateur : une fenêtre qui montre un jeu publié par Forge (14l-2)"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+# Seul dans son espace : une petite application, comme le lecteur Android (apps/player-android).
+[workspace]
+
+[dependencies]
+# Les deux briques sur lesquelles Tauri, donc Forge pour ordinateur, est construit : la fenêtre et sa page.
+tao = "0.38"
+wry = "0.58"
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

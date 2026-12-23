@@ -7,6 +7,9 @@ import type { GameSave } from './saves.ts';
 /** La taille des photos du jeu (16:9, comme la vue ; la même que dans Forge). */
 const PHOTO = { width: 960, height: 540 } as const;
 
+/** Ici, le jeu est une application Windows ou Linux (14l-2, apps/player-desktop) : rien ne montre où va une photo. */
+const inDesktopReader = typeof location !== 'undefined' && (location.protocol === 'jeu:' || location.hostname === 'jeu.localhost');
+
 type Stage = { kind: 'starting' } | { kind: 'playing'; report?: PlayerReport } | { kind: 'failed'; error: EngineError | PlayError };
 
 /** Les pixels d'une photo du moteur → un fichier PNG. */
@@ -35,7 +38,7 @@ function controlLine(note: ControlNote): string {
  *
  * `save` : où garder la partie et les records (14n-2) ; absent, le jeu n'a rien à garder.
  *
- * `onClose` absent : le jeu est seul, dans son application Android (14h) ou sa page web (14l-1) ; il
+ * `onClose` absent : le jeu est seul, dans son application (14h, 14l-2) ou sa page web (14l-1) ; il
  * prend toute la place, sans retour à la ludothèque.
  *
  * `load` : le moteur, s'il ne vient pas d'un fichier à côté de la page.
@@ -149,7 +152,7 @@ export function GamePlayer({ game, save, load = loadEngine, onClose }: { game: G
       a.download = name;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setNote('Photo enregistrée.');
+      setNote(inDesktopReader ? 'Photo enregistrée dans tes téléchargements.' : 'Photo enregistrée.');
     } catch (e) {
       setNote(`La photo n’a pas pu être prise : ${e instanceof Error ? e.message : String(e)}`);
     }
