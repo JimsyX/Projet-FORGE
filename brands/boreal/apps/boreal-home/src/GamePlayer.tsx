@@ -1,4 +1,4 @@
-import { ENGINE_MESSAGES, EngineError, lookLabel, PlayError, playerHelp, playSummary, startPlayer, type ControlNote, type Game, type Player, type PlayerLevel, type PlayerReport } from '@eco/engine';
+import { ENGINE_MESSAGES, EngineError, lookLabel, PlayError, playerHelp, playSummary, startPlayer, type ControlNote, type EngineModule, type Game, type Player, type PlayerLevel, type PlayerReport } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
 import { android, logForAndroid, toBase64 } from './android.ts';
 import { engineBuilt, loadEngine, mobileDevice as mobile } from './engine.ts';
@@ -35,10 +35,12 @@ function controlLine(note: ControlNote): string {
  *
  * `save` : où garder la partie et les records (14n-2) ; absent, le jeu n'a rien à garder.
  *
- * `onClose` absent (14h) : le jeu est seul dans son application Android ; il prend tout l'écran,
- * sans retour à la ludothèque (le bouton « retour » d'Android ferme l'application).
+ * `onClose` absent : le jeu est seul, dans son application Android (14h) ou sa page web (14l-1) ; il
+ * prend toute la place, sans retour à la ludothèque.
+ *
+ * `load` : le moteur, s'il ne vient pas d'un fichier à côté de la page.
  */
-export function GamePlayer({ game, save, onClose }: { game: Game; save?: GameSave; onClose?: () => void }) {
+export function GamePlayer({ game, save, load = loadEngine, onClose }: { game: Game; save?: GameSave; load?: () => Promise<EngineModule>; onClose?: () => void }) {
   const single = !onClose;
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<HTMLDivElement>(null);
@@ -73,7 +75,7 @@ export function GamePlayer({ game, save, onClose }: { game: Game; save?: GameSav
       };
       try {
         started = await startPlayer(canvas.current, game, {
-          load: loadEngine,
+          load,
           mobile,
           forceWebgl2,
           ...(save ? { save } : {}),
@@ -103,7 +105,7 @@ export function GamePlayer({ game, save, onClose }: { game: Game; save?: GameSav
       player.current?.stop();
       player.current = undefined;
     };
-  }, [game, save, single, forceWebgl2]);
+  }, [game, save, load, single, forceWebgl2]);
 
   // Échap revient à la ludothèque (hors plein écran, où Échap en sort d'abord). Pendant le jeu, le lecteur
   // la prend d'abord pour la pause (14n-3) : ici, c'est avant qu'il commence, à la fin ou après un échec.
@@ -113,6 +115,24 @@ export function GamePlayer({ game, save, onClose }: { game: Game; save?: GameSav
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [onClose]);
+
+  // Seul dans une page web (14l-1) : le jeu peut prendre tout l'écran. Dans son application, il l'a déjà.
+  const canFill = single && !android && document.fullscreenEnabled;
+  const [filled, setFilled] = useState(false);
+  useEffect(() => {
+    if (!canFill) return;
+    const changed = () => setFilled(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', changed);
+    return () => document.removeEventListener('fullscreenchange', changed);
+  }, [canFill]);
+  const fill = () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => undefined);
+
+  // Seul, le jeu occupe tout l'écran : une phrase ne reste pas posée dessus.
+  useEffect(() => {
+    if (!single || !note) return;
+    const wait = setTimeout(() => setNote(undefined), 5000);
+    return () => clearTimeout(wait);
+  }, [single, note]);
 
   const photo = async () => {
     const engine = player.current?.engine;
@@ -172,14 +192,22 @@ export function GamePlayer({ game, save, onClose }: { game: Game; save?: GameSav
       <canvas key={String(forceWebgl2)} ref={canvas} className="player-canvas" aria-label="Le jeu" />
       {(stage.kind === 'starting' || (stage.kind === 'playing' && !report)) && <p className="player-wait">Le jeu se prépare…</p>}
       {single && (
-        <button className="btn small player-photo" onClick={() => void photo()} disabled={!report} data-testid="player-photo" aria-label="Prendre une photo du jeu">
-          📷
-        </button>
+        <div className="player-tools">
+          {canFill && (
+            <button className="btn small" onClick={(e) => (e.currentTarget.blur(), fill())} data-testid="player-full" aria-label={filled ? 'Quitter le plein écran' : 'Mettre en plein écran'}>
+              ⛶
+            </button>
+          )}
+          {/* Sans garder le clavier : Espace reste le bouton d'action du jeu. */}
+          <button className="btn small" onClick={(e) => (e.currentTarget.blur(), void photo())} disabled={!report} data-testid="player-photo" aria-label="Prendre une photo du jeu">
+            📷
+          </button>
+        </div>
       )}
     </div>
   );
 
-  // Seul dans son application : l'écran entier, l'image en 16:9 au centre (bandes noires autour).
+  // Seul dans son application ou sa page : l'écran entier, l'image en 16:9 au centre (bandes noires autour).
   if (single) {
     return (
       <section className="playing single" aria-label={`${game.name} ${game.version}`}>

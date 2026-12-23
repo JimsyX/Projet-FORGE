@@ -165,3 +165,20 @@ export async function coverFromPhoto(photo: { width: number; height: number; dat
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
   return blob ? new Uint8Array(await blob.arrayBuffer()) : undefined;
 }
+
+/** La petite image carrée d'un jeu, pour l'onglet du navigateur : le milieu de sa couverture. */
+export async function iconFromCover(cover: Uint8Array, side = 64): Promise<Uint8Array | undefined> {
+  try {
+    const image = await createImageBitmap(new Blob([cover as BlobPart], { type: 'image/png' }));
+    const from = Math.min(image.width, image.height);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = side;
+    canvas.getContext('2d')!.drawImage(image, (image.width - from) / 2, (image.height - from) / 2, from, from, 0, 0, side, side);
+    image.close();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+    return blob ? new Uint8Array(await blob.arrayBuffer()) : undefined;
+  } catch {
+    // Une image d'onglet n'empêche jamais de publier.
+    return undefined;
+  }
+}

@@ -915,6 +915,8 @@ export * from './record.ts';
 export { sha256Hex } from './sha256.ts';
 export { ZipError } from './zip.ts';
 export * from './device-store.ts';
+// Un jeu entier dans une seule page web (14l-1).
+export * from './web-page.ts';
 // Le lecteur universel (14g) : le même dans Forge (« ▶ Jouer ») et dans Boreal.
 export * from './player.ts';
 export * from './play.ts';

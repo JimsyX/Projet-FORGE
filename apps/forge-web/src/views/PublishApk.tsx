@@ -4,7 +4,7 @@ import { isDesktop, isMobileApp, loadDesktop } from '../platform.ts';
 import type { PublishedApk, PublishKeyStatus } from '../desktop.ts';
 
 /**
- * « 📦 Publier en APK » (14h) : la scène devient une application Android à part entière, qui
+ * « 🚀 Publier » → « 📦 Application Android » (14h) : la scène devient une application Android à part entière, qui
  * s'installe sur un téléphone et lance le jeu tout de suite.
  *
  * - La clé de publication (la signature de l'auteur) est créée sur l'appareil quand tu le demandes,
@@ -33,6 +33,52 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 type Note = { ok: boolean; text: string };
 
+/**
+ * La vérification des développeurs Android (14l-1), en clair. Lu dans les pages officielles de Google
+ * le 23/12/2026 : https://developer.android.com/developer-verification (et sa FAQ). Google ajoute des
+ * pays petit à petit : à relire avant de changer ces phrases.
+ */
+function AndroidRule({ fingerprint }: { fingerprint?: string | null }) {
+  return (
+    <details className="publish-rule" data-testid="publish-rule">
+      <summary>📢 Android change ses règles en 2027</summary>
+      <p>
+        Google veut savoir qui fait les applications installées <strong>hors de son magasin</strong>. C’est commencé au Brésil, en Indonésie, à Singapour et en Thaïlande, et prévu dans le reste du monde à partir de 2027. Là où la règle s’applique, il y a
+        trois chemins :
+      </p>
+      <ul>
+        <li>
+          <strong>Sans compte :</strong> chaque joueur fait une fois un réglage spécial d’Android, avec un jour d’attente, puis accepte un avertissement.
+        </li>
+        <li>
+          <strong>Compte gratuit chez Google :</strong> 50 appareils au plus, pour partager sans but commercial.
+        </li>
+        <li>
+          <strong>Compte complet :</strong> 25 $ une seule fois, avec une pièce d’identité. Un compte Google Play convient aussi.
+        </li>
+      </ul>
+      <p>
+        Pour les deux comptes, Google demande l’identifiant de l’application (affiché ici après la publication) et la preuve de ta clé.
+        {fingerprint && (
+          <>
+            {' '}
+            Empreinte complète de ta clé, sans danger à partager : <code className="publish-fingerprint">{groups(fingerprint)}</code>
+          </>
+        )}
+      </p>
+      <p className="muted">
+        <small>
+          La page web n’est pas concernée. Règles lues le 23/12/2026 :{' '}
+          <a href="https://developer.android.com/developer-verification" target="_blank" rel="noreferrer noopener">
+            developer.android.com/developer-verification
+          </a>
+          .
+        </small>
+      </p>
+    </details>
+  );
+}
+
 export default function PublishApk({ name, version, projectId, makeGame, onClose }: { name: string; version: string; projectId: string; makeGame: (version: string) => Promise<Uint8Array>; onClose: () => void }) {
   if (!isDesktop) {
     return (
@@ -42,8 +88,9 @@ export default function PublishApk({ name, version, projectId, makeGame, onClose
           pourrait pas la protéger.
         </p>
         <p className="muted">
-          <small>En attendant, « 🎮 Exporter le jeu » fait un fichier .forgejeu qui se lance dans Boreal.</small>
+          <small>Ici, tu peux publier ton jeu en page web, ou l’exporter en fichier .forgejeu (« 🎮 Exporter le jeu ») pour y jouer dans Boreal.</small>
         </p>
+        <AndroidRule />
       </Card>
     );
   }
@@ -252,6 +299,8 @@ function PublishInApp({ name, version: projectVersion, projectId, makeGame, onCl
             )}
           </>
         )}
+
+        <AndroidRule fingerprint={status?.fingerprint} />
 
         {busy && (
           <p className="muted" role="status">

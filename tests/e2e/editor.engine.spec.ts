@@ -500,10 +500,16 @@ test('14h : « 📦 Publier en APK » est proposé pour la scène d’un projet 
   await page.getByTestId('editor-sample').click();
   await page.getByTestId('editor-publish').click();
   await expect(page.getByTestId('editor-publish')).toHaveAttribute('aria-expanded', 'true');
+  // D'abord la page web, qui marche partout (14l-1) ; l'application Android est juste à côté.
+  await expect(page.getByTestId('publish-page')).toBeVisible();
+  await page.getByTestId('publish-to-apk').click();
   // Dans un navigateur : ni clé, ni publication ; l'explication, et l'autre chemin (.forgejeu).
   await expect(page.getByTestId('publish-web')).toContainText('application Forge');
   await expect(page.getByTestId('publish-web')).toContainText('coffre-fort');
   await expect(page.getByTestId('publish-apk')).toHaveCount(0);
+  // La nouvelle règle d'Android pour les applications hors du magasin, expliquée simplement (14l-1).
+  await page.getByTestId('publish-rule').locator('summary').click();
+  await expect(page.getByTestId('publish-rule')).toContainText('50 appareils au plus');
   await page.getByRole('button', { name: 'Fermer' }).click();
   await expect(page.getByTestId('publish-web')).toHaveCount(0);
   expect(errors).toEqual([]);

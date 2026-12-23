@@ -18,6 +18,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:e2e": "playwright test --trace off",
+    "test:e2e:browsers": "E2E_BROWSERS=1 playwright test --trace off --project browsers",
     "test:desktop": "pnpm --filter @eco/forge-desktop test",
     "schemas": "UPDATE_SCHEMAS=1 vitest run packages/blueprint/test/schemas.test.ts"
   },

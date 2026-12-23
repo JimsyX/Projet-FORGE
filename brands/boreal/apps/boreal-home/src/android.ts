@@ -1,3 +1,5 @@
+import { bytesToBase64 } from '@eco/engine';
+
 /**
  * Boreal dans une application Android (14h) : la même page, servie depuis l'APK par le lecteur
  * Android de Forge (apps/player-android). Celui-ci ajoute un petit pont, `window.ForgeAndroid`,
@@ -40,13 +42,8 @@ export async function embeddedGameBytes(): Promise<Uint8Array> {
   return new Uint8Array(await response.arrayBuffer());
 }
 
-/** Une image → base64, par morceaux (une photo fait quelques centaines de ko). */
-export async function toBase64(blob: Blob): Promise<string> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let text = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(text);
-}
+/** Une image → base64 (une photo fait quelques centaines de ko). */
+export const toBase64 = async (blob: Blob): Promise<string> => bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
 
 /**
  * Une ligne pour le journal d'Android (logcat, étiquette `ForgeLecteur`) : la vérification sur

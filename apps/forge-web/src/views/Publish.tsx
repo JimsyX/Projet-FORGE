@@ -1,0 +1,26 @@
+import { useState } from 'react';
+import PublishApk from './PublishApk.tsx';
+import PublishWeb from './PublishWeb.tsx';
+
+/** Où un jeu peut être publié. Le premier choix est le plus simple : ni clé, ni compte, ni installation. */
+const PLACES = [
+  { id: 'page', label: '🌐 Page web' },
+  { id: 'apk', label: '📦 Application Android' },
+] as const;
+
+/** « 🚀 Publier » (14l) : un seul endroit pour toutes les façons de donner son jeu. */
+export default function Publish({ name, version, projectId, makeGame, onClose }: { name: string; version: string; projectId: string; makeGame: (version?: string) => Promise<Uint8Array>; onClose: () => void }) {
+  const [place, setPlace] = useState<(typeof PLACES)[number]['id']>('page');
+  return (
+    <section className="publish-panel" aria-label="Publier le jeu">
+      <div className="row" role="tablist" aria-label="Où publier">
+        {PLACES.map((p) => (
+          <button key={p.id} className={place === p.id ? 'btn btn-small btn-primary' : 'btn btn-small'} role="tab" aria-selected={place === p.id} onClick={() => setPlace(p.id)} data-testid={`publish-to-${p.id}`}>
+            {p.label}
+          </button>
+        ))}
+      </div>
+      {place === 'page' ? <PublishWeb name={name} projectId={projectId} makeGame={() => makeGame()} onClose={onClose} /> : <PublishApk name={name} version={version} projectId={projectId} makeGame={makeGame} onClose={onClose} />}
+    </section>
+  );
+}

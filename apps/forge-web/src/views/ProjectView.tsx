@@ -104,7 +104,7 @@ function ProjectBody({ project, tab }: { project: Project; tab: string }) {
       <h2 className="visually-hidden">{space.label} · {section.label}</h2>
 
       {tab === 'etapes' && <CreateSpace project={project} vision={dossier.vision} />}
-      {tab === 'diffuser' && <PublishSpace project={project} readme={dossier.readme} />}
+      {tab === 'diffuser' && <PublishSpace project={project} readme={dossier.readme} hasGame={!!hasScene} />}
 
       {tab === 'plan' && (
         <div className="grid-2">

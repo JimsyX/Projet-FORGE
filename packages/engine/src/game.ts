@@ -182,13 +182,13 @@ export function missingSounds(scenes: readonly Pick<GameScene, 'play'>[], assets
 const recordCounts = (record: GameRecord, scenes: readonly Pick<GameScene, 'play'>[]) => scenes.some((s) => s.play?.counters.some((c) => c.name === record.counter));
 
 /** Un nom de fichier sûr tiré du nom du jeu (« BoréalFX » → « BoréalFX.forgejeu »). */
-export function gameFileName(name: string): string {
+export function gameFileName(name: string, extension: string = GAME_EXTENSION): string {
   const clean = name
     .replace(/[\\/:*?"<>|\p{Cc}]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 60);
-  return `${clean || 'Mon jeu'}${GAME_EXTENSION}`;
+  return `${clean || 'Mon jeu'}${extension}`;
 }
 
 /** Vérifie la description d'un jeu avant de l'écrire (mêmes règles qu'à la lecture). */
