@@ -14,9 +14,9 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 
 const WINDOWS = process.platform === 'win32';
 const [published, shots, reader] = process.argv.slice(2).map((p) => resolve(p));
@@ -82,7 +82,7 @@ interface Opened {
   closed(): Promise<void>;
 }
 
-const home = mkdtempSync(join(tmpdir(), 'forge-joueur-'));
+const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'forge-joueur-')));
 const downloads = WINDOWS ? join(homedir(), 'Downloads') : join(home, 'Téléchargements');
 if (!WINDOWS) {
   mkdirSync(downloads);
@@ -94,14 +94,39 @@ if (WINDOWS) env.LOCALAPPDATA = home;
 else for (const k of ['XDG_DATA_HOME', 'XDG_CONFIG_HOME']) delete env[k];
 if (!WINDOWS) env.HOME = home;
 
+const POLICY = 'HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2';
+const ELEVATED = WINDOWS && powershell('([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)') === 'True';
+/**
+ * Un réglage de WebView2 pour ce seul programme, le temps de l'essai. Lancé en administrateur, comme
+ * sur les machines de GitHub, WebView2 (150 et plus) n'écoute plus les variables d'environnement,
+ * seulement les réglages de la machine : ils sont alors posés, puis retirés.
+ */
+function tune(program: string, setting: 'AdditionalBrowserArguments' | 'BrowserExecutableFolder', value: string | null) {
+  if (!ELEVATED) return;
+  const [key, name] = [`${POLICY}\\${setting}`, basename(program).replaceAll("'", "''")];
+  powershell(value === null ? `Remove-ItemProperty -LiteralPath '${key}' -Name '${name}' -ErrorAction SilentlyContinue` : `if (-not (Test-Path '${key}')) { [void](New-Item '${key}' -Force) }; [void](New-ItemProperty -LiteralPath '${key}' -Name '${name}' -Value '${value}' -Force)`);
+}
+
+/** Ce que montre Windows quand le jeu ne répond pas : la fenêtre de devant, et le navigateur lancé. */
+async function explain(program: string) {
+  console.log('fenêtre de devant :', activeWindow());
+  console.log(powershell(`Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' or Name='${basename(program)}'" | ForEach-Object { $_.Name + ' ' + $_.ProcessId + ' ' + $_.CommandLine }`).slice(0, 6000));
+  await screen('probleme');
+}
+
 async function openWindows(program: string, port: number): Promise<Opened> {
   // Edge ne dessine en 3D sans carte graphique, comme sur ces machines, que si on le lui demande.
-  const child = spawn(program, [], { env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --enable-unsafe-swiftshader` }, stdio: 'inherit' });
+  const args = `--remote-debugging-port=${port} --enable-unsafe-swiftshader`;
+  tune(program, 'AdditionalBrowserArguments', args);
+  const child = spawn(program, [], { env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: args }, stdio: 'inherit' });
   const url = await until('la page du jeu', async () => {
     assert.equal(child.exitCode, null, 'le jeu s’est fermé tout seul');
     const pages = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { type: string; url: string; webSocketDebuggerUrl: string }[];
     return pages.find((p) => p.type === 'page' && p.url === 'https://jeu.localhost/')?.webSocketDebuggerUrl;
-  });
+  }).catch(async (problem) => {
+    await explain(program);
+    throw problem;
+  }).finally(() => tune(program, 'AdditionalBrowserArguments', null));
   const socket = new WebSocket(url);
   await new Promise((done, fail) => ((socket.onopen = done), (socket.onerror = fail)));
   type Answer = { id: number; result?: { result?: { value?: unknown }; exceptionDetails?: { exception?: { description?: string } } } };
@@ -221,13 +246,18 @@ console.log('forge-lecteur: gagné, photographié, plein écran, fermé, repris'
 /** Une fenêtre de message s'ouvre, avec ce titre ; puis le programme est arrêté. */
 async function says(what: string, title: string, program: string, extra: NodeJS.ProcessEnv = {}) {
   const child = spawn(program, [], { env: { ...env, ...extra }, stdio: 'inherit' });
-  await until(what, () => activeWindow() === title, 20_000);
+  await until(what, () => activeWindow() === title, 20_000).catch(async (problem) => {
+    await explain(program);
+    throw problem;
+  });
   await screen(what);
   child.kill();
 }
 if (WINDOWS) {
   // Un ordinateur sans WebView2 : le système le cherche dans un dossier où il n'est pas.
-  await says('sans-webview2', 'Il manque un composant de Windows', program, { WEBVIEW2_BROWSER_EXECUTABLE_FOLDER: join(home, 'rien') });
+  const nowhere = join(home, 'rien');
+  tune(program, 'BrowserExecutableFolder', nowhere);
+  await says('sans-webview2', 'Il manque un composant de Windows', program, { WEBVIEW2_BROWSER_EXECUTABLE_FOLDER: nowhere }).finally(() => tune(program, 'BrowserExecutableFolder', null));
   if (reader) await says('lecteur-vide', 'Lecteur de Forge', reader);
 }
 console.log('✅ Le jeu publié par Forge se joue, comme sur l’ordinateur d’un joueur.');
