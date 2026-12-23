@@ -110,15 +110,18 @@ test('14n-1 · mini-jeux : on continue, gagné ou perdu', async ({ page }) => {
   await until(page, 'ArrowLeft', false);
   await page.getByTestId('play-next').click();
   await at(page, 'deux');
-  // La liste ouverte, le jeu attend, même si l'on quitte la page un instant : le héros, lancé vers la pièce, n'avance plus.
-  await page.keyboard.down('ArrowRight');
-  await page.getByTestId('level-open').click();
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  // La liste ouverte, le jeu attend, même si l'on quitte la page un instant : le héros, lancé vers la pièce,
+  // n'avance plus. Tout se passe dans le même instant de la page : la pièce n'est qu'à une demi-seconde, et une
+  // machine lente ouvrirait la liste trop tard.
+  const arrow = (type: 'keydown' | 'keyup') => document.body.dispatchEvent(new KeyboardEvent(type, { key: 'ArrowRight', code: 'ArrowRight', bubbles: true }));
+  await page.evaluate(`(${arrow})('keydown'); document.querySelector('[data-testid="level-open"]').click(); document.dispatchEvent(new Event('visibilitychange'));`);
+  await expect(page.getByTestId('level-list')).toBeVisible();
   await page.waitForTimeout(2000);
   await expect(page.getByTestId('play-end')).toBeHidden();
+  // La liste fermée, le héros, toujours lancé, repart et trouve la pièce.
   await page.getByTestId('level-close').click();
-  await page.keyboard.up('ArrowRight');
-  await until(page, 'ArrowRight', true);
+  await expect(page.getByTestId('play-end')).toHaveAttribute('data-win', 'true', { timeout: 10_000 });
+  await page.evaluate(`(${arrow})('keyup')`);
   await expect(counter(page, 1)).toHaveAttribute('data-value', '1');
   await expect(page.getByTestId('play-last')).toBeVisible();
   // Un niveau déjà ouvert se rejoue depuis la liste.
