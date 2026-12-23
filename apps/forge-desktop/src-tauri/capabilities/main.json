@@ -23,6 +23,8 @@
     "allow-publish-key-backup",
     "allow-publish-key-restore",
     "allow-publish-apk",
+    "allow-publish-google-key-create",
+    "allow-publish-google",
     "allow-ai-local",
     "allow-ai-cloud-list",
     "allow-ai-cloud-save",

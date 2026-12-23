@@ -22,6 +22,8 @@ fn main() {
             "publish_key_backup",
             "publish_key_restore",
             "publish_apk",
+            "publish_google_key_create",
+            "publish_google",
             "ai_local",
             "ai_cloud_list",
             "ai_cloud_save",

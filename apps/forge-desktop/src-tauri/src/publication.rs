@@ -7,23 +7,34 @@
 //! - **la copie de secours** est un fichier chiffré par ton mot de passe : avec elle, tu peux
 //!   reprendre ta clé sur un autre appareil et continuer à publier les mises à jour ;
 //! - **publier** range le jeu dans le lecteur Android (livré avec Forge, sans Internet), le signe et
-//!   te propose d'enregistrer l'APK.
+//!   te propose d'enregistrer l'APK ;
+//! - **Google Play** (14l-3) demande une deuxième clé, d'une autre famille (RSA) : elle aussi est créée
+//!   quand tu le demandes, gardée dans le coffre-fort et jointe à la copie de secours. Forge fait le
+//!   fichier (AAB) ; c'est toujours toi qui l'envoies à Google.
 //!
 //! Chaque étape est demandée dans une fenêtre du système (permission « app.publish » : toi seulement,
 //! jamais une IA ni un module) et inscrite au journal de Forge Control.
 
 use crate::control::{Actor, Refusal, Request};
+use crate::secrets::{read_long, set_long};
 use crate::{internal, Backend, CmdResult};
-use forge_apk::backup::{self, StoredKey};
-use forge_apk::{app_id_for, publish_game, version_code, GameApp, SigningKey};
+use forge_apk::backup::{self, AuthorKey, StoredKey};
+use forge_apk::{
+    app_id_for, google_app_id_for, publish_game, publish_google, version_code, GameApp, SigningKey,
+    UploadKey,
+};
 use serde::Serialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
 /// Où la clé est rangée dans le coffre-fort (une seule clé par appareil, pour Forge).
 pub const KEY_REF: &str = "secret://forge/publication/cle";
+/// La clé d'envoi pour Google Play, à côté de la première.
+pub const GOOGLE_KEY_REF: &str = "secret://forge/publication/cle-google";
 /// Le lecteur modèle, rangé dans l'interface de Forge par la construction officielle (CI Android).
 pub const TEMPLATE_ASSET: &str = "lecteur/lecteur-modele.apk";
+/// Ce que le fichier Google Play a en plus du lecteur modèle (voir `forge_apk::google`).
+pub const GOOGLE_ASSET: &str = "lecteur/lecteur-google.bin";
 pub const MAX_BACKUP_BYTES: usize = 64 * 1024;
 const KIND: &str = "app.publish";
 
@@ -36,7 +47,19 @@ pub struct KeyStatus {
     pub created: Option<i64>,
     /// Empreinte SHA-256 du certificat (publique).
     pub fingerprint: Option<String>,
+    /// La clé d'envoi pour Google Play, s'il y en a une.
+    pub google: Option<GoogleKeyStatus>,
 }
+
+/// Ce que l'interface sait de la clé d'envoi pour Google Play.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct GoogleKeyStatus {
+    pub created: i64,
+    /// Empreinte SHA-256 du certificat : celle que montre la Play Console de Google.
+    pub fingerprint: String,
+}
+
+type GoogleKey = StoredKey<UploadKey>;
 
 /// Ce que l'interface apprend d'une publication.
 #[derive(Debug, Serialize)]
@@ -53,7 +76,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn unhex(text: &str) -> Option<Vec<u8>> {
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return None;
     }
     (0..text.len())
@@ -66,39 +89,43 @@ fn key_error(e: forge_apk::ApkError) -> Refusal {
     Refusal::Invalid(e.to_string())
 }
 
-/// La clé gardée, s'il y en a une (lue dans le coffre, jamais renvoyée à l'interface).
-fn load(b: &Backend) -> CmdResult<Option<StoredKey>> {
-    let Some(text) = b.vault.read(KEY_REF).map_err(internal)? else {
+/// Une clé gardée, s'il y en a une (lue dans le coffre, jamais renvoyée à l'interface).
+fn load_key<K: AuthorKey>(b: &Backend, reference: &str) -> CmdResult<Option<StoredKey<K>>> {
+    let Some(text) = read_long(b.vault.as_ref(), reference).map_err(internal)? else {
         return Ok(None);
     };
-    let bytes =
+    let mut bytes =
         unhex(text.trim()).ok_or_else(|| Refusal::Internal("clé gardée illisible".into()))?;
-    StoredKey::decode(&bytes)
-        .map(Some)
-        .map_err(|e| Refusal::Internal(e.to_string()))
+    let key = StoredKey::decode(&bytes);
+    bytes.iter_mut().for_each(|x| *x = 0);
+    key.map(Some).map_err(|e| Refusal::Internal(e.to_string()))
 }
 
-fn save(b: &Backend, key: &StoredKey) -> CmdResult<()> {
+fn load(b: &Backend) -> CmdResult<Option<StoredKey>> {
+    load_key(b, KEY_REF)
+}
+
+fn load_google(b: &Backend) -> CmdResult<Option<GoogleKey>> {
+    load_key(b, GOOGLE_KEY_REF)
+}
+
+fn save<K: AuthorKey>(b: &Backend, reference: &str, key: &StoredKey<K>) -> CmdResult<()> {
     let mut bytes = key.encode();
     let text = hex(&bytes);
     bytes.iter_mut().for_each(|x| *x = 0);
-    b.vault.set(KEY_REF, &text).map_err(Refusal::Invalid)
+    set_long(b.vault.as_ref(), reference, &text).map_err(Refusal::Invalid)
 }
 
-fn status_of(key: Option<&StoredKey>) -> KeyStatus {
-    match key {
-        None => KeyStatus {
-            exists: false,
-            owner: None,
-            created: None,
-            fingerprint: None,
-        },
-        Some(k) => KeyStatus {
-            exists: true,
-            owner: Some(k.owner.clone()),
-            created: Some(k.created),
-            fingerprint: Some(k.key.certificate_sha256()),
-        },
+fn status_of(key: Option<&StoredKey>, google: Option<&GoogleKey>) -> KeyStatus {
+    KeyStatus {
+        exists: key.is_some(),
+        owner: key.map(|k| k.owner.clone()),
+        created: key.map(|k| k.created),
+        fingerprint: key.map(|k| k.key.certificate_sha256()),
+        google: google.map(|k| GoogleKeyStatus {
+            created: k.created,
+            fingerprint: k.key.certificate_sha256(),
+        }),
     }
 }
 
@@ -121,7 +148,7 @@ fn ask(
 }
 
 pub fn key_status_op(b: &Backend) -> CmdResult<KeyStatus> {
-    Ok(status_of(load(b)?.as_ref()))
+    Ok(status_of(load(b)?.as_ref(), load_google(b)?.as_ref()))
 }
 
 /// Crée la clé de publication, au nom de `owner`. Une clé existante n'est **jamais** remplacée.
@@ -150,7 +177,7 @@ pub fn key_create_op(b: &Backend, actor: &Actor, owner: &str, now: i64) -> CmdRe
         created: now,
         key: SigningKey::create(owner, now).map_err(key_error)?,
     };
-    save(b, &key)?;
+    save(b, KEY_REF, &key)?;
     let fingerprint = key.key.certificate_sha256();
     b.control.append(
         "publish.key.created",
@@ -159,7 +186,51 @@ pub fn key_create_op(b: &Backend, actor: &Actor, owner: &str, now: i64) -> CmdRe
         Some("clé de publication"),
         Some(&format!("empreinte {fingerprint}")),
     )?;
-    Ok(status_of(Some(&key)))
+    Ok(status_of(Some(&key), None))
+}
+
+const GOOGLE_TARGET: &str = "clé d'envoi Google Play";
+
+/// Crée la clé d'envoi pour Google Play, au nom de l'auteur de la clé de publication (qu'il faut déjà
+/// avoir : elle donne aux jeux leur identifiant). Une clé existante n'est **jamais** remplacée.
+pub fn google_key_create_op(b: &Backend, actor: &Actor, now: i64) -> CmdResult<KeyStatus> {
+    let main =
+        load(b)?.ok_or_else(|| Refusal::Invalid("crée d'abord ta clé de publication".into()))?;
+    if load_google(b)?.is_some() {
+        return Err(Refusal::Invalid(
+            "une clé Google Play existe déjà sur cet appareil : Forge ne la remplace jamais".into(),
+        ));
+    }
+    ask(
+        b,
+        actor,
+        GOOGLE_TARGET,
+        format!("Créer ta clé d'envoi pour Google Play, au nom de « {} ». Elle prouvera à Google que tes jeux viennent de toi et restera dans le coffre-fort de cet appareil. Refais ensuite ta copie de secours.", main.owner),
+        json!({ "auteur": main.owner }),
+    )?;
+    let google = GoogleKey {
+        owner: main.owner.clone(),
+        created: now,
+        key: UploadKey::create(&main.owner, now).map_err(key_error)?,
+    };
+    save(b, GOOGLE_KEY_REF, &google)?;
+    b.control.append(
+        "publish.key.created",
+        &actor.label(),
+        Some(KIND),
+        Some(GOOGLE_TARGET),
+        Some(&format!("empreinte {}", google.key.certificate_sha256())),
+    )?;
+    Ok(status_of(Some(&main), Some(&google)))
+}
+
+/// Les empreintes (publiques) des clés, pour la fenêtre d'accord et le journal.
+fn fingerprints(key: &StoredKey, google: Option<&GoogleKey>) -> String {
+    let main = key.key.certificate_sha256();
+    match google {
+        None => main,
+        Some(g) => format!("{main} · Google Play {}", g.key.certificate_sha256()),
+    }
 }
 
 /// La copie de secours chiffrée (fichier `.forgecle`), à enregistrer par l'auteur.
@@ -167,15 +238,21 @@ pub fn key_backup_op(b: &Backend, actor: &Actor, password: &str) -> CmdResult<Ve
     backup::check_password(password).map_err(key_error)?;
     let key =
         load(b)?.ok_or_else(|| Refusal::Invalid("aucune clé de publication à copier".into()))?;
-    let fingerprint = key.key.certificate_sha256();
+    let google = load_google(b)?;
+    let fingerprint = fingerprints(&key, google.as_ref());
+    let what = if google.is_some() {
+        "de tes deux clés (APK et Google Play), chiffrée"
+    } else {
+        "de ta clé de publication, chiffrée"
+    };
     ask(
         b,
         actor,
         "clé de publication",
-        "Enregistrer une copie de secours de ta clé de publication, chiffrée par ton mot de passe. Range-la en lieu sûr (une clé USB, ton cloud) : sans elle, une clé perdue ne peut plus publier de mise à jour.".into(),
+        format!("Enregistrer une copie de secours {what} par ton mot de passe. Range-la en lieu sûr (une clé USB, ton cloud) : sans elle, une clé perdue ne peut plus publier de mise à jour."),
         json!({ "empreinte": fingerprint }),
     )?;
-    let mut plain = key.encode();
+    let mut plain = backup::encode_keys(&key, google.as_ref());
     let file = backup::seal(&plain, password).map_err(key_error);
     plain.iter_mut().for_each(|x| *x = 0);
     let file = file?;
@@ -189,7 +266,8 @@ pub fn key_backup_op(b: &Backend, actor: &Actor, password: &str) -> CmdResult<Ve
     Ok(file)
 }
 
-/// Reprend la clé depuis une copie de secours. Si une **autre** clé est déjà là, rien ne change.
+/// Reprend les clés d'une copie de secours : celles qui manquent à cet appareil. Si une **autre** clé est
+/// déjà là, rien ne change.
 pub fn key_restore_op(
     b: &Backend,
     actor: &Actor,
@@ -202,35 +280,59 @@ pub fn key_restore_op(
         ));
     }
     let mut plain = backup::open(file, password).map_err(key_error)?;
-    let restored = StoredKey::decode(&plain).map_err(key_error);
+    let restored = backup::decode_keys(&plain).map_err(key_error);
     plain.iter_mut().for_each(|x| *x = 0);
-    let restored = restored?;
-    let fingerprint = restored.key.certificate_sha256();
-    if let Some(current) = load(b)? {
-        if current.key.certificate_sha256() == fingerprint {
-            return Ok(status_of(Some(&current)));
-        }
+    let (main, google) = restored?;
+    let (current, current_google) = (load(b)?, load_google(b)?);
+    let print = |k: &GoogleKey| k.key.certificate_sha256();
+    if current
+        .as_ref()
+        .is_some_and(|c| c.key.certificate_sha256() != main.key.certificate_sha256())
+    {
         return Err(Refusal::Invalid(
             "une autre clé de publication est déjà sur cet appareil : Forge ne la remplace jamais"
                 .into(),
         ));
     }
-    ask(
-        b,
-        actor,
-        "clé de publication",
-        format!("Reprendre la clé de publication de « {} » depuis sa copie de secours, dans le coffre-fort de cet appareil.", restored.owner),
-        json!({ "auteur": restored.owner, "empreinte": fingerprint }),
-    )?;
-    save(b, &restored)?;
-    b.control.append(
-        "publish.key.restored",
-        &actor.label(),
-        Some(KIND),
-        Some("clé de publication"),
-        Some(&format!("empreinte {fingerprint}")),
-    )?;
-    Ok(status_of(Some(&restored)))
+    if let (Some(c), Some(g)) = (&current_google, &google) {
+        if print(c) != print(g) {
+            return Err(Refusal::Invalid(
+                "une autre clé Google Play est déjà sur cet appareil : Forge ne la remplace jamais"
+                    .into(),
+            ));
+        }
+    }
+    let add_main = current.is_none();
+    let add_google = google.as_ref().filter(|_| current_google.is_none());
+    if add_main || add_google.is_some() {
+        let fingerprint = fingerprints(&main, google.as_ref());
+        let what = match (add_main, add_google.is_some()) {
+            (true, false) => "la clé de publication",
+            (true, true) => "les deux clés (APK et Google Play)",
+            _ => "la clé d'envoi Google Play",
+        };
+        ask(
+            b,
+            actor,
+            "clé de publication",
+            format!("Reprendre {what} de « {} » depuis sa copie de secours, dans le coffre-fort de cet appareil.", main.owner),
+            json!({ "auteur": main.owner, "empreinte": fingerprint }),
+        )?;
+        if add_main {
+            save(b, KEY_REF, &main)?;
+        }
+        if let Some(google) = add_google {
+            save(b, GOOGLE_KEY_REF, google)?;
+        }
+        b.control.append(
+            "publish.key.restored",
+            &actor.label(),
+            Some(KIND),
+            Some("clé de publication"),
+            Some(&format!("empreinte {fingerprint}")),
+        )?;
+    }
+    key_status_op(b)
 }
 
 /// Ce qu'on publie.
@@ -239,13 +341,32 @@ pub struct Publication<'a> {
     pub name: &'a str,
     pub version: &'a str,
     pub game: &'a [u8],
+    /// L'icône du jeu (PNG carré, faite avec sa photo), s'il en a une.
+    pub icon: Option<&'a [u8]>,
 }
 
-/// Fait l'APK du jeu (lecteur modèle + jeu, signé par la clé de l'auteur) ; l'APK est vérifié.
+/// Où va le jeu publié.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Place {
+    /// Un APK, à installer soi-même ou à partager.
+    Apk,
+    /// Un fichier (AAB) à envoyer à Google Play.
+    GooglePlay,
+}
+
+/// Les fichiers du lecteur Android livrés avec Forge (absents d'une version de développement).
+#[derive(Clone, Copy, Default)]
+pub struct Reader<'a> {
+    pub template: Option<&'a [u8]>,
+    pub google: Option<&'a [u8]>,
+}
+
+/// Fait le fichier du jeu (lecteur modèle + jeu, signé par la clé de l'auteur) ; il est vérifié.
 pub fn publish_op(
     b: &Backend,
     actor: &Actor,
-    template: Option<&[u8]>,
+    place: Place,
+    reader: Reader<'_>,
     p: &Publication<'_>,
 ) -> CmdResult<(Vec<u8>, Published)> {
     if p.project_id.is_empty()
@@ -255,46 +376,65 @@ pub fn publish_op(
         return Err(Refusal::Invalid("projet inconnu".into()));
     }
     let code = version_code(p.version).map_err(key_error)?;
-    let template = template.ok_or_else(|| {
+    let missing = || {
         Refusal::Invalid("le lecteur Android n'est pas dans cette version de Forge (il est ajouté par la construction officielle de l'application)".into())
-    })?;
+    };
+    let template = reader.template.ok_or_else(missing)?;
     let key =
         load(b)?.ok_or_else(|| Refusal::Invalid("crée d'abord ta clé de publication".into()))?;
-    let app_id = app_id_for(&key.key.certificate_sha256(), p.project_id);
-    ask(
-        b,
-        actor,
-        &app_id,
-        format!("Publier « {} » (version {}) en application Android, signée avec ta clé de publication.", p.name, p.version),
-        json!({ "jeu": p.name, "version": p.version, "identifiant": app_id, "taille": format!("{} ko", p.game.len().div_ceil(1024)) }),
-    )?;
-    let apk = publish_game(
-        template,
-        &GameApp {
-            app_id: &app_id,
-            name: p.name,
-            version: p.version,
-            game: p.game,
-        },
-        &key.key,
-    )
-    .map_err(key_error)?;
-    let sha256 = hex(&Sha256::digest(&apk));
+    let print = key.key.certificate_sha256();
+    let app = |app_id| GameApp {
+        app_id,
+        name: p.name,
+        version: p.version,
+        game: p.game,
+        icon: p.icon,
+    };
+    let details = |app_id: &str| json!({ "jeu": p.name, "version": p.version, "identifiant": app_id, "taille": format!("{} ko", p.game.len().div_ceil(1024)) });
+    let (app_id, file, event) = match place {
+        Place::Apk => {
+            let app_id = app_id_for(&print, p.project_id);
+            ask(
+                b,
+                actor,
+                &app_id,
+                format!("Publier « {} » (version {}) en application Android, signée avec ta clé de publication.", p.name, p.version),
+                details(&app_id),
+            )?;
+            let file = publish_game(template, &app(&app_id), &key.key).map_err(key_error)?;
+            (app_id, file, "publish.apk")
+        }
+        Place::GooglePlay => {
+            let part = reader.google.ok_or_else(missing)?;
+            let google = load_google(b)?
+                .ok_or_else(|| Refusal::Invalid("crée d'abord ta clé Google Play".into()))?;
+            let app_id = google_app_id_for(&print, p.project_id);
+            ask(
+                b,
+                actor,
+                &app_id,
+                format!("Préparer le fichier Google Play de « {} » (version {}), signé avec ta clé d'envoi. Rien n'est envoyé à Google : c'est toi qui le feras.", p.name, p.version),
+                details(&app_id),
+            )?;
+            let file =
+                publish_google(template, part, &app(&app_id), &google.key).map_err(key_error)?;
+            (app_id, file, "publish.google")
+        }
+    };
+    let sha256 = hex(&Sha256::digest(&file));
+    let bytes = file.len();
     b.control.append(
-        "publish.apk",
+        event,
         &actor.label(),
         Some(KIND),
         Some(&app_id),
         Some(&format!(
-            "« {} » {} · {} octets · sha256 {sha256}",
-            p.name,
-            p.version,
-            apk.len()
+            "« {} » {} · {bytes} octets · sha256 {sha256}",
+            p.name, p.version
         )),
     )?;
-    let bytes = apk.len();
     Ok((
-        apk,
+        file,
         Published {
             app_id,
             version_code: code,
@@ -312,6 +452,12 @@ mod tests {
     use std::sync::Arc;
 
     const NOW: i64 = 1_797_770_096;
+
+    /// Des fichiers de lecteur présents (mais faux : ces essais s'arrêtent avant de s'en servir).
+    const READER: Reader<'static> = Reader {
+        template: Some(b"apk"),
+        google: Some(b"google"),
+    };
 
     /// Le message d'un refus attendu.
     fn msg<T: std::fmt::Debug>(r: CmdResult<T>) -> String {
@@ -336,7 +482,7 @@ mod tests {
     #[test]
     fn la_cle_est_creee_sur_demande_et_jamais_remplacee() {
         let (b, approver) = backend(&[true, true]);
-        assert_eq!(key_status_op(&b).unwrap(), status_of(None));
+        assert_eq!(key_status_op(&b).unwrap(), status_of(None, None));
         let s = key_create_op(&b, &human(), "  Camille Aurore ", NOW).unwrap();
         assert!(s.exists);
         assert_eq!(s.owner.as_deref(), Some("Camille Aurore"));
@@ -372,9 +518,10 @@ mod tests {
             name: "Aurore",
             version: "1.0.0",
             game: b"PK\x03\x04",
+            icon: None,
         };
         assert!(matches!(
-            publish_op(&b, &agent(), Some(b"apk"), &p),
+            publish_op(&b, &agent(), Place::Apk, READER, &p),
             Err(Refusal::Denied(_))
         ));
         assert!(matches!(
@@ -440,13 +587,20 @@ mod tests {
             name: "Aurore",
             version: "1.0.0",
             game: b"PK\x03\x04",
+            icon: None,
         };
-        assert!(msg(publish_op(&b, &human(), None, &p)).contains("lecteur Android"));
-        assert!(msg(publish_op(&b, &human(), Some(b"apk"), &p)).contains("clé de publication"));
+        assert!(
+            msg(publish_op(&b, &human(), Place::Apk, Reader::default(), &p))
+                .contains("lecteur Android")
+        );
+        assert!(
+            msg(publish_op(&b, &human(), Place::Apk, READER, &p)).contains("clé de publication")
+        );
         assert!(msg(publish_op(
             &b,
             &human(),
-            Some(b"apk"),
+            Place::Apk,
+            READER,
             &Publication {
                 version: "1.0",
                 ..p
@@ -454,6 +608,106 @@ mod tests {
         ))
         .contains("x.y.z"));
         assert!(approver.asked.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn cle_google_play_sur_demande_apres_la_premiere() {
+        let (b, approver) = backend(&[true, false, true, true]);
+        assert!(msg(google_key_create_op(&b, &human(), NOW)).contains("clé de publication"));
+        let first = key_create_op(&b, &human(), "Camille Aurore", NOW).unwrap();
+        assert_eq!(first.google, None);
+        // Une IA ne la crée pas ; un refus de l'humain non plus.
+        assert!(matches!(
+            google_key_create_op(&b, &agent(), NOW),
+            Err(Refusal::Denied(_))
+        ));
+        assert!(matches!(
+            google_key_create_op(&b, &human(), NOW),
+            Err(Refusal::Rejected(_))
+        ));
+        assert_eq!(key_status_op(&b).unwrap(), first);
+        let p = Publication {
+            project_id: "prj_1",
+            name: "Aurore",
+            version: "1.0.0",
+            game: b"PK\x03\x04",
+            icon: None,
+        };
+        let publish = |b: &Backend| msg(publish_op(b, &human(), Place::GooglePlay, READER, &p));
+        assert!(publish(&b).contains("clé Google Play"));
+        let both = google_key_create_op(&b, &human(), NOW + 60).unwrap();
+        let google = both.google.as_ref().unwrap();
+        assert_eq!((google.created, google.fingerprint.len()), (NOW + 60, 64));
+        assert_eq!(
+            both.fingerprint, first.fingerprint,
+            "la première ne change pas"
+        );
+        assert_ne!(both.fingerprint.as_ref(), Some(&google.fingerprint));
+        assert_eq!(key_status_op(&b).unwrap(), both);
+        // Une deuxième fois : refusée, sans même demander.
+        let asked = approver.asked.lock().unwrap().len();
+        assert!(msg(google_key_create_op(&b, &human(), NOW)).contains("ne la remplace jamais"));
+        assert_eq!(approver.asked.lock().unwrap().len(), asked);
+        // Le lecteur d'essai n'en est pas un : le fichier est refusé, jamais « réparé ».
+        assert!(publish(&b).len() > 10);
+        let without = Reader {
+            google: None,
+            ..READER
+        };
+        let refused = publish_op(&b, &human(), Place::GooglePlay, without, &p);
+        assert!(msg(refused).contains("lecteur Android"));
+    }
+
+    #[test]
+    fn copie_de_secours_des_deux_cles() {
+        const PASSWORD: &str = "un long mot de passe";
+        let (b, _) = backend(&[true; 4]);
+        key_create_op(&b, &human(), "Camille", NOW).unwrap();
+        let before = key_backup_op(&b, &human(), PASSWORD).unwrap();
+        let both = google_key_create_op(&b, &human(), NOW).unwrap();
+        let after = key_backup_op(&b, &human(), PASSWORD).unwrap();
+        // Un appareil neuf reprend les deux d'un coup.
+        let (other, asked) = backend(&[true]);
+        assert_eq!(
+            key_restore_op(&other, &human(), &after, PASSWORD).unwrap(),
+            both
+        );
+        assert_eq!(asked.asked.lock().unwrap().len(), 1);
+        // Une ancienne copie ne retire rien à un appareil qui a les deux.
+        assert_eq!(
+            key_restore_op(&other, &human(), &before, PASSWORD).unwrap(),
+            both
+        );
+        // Un appareil qui n'a que la première reçoit la clé Google Play manquante.
+        let (third, _) = backend(&[true, true]);
+        let one = key_restore_op(&third, &human(), &before, PASSWORD).unwrap();
+        assert_eq!(one.google, None);
+        assert_eq!(
+            key_restore_op(&third, &human(), &after, PASSWORD).unwrap(),
+            both
+        );
+        // Une autre clé Google Play déjà là : refusé, rien ne change.
+        let (fourth, _) = backend(&[true, true]);
+        key_restore_op(&fourth, &human(), &before, PASSWORD).unwrap();
+        let mine = google_key_create_op(&fourth, &human(), NOW).unwrap();
+        assert!(msg(key_restore_op(&fourth, &human(), &after, PASSWORD))
+            .contains("autre clé Google Play"));
+        assert_eq!(key_status_op(&fourth).unwrap(), mine);
+    }
+
+    #[test]
+    fn les_cles_tiennent_dans_le_coffre_de_windows() {
+        let (mut b, _) = backend(&[true, true]);
+        b.vault = Arc::new(crate::secrets::tests::LikeWindows::default());
+        let owner = "É".repeat(forge_apk::MAX_OWNER_CHARS);
+        key_create_op(&b, &human(), &owner, NOW).unwrap();
+        let both = google_key_create_op(&b, &human(), NOW).unwrap();
+        assert_eq!(key_status_op(&b).unwrap(), both);
+        assert_eq!(both.owner, Some(owner));
+        // Un morceau perdu : une erreur claire, et surtout pas une nouvelle clé à la place.
+        b.vault.delete(&format!("{GOOGLE_KEY_REF}.2")).unwrap();
+        assert!(msg(key_status_op(&b)).contains("incomplet"));
+        assert!(msg(google_key_create_op(&b, &human(), NOW)).contains("incomplet"));
     }
 
     #[test]

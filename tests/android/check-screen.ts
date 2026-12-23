@@ -12,7 +12,10 @@
  *
  * Avec `--recette` (14k-3b), le cube est d'une matière faite soi-même : un damier rouge et vert.
  *
- *   node --experimental-transform-types tests/android/check-screen.ts <capture.png> [--papier|--matieres|--recette] [--dump]
+ *   node --experimental-transform-types tests/android/check-screen.ts <capture.png> [--papier|--matieres|--recette|--icone] [--dump]
+ *
+ * Avec `--icone` (14l-3), l'écran est la fiche de l'application dans les réglages d'Android : on y cherche
+ * son icône d'essai (`make-icon.ts`), un disque bleu sur fond rouge, telle que le téléphone la découpe.
  *
  * Le journal montre une petite carte de l'écran (R rouge, B bleu, V vert, P papier, · sombre, o autre). Avec
  * `--dump`, en cas d'échec, il montre aussi l'image réduite (lignes « forge-image ») : la CI ne
@@ -30,6 +33,9 @@ const MIN_PAPER = 0.06;
 const MIN_HOT = 0.006;
 /** Un damier : environ 2,5 % de l'écran en vert et autant en rouge dans un navigateur, au moins le tiers ici. */
 const MIN_CHECKERED = 0.0075;
+/** L'icône d'une application, dans sa fiche : environ 0,7 % de l'écran d'un téléphone, à l'horizontale ou non. */
+const MIN_ICON_RED = 0.001;
+const MIN_ICON_BLUE = 0.0004;
 const MAP_COLUMNS = 60;
 const DUMP_STEP = 10;
 
@@ -42,10 +48,11 @@ const isPaper = (r: number, g: number, b: number) => r > 220 && g > 212 && b > 1
 const isHot = (r: number, g: number, b: number) => r > 235 && g > 120 && g > b * 1.2;
 
 const file = process.argv[2];
-if (!file) throw new Error('usage : check-screen.ts <capture.png> [--papier|--matieres|--recette] [--dump]');
+if (!file) throw new Error('usage : check-screen.ts <capture.png> [--papier|--matieres|--recette|--icone] [--dump]');
 const onPaper = process.argv.includes('--papier');
 const living = process.argv.includes('--matieres');
 const crafted = process.argv.includes('--recette');
+const icon = process.argv.includes('--icone');
 const dump = process.argv.includes('--dump');
 const shot = decodePng(readFileSync(file));
 
@@ -102,8 +109,11 @@ const paperOk = onPaper ? paper / n >= MIN_PAPER : paper / n < 0.01;
 const hotOk = living ? hot / n >= MIN_HOT : onPaper || hot / n < 0.001;
 // Sans recette, aucun vert ; avec, les deux couleurs du damier se voient.
 const greenOk = crafted ? green / n >= MIN_CHECKERED : green / n < 0.001;
-const minRed = crafted ? MIN_CHECKERED : MIN_RED;
-const ok = red / n >= minRed && blue / n >= MIN_BLUE && paperOk && hotOk && greenOk;
+const minRed = icon ? MIN_ICON_RED : crafted ? MIN_CHECKERED : MIN_RED;
+const minBlue = icon ? MIN_ICON_BLUE : MIN_BLUE;
+const colorsOk = red / n >= minRed && blue / n >= minBlue;
+// La fiche d'une application est l'écran d'Android, pas celui du jeu : seule son icône compte.
+const ok = colorsOk && (icon || (paperOk && hotOk && greenOk));
 if (!ok && dump) {
   const w = Math.floor(shot.width / DUMP_STEP);
   const h = Math.floor(shot.height / DUMP_STEP);
@@ -113,7 +123,8 @@ if (!ok && dump) {
     console.log(`forge-image ${basename(file)} ${w}x${h} ${y} ${hex}`);
   }
 }
-if (!paperOk) throw new Error(onPaper ? `le jeu n’est pas dessiné sur du papier (au moins ${MIN_PAPER * 100} % attendus)` : 'du papier est à l’écran, alors que ce jeu n’a pas de style');
-if (!hotOk) throw new Error(living ? 'le cube n’est pas en lave' : 'de la lave est à l’écran, alors que ce jeu n’en a pas');
-if (!greenOk) throw new Error(crafted ? 'le cube n’est pas en damier rouge et vert' : 'du vert est à l’écran, alors que ce jeu n’en a pas');
-if (!ok) throw new Error(`le cube rouge et la boule bleue ne sont pas à l’écran (au moins ${minRed * 100} % et ${MIN_BLUE * 100} % attendus)`);
+if (icon && !ok) throw new Error('l’icône du jeu (un disque bleu sur fond rouge) n’est pas à l’écran');
+if (!icon && !paperOk) throw new Error(onPaper ? `le jeu n’est pas dessiné sur du papier (au moins ${MIN_PAPER * 100} % attendus)` : 'du papier est à l’écran, alors que ce jeu n’a pas de style');
+if (!icon && !hotOk) throw new Error(living ? 'le cube n’est pas en lave' : 'de la lave est à l’écran, alors que ce jeu n’en a pas');
+if (!icon && !greenOk) throw new Error(crafted ? 'le cube n’est pas en damier rouge et vert' : 'du vert est à l’écran, alors que ce jeu n’en a pas');
+if (!ok) throw new Error(`le cube rouge et la boule bleue ne sont pas à l’écran (au moins ${minRed * 100} % et ${minBlue * 100} % attendus)`);

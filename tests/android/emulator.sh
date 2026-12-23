@@ -30,13 +30,18 @@
 # 13. 14n-3 · critère de sortie : le même jeu (mise à jour 2.1.0) se joue en entier à la manette. Elle est
 #    branchée au niveau du système (uinput), comme une vraie : Android et la WebView la reconnaissent.
 #    Le jeu se met en pause au doigt, à la manette, et tout seul quand une autre application passe devant.
+# 14. 14l-3 · critère de sortie : le jeu tiré du fichier Google Play (AAB) fait par Forge, par l'outil
+#    officiel de Google, s'installe à côté de l'APK, se lance, et montre l'icône du jeu dans les réglages du
+#    téléphone. La clé Google Play et le fichier se font aussi sur l'appareil même.
 #
 # Variables : FORGE_TEST_BIN (l'essai de publication compilé pour Android), LECTEUR (le lecteur
-# modèle), JEU (le jeu .forgejeu), BOREAL_APK, OUT (dossier des captures et journaux),
+# modèle), JEU (le jeu .forgejeu), ICONE (son icône), LECTEUR_GOOGLE (le complément Google Play du lecteur),
+# JEU_GOOGLE (l'application tirée du fichier Google Play), BOREAL_APK, OUT (dossier des captures et journaux),
 # ANDROID_BUILD_TOOLS (apksigner, aapt2).
 set -Eeuo pipefail
 # Avec pipefail, « … | grep -q » peut échouer alors que grep a trouvé (le premier programme est
 # coupé) : ici, grep lit toujours tout (> /dev/null) au lieu de -q.
+: "${ICONE:?}" "${LECTEUR_GOOGLE:?}" "${JEU_GOOGLE:?}"
 : "${FORGE_TEST_BIN:?}" "${LECTEUR:?}" "${JEU:?}" "${BOREAL_APK:?}" "${OUT:?}" "${ANDROID_BUILD_TOOLS:?}"
 mkdir -p "$OUT"
 dev=/data/local/tmp/forge
@@ -47,6 +52,8 @@ adb shell "rm -rf $dev && mkdir -p $dev"
 adb push "$FORGE_TEST_BIN" "$dev/publier" > /dev/null
 adb push "$LECTEUR" "$dev/lecteur-modele.apk" > /dev/null
 adb push "$JEU" "$dev/jeu.forgejeu" > /dev/null
+adb push "$ICONE" "$dev/icone.png" > /dev/null
+adb push "$LECTEUR_GOOGLE" "$dev/lecteur-google.bin" > /dev/null
 node --experimental-transform-types tests/android/make-game.ts "$OUT/pieces.forgejeu" pieces
 adb push "$OUT/pieces.forgejeu" "$dev/pieces.forgejeu" > /dev/null
 for game in physique concert crayonne matieres recette aventure record; do
@@ -73,7 +80,7 @@ timeout 120 adb shell am wait-for-broadcast-idle > /dev/null 2>&1 || echo "(Andr
 # dans $dev/jeu-$1.apk.
 publish() {
   local version=$1 game=${2:-$dev/jeu.forgejeu} log="$OUT/publication-$1.txt"
-  adb shell "cd $dev && FORGE_CLE=$dev/cle-essai FORGE_VERSION=$version FORGE_LECTEUR_IN=$dev/lecteur-modele.apk FORGE_JEU_IN=$game FORGE_APK_OUT=$dev/jeu-$version.apk ./publier --ignored --exact vrai_lecteur --nocapture" | tr -d '\r' | tee "$log"
+  adb shell "cd $dev && FORGE_CLE=$dev/cle-essai FORGE_VERSION=$version FORGE_LECTEUR_IN=$dev/lecteur-modele.apk FORGE_JEU_IN=$game FORGE_ICONE_IN=$dev/icone.png FORGE_APK_OUT=$dev/jeu-$version.apk ./publier --ignored --exact vrai_lecteur --nocapture" | tr -d '\r' | tee "$log"
   grep "test result: ok. 1 passed" "$log" > /dev/null
   adb pull "$dev/jeu-$version.apk" "$OUT/jeu-$version.apk" > /dev/null
   # Les outils officiels d'Android vérifient l'APK fait sur le téléphone.
@@ -587,6 +594,30 @@ wait "$pad_job" || true
 wait_log "forge-lecteur: manette débranchée"
 adb shell pidof "$package" > /dev/null
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-manette.txt"
+
+echo "== 14. 14l-3 : Google Play, sur l'appareil puis par l'outil de Google"
+# Sur l'appareil : créer la clé (RSA), faire et signer le fichier. L'outil de Java le vérifie ensuite.
+start=$(date +%s)
+adb shell "cd $dev && FORGE_CLE=$dev/cle-essai FORGE_VERSION=2.1.0 FORGE_LECTEUR_IN=$dev/lecteur-modele.apk FORGE_GOOGLE_IN=$dev/lecteur-google.bin FORGE_JEU_IN=$dev/jeu.forgejeu FORGE_ICONE_IN=$dev/icone.png FORGE_AAB_OUT=$dev/jeu.aab ./publier --ignored --exact vrai_google --nocapture" | tr -d '\r' | tee "$OUT/google.txt"
+grep "test result: ok. 1 passed" "$OUT/google.txt" > /dev/null
+echo "Clé et fichier faits sur l'appareil en $(($(date +%s) - start)) s"
+adb pull "$dev/jeu.aab" "$OUT/jeu.aab" > /dev/null
+jarsigner -verify "$OUT/jeu.aab" | tee "$OUT/jarsigner.txt"
+grep "jar verified" "$OUT/jarsigner.txt" > /dev/null
+# L'application que l'outil de Google a tirée du fichier (faite plus tôt, sur l'ordinateur) : un autre
+# identifiant, donc un autre jeu pour Android, installé à côté du premier.
+apk_package=$package
+package="$("$ANDROID_BUILD_TOOLS/aapt2" dump badging "$JEU_GOOGLE" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+[ -n "$package" ] && [ "$package" != "$apk_package" ]
+adb install "$JEU_GOOGLE"
+adb shell pm list packages | tr -d '\r' | grep -F -x "package:$apk_package"
+show "forge-lecteur: prêt" google
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-google.txt"
+# Son icône, telle que le téléphone la montre (dans la fiche de l'application, aux réglages).
+adb shell am start -W -a android.settings.APPLICATION_DETAILS_SETTINGS -d "package:$package" > /dev/null
+sleep 3
+clear_dialogs
+check_game_screen "$OUT/icone.png" --icone
 
 # La clé d'essai ne quitte pas l'émulateur, et on l'efface.
 adb shell "rm -f $dev/cle-essai"

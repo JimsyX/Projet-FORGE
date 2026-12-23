@@ -17,10 +17,15 @@
 //!   par-dessus l'ancienne quand elle est signée par la même clé (une autre clé donnerait une autre
 //!   application : l'identifiant vient de la clé).
 //!
-//! La clé est **jetable** : créée pour l'essai, jamais utilisée ailleurs.
+//! 14l-3 : `vrai_google` fait de même pour le fichier Google Play (AAB) ; il lui faut en plus
+//! `FORGE_GOOGLE_IN` (le complément du lecteur). La CI le donne ensuite à l'outil officiel de Google
+//! (`bundletool`) et à celui de Java (`jarsigner`). `FORGE_ICONE_IN` : une icône PNG, si on veut.
+//!
+//! Les clés sont **jetables** : créées pour l'essai, jamais utilisées ailleurs.
 
 use forge_apk::{
-    app_id_for, publish_game, verify_apk, version_code, GameApp, SigningKey, StoredKey,
+    app_id_for, google_app_id_for, publish_game, publish_google, verify_apk, version_code, GameApp,
+    SigningKey, StoredKey, UploadKey,
 };
 
 const NOW: i64 = 1_797_770_096; // 20/12/2026
@@ -32,7 +37,7 @@ fn test_key() -> SigningKey {
         return SigningKey::create(OWNER, NOW).unwrap();
     };
     if let Ok(bytes) = std::fs::read(&path) {
-        return StoredKey::decode(&bytes).unwrap().key;
+        return StoredKey::<SigningKey>::decode(&bytes).unwrap().key;
     }
     let key = SigningKey::create(OWNER, NOW).unwrap();
     let stored = StoredKey {
@@ -44,14 +49,54 @@ fn test_key() -> SigningKey {
     stored.key
 }
 
+fn path(name: &str, what: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| panic!("{name} : {what}"))
+}
+
+fn icon() -> Option<Vec<u8>> {
+    let path = std::env::var("FORGE_ICONE_IN").ok()?;
+    Some(std::fs::read(path).unwrap())
+}
+
+#[test]
+#[ignore]
+fn vrai_google() {
+    let template = std::fs::read(path("FORGE_LECTEUR_IN", "le lecteur modèle")).unwrap();
+    let part = std::fs::read(path("FORGE_GOOGLE_IN", "le complément du lecteur")).unwrap();
+    let game = std::fs::read(path("FORGE_JEU_IN", "un jeu .forgejeu")).unwrap();
+    let output = path("FORGE_AAB_OUT", "où écrire l'AAB du jeu");
+    let version = std::env::var("FORGE_VERSION").unwrap_or_else(|_| "1.2.3".into());
+    let code = version_code(&version).unwrap();
+    let start = std::time::Instant::now();
+    let upload = UploadKey::create(OWNER, NOW).unwrap();
+    println!("Clé d'envoi créée en {} ms", start.elapsed().as_millis());
+    let app_id = google_app_id_for(&test_key().certificate_sha256(), "proj_aurore_boreale");
+    let icon = icon();
+    let app = GameApp {
+        app_id: &app_id,
+        name: "Aurore boréale",
+        version: &version,
+        game: &game,
+        icon: icon.as_deref(),
+    };
+    let start = std::time::Instant::now();
+    let aab = publish_google(&template, &part, &app, &upload).unwrap();
+    println!("AAB fait en {} ms", start.elapsed().as_millis());
+    std::fs::write(&output, &aab).unwrap();
+    println!(
+        "forge-apk: package={app_id} versionCode={code} versionName={version} label=Aurore boréale"
+    );
+    println!("certificat: {}", upload.certificate_sha256());
+    println!("AAB du jeu : {} octets", aab.len());
+}
+
 #[test]
 #[ignore]
 fn vrai_lecteur() {
-    let template = std::env::var("FORGE_LECTEUR_IN").expect("FORGE_LECTEUR_IN : le lecteur modèle");
-    let game = std::env::var("FORGE_JEU_IN").expect("FORGE_JEU_IN : un jeu .forgejeu");
-    let output = std::env::var("FORGE_APK_OUT").expect("FORGE_APK_OUT : où écrire l'APK du jeu");
-    let template = std::fs::read(template).unwrap();
-    let game = std::fs::read(game).unwrap();
+    let template = std::fs::read(path("FORGE_LECTEUR_IN", "le lecteur modèle")).unwrap();
+    let game = std::fs::read(path("FORGE_JEU_IN", "un jeu .forgejeu")).unwrap();
+    let output = path("FORGE_APK_OUT", "où écrire l'APK du jeu");
+    let icon = icon();
     let version = std::env::var("FORGE_VERSION").unwrap_or_else(|_| "1.2.3".into());
     let code = version_code(&version).unwrap();
     let key = test_key();
@@ -61,6 +106,7 @@ fn vrai_lecteur() {
         name: "Aurore boréale",
         version: &version,
         game: &game,
+        icon: icon.as_deref(),
     };
     let apk = publish_game(&template, &app, &key).unwrap();
     assert_eq!(

@@ -151,9 +151,9 @@ export async function exportBinaryFile(name: string, bytes: Uint8Array): Promise
   }
 }
 
-// ---------------------------------------------------------------- Publier un jeu en APK (14h)
+// ---------------------------------------------------------------- Publier un jeu : APK (14h), Google Play (14l-3)
 
-/** Ce que l'interface sait de la clé de publication : son auteur et son empreinte, jamais la clé. */
+/** Ce que l'interface sait des clés de l'auteur : son nom et leurs empreintes, jamais les clés. */
 export interface PublishKeyStatus {
   exists: boolean;
   owner: string | null;
@@ -161,9 +161,14 @@ export interface PublishKeyStatus {
   created: number | null;
   /** Empreinte SHA-256 du certificat (publique). */
   fingerprint: string | null;
+  /** La clé d'envoi pour Google Play, si elle est créée. */
+  google: { created: number; fingerprint: string } | null;
 }
 
-export interface PublishedApk {
+/** Où va le jeu : un APK à installer, ou un fichier (AAB) à envoyer soi-même à Google Play. */
+export type AndroidPlace = 'apk' | 'google';
+
+export interface PublishedGame {
   appId: string;
   versionCode: number;
   bytes: number;
@@ -178,20 +183,26 @@ export interface PublishedApk {
  */
 export const publishKeyStatus = () => call<PublishKeyStatus>('publish_key_status');
 export const publishKeyCreate = (owner: string, actor: Actor = LOCAL_USER) => call<PublishKeyStatus>('publish_key_create', { actor, owner });
+export const publishGoogleKeyCreate = (actor: Actor = LOCAL_USER) => call<PublishKeyStatus>('publish_google_key_create', { actor });
 /** La copie de secours chiffrée par ton mot de passe ; renvoie le nom du fichier, ou null si annulé. */
 export const publishKeyBackup = (password: string, actor: Actor = LOCAL_USER) => call<string | null>('publish_key_backup', { actor, password });
 export const publishKeyRestore = (file: Uint8Array, password: string, actor: Actor = LOCAL_USER) =>
   call<PublishKeyStatus>('publish_key_restore', { actor, file: Array.from(file), password });
 
-/** Publie le jeu (`.forgejeu`) en APK, signé par ta clé : les octets partent tels quels (corps brut). */
-export async function publishApk(game: Uint8Array, info: { projectId: string; name: string; version: string }, actor: Actor = LOCAL_USER): Promise<PublishedApk> {
+/** Publie le jeu (`.forgejeu`), signé par ta clé : l'icône puis le jeu partent tels quels (corps brut). */
+export async function publishGame(place: AndroidPlace, { game, icon }: { game: Uint8Array; icon?: Uint8Array | undefined }, info: { projectId: string; name: string; version: string }, actor: Actor = LOCAL_USER): Promise<PublishedGame> {
+  const iconBytes = icon?.length ?? 0;
+  const body = new Uint8Array(iconBytes + game.length);
+  if (icon) body.set(icon);
+  body.set(game, iconBytes);
   try {
-    return await invoke<PublishedApk>('publish_apk', game, {
+    return await invoke<PublishedGame>(`publish_${place}`, body, {
       headers: {
         'x-forge-actor': encodeURIComponent(JSON.stringify(actor)),
         'x-forge-project': encodeURIComponent(info.projectId),
         'x-forge-name': encodeURIComponent(info.name),
         'x-forge-version': encodeURIComponent(info.version),
+        'x-forge-icon-bytes': String(iconBytes),
       },
     });
   } catch (e) {

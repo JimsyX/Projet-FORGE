@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 8 et plus : le téléphone découpe l'icône à sa façon (rond, carré arrondi…). L'image entière
+     remplit la partie visible (72 sur 108) ; agrandie dessous, elle remplit les bords, qui ne se voient
+     que pendant les animations. Une seule image à remplacer en publiant un jeu. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@mipmap/ic_jeu_image" />
+    <foreground>
+        <inset
+            android:drawable="@mipmap/ic_jeu_image"
+            android:inset="16.67%" />
+    </foreground>
+</adaptive-icon>

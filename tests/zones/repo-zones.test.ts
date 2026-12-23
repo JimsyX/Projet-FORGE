@@ -104,6 +104,8 @@ describe('Carte des zones du dépôt', () => {
       // 14h-2 : publier un jeu (manifeste, ressources), le lecteur Android et son pont, le jeu d'essai.
       'apps/forge-desktop/src-tauri/forge-apk/src/publish.rs',
       'apps/forge-desktop/src-tauri/forge-apk/src/res.rs',
+      'apps/forge-desktop/src-tauri/forge-apk/src/google.rs',
+      'apps/forge-desktop/src-tauri/forge-apk/src/upload_key.rs',
       'apps/player-android/app/build.gradle.kts',
       'apps/player-android/app/src/main/java/app/forge/lecteur/MainActivity.java',
       'apps/player-android/app/src/main/AndroidManifest.xml',
@@ -117,6 +119,8 @@ describe('Carte des zones du dépôt', () => {
       '.github/workflows/lecteur-bureau.yml',
       // 14h : la clé de publication et sa copie de secours passent par ce panneau.
       'apps/forge-web/src/views/PublishApk.tsx',
+      'apps/forge-web/src/views/PublishGoogle.tsx',
+      'apps/forge-web/src/views/PublishKey.tsx',
       'apps/forge-desktop/src-tauri/src/publication.rs',
       'apps/forge-desktop/src-tauri/forge-apk/src/backup.rs',
       'apps/forge-desktop/src-tauri/gen/android/app/src/main/java/app/ecosysteme/forge/VaultPlugin.kt',

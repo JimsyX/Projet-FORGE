@@ -9,7 +9,9 @@
 //!
 //! Aucun code n'est ajouté : le jeu est une donnée, lue par le lecteur universel (14g).
 
-use crate::res::{edit_manifest, edit_table, ManifestEdit, MAX_RES_BYTES};
+use crate::icon::{check_icon, template_icon};
+pub(crate) use crate::res::MAX_RES_BYTES;
+use crate::res::{edit_manifest, edit_table, ManifestEdit};
 use crate::zip::{stored, Item};
 use crate::{read_apk, sign_items, ApkError, SigningKey};
 use std::io::Read;
@@ -39,20 +41,24 @@ pub struct GameApp<'a> {
     pub version: &'a str,
     /// Le fichier `.forgejeu`.
     pub game: &'a [u8],
+    /// Son icône (PNG carré) ; sans elle, l'étoile du lecteur.
+    pub icon: Option<&'a [u8]>,
 }
 
 /// L'identifiant d'un jeu publié : le même pour le même auteur (sa clé) et le même projet, pour que
 /// chaque nouvelle version **remplace** la précédente sur le téléphone ; différent sinon.
 pub fn app_id_for(certificate_sha256: &str, project_id: &str) -> String {
-    let digest = ring::digest::digest(
-        &ring::digest::SHA256,
-        format!("{certificate_sha256}:{project_id}").as_bytes(),
-    );
+    app_id_with('p', &format!("{certificate_sha256}:{project_id}"))
+}
+
+/// `app.forge.jeu.` + une lettre (la sorte de publication) + 16 chiffres tirés de `seed`.
+pub(crate) fn app_id_with(letter: char, seed: &str) -> String {
+    let digest = ring::digest::digest(&ring::digest::SHA256, seed.as_bytes());
     let hex: String = digest.as_ref()[..8]
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
-    format!("app.forge.jeu.p{hex}")
+    format!("app.forge.jeu.{letter}{hex}")
 }
 
 /// Le numéro de version d'Android tiré de `x.y.z` : x·1 000 000 + y·1 000 + z (y et z < 1000), pour
@@ -99,10 +105,11 @@ fn valid_text(text: &str, max: usize) -> bool {
     n >= 1 && n <= max && text.trim() == text && !text.chars().any(char::is_control)
 }
 
-/// Les octets d'un fichier de l'APK (décompressés s'il le faut), vérifiés par leur CRC.
-fn contents(item: &Item<'_>) -> Result<Vec<u8>, ApkError> {
+/// Les octets d'un fichier de l'APK (décompressés s'il le faut), vérifiés par leur CRC ; `max` octets au
+/// plus.
+pub(crate) fn inflate(item: &Item<'_>, max: usize) -> Result<Vec<u8>, ApkError> {
     let e = &item.entry;
-    if e.uncompressed_size as usize > MAX_RES_BYTES {
+    if e.uncompressed_size as usize > max {
         return Err(ApkError::bad(format!("{} trop gros", e.name)));
     }
     let bytes = match e.method {
@@ -110,7 +117,7 @@ fn contents(item: &Item<'_>) -> Result<Vec<u8>, ApkError> {
         8 => {
             let mut out = Vec::with_capacity(e.uncompressed_size as usize);
             flate2::read::DeflateDecoder::new(item.data)
-                .take(MAX_RES_BYTES as u64 + 1)
+                .take(e.uncompressed_size as u64 + 1)
                 .read_to_end(&mut out)
                 .map_err(|_| ApkError::bad(format!("{} illisible", e.name)))?;
             out
@@ -123,12 +130,12 @@ fn contents(item: &Item<'_>) -> Result<Vec<u8>, ApkError> {
     Ok(bytes)
 }
 
-/// Fait l'APK d'un jeu à partir du lecteur modèle, signé par `key` (et vérifié).
-pub fn publish_game(
-    template: &[u8],
-    app: &GameApp<'_>,
-    key: &SigningKey,
-) -> Result<Vec<u8>, ApkError> {
+fn contents(item: &Item<'_>) -> Result<Vec<u8>, ApkError> {
+    inflate(item, MAX_RES_BYTES)
+}
+
+/// Vérifie ce qu'on publie (identifiant, nom, version, jeu, icône) ; renvoie son numéro de version.
+pub(crate) fn check_game(app: &GameApp<'_>) -> Result<u32, ApkError> {
     if !valid_app_id(app.app_id) {
         return Err(ApkError::bad("identifiant d'application refusé"));
     }
@@ -152,7 +159,17 @@ pub fn publish_game(
             "ce fichier n'est pas un jeu de Forge (.forgejeu)",
         ));
     }
+    app.icon.map_or(Ok(()), check_icon)?;
+    Ok(code)
+}
 
+/// Fait l'APK d'un jeu à partir du lecteur modèle, signé par `key` (et vérifié).
+pub fn publish_game(
+    template: &[u8],
+    app: &GameApp<'_>,
+    key: &SigningKey,
+) -> Result<Vec<u8>, ApkError> {
+    let code = check_game(app)?;
     let items = read_apk(template)?;
     let not_template =
         |why: &str| ApkError::bad(format!("ce n'est pas un lecteur modèle de Forge ({why})"));
@@ -167,6 +184,8 @@ pub fn publish_game(
         contents(find("AndroidManifest.xml").ok_or_else(|| not_template("manifeste absent"))?)?;
     let table =
         contents(find("resources.arsc").ok_or_else(|| not_template("ressources absentes"))?)?;
+    let icon_name =
+        template_icon(&items).ok_or_else(|| not_template("icône à remplacer absente"))?;
 
     let manifest = edit_manifest(
         &manifest,
@@ -193,7 +212,13 @@ pub fn publish_game(
                 entry: stored("resources.arsc", &table)?,
                 data: &table,
             },
-            _ => item.clone(),
+            name => match app.icon {
+                Some(icon) if name == icon_name => Item {
+                    entry: stored(name, icon)?,
+                    data: icon,
+                },
+                _ => item.clone(),
+            },
         });
     }
     out.push(Item {
@@ -318,6 +343,7 @@ mod tests {
         manifest.version_needed = 20;
         manifest.compressed_size = deflated.len() as u32;
         let page = b"<!DOCTYPE html><title>Boreal</title>".to_vec();
+        let star = crate::icon::sample(48, [12, 11, 20]);
         let items = [
             Item {
                 entry: manifest,
@@ -326,6 +352,10 @@ mod tests {
             Item {
                 entry: stored("resources.arsc", &arsc).unwrap(),
                 data: &arsc,
+            },
+            Item {
+                entry: stored("res/Rz.png", &star).unwrap(),
+                data: &star,
             },
             Item {
                 entry: stored("assets/web/index.html", &page).unwrap(),
@@ -346,11 +376,13 @@ mod tests {
         use crate::res::StringPool;
         let key = key();
         let app_id = app_id_for(&key.certificate_sha256(), "proj_aurore");
+        let icon = crate::icon::sample(288, [230, 80, 40]);
         let app = GameApp {
             app_id: &app_id,
             name: "Aurore boréale ✦",
             version: "1.2.3",
             game: GAME,
+            icon: Some(&icon),
         };
         let apk = publish_game(&template(), &app, &key).unwrap();
         let signers = crate::verify_apk(&apk).unwrap();
@@ -363,6 +395,7 @@ mod tests {
             [
                 "AndroidManifest.xml",
                 "resources.arsc",
+                "res/Rz.png",
                 "assets/web/index.html",
                 GAME_PATH
             ]
@@ -370,6 +403,20 @@ mod tests {
         let file =
             |name: &str| contents(items.iter().find(|i| i.entry.name == name).unwrap()).unwrap();
         assert_eq!(file(GAME_PATH), GAME);
+        assert_eq!(file("res/Rz.png"), icon, "l'icône du jeu remplace l'étoile");
+        let plain = publish_game(
+            &template(),
+            &GameApp {
+                icon: None,
+                ..app.clone()
+            },
+            &key,
+        )
+        .unwrap();
+        assert!(
+            read_apk(&plain).unwrap()[2].data == crate::icon::sample(48, [12, 11, 20]),
+            "sans photo : l'étoile reste"
+        );
         assert!(items
             .iter()
             .all(|i| i.entry.method == 0 || i.entry.name == "assets/web/index.html"));
@@ -429,6 +476,7 @@ mod tests {
             name: "Aurore",
             version: "0.1.0",
             game: GAME,
+            icon: None,
         };
         let err =
             |app: &GameApp<'_>, apk: &[u8]| publish_game(apk, app, &key).unwrap_err().to_string();
@@ -480,6 +528,14 @@ mod tests {
             &tpl
         )
         .contains(".forgejeu"));
+        assert!(err(
+            &GameApp {
+                icon: Some(b"GIF89a"),
+                ..ok.clone()
+            },
+            &tpl
+        )
+        .contains("icône du jeu"));
         // Un APK déjà publié n'est plus un lecteur modèle (il contient un jeu, et ses textes ont changé).
         let published = publish_game(&tpl, &ok, &key).unwrap();
         assert!(err(&ok, &published).contains("contient déjà un jeu"));
