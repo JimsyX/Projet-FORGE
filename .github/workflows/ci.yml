@@ -97,6 +97,10 @@ jobs:
         run: |
           mv lecteur/lecteur-windows.bin lecteur/lecteur.exe
           node --experimental-transform-types tests/desktop/play.ts jeu-publie captures lecteur/lecteur.exe
+      - uses: ./.github/actions/paquets-ubuntu
+        if: runner.os == 'Linux'
+        with:
+          nom: jeu-publie
       # Seulement ce qu'un joueur installerait (libwebkit2gtk-4.1-0), et les outils de l'essai.
       - name: Sous Linux
         if: runner.os == 'Linux'
@@ -133,6 +137,9 @@ jobs:
           path: engine/target
           key: engine-test-${{ hashFiles('engine/Cargo.lock') }}-${{ hashFiles('engine/**/*.rs', 'engine/**/*.wgsl', 'engine/**/Cargo.toml') }}
           restore-keys: engine-test-${{ hashFiles('engine/Cargo.lock') }}-
+      - uses: ./.github/actions/paquets-ubuntu
+        with:
+          nom: moteur
       - name: Rendu logiciel (lavapipe)
         run: |
           sudo apt-get update
@@ -169,6 +176,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/forge-desktop/src-tauri
+      - uses: ./.github/actions/paquets-ubuntu
+        if: runner.os == 'Linux'
+        with:
+          nom: forge-ordinateur
       - name: Bibliothèques système (Linux)
         if: runner.os == 'Linux'
         run: |
