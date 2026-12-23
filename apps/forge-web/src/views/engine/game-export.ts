@@ -166,19 +166,32 @@ export async function coverFromPhoto(photo: { width: number; height: number; dat
   return blob ? new Uint8Array(await blob.arrayBuffer()) : undefined;
 }
 
-/** La petite image carrée d'un jeu, pour l'onglet du navigateur : le milieu de sa couverture. */
-export async function iconFromCover(cover: Uint8Array, side = 64): Promise<Uint8Array | undefined> {
+/** Le milieu de la couverture d'un jeu, en carré. Une image illisible n'empêche jamais de publier : le jeu n'a alors pas d'icône. */
+async function coverSquare(cover: Uint8Array, side: number): Promise<HTMLCanvasElement | undefined> {
   try {
     const image = await createImageBitmap(new Blob([cover as BlobPart], { type: 'image/png' }));
     const from = Math.min(image.width, image.height);
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = side;
-    canvas.getContext('2d')!.drawImage(image, (image.width - from) / 2, (image.height - from) / 2, from, from, 0, 0, side, side);
+    const ctx = canvas.getContext('2d')!;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(image, (image.width - from) / 2, (image.height - from) / 2, from, from, 0, 0, side, side);
     image.close();
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-    return blob ? new Uint8Array(await blob.arrayBuffer()) : undefined;
+    return canvas;
   } catch {
-    // Une image d'onglet n'empêche jamais de publier.
     return undefined;
   }
+}
+
+/** L'icône d'un jeu, en PNG : l'onglet du navigateur, ou la grande icône de Windows. */
+export async function iconFromCover(cover: Uint8Array, side = 64): Promise<Uint8Array | undefined> {
+  const canvas = await coverSquare(cover, side);
+  const blob = canvas && (await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png')));
+  return blob ? new Uint8Array(await blob.arrayBuffer()) : undefined;
+}
+
+/** La même icône, point par point (rouge, vert, bleu, opacité). */
+export async function iconPixels(cover: Uint8Array, side: number): Promise<{ side: number; rgba: Uint8Array } | undefined> {
+  const pixels = (await coverSquare(cover, side))?.getContext('2d')!.getImageData(0, 0, side, side).data;
+  return pixels && { side, rgba: new Uint8Array(pixels) };
 }

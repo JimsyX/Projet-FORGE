@@ -33,8 +33,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 14l-2 : les programmes Windows et Linux où Forge range les jeux publiés, même depuis un téléphone.
+  lecteurs:
+    name: Lecteurs
+    uses: ./.github/workflows/lecteur-bureau.yml
+
   apk:
     name: APK Android (téléphones ARM 64 et 32 bits)
+    needs: lecteurs
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
@@ -120,6 +126,13 @@ jobs:
             exit 1
           fi
           echo "Lecteur modèle : $(du -h "$model" | cut -f1)"
+
+      - name: Lecteurs Windows et Linux, rangés dans Forge
+        uses: actions/download-artifact@v4
+        with:
+          pattern: bureau-*
+          merge-multiple: true
+          path: apps/forge-web/public/lecteur
 
       - name: Boreal pour Android (Gradle)
         working-directory: apps/player-android
@@ -226,7 +239,11 @@ jobs:
           if echo "$boreal" | grep -E '^(uses-permission|native-code):'; then echo "Boreal ne doit rien demander."; exit 1; fi
           # 14h : Forge emporte le lecteur modèle (publier sans Internet) et le coffre-fort du téléphone
           # (greffon VaultPlugin, gardé sous son vrai nom par R8 : Tauri le cherche par ce nom).
-          unzip -p dist/forge-android.apk 'lib/arm64-v8a/*.so' | grep -a -q -F "lecteur/lecteur-modele.apk"
+          # 14l-2 : et les lecteurs Windows et Linux.
+          unzip -p dist/forge-android.apk 'lib/arm64-v8a/*.so' > "$RUNNER_TEMP/forge.so"
+          for reader in modele.apk windows.bin linux.bin; do
+            grep -a -q -F "lecteur/lecteur-$reader" "$RUNNER_TEMP/forge.so" || { echo "Forge n'emporte pas lecteur-$reader"; exit 1; }
+          done
           dex="$RUNNER_TEMP/forge-dex"
           rm -rf "$dex" && mkdir -p "$dex"
           unzip -q -o dist/forge-android.apk 'classes*.dex' -d "$dex"

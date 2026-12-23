@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import PublishApk from './PublishApk.tsx';
+import PublishDesktop from './PublishDesktop.tsx';
 import PublishWeb from './PublishWeb.tsx';
 
 /** Où un jeu peut être publié. Le premier choix est le plus simple : ni clé, ni compte, ni installation. */
 const PLACES = [
   { id: 'page', label: '🌐 Page web' },
+  { id: 'desktop', label: '🖥️ Windows et Linux' },
   { id: 'apk', label: '📦 Application Android' },
 ] as const;
 
@@ -20,7 +22,9 @@ export default function Publish({ name, version, projectId, makeGame, onClose }:
           </button>
         ))}
       </div>
-      {place === 'page' ? <PublishWeb name={name} projectId={projectId} makeGame={() => makeGame()} onClose={onClose} /> : <PublishApk name={name} version={version} projectId={projectId} makeGame={makeGame} onClose={onClose} />}
+      {place === 'page' && <PublishWeb name={name} projectId={projectId} makeGame={() => makeGame()} onClose={onClose} />}
+      {place === 'desktop' && <PublishDesktop projectId={projectId} makeGame={() => makeGame()} onClose={onClose} />}
+      {place === 'apk' && <PublishApk name={name} version={version} projectId={projectId} makeGame={makeGame} onClose={onClose} />}
     </section>
   );
 }

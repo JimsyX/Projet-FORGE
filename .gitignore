@@ -42,3 +42,5 @@ engine/target/
 packages/engine/pkg/
 # Lecteur modèle Android (14h) : construit par la CI et rangé dans Forge, jamais versionné
 apps/forge-web/public/lecteur/
+# Lecteur pour ordinateur (14l-2) : compilation Rust
+apps/player-desktop/target/

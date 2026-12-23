@@ -1,0 +1,3 @@
+# Un seul fichier, sans rien à installer à côté : le programme emporte la bibliothèque C de Microsoft.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

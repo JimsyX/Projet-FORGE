@@ -1,0 +1,11 @@
+{
+  "name": "@eco/desktop-app",
+  "version": "0.1.0",
+  "description": "Range une page web dans le lecteur pour ordinateur : une application Windows (.exe) ou Linux (.tar.gz), en octets, sans outil extérieur.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "license": "UNLICENSED"
+}

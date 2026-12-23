@@ -86,6 +86,9 @@ importers:
       '@eco/core':
         specifier: workspace:^
         version: link:../../core
+      '@eco/desktop-app':
+        specifier: workspace:^
+        version: link:../../packages/desktop-app
       '@eco/engine':
         specifier: workspace:^
         version: link:../../packages/engine
@@ -323,6 +326,8 @@ importers:
       '@eco/forge':
         specifier: workspace:^
         version: link:../forge-domain
+
+  packages/desktop-app: {}
 
   packages/engine: {}
 
