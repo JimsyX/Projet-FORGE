@@ -63,6 +63,7 @@ import { conceptionLibrary } from './conception/library.ts';
 import { glbFile, rememberSceneModel, sceneModelPlan, takePlacement } from './conception/scene-link.ts';
 import { coverFromPhoto, exportGame, importGame, soundLabel, type OpenedGame } from './engine/game-export.ts';
 import type { LevelScene } from './engine/levels.ts';
+import { LISTING_PHOTO } from './engine/listing.ts';
 import Publish from './Publish.tsx';
 import { modelShelf } from './engine/models.ts';
 import { loadWithSource, sourceOf } from './engine/sources.ts';
@@ -999,6 +1000,12 @@ export default function SceneEditor({
     return exportGame({ name: game.name, version, objects: editor.state().objects, ...(hasPlay(playRef.current) ? { play: playRef.current } : {}), ...(lookRef.current ? { look: lookRef.current } : {}), ...(mattersRef.current.length ? { matters: mattersRef.current } : {}), ...(cover ? { cover } : {}) });
   };
 
+  /** La vue actuelle en grand, sans rien de choisi : pour l'icône et la bannière de la fiche (14l-3b). */
+  const viewPhoto = () => {
+    act(() => editor.select(null));
+    return engine.capture(LISTING_PHOTO.width, LISTING_PHOTO.height);
+  };
+
   /** La scène devient un jeu `.forgejeu` : la scène, ses modèles et une image de couverture. */
   const exportGameFile = async () => {
     setBusy(true);
@@ -1307,7 +1314,7 @@ export default function SceneEditor({
         <input ref={sceneInput} type="file" accept={`${SCENE_FILE_EXTENSION},.json,application/json,${GAME_EXTENSION}`} hidden onChange={(e) => void openFile(e.target.files)} data-testid="editor-open-input" />
       </div>
       {publishing && game.projectId && !nothing && (
-        <Publish name={game.name} version={game.version} projectId={game.projectId} makeGame={gameBytes} onClose={() => setPublishing(false)} />
+        <Publish name={game.name} version={game.version} projectId={game.projectId} makeGame={gameBytes} viewPhoto={viewPhoto} onClose={() => setPublishing(false)} />
       )}
       <p className="muted">
         <small>

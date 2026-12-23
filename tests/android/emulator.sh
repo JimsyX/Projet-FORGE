@@ -32,7 +32,8 @@
 #    Le jeu se met en pause au doigt, à la manette, et tout seul quand une autre application passe devant.
 # 14. 14l-3 · critère de sortie : le jeu tiré du fichier Google Play (AAB) fait par Forge, par l'outil
 #    officiel de Google, s'installe à côté de l'APK, se lance, et montre l'icône du jeu dans les réglages du
-#    téléphone. La clé Google Play et le fichier se font aussi sur l'appareil même.
+#    téléphone. La clé Google Play et le fichier se font aussi sur l'appareil même. 14l-3b : son écran de
+#    pause, ouvert au doigt, dit ce que le jeu fait des données du joueur.
 #
 # Variables : FORGE_TEST_BIN (l'essai de publication compilé pour Android), LECTEUR (le lecteur
 # modèle), JEU (le jeu .forgejeu), ICONE (son icône), LECTEUR_GOOGLE (le complément Google Play du lecteur),
@@ -612,6 +613,33 @@ package="$("$ANDROID_BUILD_TOOLS/aapt2" dump badging "$JEU_GOOGLE" | sed -n "s/^
 adb install "$JEU_GOOGLE"
 adb shell pm list packages | tr -d '\r' | grep -F -x "package:$apk_package"
 show "forge-lecteur: prêt" google
+# 14l-3b : ⏸ au doigt (ce jeu est une visite, sans règle), et la phrase de confidentialité est à l'écran.
+# Même règle que show : une seule relance, et seulement si Android a arrêté le jeu avec les services Google.
+tells_privacy() {
+  local x y
+  read -r x y <<< "$(pause_point)"
+  [ -n "$y" ] || return 1
+  echo "⏸ touché en $x,$y"
+  adb shell input tap "$x" "$y" || return 1
+  wait_log "forge-lecteur: pause" || return 1
+  for _ in 1 2 3 4 5; do
+    sleep 2
+    screen_xml > "$OUT/pause-google.xml" || return 1
+    if grep -a -o -F "Confidentialité : ce jeu n’envoie rien et ne collecte rien." "$OUT/pause-google.xml"; then
+      adb exec-out screencap -p > "$OUT/pause-google.png"
+      return 0
+    fi
+  done
+  echo "La phrase de confidentialité n'est pas dans l'écran de pause."
+  return 1
+}
+if ! tells_privacy; then
+  killed_with_gms
+  echo "⚠ Android a arrêté le jeu avec les services Google : ce n'est pas le jeu qui a échoué. Nouvel essai (une seule fois)."
+  play_until "forge-lecteur: prêt"
+  sleep 3
+  tells_privacy
+fi
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-google.txt"
 # Son icône, telle que le téléphone la montre (dans la fiche de l'application, aux réglages).
 adb shell am start -W -a android.settings.APPLICATION_DETAILS_SETTINGS -d "package:$package" > /dev/null

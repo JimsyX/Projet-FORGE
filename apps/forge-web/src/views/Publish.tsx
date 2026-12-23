@@ -1,19 +1,25 @@
+import type { EnginePhoto } from '@eco/engine';
 import { useState } from 'react';
 import PublishApk from './PublishApk.tsx';
 import PublishDesktop from './PublishDesktop.tsx';
 import PublishGoogle from './PublishGoogle.tsx';
+import PublishListing from './PublishListing.tsx';
 import PublishWeb from './PublishWeb.tsx';
 
-/** Où un jeu peut être publié. Le premier choix est le plus simple : ni clé, ni compte, ni installation. */
+/**
+ * Où un jeu peut être publié. Le premier choix est le plus simple : ni clé, ni compte, ni installation.
+ * Le dernier, la fiche, est ce qu'un magasin demande pour présenter le jeu (14l-3b).
+ */
 const PLACES = [
   { id: 'page', label: '🌐 Page web' },
   { id: 'desktop', label: '🖥️ Windows et Linux' },
   { id: 'apk', label: '📦 Application Android' },
   { id: 'google', label: '▶️ Google Play' },
+  { id: 'listing', label: '📁 Fiche' },
 ] as const;
 
 /** « 🚀 Publier » (14l) : un seul endroit pour toutes les façons de donner son jeu. */
-export default function Publish({ name, version, projectId, makeGame, onClose }: { name: string; version: string; projectId: string; makeGame: (version?: string) => Promise<Uint8Array>; onClose: () => void }) {
+export default function Publish({ name, version, projectId, makeGame, viewPhoto, onClose }: { name: string; version: string; projectId: string; makeGame: (version?: string) => Promise<Uint8Array>; viewPhoto: () => Promise<EnginePhoto>; onClose: () => void }) {
   const [place, setPlace] = useState<(typeof PLACES)[number]['id']>('page');
   return (
     <section className="publish-panel" aria-label="Publier le jeu">
@@ -28,6 +34,7 @@ export default function Publish({ name, version, projectId, makeGame, onClose }:
       {place === 'desktop' && <PublishDesktop projectId={projectId} makeGame={() => makeGame()} onClose={onClose} />}
       {place === 'apk' && <PublishApk name={name} version={version} projectId={projectId} makeGame={makeGame} onClose={onClose} />}
       {place === 'google' && <PublishGoogle name={name} version={version} projectId={projectId} makeGame={makeGame} onClose={onClose} />}
+      {place === 'listing' && <PublishListing name={name} projectId={projectId} makeGame={() => makeGame()} viewPhoto={viewPhoto} onClose={onClose} />}
     </section>
   );
 }

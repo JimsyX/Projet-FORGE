@@ -101,6 +101,43 @@ function eraseButton(doc: Document, style: Style, onErase: () => void): HTMLButt
 /** Le texte d'un compteur : « Score : 3 ». */
 export const counterText = (c: { name: string; value: number }) => `${c.name} : ${c.value.toLocaleString('fr-FR')}`;
 
+/** Un petit bouton du coin haut droit : le son, la pause. */
+function cornerButton(doc: Document, testId: string, onClick: () => void): HTMLButtonElement {
+  const el = button(doc, { ...PANEL, border: 'none', color: 'inherit', font: 'inherit', padding: '6px 10px', minWidth: '40px', minHeight: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px', pointerEvents: 'auto', cursor: 'pointer' }, testId, () => {
+    onClick();
+    // Espace redevient aussitôt le bouton d'action.
+    el.blur();
+  });
+  return el;
+}
+
+/** Le bouton ⏸ (14n-3). */
+function pauseButton(doc: Document, onPause: () => void): HTMLButtonElement {
+  const pause = cornerButton(doc, 'play-pause', onPause);
+  // Deux barres dessinées : selon la police, le signe ⏸ est minuscule ou en couleur.
+  for (let i = 0; i < 2; i++) pause.append(element(doc, 'span', { width: '5px', height: '16px', borderRadius: '1px', background: 'currentColor' }));
+  pause.setAttribute('aria-label', 'Mettre en pause');
+  return pause;
+}
+
+const CORNER: Style = { position: 'absolute', top: '10px', right: '10px', display: 'flex', gap: '6px' };
+
+/**
+ * Le bouton ⏸ seul, pour une visite (une scène sans règle, qui n'a pas d'écran de jeu) : sans clavier ni
+ * manette, c'est le seul chemin vers l'écran de pause (14l-3b). Renvoie de quoi le retirer.
+ */
+export function attachPauseButton(container: HTMLElement, onPause: () => void): () => void {
+  const doc = container.ownerDocument;
+  const uncover = overIt(container);
+  const corner = element(doc, 'div', { ...CORNER, color: '#EFEDF6', font: SCREEN_FONT, userSelect: 'none', zIndex: '2' });
+  corner.append(pauseButton(doc, onPause));
+  container.append(corner);
+  return () => {
+    corner.remove();
+    uncover();
+  };
+}
+
 /** Pose l'écran de jeu dans `container` (l'élément qui contient le canvas) et écoute le clavier. */
 export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, setup: PlaySetup, options: PlayOverlayOptions = {}): PlayOverlay {
   const doc = container.ownerDocument;
@@ -215,21 +252,13 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
 
   // En haut à droite : le son (14j), si les règles en jouent, et la pause (14n-3).
   const audio = options.audio;
-  const corner = element(doc, 'div', { position: 'absolute', top: '10px', right: '10px', display: 'flex', gap: '6px' });
-  const cornerButton = (testId: string, onClick: () => void) => {
-    const el = button(doc, { ...PANEL, border: 'none', color: 'inherit', font: 'inherit', padding: '6px 10px', minWidth: '40px', minHeight: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px', pointerEvents: 'auto', cursor: 'pointer' }, testId, () => {
-      onClick();
-      // Espace redevient aussitôt le bouton d'action.
-      el.blur();
-    });
-    corner.append(el);
-    return el;
-  };
+  const corner = element(doc, 'div', CORNER);
   let showMute: () => void = () => undefined;
   if (audio) {
     cleanups.push(audio.listen(win));
     if (playSoundKeys(setup).length > 0) {
-      const mute = cornerButton('play-mute', () => audio.setMuted(!audio.muted));
+      const mute = cornerButton(doc, 'play-mute', () => audio.setMuted(!audio.muted));
+      corner.append(mute);
       showMute = () => {
         mute.textContent = audio.muted ? '🔇' : '🔊';
         mute.setAttribute('aria-label', audio.muted ? 'Remettre le son' : 'Couper le son');
@@ -239,12 +268,7 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
       showMute();
     }
   }
-  if (options.onPause) {
-    const pause = cornerButton('play-pause', options.onPause);
-    // Deux barres dessinées : selon la police, le signe ⏸ est minuscule ou en couleur.
-    for (let i = 0; i < 2; i++) pause.append(element(doc, 'span', { width: '5px', height: '16px', borderRadius: '1px', background: 'currentColor' }));
-    pause.setAttribute('aria-label', 'Mettre en pause');
-  }
+  if (options.onPause) corner.append(pauseButton(doc, options.onPause));
   root.append(corner);
 
   // Le viseur de la manette (14n-3) : un jeu où l'on touche des objets se joue aussi sans doigt.
@@ -556,7 +580,16 @@ export interface PauseOptions {
   sound?: Pick<GameAudio, 'muted' | 'setMuted'>;
   /** Quitte le jeu (« ← Ludothèque » dans Boreal). */
   quit?: QuitChoice;
+  /** Un jeu publié dit ce qu'il fait des données du joueur (14l-3b, {@link GAME_PRIVACY}). */
+  privacy?: string;
 }
+
+/**
+ * Ce qu'un jeu publié par Forge dit au joueur, dans l'écran de pause : Google Play le demande dans le jeu
+ * lui-même, même s'il ne collecte rien. Vrai pour tous : la page web et les applications n'ont pas accès à
+ * Internet (vérifié par leurs essais). La page à mettre en ligne dit la même chose (`listing.ts`, Forge).
+ */
+export const GAME_PRIVACY = 'Confidentialité : ce jeu n’envoie rien et ne collecte rien. Ta partie reste sur cet appareil.';
 
 /** L'écran de pause (14n-3). Le jeu attend derrière. Renvoie de quoi le retirer. */
 export function attachPause(container: HTMLElement, options: PauseOptions): () => void {
@@ -598,7 +631,9 @@ export function attachPause(container: HTMLElement, options: PauseOptions): () =
   if (options.quit) row.append(choice('pause-quit', options.quit.label, options.quit.go));
   const help = element(doc, 'div', { fontWeight: '400', fontSize: '0.8em', maxWidth: '34em' }, 'pause-help');
   help.textContent = options.help;
-  box.append(title, why, resume, ...(levels?.next ? [choice('pause-next', `Suivant ▶ ${levels.next.name}`, levels.next.go)] : []), row, help);
+  const privacy = element(doc, 'div', { fontWeight: '400', fontSize: '0.75em', maxWidth: '36em', opacity: '0.85', display: options.privacy ? '' : 'none' }, 'pause-privacy');
+  privacy.textContent = options.privacy ?? '';
+  box.append(title, why, resume, ...(levels?.next ? [choice('pause-next', `Suivant ▶ ${levels.next.name}`, levels.next.go)] : []), row, help, privacy);
   root.append(box);
   asPanel(root, 'pause', resume);
   container.append(root);

@@ -120,7 +120,7 @@ const appPolicy = () => {
   return Object.entries(app.security.csp).map(([k, v]) => `${k} ${v}`).join('; ');
 };
 
-test('14l-1 : sous la politique de sécurité de l’application Forge, le moteur démarre et la page web se publie', async ({ page }, info) => {
+test('14l-1 : sous la politique de sécurité de l’application Forge, le moteur démarre, la page web se publie et la fiche se prépare', async ({ page }, info) => {
   test.setTimeout(120_000);
   await withoutWebgpu(page);
   await page.addInitScript(() => {
@@ -144,5 +144,12 @@ test('14l-1 : sous la politique de sécurité de l’application Forge, le moteu
 
   await openPublish(page, shapesGame());
   await savePage(page, 'go', info.outputPath('jeu.html'));
+  // La fiche (14l-3b) : ses images passent par le navigateur, qui pourrait les refuser ici.
+  await page.getByTestId('publish-to-listing').click();
+  const folder = page.waitForEvent('download', { timeout: 30_000 });
+  await page.getByTestId('listing-go').click();
+  await folder;
+  await expect(page.getByTestId('listing-made').locator('img')).toHaveCount(3);
+  await expect.poll(() => page.getByTestId('listing-made').locator('img').evaluateAll((all) => all.every((i) => (i as HTMLImageElement).naturalWidth > 0))).toBe(true);
   expect(errors.filter((e) => !normal(e))).toEqual([]);
 });
