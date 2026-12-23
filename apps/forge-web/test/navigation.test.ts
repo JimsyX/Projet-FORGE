@@ -61,6 +61,8 @@ describe('navigation', () => {
     expect(parse('#/jouer')).toEqual({ name: 'jouer' });
     expect(parse('#/jouer/prj_42')).toEqual({ name: 'jouer', project: 'prj_42' });
     expect(href({ name: 'jouer', project: 'prj 42' })).toBe('#/jouer/prj%2042');
+    // Un niveau du projet (14n-1) : le jouer, ou l'ouvrir dans l'éditeur.
+    for (const route of [{ name: 'jouer', project: 'prj 42', level: 'niveau-2' }, { name: 'moteur', scene: 'editeur', project: 'prj 42', level: 'niveau-2' }] as const) expect(parse(href(route))).toEqual(route);
     expect(href({ name: 'jouer' })).toBe('#/jouer');
   });
 });

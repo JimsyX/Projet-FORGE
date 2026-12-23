@@ -60,7 +60,8 @@ import { Badge } from '../components/ui.tsx';
 import { saveBytes } from '../platform.ts';
 import { conceptionLibrary } from './conception/library.ts';
 import { glbFile, rememberSceneModel, sceneModelPlan, takePlacement } from './conception/scene-link.ts';
-import { coverFromPhoto, exportGame, importGame, soundLabel } from './engine/game-export.ts';
+import { coverFromPhoto, exportGame, importGame, soundLabel, type OpenedGame } from './engine/game-export.ts';
+import type { LevelScene } from './engine/levels.ts';
 import PublishApk from './PublishApk.tsx';
 import { modelShelf } from './engine/models.ts';
 import { loadWithSource, sourceOf } from './engine/sources.ts';
@@ -84,6 +85,30 @@ export interface SceneGame {
   projectId?: string;
 }
 const LAB_GAME: SceneGame = { name: 'Ma scène', version: '0.1.0' };
+
+/** Où la scène est gardée : un niveau d'un projet (14n-1), ou la scène du Laboratoire. */
+export interface SceneKeeper {
+  /** La scène gardée ; lève une erreur si elle est illisible. */
+  load(): LevelScene;
+  /** `false` si l'appareil refuse (stockage plein). */
+  save(scene: LevelScene): boolean | Promise<boolean>;
+}
+const LAB_SCENE: SceneKeeper = {
+  load: () => loadLocalSceneData(),
+  save: ({ objects, play, look, matters }) => saveLocalScene(objects, undefined, SCENE_STORAGE_KEY, play, look, matters),
+};
+
+/** Ce que la scène demande au projet dont elle est un niveau (14n-1, voir ProjectScene). */
+export interface SceneLevels {
+  /** Le projet a plusieurs niveaux. */
+  several: boolean;
+  /** « ▶ Jouer ce niveau ». */
+  playHref: string;
+  /** Les octets du jeu entier, tous niveaux compris. */
+  makeGame(version: string, cover?: Uint8Array): Promise<Uint8Array>;
+  /** Reçoit les niveaux d'un jeu qui en a plusieurs. */
+  openGame(opened: OpenedGame): Promise<void>;
+}
 
 /** Octets → « 3,4 Mo ». */
 const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} Mo`;
@@ -470,8 +495,8 @@ const isEditable = (el: EventTarget | null) => el instanceof HTMLElement && (el.
 /**
  * L'éditeur de scène (phase 14e) : la barre d'outils, la liste des objets et les propriétés. Les
  * gestes sur le canvas passent par {@link EditorGestures} : souris, doigt et stylet donnent les
- * mêmes ordres au moteur. La scène est gardée sur l'appareil à chaque étape (sous `sceneKey` : une
- * scène par projet), et peut être enregistrée dans un fichier ou rouverte.
+ * mêmes ordres au moteur. La scène est gardée sur l'appareil à chaque étape (par `keeper` : un niveau
+ * d'un projet, ou la scène du Laboratoire), et peut être enregistrée dans un fichier ou rouverte.
  *
  * 14g : chaque modèle placé est gardé sur l'appareil (il revient à la réouverture), et la scène
  * peut devenir un jeu `.forgejeu`, que Boreal sait lancer.
@@ -489,17 +514,20 @@ export default function SceneEditor({
   engine,
   canvas,
   assets,
-  sceneKey = SCENE_STORAGE_KEY,
+  keeper = LAB_SCENE,
   game = LAB_GAME,
   playHref,
+  levels,
 }: {
   engine: EngineHandle;
   canvas: RefObject<HTMLCanvasElement | null>;
   assets: AssetInfo[];
-  sceneKey?: string;
+  /** Où garder la scène ; le même tant que l'éditeur est ouvert. */
+  keeper?: SceneKeeper;
   game?: SceneGame;
-  /** L'adresse de « ▶ Jouer » pour cette scène (14g). */
+  /** L'adresse de « ▶ Jouer » : la scène, ou le jeu entier (14g, 14n-1). */
   playHref?: string;
+  levels?: SceneLevels;
 }) {
   const editor = engine.editor;
   const shelf = modelShelf();
@@ -510,7 +538,8 @@ export default function SceneEditor({
   const [tool, setTool] = useState<EditorTool>('move');
   const [note, setNote] = useState<Note>();
   const [sheetOpen, setSheetOpen] = useState(true);
-  const [model, setModel] = useState<number>();
+  /** Le modèle à placer : son numéro dans le moteur, ou sa clé s'il est seulement gardé sur l'appareil. */
+  const [model, setModel] = useState<number | string>();
   const [play, setPlayState] = useState<PlaySetup>(EMPTY_PLAY);
   // Les sons de l'appareil (14j), à jouer dans les règles ; ceux déjà décodés, pour les écouter.
   const shelfSounds = (): SoundChoice[] => shelf.sounds().map((e) => ({ key: e.key, name: soundLabel(e.name) }));
@@ -531,20 +560,26 @@ export default function SceneEditor({
   const sceneInput = useRef<HTMLInputElement>(null);
   const modelInput = useRef<HTMLInputElement>(null);
   const mounted = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
       mounted.current = false;
       listening.current?.close();
-    },
-    [],
-  );
+      listening.current = null;
+    };
+  }, []);
 
   /** Garde la scène, ses règles, son style et ses matières sur l'appareil. */
   const keepScene = useCallback(
     (objects: readonly EditorObject[], rules: PlaySetup) => {
-      if (!saveLocalScene(objects, undefined, sceneKey, rules, lookRef.current, mattersRef.current)) setNote({ ok: false, text: 'La scène n’a pas pu être gardée sur cet appareil (stockage plein ou refusé). Enregistre-la dans un fichier.' });
+      // Un autre niveau est ouvert (14n-1) : ce qui est dans le moteur n'est plus cette scène.
+      if (!mounted.current) return;
+      const scene = { objects: [...objects], play: rules, ...(lookRef.current ? { look: lookRef.current } : {}), ...(mattersRef.current.length ? { matters: [...mattersRef.current] } : {}) };
+      void Promise.resolve(keeper.save(scene)).then((kept) => {
+        if (!kept && mounted.current) setNote({ ok: false, text: 'La scène n’a pas pu être gardée sur cet appareil (stockage plein ou refusé). Enregistre-la dans un fichier.' });
+      });
     },
-    [sceneKey],
+    [keeper],
   );
 
   /** Relit l'état du moteur et garde la scène sur l'appareil si elle a changé. */
@@ -621,15 +656,17 @@ export default function SceneEditor({
     firstPass.current = false;
     try {
       // Les règles reviennent comme un brouillon : une règle à reprendre ne fait rien perdre.
-      const saved = loadLocalSceneData(undefined, sceneKey);
+      const saved = keeper.load();
       // Avant tout : la vue prend le style du jeu (et quitte celui d'une autre scène d'essai).
       setLook(saved.look, false);
       setMatters(saved.matters ?? [], false);
-      if (editor.state().objects.length === 0 && saved.objects.length) editor.load(saved.objects);
+      // Le moteur peut encore montrer un autre niveau (14n-1) : même vide, la scène gardée le remplace.
+      if (editor.state().objects.length || saved.objects.length) editor.load(saved.objects);
       if (saved.play) setPlay(saved.play, false);
     } catch (e) {
       setLook(undefined, false);
       setMatters([], false);
+      if (editor.state().objects.length) editor.load([]);
       setNote({ ok: false, text: `La scène gardée n’a pas pu être rouverte : ${toEditorError(e).message}` });
     }
     const library = conceptionLibrary();
@@ -751,6 +788,9 @@ export default function SceneEditor({
 
   const selected = state.objects.find((o) => o.id === state.selection);
   const models = assets.filter((a) => a.kind === 'model' && a.status === 'ready');
+  // Ceux gardés sur l'appareil, mais pas dans cette scène : un héros d'un autre niveau, par exemple (14n-1).
+  const kept = shelf.list().filter((e) => e.kind !== 'sound' && !assets.some((a) => a.key === e.key));
+  const chosenModel = model !== undefined && (models.some((m) => m.id === model) || kept.some((e) => e.key === model)) ? model : (models[0]?.id ?? kept[0]?.key);
   const groups = useMemo(() => sceneGroups(state.objects), [state.objects]);
   const problems = useMemo(() => playProblems(play, state.objects), [play, state.objects]);
 
@@ -838,6 +878,19 @@ export default function SceneEditor({
     }
   };
 
+  /** Place le modèle choisi ; s'il n'est que gardé sur l'appareil, il est d'abord chargé. */
+  const placeChosen = async () => {
+    if (typeof chosenModel === 'number') return placeModel(chosenModel);
+    const found = chosenModel === undefined ? undefined : await shelf.get(chosenModel);
+    if (!mounted.current) return;
+    if (!found) return setNote({ ok: false, text: 'Ce modèle n’est plus sur l’appareil : réimporte son fichier.' });
+    try {
+      placeModel(loadWithSource(engine, found), sceneModelPlan(found.key, conceptionLibrary()) ?? undefined);
+    } catch (e) {
+      setNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
   const importModel = async (list: FileList | null) => {
     if (!list?.length) return;
     try {
@@ -921,7 +974,7 @@ export default function SceneEditor({
 
   // Ouvrir ou vider remplace la scène et son historique : on demande d'abord.
   const confirmReplace = (what: string) =>
-    (state.objects.length === 0 && !hasPlay(play) && matters.length === 0) || window.confirm(`${what} La scène actuelle (${state.objects.length} objet(s)${hasPlay(play) ? `, ${play.rules.length} règle(s)` : ''}) sera remplacée, et l’historique effacé.`);
+    (state.objects.length === 0 && !hasPlay(play) && matters.length === 0) || window.confirm(`${what} ${levels?.several ? 'Le contenu de ce niveau' : 'La scène actuelle'} (${state.objects.length} objet(s)${hasPlay(play) ? `, ${play.rules.length} règle(s)` : ''}) sera ${levels?.several ? 'remplacé' : 'remplacée'}, et l’historique effacé.`);
 
   const saveFile = async () => {
     const name = `scene${SCENE_FILE_EXTENSION}`;
@@ -939,6 +992,7 @@ export default function SceneEditor({
       .capture(480, 270)
       .then(coverFromPhoto)
       .catch(() => undefined);
+    if (levels) return levels.makeGame(version, cover);
     return exportGame({ name: game.name, version, objects: editor.state().objects, ...(hasPlay(playRef.current) ? { play: playRef.current } : {}), ...(lookRef.current ? { look: lookRef.current } : {}), ...(mattersRef.current.length ? { matters: mattersRef.current } : {}), ...(cover ? { cover } : {}) });
   };
 
@@ -976,6 +1030,8 @@ export default function SceneEditor({
       return;
     }
     setShelfUsage(shelf.usage());
+    const several = opened.game.scenes.length > 1;
+    if (several && levels) return levels.openGame(opened);
     if (!confirmReplace(`Ouvrir le jeu « ${opened.game.name} » ?`)) return;
     setSounds(shelfSounds());
     for (const asset of opened.game.assets) {
@@ -994,7 +1050,7 @@ export default function SceneEditor({
     setNote(
       opened.refused
         ? { ok: false, text: `${n} objet(s) ouverts depuis ${file.name}, mais ${opened.refused} modèle(s) n’ont pas pu être gardés sur l’appareil (place ou stockage).` }
-        : { ok: true, text: `Jeu « ${opened.game.name} » ouvert : ${n} objet(s).` },
+        : { ok: true, text: `Jeu « ${opened.game.name} » ouvert : ${n} objet(s).${several ? ` Il a ${opened.game.scenes.length} niveaux ; le Laboratoire n’ouvre que le premier. Pour les avoir tous, ouvre-le dans la scène d’un projet.` : ''}` },
     );
   };
 
@@ -1024,7 +1080,7 @@ export default function SceneEditor({
   };
 
   const clear = () => {
-    if (!confirmReplace('Commencer une nouvelle scène ?')) return;
+    if (!confirmReplace(levels?.several ? 'Vider ce niveau ?' : 'Commencer une nouvelle scène ?')) return;
     act(() => editor.load([]));
     setLook(undefined, false);
     replaceMatters([]);
@@ -1086,6 +1142,8 @@ export default function SceneEditor({
     }
   };
 
+  /** Rien à jouer ici ; avec plusieurs niveaux, les autres peuvent suffire (sinon le message dit lequel est vide). */
+  const nothing = state.objects.length === 0 && !levels?.several;
   const toolHint = EDITOR_TOOLS.find((t) => t.id === tool)?.hint;
   return (
     <div className="editor" aria-label="Éditeur de scène" data-testid="editor" data-editor-objects={state.objects.length} data-editor-selection={state.selection ?? ''} data-editor-revision={state.revision}>
@@ -1129,16 +1187,25 @@ export default function SceneEditor({
             {KIND_ICONS[s.id]} {s.label}
           </button>
         ))}
-        {models.length > 0 && (
+        {chosenModel !== undefined && (
           <>
-            <select value={model ?? models[0]!.id} onChange={(e) => setModel(Number(e.target.value))} aria-label="Modèle importé" data-testid="editor-model">
+            <select value={chosenModel} onChange={(e) => setModel(models.find((m) => String(m.id) === e.target.value)?.id ?? e.target.value)} aria-label="Modèle importé" data-testid="editor-model">
               {models.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.name}
                 </option>
               ))}
+              {kept.length > 0 && (
+                <optgroup label="Gardés sur l’appareil">
+                  {kept.map((e) => (
+                    <option key={e.key} value={e.key}>
+                      {e.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
-            <button className="btn btn-small" onClick={() => placeModel(model !== undefined && models.some((m) => m.id === model) ? model : models[0]!.id)} data-testid="editor-add-model">
+            <button className="btn btn-small" onClick={() => void placeChosen()} data-testid="editor-add-model">
               {KIND_ICONS.asset} Placer
             </button>
           </>
@@ -1206,16 +1273,21 @@ export default function SceneEditor({
       <RulesEditor objects={state.objects} setup={play} problems={problems} onChange={setPlay} sounds={sounds} onImportSounds={(files) => void importSounds(files)} onListen={(key) => void listen(key)} />
 
       <div className="row editor-files">
-        {playHref && state.objects.length > 0 && (
+        {playHref && !nothing && (
           <a className="btn btn-small btn-primary" href={playHref} onClick={() => act(() => editor.select(null))} data-testid="editor-play">
-            ▶ Jouer
+            {levels?.several ? '▶ Jouer tout le jeu' : '▶ Jouer'}
           </a>
         )}
-        <button className="btn btn-small" onClick={() => void exportGameFile()} disabled={state.objects.length === 0 || busy} data-testid="editor-export-game">
+        {levels?.several && state.objects.length > 0 && (
+          <a className="btn btn-small" href={levels.playHref} onClick={() => act(() => editor.select(null))} data-testid="editor-play-level">
+            ▶ Jouer ce niveau
+          </a>
+        )}
+        <button className="btn btn-small" onClick={() => void exportGameFile()} disabled={nothing || busy} data-testid="editor-export-game">
           🎮 Exporter le jeu
         </button>
         {game.projectId && (
-          <button className="btn btn-small" onClick={() => setPublishing(!publishing)} disabled={state.objects.length === 0} aria-expanded={publishing} data-testid="editor-publish">
+          <button className="btn btn-small" onClick={() => setPublishing(!publishing)} disabled={nothing} aria-expanded={publishing} data-testid="editor-publish">
             📦 Publier en APK
           </button>
         )}
@@ -1226,11 +1298,11 @@ export default function SceneEditor({
           📂 Ouvrir
         </button>
         <button className="btn btn-small" onClick={clear} disabled={state.objects.length === 0 && !hasPlay(play) && !look && matters.length === 0} data-testid="editor-new">
-          Nouvelle scène
+          {levels?.several ? 'Vider ce niveau' : 'Nouvelle scène'}
         </button>
         <input ref={sceneInput} type="file" accept={`${SCENE_FILE_EXTENSION},.json,application/json,${GAME_EXTENSION}`} hidden onChange={(e) => void openFile(e.target.files)} data-testid="editor-open-input" />
       </div>
-      {publishing && game.projectId && state.objects.length > 0 && (
+      {publishing && game.projectId && !nothing && (
         <PublishApk name={game.name} version={game.version} projectId={game.projectId} makeGame={gameBytes} onClose={() => setPublishing(false)} />
       )}
       <p className="muted">

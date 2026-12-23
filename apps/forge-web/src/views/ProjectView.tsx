@@ -1,4 +1,3 @@
-import { loadLocalScene, projectSceneKey } from '@eco/engine';
 import { answerLabel, FORGE_MODULES, type ChangeKind, type Project, type VersionsAPI } from '@eco/forge';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { Markdown } from '../components/Markdown.tsx';
@@ -6,6 +5,7 @@ import { ProgressRing } from '../components/ProgressRing.tsx';
 import { Badge, Card, Empty, maturityTone, Meter } from '../components/ui.tsx';
 import { download, forge, useAsync, useForgeTick } from '../forge.ts';
 import { href } from '../router.ts';
+import { levelShelf } from './engine/levels.ts';
 import { CreateSpace } from './project/CreateSpace.tsx';
 import { projectProgress, slug } from './project/inputs.ts';
 import { setMode, useMode } from './project/mode.ts';
@@ -40,8 +40,8 @@ function ProjectBody({ project, tab }: { project: Project; tab: string }) {
   const sections = sectionsFor(space, mode);
   const beyond = isBeyond(tab, mode);
   const link = (section: string) => href({ name: 'projet', id: project.id, tab: section });
-  // ▶ Jouer (14g) : dès que la scène du projet a des objets.
-  const hasScene = useMemo(() => loadLocalScene(undefined, projectSceneKey(project.id)).length > 0, [project.id]);
+  // ▶ Jouer (14g) : dès qu'une scène du projet a des objets.
+  const hasScene = useAsync(() => levelShelf().playable(project.id), [project.id]).data;
 
   return (
     <div className="page">

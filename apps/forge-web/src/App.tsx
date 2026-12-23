@@ -32,7 +32,7 @@ const SHEET = [...PRIMARY.slice(4), ...SECONDARY];
 
 /** Clé d'une page : change quand on change de page (pas d'onglet), pour rejouer l'entrée en douceur. */
 // Chaque projet a sa page, et sa scène dans le Laboratoire moteur (14g) : changer de projet relance la page.
-const pageKey = (r: Route) => (r.name === 'projet' ? `projet:${r.id}` : (r.name === 'moteur' || r.name === 'jouer') && r.project ? `${r.name}:${r.project}` : r.name);
+const pageKey = (r: Route) => (r.name === 'projet' ? `projet:${r.id}` : r.name === 'moteur' && r.project ? `moteur:${r.project}` : r.name === 'jouer' && r.project ? `jouer:${r.project}:${r.level ?? ''}` : r.name);
 
 export default function App() {
   const route = useRoute();
@@ -59,6 +59,9 @@ export default function App() {
       (e: unknown) => setStatus(e instanceof Error ? e.message : String(e)),
     );
   }, []);
+
+  // Un projet supprimé emporte ses niveaux (14n-1) : ils ne restent pas à prendre de la place.
+  useEffect(() => forge.kernel.bus.on('forge:project:removed', ({ id }) => void import('./views/engine/levels.ts').then(({ levelShelf }) => levelShelf().remove(id)).catch((e: unknown) => console.warn('Niveaux du projet pas retirés :', e))), []);
 
   // Changer de page referme la feuille « Plus » (la route est comparée par son adresse).
   const where = href(route);
@@ -152,8 +155,8 @@ export default function App() {
               {route.name === 'controle' && <ControlView />}
               {route.name === 'synchronisation' && <SyncView />}
               {route.name === 'forge' && <SelfForge />}
-              {route.name === 'moteur' && <EngineLab scene={route.scene} project={route.project} />}
-              {route.name === 'jouer' && <Play project={route.project} />}
+              {route.name === 'moteur' && <EngineLab scene={route.scene} project={route.project} level={route.level} />}
+              {route.name === 'jouer' && <Play project={route.project} level={route.level} />}
               {route.name === 'conception' && <Conception id={route.id} />}
               {route.name === 'formes' && <ShapeLibrary family={route.family} />}
             </Suspense>

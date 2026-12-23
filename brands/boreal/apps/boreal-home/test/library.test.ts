@@ -111,6 +111,19 @@ describe('jeux jouables (.forgejeu, 14g)', () => {
     expect((await lib.list())[0]).toMatchObject({ version: '0.3.0', play: { version: '0.2.0' } });
   });
 
+  it('dit combien de niveaux a un jeu (14n-1), et s’il se joue ou se visite', async () => {
+    const lib = new BorealLibrary(new MemoryStorage(), undefined, memoryStore<Uint8Array>());
+    const room = (id: string) => ({ id, name: `Salle ${id}`, objects: [cube] });
+    const game = (name: string, scenes: Parameters<typeof writeGame>[0]['scenes']) => writeGame({ name, version: '1.0.0', madeWith: 'Forge', entry: 'a', scenes, assets: [] });
+    const visit = await lib.importGameFile(game('Musée', [room('a'), room('b'), room('c')]));
+    expect(visit.game.play).toMatchObject({ levels: 3, objects: 3 });
+    expect(visit.game.summary).toBe('Un jeu en 3 niveaux, fait avec Forge. À visiter : tourne autour, approche-toi.');
+    const play = { counters: [], rules: [{ when: { kind: 'start' as const }, actions: [{ kind: 'end' as const, win: true, text: '' }] }] };
+    const single = await lib.importGameFile(game('Mini', [{ ...room('a'), play }]));
+    expect(single.game.play!.levels).toBeUndefined();
+    expect(single.game.summary).toBe('Une scène de 1 objet, faite avec Forge. À jouer.');
+  });
+
   it('refuse un fichier abîmé ou qui n’est pas un jeu, sans rien garder', async () => {
     const files = memoryStore<Uint8Array>();
     const lib = new BorealLibrary(new MemoryStorage(), undefined, files);

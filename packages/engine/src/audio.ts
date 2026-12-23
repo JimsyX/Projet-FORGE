@@ -140,6 +140,15 @@ export class GameAudio {
     return this.#buffers.has(key) || this.#samples.has(key);
   }
 
+  /**
+   * Ne garde que ces sons (14n-1 : ceux du niveau qui commence) et rend la mémoire des autres. Un
+   * bruitage déjà lancé finit de jouer ; une musique qui n'en fait plus partie s'arrête.
+   */
+  keep(keys: ReadonlySet<string>): void {
+    for (const store of [this.#samples, this.#buffers]) for (const key of store.keys()) if (!keys.has(key)) store.delete(key);
+    if (this.#music && !keys.has(this.#music.key)) this.#playMusic(null);
+  }
+
   /** Un geste de la personne : le son peut commencer (le contexte est créé au premier). */
   unlock(): void {
     if (this.#closed) return;

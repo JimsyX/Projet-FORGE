@@ -661,6 +661,12 @@ body:has(canvas.engine-canvas, canvas.player-canvas) .ambient > * { animation-pl
 .editor-input input { width: 100%; min-width: 0; }
 .editor-field input[type='color'] { width: 3rem; height: 2rem; padding: 0.1rem; }
 .editor-files { margin: 0; }
+/* 14n-1 : les niveaux d'un jeu, au-dessus de la scène. */
+.levels { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; margin-top: 0.75rem; padding: 0.75rem; border: 1px solid var(--border); border-radius: 12px; }
+.levels p { margin: 0; }
+.levels .editor-field { min-width: 0; max-width: 100%; }
+.levels .editor-field select, .levels .editor-field input { width: 100%; }
+.levels .btn { max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }
 /* 14h : « 📦 Publier en APK », sous les boutons de la scène. */
 .publish-apk { margin-top: 0.75rem; }
 .publish-apk .row .field { margin-bottom: 0.5rem; max-width: 12rem; }

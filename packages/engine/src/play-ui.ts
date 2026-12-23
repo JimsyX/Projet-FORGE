@@ -4,9 +4,13 @@
  * ZQSD, espace), et le bouton qui coupe le son (14j). Il est posé par-dessus le canvas du lecteur
  * universel.
  *
+ * 14n-1 : un jeu à plusieurs niveaux a aussi son menu ({@link attachLevelMenu}) : la liste des niveaux,
+ * et « Suivant » dès que le suivant est ouvert (sur l'écran de fin, ou à tout moment dans une visite).
+ *
  * Tout est écrit avec `textContent` : un texte du jeu n'est jamais lu comme du HTML.
  */
 import type { GameAudio } from './audio.ts';
+import type { LevelChoice, LevelOutcome } from './flow.ts';
 import type { EngineHandle } from './index.ts';
 import { ACTION_KEYS, DIRECTION_KEYS, keysDirection, padDirection, playSoundKeys, usesButton, type PlaySetup, type PlayState } from './play.ts';
 
@@ -15,6 +19,19 @@ export interface PlayOverlayOptions {
   onState?: (state: PlayState) => void;
   /** Le son de la partie (14j) : nourri à chaque image, avec un bouton pour le couper. */
   audio?: GameAudio;
+  /** Les niveaux du jeu (14n-1), s'il en a plusieurs. */
+  levels?: LevelControls;
+}
+
+/** Ce que l'écran de jeu demande au lecteur pour changer de niveau (14n-1). */
+export interface LevelControls {
+  list(): LevelChoice[];
+  /** Ce qui s'ouvre avec cet état de la partie (`null` : une scène à visiter). */
+  outcome(state: PlayState | null): LevelOutcome;
+  next(): void;
+  go(id: string): void;
+  /** Reprend le jeu au premier niveau, compteurs remis à zéro. */
+  restartGame(): void;
 }
 
 /** Taille de la croix à l'écran (pixels CSS). */
@@ -37,6 +54,20 @@ const PANEL: Style = {
   padding: '4px 12px',
   fontWeight: '600',
 };
+
+const BUTTON: Style = { font: 'inherit', fontSize: '0.9em', padding: '8px 18px', borderRadius: '999px', border: 'none', cursor: 'pointer', maxWidth: '100%' };
+const PRIMARY: Style = { ...BUTTON, color: '#0C0B14', background: 'linear-gradient(90deg, #FF9A3D, #F0508A)' };
+const SECONDARY: Style = { ...BUTTON, color: '#EFEDF6', background: 'rgba(239, 237, 246, 0.18)' };
+
+function button(doc: Document, style: Style, testId: string, onClick: () => void): HTMLButtonElement {
+  const el = element(doc, 'button', style, testId) as HTMLButtonElement;
+  el.type = 'button';
+  el.addEventListener('click', onClick);
+  return el;
+}
+
+/** Après la fin d'une partie, espace et Entrée attendent un peu : on les tapait encore pour jouer. */
+const END_KEYS_WAIT_MS = 500;
 
 /** Le texte d'un compteur : « Score : 3 ». */
 export const counterText = (c: { name: string; value: number }) => `${c.name} : ${c.value.toLocaleString('fr-FR')}`;
@@ -64,11 +95,16 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
   const endPanel = element(doc, 'div', { ...PANEL, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '14px', padding: '20px 28px', pointerEvents: 'auto' });
   const endText = element(doc, 'div', { fontSize: '1.6em', textAlign: 'center' }, 'play-end-text');
   endText.setAttribute('role', 'alert');
-  const replay = element(doc, 'button', { font: 'inherit', fontSize: '0.9em', padding: '8px 18px', borderRadius: '999px', border: 'none', cursor: 'pointer', color: '#0C0B14', background: 'linear-gradient(90deg, #FF9A3D, #F0508A)' }, 'play-replay');
+  const replay = button(doc, PRIMARY, 'play-replay', () => engine.play.restart());
   replay.textContent = '↻ Rejouer';
-  replay.setAttribute('type', 'button');
-  replay.addEventListener('click', () => engine.play.restart());
-  endPanel.append(endText, replay);
+  // Le niveau suivant, ou le jeu repris du début après le dernier (14n-1).
+  const { levels } = options;
+  const forward = button(doc, PRIMARY, 'play-next', () => levels?.next());
+  const again = button(doc, PRIMARY, 'play-restart-game', () => levels?.restartGame());
+  again.textContent = '⏮ Recommencer le jeu';
+  const finale = element(doc, 'div', { fontWeight: '400' }, 'play-last');
+  finale.textContent = 'C’était le dernier niveau.';
+  endPanel.append(endText, finale, forward, again, replay);
   end.append(endPanel);
   root.append(counters, message, end);
 
@@ -165,6 +201,8 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
       mute.addEventListener('click', () => {
         audio.setMuted(!audio.muted);
         show();
+        // Espace redevient aussitôt le bouton d'action.
+        mute.blur();
       });
       show();
       root.append(mute);
@@ -176,8 +214,18 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
     const t = e.target as HTMLElement | null;
     return !!t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
   };
+  // Un bouton de l'écran de jeu choisi au clavier (« Suivant », la liste des niveaux…) garde ses touches.
+  const onControl = (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement | null;
+    return t?.tagName === 'BUTTON' && container.contains(t) && t.dataset.testid !== 'play-action';
+  };
+  let endedAt: number | null = null;
   const keydown = (e: KeyboardEvent) => {
     if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (ACTION_KEYS.includes(e.code) && (endedAt !== null || onControl(e))) {
+      if (endedAt !== null && (e.repeat || win.performance.now() - endedAt < END_KEYS_WAIT_MS)) e.preventDefault();
+      return;
+    }
     if (DIRECTION_KEYS[e.code]) {
       e.preventDefault();
       pressed.add(e.code);
@@ -224,6 +272,18 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
     // L'empreinte de la partie finie : deux appareils qui ont joué la même partie ont la même.
     end.dataset.fingerprint = state.ended ? state.fingerprint : '';
     endText.textContent = state.ended ? state.ended.text || (state.ended.win ? 'Gagné !' : 'Perdu…') : '';
+    const { next, over } = (state.ended && levels?.outcome(state)) || { next: null, over: false };
+    forward.style.display = next ? '' : 'none';
+    forward.textContent = next ? `Suivant ▶ ${next.name}` : '';
+    again.style.display = finale.style.display = over ? '' : 'none';
+    Object.assign(replay.style, next || over ? SECONDARY : PRIMARY);
+    if (state.ended && endedAt === null) {
+      endedAt = win.performance.now();
+      (next ? forward : over ? again : replay).focus({ preventScroll: true });
+    } else if (!state.ended) {
+      endedAt = null;
+      if (endPanel.contains(doc.activeElement)) (doc.activeElement as HTMLElement).blur();
+    }
   };
   let frame = 0;
   const tick = () => {
@@ -243,5 +303,115 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
     for (const c of cleanups) c();
     root.remove();
     container.style.position = position;
+  };
+}
+
+/** Le menu des niveaux posé sur l'écran de jeu (14n-1). */
+export interface LevelMenu {
+  /** À chaque changement de la partie (`null` : une scène à visiter) : « Suivant » apparaît ou disparaît. */
+  update(state: PlayState | null): void;
+  detach(): void;
+}
+
+/**
+ * Le menu d'un jeu à plusieurs niveaux (14n-1) : le bouton « ☰ 2/5 » ouvre la liste (un niveau pas
+ * encore ouvert porte un cadenas ; le jeu attend pendant ce temps), et « Suivant » est proposé dès que
+ * le niveau n'a plus rien à gagner. Le même dans une partie et dans une scène à visiter.
+ */
+export function attachLevelMenu(container: HTMLElement, engine: Pick<EngineHandle, 'pause' | 'resume'>, levels: LevelControls): LevelMenu {
+  const doc = container.ownerDocument;
+  const win = doc.defaultView ?? window;
+  const position = container.style.position;
+  if (win.getComputedStyle(container).position === 'static') container.style.position = 'relative';
+  const root = element(
+    doc,
+    'div',
+    { position: 'absolute', inset: '0', pointerEvents: 'none', color: '#EFEDF6', font: '600 clamp(14px, 3.4vmin, 22px)/1.3 system-ui, sans-serif', userSelect: 'none', zIndex: '3' },
+    'level-menu',
+  );
+  const choices = levels.list();
+  const here = choices.findIndex((l) => l.current);
+  root.dataset.level = choices[here]?.id ?? '';
+
+  const panel = element(doc, 'div', { position: 'absolute', inset: '0', display: 'none', alignItems: 'center', justifyContent: 'center', background: 'rgba(12, 11, 20, 0.7)', pointerEvents: 'auto' }, 'level-list');
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-label', 'Les niveaux du jeu');
+  const box = element(doc, 'div', { ...PANEL, background: 'rgba(12, 11, 20, 0.92)', display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '8px', padding: '16px 20px', maxHeight: '90%', maxWidth: '90%', overflowY: 'auto', boxSizing: 'border-box' });
+  panel.append(box);
+
+  const isOpen = () => panel.style.display !== 'none';
+  /** Revenir sur la page réveille le moteur (`followPage`) : tant que la liste est ouverte, le jeu attend quand même. */
+  const hold = () => engine.pause();
+  const close = () => {
+    if (!isOpen()) return;
+    doc.removeEventListener('visibilitychange', hold);
+    panel.style.display = 'none';
+    open.setAttribute('aria-expanded', 'false');
+    engine.resume();
+  };
+  const show = () => {
+    const rows = levels.list().map((l, i) => {
+      const row = button(doc, { ...(l.current ? PRIMARY : SECONDARY), textAlign: 'left', ...(l.open ? {} : { opacity: '0.5', cursor: 'not-allowed' }) }, 'level-choice', () => {
+        close();
+        levels.go(l.id);
+      });
+      row.dataset.level = l.id;
+      row.disabled = !l.open;
+      row.textContent = `${l.open ? '' : '🔒 '}${i + 1}. ${l.name}`;
+      if (l.current) row.setAttribute('aria-current', 'step');
+      return row;
+    });
+    const again = button(doc, SECONDARY, 'level-restart-game', () => {
+      close();
+      levels.restartGame();
+    });
+    again.textContent = '⏮ Recommencer le jeu';
+    const back = button(doc, SECONDARY, 'level-close', close);
+    back.textContent = '✕ Fermer';
+    box.replaceChildren(...rows, again, back);
+    panel.style.display = 'flex';
+    open.setAttribute('aria-expanded', 'true');
+    doc.addEventListener('visibilitychange', hold);
+    engine.pause();
+    (rows[here] ?? back).focus({ preventScroll: true });
+  };
+  // Sous le bouton du son.
+  const open = button(doc, { ...PANEL, position: 'absolute', top: '56px', right: '10px', border: 'none', color: 'inherit', font: 'inherit', padding: '6px 10px', pointerEvents: 'auto', cursor: 'pointer' }, 'level-open', () => {
+    if (isOpen()) close();
+    else show();
+  });
+  open.textContent = `☰ ${here + 1}/${choices.length}`;
+  open.setAttribute('aria-label', `Niveau ${here + 1} sur ${choices.length} : voir la liste`);
+  open.setAttribute('aria-expanded', 'false');
+
+  const forward = button(doc, { ...PRIMARY, position: 'absolute', bottom: '16px', left: '50%', transform: 'translateX(-50%)', maxWidth: '50%', pointerEvents: 'auto', display: 'none' }, 'level-next', () => levels.next());
+  root.append(open, forward, panel);
+
+  const keydown = (e: KeyboardEvent) => {
+    if (!isOpen()) return;
+    if (e.key === 'Escape') {
+      // Seule la liste se ferme (Boreal, lui, quitterait le jeu).
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      close();
+    }
+    // La partie attend : ses touches aussi.
+    if (DIRECTION_KEYS[e.code]) e.stopImmediatePropagation();
+  };
+  win.addEventListener('keydown', keydown, { capture: true });
+  container.append(root);
+  return {
+    update(state) {
+      // Sur l'écran de fin, « Suivant » est déjà proposé avec « Rejouer ».
+      const next = state?.ended ? null : levels.outcome(state).next;
+      forward.style.display = next ? '' : 'none';
+      forward.textContent = next ? `Suivant ▶ ${next.name}` : '';
+    },
+    detach() {
+      close();
+      win.removeEventListener('keydown', keydown, { capture: true });
+      root.remove();
+      container.style.position = position;
+    },
   };
 }

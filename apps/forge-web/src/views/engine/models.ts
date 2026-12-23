@@ -11,7 +11,8 @@
  * tenue dans localStorage pour connaître la place prise sans tout relire. Rien n'est envoyé ailleurs,
  * et rien n'est retiré sans que tu le demandes (« Retirer ceux qui ne servent plus »).
  */
-import { deviceStore, sceneModelKeys, type DeviceStore, type GameFile } from '@eco/engine';
+import { deviceStore, type DeviceStore, type GameFile } from '@eco/engine';
+import { levelShelf } from './levels.ts';
 
 export const MODELS_DB = 'forge-engine-models';
 export const MODELS_INDEX_KEY = 'forge.engine.models.v1';
@@ -103,8 +104,9 @@ export class ModelShelf {
     }
   }
 
-  /** Retire les modèles et les sons qu'aucune scène gardée ne désigne ; renvoie combien. */
-  async tidy(used: ReadonlySet<string> = sceneModelKeys()): Promise<number> {
+  /** Retire les modèles et les sons qu'aucune scène gardée (niveaux des projets, Laboratoire) ne désigne ; renvoie combien. */
+  async tidy(known?: ReadonlySet<string>): Promise<number> {
+    const used = known ?? (await levelShelf().modelKeys());
     const unused = this.list().filter((e) => !used.has(e.key));
     const removed = new Set<string>();
     for (const e of unused) {

@@ -22,6 +22,8 @@
 #    montre ses matières sur le téléphone aussi, à l'écran et en photo.
 # 10. 14k-3b · critère de sortie : le même jeu, le cube en damier (une matière faite soi-même, mise à
 #    jour 1.8.0), le montre sur le téléphone aussi, à l'écran et en photo.
+# 11. 14n-1 · critère de sortie : un jeu à trois niveaux (mise à jour 1.9.0) se joue au doigt jusqu'au
+#    bout : « Suivant » passe d'un niveau à l'autre sans relancer le jeu, et le score continue.
 #
 # Variables : FORGE_TEST_BIN (l'essai de publication compilé pour Android), LECTEUR (le lecteur
 # modèle), JEU (le jeu .forgejeu), BOREAL_APK, OUT (dossier des captures et journaux),
@@ -41,7 +43,7 @@ adb push "$LECTEUR" "$dev/lecteur-modele.apk" > /dev/null
 adb push "$JEU" "$dev/jeu.forgejeu" > /dev/null
 node --experimental-transform-types tests/android/make-game.ts "$OUT/pieces.forgejeu" pieces
 adb push "$OUT/pieces.forgejeu" "$dev/pieces.forgejeu" > /dev/null
-for game in physique concert crayonne matieres recette; do
+for game in physique concert crayonne matieres recette aventure; do
   node --experimental-transform-types tests/android/make-game.ts "$OUT/$game.forgejeu" "$game"
   adb push "$OUT/$game.forgejeu" "$dev/$game.forgejeu" > /dev/null
 done
@@ -198,23 +200,28 @@ take_photo() {
   node --experimental-transform-types tests/android/check-screen.ts "$shot" --dump "${@:2}"
 }
 
-# Le point de la croix (14i) où poser le doigt : à droite, à 90 % du rayon. La page ne se voit pas
-# d'ici : comme pour 📷, on part de l'image 16:9 au centre de la WebView ; la croix (132 px CSS) est
-# à 16 px CSS du coin bas gauche de l'image (packages/engine/src/play-ui.ts). Le même calcul est
-# vérifié dans le navigateur (tests/e2e/play.engine.spec.ts).
-pad_point() {
+# Un point de l'écran de jeu : $1 × la largeur de l'image + $2 px CSS, $3 × sa hauteur + $4 px CSS. La
+# page ne se voit pas d'ici : comme pour 📷, on part de l'image 16:9 au centre de la WebView. Les mêmes
+# points sont vérifiés dans le navigateur (tests/e2e/play.engine.spec.ts et levels.engine.spec.ts).
+game_point() {
   local bounds density
   adb shell uiautomator dump /sdcard/ecran.xml > /dev/null || return 1
   bounds="$(adb shell cat /sdcard/ecran.xml | tr -d '\r' | grep -o 'class="android.webkit.WebView"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -c '0-9\n' ' ')"
   density="$(adb shell wm density | tr -d '\r' | grep -oE '[0-9]+' | tail -1)"
   [ -n "$bounds" ] && [ -n "$density" ] || { echo "WebView introuvable à l'écran." >&2; return 1; }
-  awk -v b="$bounds" -v d="$density" 'BEGIN {
+  awk -v b="$bounds" -v d="$density" -v fx="$1" -v dx="$2" -v fy="$3" -v dy="$4" 'BEGIN {
     gsub(/^ +| +$/, "", b); split(b, v, " +");
     l = v[1]; t = v[2]; r = v[3]; bo = v[4]; w = r - l; h = bo - t; px = d / 160;
     vw = (w < h * 16 / 9) ? w : h * 16 / 9; vh = vw * 9 / 16;
     x0 = l + (w - vw) / 2; y0 = t + (h - vh) / 2;
-    printf "%d %d\n", x0 + (16 + 66 + 0.9 * 66) * px, y0 + vh - (16 + 66) * px }'
+    printf "%d %d\n", x0 + fx * vw + dx * px, y0 + fy * vh + dy * px }'
 }
+# La croix (14i) : 132 px CSS, à 16 px du coin bas gauche de l'image (packages/engine/src/play-ui.ts) ; le
+# doigt se pose à droite, à 90 % du rayon.
+pad_point() { game_point 0 141.4 1 -82; }
+# « Suivant » (14n-1) : en bas au milieu dans un niveau sans fin ; au milieu de l'écran de fin sinon.
+next_point() { game_point 0.5 0 1 -32; }
+end_next_point() { game_point 0.5 0 0.5 0; }
 
 # Regarde l'écran du jeu, avec les options de check-screen.ts s'il y en a (le rendu se fait sans carte graphique : on lui laisse un peu de temps).
 check_game_screen() {
@@ -352,6 +359,38 @@ adb shell pm install -r "$dev/jeu-1.8.0.apk"
 adb shell dumpsys package "$package" | tr -d '\r' | grep "versionName=1.8.0"
 show "forge-lecteur: prêt" recette --recette
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-recette.txt"
+
+echo "== 11. 14n-1 : le jeu à trois niveaux, mis à jour en 1.9.0, se joue au doigt jusqu'au bout"
+publish 1.9.0 "$dev/aventure.forgejeu"
+adb shell pm install -r "$dev/jeu-1.9.0.apk"
+adb shell dumpsys package "$package" | tr -d '\r' | grep "versionName=1.9.0"
+play_until "forge-lecteur: prêt"
+sleep 2
+clear_dialogs
+# L'introduction n'a rien à gagner : « Suivant » est déjà là.
+read -r x y <<< "$(next_point)"
+echo "« Suivant » touché en $x,$y"
+adb shell input tap "$x" "$y"
+wait_log "forge-lecteur: niveau 2/3 (Le parc)"
+# Gagne le niveau : le doigt posé à droite sur la croix, jusqu'à la pièce.
+win_level() {
+  read -r x y <<< "$(pad_point)"
+  adb shell input swipe "$x" "$y" "$x" "$y" 20000 &
+  finger=$!
+  wait_log "forge-lecteur: partie : $1 · fin : gagné (Trouvé !)"
+  wait "$finger" || true
+}
+win_level "Score=1 Vies=3"
+read -r x y <<< "$(end_next_point)"
+echo "« Suivant » touché en $x,$y"
+adb shell input tap "$x" "$y"
+wait_log "forge-lecteur: niveau 3/3 (La cave)"
+# Le score a continué : la deuxième pièce fait 2.
+win_level "Score=2 Vies=3"
+adb exec-out screencap -p > "$OUT/aventure-fin.png"
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-aventure.txt"
+# Le moteur n'a démarré qu'une fois pour les trois niveaux.
+[ "$(grep -a -c -F "forge-lecteur: prêt" "$OUT/journal-aventure.txt")" = 1 ]
 
 # La clé d'essai ne quitte pas l'émulateur, et on l'efface.
 adb shell "rm -f $dev/cle-essai"

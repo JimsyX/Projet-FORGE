@@ -1,19 +1,26 @@
 /**
- * Faire un jeu `.forgejeu` d'une scène de Forge, et le relire (14g).
+ * Faire un jeu `.forgejeu` des scènes de Forge, et le relire (14g).
  *
- * Les objets « modèle » de la scène désignent leur modèle par sa clé de contenu : ses fichiers sont
+ * Les objets « modèle » d'une scène désignent leur modèle par sa clé de contenu : ses fichiers sont
  * repris des modèles gardés sur l'appareil. S'il en manque un, le jeu n'est pas fait, et Forge dit
  * lesquels (le jeu doit se lancer ailleurs exactement comme ici). Les sons que jouent les règles
  * (14j) sont repris de la même façon, de la bibliothèque de sons de l'appareil.
+ *
+ * 14n-1 : un projet donne tous ses niveaux, dans l'ordre. Un modèle dont se servent plusieurs niveaux
+ * n'est rangé qu'une fois dans le jeu.
  */
-import { GameFileError, hasPlay, playSoundKeys, readGame, writeGame, type EditorObject, type Game, type GameAsset, type PlaySetup, type Recipe, type SceneLook } from '@eco/engine';
+import { GameFileError, hasPlay, playProblems, playSoundKeys, readGame, writeGame, type EditorObject, type Game, type GameAsset, type GameFlow, type GameScene, type PlaySetup, type Recipe, type SceneData, type SceneLook } from '@eco/engine';
+import { MAIN_SCENE } from './levels.ts';
 import { modelShelf, type KeptModel, type ModelShelf } from './models.ts';
 
-export const MAIN_SCENE = { id: 'main', name: 'Scène principale' } as const;
-
-export interface GameSource {
+export interface GameInfo {
   name: string;
   version: string;
+  cover?: Uint8Array;
+}
+
+/** Un jeu d'une seule scène. */
+export interface GameSource extends GameInfo {
   objects: readonly EditorObject[];
   /** Les règles du jeu (14i) ; sans elles, la scène se visite. */
   play?: PlaySetup;
@@ -21,21 +28,54 @@ export interface GameSource {
   look?: SceneLook;
   /** Ses matières faites soi-même (14k-3b). */
   matters?: readonly Recipe[];
-  cover?: Uint8Array;
+}
+
+/** Un jeu de plusieurs niveaux (14n-1), dans l'ordre. */
+export interface LevelsSource extends GameInfo {
+  levels: readonly GameScene[];
+  flow?: GameFlow;
+}
+
+/** Ce qu'il faut reprendre dans les règles d'une scène, en une phrase ; `null` s'il n'y a rien. */
+export function rulesToFix({ objects, play }: Pick<GameScene, 'objects' | 'play'>): string | null {
+  const problems = hasPlay(play) ? playProblems(play, objects) : [];
+  return problems.length ? `${problems.slice(0, 3).map((p) => p.message).join(' ; ')}${problems.length > 3 ? '…' : ''}` : null;
+}
+
+/** Pourquoi ce niveau ne peut pas être joué ; `null` s'il est prêt. */
+export function levelProblem(level: Pick<GameScene, 'objects' | 'play'>): string | null {
+  if (level.objects.length === 0) return 'la scène est vide';
+  const rules = rulesToFix(level);
+  return rules && `règles à reprendre (${rules})`;
 }
 
 /** Le nom d'un son à montrer : celui de son fichier, sans l'extension (« ding.wav » → « ding »). */
 export const soundLabel = (fileName: string) => fileName.replace(/\.(wav|ogg)$/i, '') || fileName;
 
 /** Le jeu décrit par une scène (sans l'écrire) ; lève {@link GameFileError} si un modèle ou un son manque. */
-export async function gameFromScene(source: GameSource, shelf: Pick<ModelShelf, 'get'> = modelShelf()): Promise<Game> {
-  const keys = [...new Set(source.objects.flatMap((o) => (o.kind === 'asset' && o.asset ? [o.asset] : [])))].sort();
+export async function gameFromScene({ objects, play, look, matters, ...info }: GameSource, shelf?: Pick<ModelShelf, 'get'>): Promise<Game> {
+  return gameFromLevels({ ...info, levels: [{ ...MAIN_SCENE, objects: [...objects], ...(play ? { play } : {}), ...(look ? { look } : {}), ...(matters ? { matters: [...matters] } : {}) }] }, shelf);
+}
+
+/**
+ * Le jeu fait de ces niveaux (sans l'écrire). Lève {@link GameFileError} si un modèle ou un son manque,
+ * ou, à plusieurs niveaux, si l'un d'eux n'est pas prêt : le message dit lequel.
+ */
+export async function gameFromLevels(source: LevelsSource, shelf: Pick<ModelShelf, 'get'> = modelShelf()): Promise<Game> {
+  const { levels } = source;
+  const several = levels.length > 1;
+  const unready = several ? levels.flatMap((l) => (levelProblem(l) ? [`« ${l.name} » : ${levelProblem(l)}`] : [])) : [];
+  if (unready.length) {
+    throw new GameFileError('incomplete', `Le jeu ne peut pas être fait : ${unready.length === 1 ? 'un niveau n’est pas prêt' : `${unready.length} niveaux ne sont pas prêts`}. ${unready.join('. ')}.`);
+  }
+  const objects = levels.flatMap((l) => l.objects);
+  const keys = [...new Set(objects.flatMap((o) => (o.kind === 'asset' && o.asset ? [o.asset] : [])))].sort();
   const assets: GameAsset[] = [];
   const missing: string[] = [];
   for (const key of keys) {
     const kept: KeptModel | undefined = await shelf.get(key);
     if (!kept) {
-      const names = source.objects.filter((o) => o.asset === key).map((o) => `« ${o.name} »`);
+      const names = levels.flatMap((l) => l.objects.filter((o) => o.asset === key).map((o) => `« ${o.name} »${several ? ` (${l.name})` : ''}`));
       missing.push(names.slice(0, 3).join(', ') + (names.length > 3 ? '…' : ''));
       continue;
     }
@@ -49,7 +89,7 @@ export async function gameFromScene(source: GameSource, shelf: Pick<ModelShelf, 
   }
   // Les sons des règles (14j) : un son qui manque ici manquerait partout.
   const silent: string[] = [];
-  for (const key of playSoundKeys(hasPlay(source.play) ? source.play : undefined)) {
+  for (const key of new Set(levels.flatMap((l) => (hasPlay(l.play) ? playSoundKeys(l.play) : [])))) {
     const kept = await shelf.get(key);
     if (!kept || kept.kind !== 'sound') {
       silent.push(key);
@@ -63,12 +103,15 @@ export async function gameFromScene(source: GameSource, shelf: Pick<ModelShelf, 
       `Le jeu ne peut pas être fait : ${silent.length === 1 ? 'un son des règles n’est' : `${silent.length} sons des règles ne sont`} plus sur cet appareil. Réimporte-le dans « Sons du jeu » (ou change la règle), puis recommence.`,
     );
   }
+  // Un compteur renommé ou retiré depuis ne continue plus nulle part.
+  const counters = new Set(levels.flatMap((l) => (l.play?.counters ?? []).map((c) => c.name)));
   return {
     name: source.name,
     version: source.version,
     madeWith: 'Forge',
-    entry: MAIN_SCENE.id,
-    scenes: [{ ...MAIN_SCENE, objects: [...source.objects], ...(hasPlay(source.play) ? { play: source.play } : {}), ...(source.look ? { look: source.look } : {}), ...(source.matters?.length ? { matters: [...source.matters] } : {}) }],
+    entry: levels[0]!.id,
+    scenes: levels.map(({ id, name, objects: own, play, look, matters }) => ({ id, name, objects: own, ...(hasPlay(play) ? { play } : {}), ...(look ? { look } : {}), ...(matters?.length ? { matters } : {}) })),
+    ...(several && source.flow ? { flow: { ...source.flow, carry: source.flow.carry.filter((n) => counters.has(n)) } } : {}),
     assets,
     ...(source.cover ? { cover: source.cover } : {}),
   };
@@ -79,8 +122,20 @@ export async function exportGame(source: GameSource, shelf?: Pick<ModelShelf, 'g
   return writeGame(await gameFromScene(source, shelf));
 }
 
-/** Ouvre un `.forgejeu` dans Forge : sa scène de départ, et ses modèles et ses sons gardés sur l'appareil. */
-export async function importGame(bytes: Uint8Array, shelf: Pick<ModelShelf, 'keep'> = modelShelf()): Promise<{ game: Game; objects: EditorObject[]; play?: PlaySetup; look?: SceneLook; matters?: Recipe[]; kept: number; refused: number }> {
+/** Le fichier `.forgejeu` de plusieurs niveaux (14n-1). */
+export async function exportLevels(source: LevelsSource, shelf?: Pick<ModelShelf, 'get'>): Promise<Uint8Array> {
+  return writeGame(await gameFromLevels(source, shelf));
+}
+
+/** Un jeu ouvert : sa scène de départ, et combien de modèles et de sons ont été gardés sur l'appareil. */
+export interface OpenedGame extends Omit<SceneData, 'version'> {
+  game: Game;
+  kept: number;
+  refused: number;
+}
+
+/** Ouvre un `.forgejeu` dans Forge : sa scène de départ (ses autres niveaux sont dans `game`), et ses modèles et ses sons gardés sur l'appareil. */
+export async function importGame(bytes: Uint8Array, shelf: Pick<ModelShelf, 'keep'> = modelShelf()): Promise<OpenedGame> {
   const game = readGame(bytes);
   const scene = game.scenes.find((s) => s.id === game.entry)!;
   let kept = 0;

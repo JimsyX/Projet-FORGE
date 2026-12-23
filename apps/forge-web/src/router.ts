@@ -13,13 +13,13 @@ export type Route =
   | { name: 'controle' }
   | { name: 'synchronisation' }
   | { name: 'forge' }
-  | { name: 'moteur'; scene?: string; project?: string }
-  | { name: 'jouer'; project?: string }
+  | { name: 'moteur'; scene?: string; project?: string; level?: string }
+  | { name: 'jouer'; project?: string; level?: string }
   | { name: 'conception'; id?: string }
   | { name: 'formes'; family?: string };
 
 export function parse(hash: string): Route {
-  const [, a, b, c] = hash.replace(/^#/, '').split('/');
+  const [, a, b, c, d] = hash.replace(/^#/, '').split('/');
   switch (a) {
     case 'questions':
     case 'nouveau': // ancienne adresse du questionnaire complet
@@ -45,12 +45,13 @@ export function parse(hash: string): Route {
       return { name: 'forge' };
     case 'moteur':
       // Une scène du Laboratoire ouverte directement, par exemple #/moteur/editeur ; la scène d'un
-      // projet (14g) : #/moteur/editeur/<projet>.
-      if (b === 'editeur' && c) return { name: 'moteur', scene: 'editeur', project: decodeURIComponent(c) };
+      // projet (14g) : #/moteur/editeur/<projet>, ou un de ses niveaux (14n-1) : …/<projet>/<niveau>.
+      if (b === 'editeur' && c) return { name: 'moteur', scene: 'editeur', project: decodeURIComponent(c), ...(d ? { level: decodeURIComponent(d) } : {}) };
       return b ? { name: 'moteur', scene: decodeURIComponent(b) } : { name: 'moteur' };
     case 'jouer':
-      // ▶ Jouer (14g) : la scène du Laboratoire (#/jouer) ou celle d'un projet (#/jouer/<projet>).
-      return b ? { name: 'jouer', project: decodeURIComponent(b) } : { name: 'jouer' };
+      // ▶ Jouer (14g) : la scène du Laboratoire (#/jouer) ou le jeu d'un projet (#/jouer/<projet>),
+      // en commençant à un de ses niveaux (14n-1) : #/jouer/<projet>/<niveau>.
+      return b ? { name: 'jouer', project: decodeURIComponent(b), ...(c ? { level: decodeURIComponent(c) } : {}) } : { name: 'jouer' };
     case 'conception':
       // La bibliothèque de formes de la Conception 3D (14f-3) : #/conception/formes[/<famille>].
       if (b === 'formes') return c ? { name: 'formes', family: decodeURIComponent(c) } : { name: 'formes' };
@@ -73,10 +74,10 @@ export function href(r: Route): string {
     case 'formes':
       return `#/conception/formes${r.family ? `/${encodeURIComponent(r.family)}` : ''}`;
     case 'moteur':
-      if (r.project) return `#/moteur/editeur/${encodeURIComponent(r.project)}`;
+      if (r.project) return `#/moteur/editeur/${encodeURIComponent(r.project)}${r.level ? `/${encodeURIComponent(r.level)}` : ''}`;
       return `#/moteur${r.scene ? `/${encodeURIComponent(r.scene)}` : ''}`;
     case 'jouer':
-      return `#/jouer${r.project ? `/${encodeURIComponent(r.project)}` : ''}`;
+      return `#/jouer${r.project ? `/${encodeURIComponent(r.project)}${r.level ? `/${encodeURIComponent(r.level)}` : ''}` : ''}`;
     default:
       return `#/${r.name}`;
   }

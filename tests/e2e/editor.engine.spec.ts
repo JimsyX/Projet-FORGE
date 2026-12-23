@@ -4,6 +4,7 @@ import { readGame, writeGame } from '../../packages/engine/src/game.ts';
 import { shapesGame as shapesGameBytes } from '../android/shapes-game.ts';
 import { androidBack, androidBridge, withoutWebgpu } from './android.ts';
 import { decodePng } from './png.ts';
+import { createEngineProject, keptLevels } from './project.ts';
 
 // Éditeur de scène (phase 14e). Le critère de sortie : une scène faite au doigt (téléphone
 // Android émulé, vrais événements tactiles) est identique, au millimètre près, à la même scène
@@ -449,27 +450,6 @@ test('14g : ▶ Jouer lance la scène dans le lecteur universel, la même image 
   expect(mobileErrors).toEqual([]);
 });
 
-/** Crée un projet « Moteur graphique » (comme un débutant : l'idée, puis les choix proposés) ; renvoie son numéro et son nom. */
-async function createEngineProject(page: Page) {
-  await page.goto('/');
-  await page.getByLabel('Ton idée').fill('Créer un moteur de jeu 3D sur des jeux en version mobiles sur cellulaire Android');
-  await page.keyboard.press('Enter');
-  while (await page.getByText(/Question \d sur 3 au plus/).isVisible()) {
-    const question = page.locator('.question');
-    const go = question.getByRole('button', { name: /Continuer/ });
-    if (await go.count()) {
-      if (await go.isDisabled()) await question.locator('.choice').first().click();
-      await go.click();
-    } else await question.locator('.choice').first().click();
-  }
-  await page.getByRole('button', { name: /^Forger/ }).click();
-  await page.getByRole('link', { name: /Ouvrir mon projet/ }).click();
-  await expect(page.locator('.project-head .eyebrow')).toContainText('Moteur graphique');
-  const id = decodeURIComponent(/#\/projet\/([^/]+)/.exec(page.url())![1]!);
-  const name = (await page.locator('.project-head h1').innerText()).replace(/\s*v\d.*$/s, '').trim();
-  return { id, name };
-}
-
 test('14g : un projet a sa scène ; ▶ Jouer la lance sous le nom du projet, depuis la scène et depuis le projet', async ({ page }) => {
   test.setTimeout(120_000);
   await withoutWebgpu(page);
@@ -486,8 +466,9 @@ test('14g : un projet a sa scène ; ▶ Jouer la lance sous le nom du projet, de
   await expect(page.getByTestId('editor')).toBeVisible({ timeout: 20_000 });
   await page.getByTestId('editor-sample').click();
   await expect(editor(page)).toHaveAttribute('data-editor-objects', '1');
-  const projectScene = await page.evaluate((key) => localStorage.getItem(key), `${STORAGE_KEY}:${id}`);
-  expect(JSON.parse(projectScene!).objects.map((o: { kind: string }) => o.kind)).toEqual(['asset']);
+  // (14n-1 : dans la grande armoire de l'appareil, un niveau par scène.)
+  const kinds = async () => (await keptLevels(page))[`${id}/main`]?.objects.map((o: { kind: string }) => o.kind);
+  await expect.poll(kinds).toEqual(['asset']);
   expect(await saved(page)).toBeNull();
 
   // ▶ Jouer depuis la scène : le jeu porte le nom du projet.
@@ -660,6 +641,55 @@ test('14h : un jeu rangé dans l’application Android se lance tout de suite, e
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('eco:')))).toEqual([]);
   expect(errors).toEqual([]);
   await context.close();
+});
+
+// Vu sur l'émulateur Android de la CI (14n-1) : au moment de la photo, la carte graphique refuse la zone de
+// dessin (« framebuffer incomplete »). La photo était noire, et pourtant annoncée comme enregistrée.
+test('📷 : une carte graphique qui refuse la photo : elle est refaite, et jamais enregistrée noire', async ({ page }) => {
+  await withoutWebgpu(page);
+  await androidBridge(page, true);
+  await page.addInitScript(() => {
+    const w = window as unknown as { refusals: number };
+    w.refusals = 0;
+    const gl = WebGL2RenderingContext.prototype;
+    const { framebufferRenderbuffer, framebufferTexture2D, readPixels } = gl;
+    gl.framebufferRenderbuffer = function (...args) {
+      if (w.refusals === 0) framebufferRenderbuffer.apply(this, args);
+    };
+    gl.framebufferTexture2D = function (...args) {
+      if (w.refusals === 0) framebufferTexture2D.apply(this, args);
+    };
+    // La lecture des pixels finit une photo : la suivante a droit à un refus de moins.
+    gl.readPixels = function (...args: unknown[]) {
+      (readPixels as (...a: unknown[]) => void).apply(this, args);
+      if (w.refusals > 0) w.refusals--;
+    };
+  });
+  const game = shapesGame();
+  await page.route('**/jeu.forgejeu', (route) => route.fulfill({ status: 200, contentType: 'application/zip', body: game }));
+  await page.goto(BOREAL);
+  await expect(page.getByTestId('player')).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
+  const refuse = (times: number) => page.evaluate((n) => Object.assign(window, { refusals: n, __savedPhoto: undefined }), times).then(() => undefined);
+  const saved = () => page.evaluate(() => (window as unknown as { __savedPhoto?: { base64: string } }).__savedPhoto?.base64);
+  const photo = page.getByRole('button', { name: 'Prendre une photo du jeu' });
+
+  // Refusée une fois : la deuxième est la bonne.
+  await refuse(1);
+  await photo.click();
+  await expect(page.getByRole('status')).toHaveText('Photo rangée dans Images/Boreal.');
+  expect(bricks(decodePng(Buffer.from((await saved())!, 'base64')))).toBeGreaterThan(400);
+
+  // Refusée à chaque fois : c'est dit, et rien n'est enregistré.
+  await refuse(100);
+  await photo.click();
+  await expect(page.getByRole('status')).toHaveText('La photo n’a pas pu être prise : La carte graphique n’a pas pu dessiner cette image.');
+  expect(await saved()).toBeUndefined();
+
+  // La carte graphique remise, la photo aussi.
+  await refuse(0);
+  await photo.click();
+  await expect(page.getByRole('status')).toHaveText('Photo rangée dans Images/Boreal.');
+  expect(bricks(decodePng(Buffer.from((await saved())!, 'base64')))).toBeGreaterThan(400);
 });
 
 test('14h : Boreal pour Android garde sa ludothèque ; « retour » ferme d’abord le jeu', async ({ browser }) => {
