@@ -58,6 +58,10 @@ adb shell chmod 755 "$dev/publier"
 # « Affichage en plein écran — balayez vers le bas pour quitter » (le joueur appuie sur « OK ») ; ici
 # il cacherait le jeu sur la capture : on le dit déjà vu.
 adb shell settings put secure immersive_mode_confirmations confirmed
+# Le journal d'Android est petit et tourne en rond : à l'étape 12, il avait déjà perdu les lignes du jeu,
+# arrêté 20 secondes plus tôt (vu sur la CI, 14n-2). On lui donne de la place.
+adb logcat -G 16M || echo "(Journal d'Android : taille inchangée.)"
+adb logcat -g | tr -d '\r' | head -3 || true
 # « Démarré » ne veut pas dire « au calme » : on laisse Android finir d'annoncer son démarrage à toutes ses
 # applications (2 minutes au plus), sinon l'écran d'accueil lui-même peut ne plus répondre.
 timeout 120 adb shell am wait-for-broadcast-idle > /dev/null 2>&1 || echo "(Android est encore occupé : on continue.)"
@@ -142,6 +146,10 @@ diagnose() {
   echo "== Diagnostic : processus arrêtés, plantages, mémoire"
   adb logcat -d | tr -d '\r' | grep -a -E "Fatal signal|crash_dump|DEBUG +:|libc +:|lmkd|lowmemorykiller|has died|died|Killing|ANR in|EGL|gralloc|goldfish|libGLES" | tail -60 || true
   adb shell cat /proc/meminfo | tr -d '\r' | head -3 || true
+  # Un journal trop bavard efface ses vieilles lignes : qui écrit le plus, et depuis quand il se souvient.
+  echo "== Diagnostic : le journal lui-même"
+  adb logcat -d -b main -v brief | tr -d '\r' | cut -d'(' -f1 | sort | uniq -c | sort -rn | head -8 || true
+  adb logcat -d -b main | tr -d '\r' | sed -n 2p || true
   adb logcat -d > "$OUT/journal-complet.txt" 2>&1 || true
 }
 trap diagnose ERR
@@ -379,14 +387,19 @@ read -r x y <<< "$(next_point)"
 echo "« Suivant » touché en $x,$y"
 adb shell input tap "$x" "$y"
 wait_log "forge-lecteur: niveau 2/3 (Le parc)"
-# Gagne le niveau : le doigt posé à droite sur la croix, jusqu'à la pièce. Avec « couper », le jeu est
-# arrêté de force dès que la victoire est au journal (14n-2).
+# Gagne le niveau : le doigt posé à droite sur la croix, jusqu'à la pièce. Avec une deuxième ligne à
+# attendre (le mot sur le record, écrit juste après la victoire), le jeu est arrêté de force dès qu'elle
+# est au journal, doigt encore posé (14n-2) ; le journal est lu aussitôt, avant qu'Android ne le recycle.
 win_level() {
   read -r x y <<< "$(pad_point)"
   adb shell input swipe "$x" "$y" "$x" "$y" 20000 &
   finger=$!
   wait_log "forge-lecteur: partie : $1 · fin : gagné (Trouvé !)"
-  if [ "${2:-}" = couper ]; then adb shell am force-stop "$package"; fi
+  if [ -n "${2:-}" ]; then
+    wait_log "$2"
+    adb shell am force-stop "$package"
+    adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-arret.txt"
+  fi
   wait "$finger" || true
 }
 win_level "Score=1 Vies=3"
@@ -423,9 +436,7 @@ read -r x y <<< "$(next_point)"
 adb shell input tap "$x" "$y"
 wait_log "forge-lecteur: niveau 2/3 (Le parc)"
 # Gagné, puis arrêté de force aussitôt, sans toucher « Suivant ».
-win_level "Score=1 Vies=3" couper
-adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-arret.txt"
-grep -a -F "forge-lecteur: record : Record à battre · Score : 1" "$OUT/journal-arret.txt" > /dev/null
+win_level "Score=1 Vies=3" "forge-lecteur: record : Record à battre · Score : 1"
 if adb shell pidof "$package" > /dev/null 2>&1; then echo "Le jeu tourne encore après l'arrêt forcé."; exit 1; fi
 # Rouvert : le niveau atteint, avec le score de son début ; puis le record est battu.
 answer_opening reprise-apres-arret
