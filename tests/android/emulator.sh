@@ -27,6 +27,9 @@
 # 12. 14n-2 · critère de sortie : le même jeu avec un record (mise à jour 2.0.0) retrouve la partie de la
 #    version d'avant ; puis, arrêté de force juste après une victoire, il se reprend au niveau atteint,
 #    avec le score de son début, et le record est battu.
+# 13. 14n-3 · critère de sortie : le même jeu (mise à jour 2.1.0) se joue en entier à la manette. Elle est
+#    branchée au niveau du système (uinput), comme une vraie : Android et la WebView la reconnaissent.
+#    Le jeu se met en pause au doigt, à la manette, et tout seul quand une autre application passe devant.
 #
 # Variables : FORGE_TEST_BIN (l'essai de publication compilé pour Android), LECTEUR (le lecteur
 # modèle), JEU (le jeu .forgejeu), BOREAL_APK, OUT (dossier des captures et journaux),
@@ -173,6 +176,11 @@ diagnose() {
   echo "== Diagnostic : processus arrêtés, plantages, mémoire"
   adb logcat -d | tr -d '\r' | grep -a -E "Fatal signal|crash_dump|DEBUG +:|libc +:|lmkd|lowmemorykiller|has died|died|Killing|ANR in|EGL|gralloc|goldfish|libGLES" | tail -60 || true
   adb shell cat /proc/meminfo | tr -d '\r' | head -3 || true
+  if [ -f "$OUT/manette.txt" ]; then
+    echo "== Diagnostic : la manette (étape 13)"
+    head -c 2000 "$OUT/manette.txt"
+    adb shell dumpsys input | tr -d '\r' | grep -a -A 14 -F "Manette Forge" | head -40 || true
+  fi
   # Un journal trop bavard efface ses vieilles lignes : qui écrit le plus, et depuis quand il se souvient.
   echo "== Diagnostic : le journal lui-même"
   adb logcat -d -b main -v brief | tr -d '\r' | cut -d'(' -f1 | sort | uniq -c | sort -rn | head -8 || true
@@ -469,6 +477,110 @@ win_level "Score=2 Vies=3"
 wait_log "forge-lecteur: record : Nouveau record ! Score : 2"
 adb exec-out screencap -p > "$OUT/record-battu.png"
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-record.txt"
+
+echo "== 13. 14n-3 : le jeu mis à jour en 2.1.0 se joue à la manette, et se met en pause"
+publish 2.1.0 "$dev/record.forgejeu"
+adb shell pm install -r "$dev/jeu-2.1.0.apk"
+adb shell dumpsys package "$package" | tr -d '\r' | grep "versionName=2.1.0"
+# Une manette Xbox 360 à fil, telle que Linux la présente : ses boutons, ses deux sticks, ses gâchettes
+# et sa croix. Le programme « uinput » d'Android la garde branchée tant qu'il lit nos ordres.
+pad_name="Manette Forge"
+pad_axis() { printf '{"code":%d,"info":{"value":0,"minimum":%d,"maximum":%d,"fuzz":0,"flat":0,"resolution":0}}' "$1" "$2" "$3"; }
+pad_plug() {
+  local pipe
+  pipe="$(mktemp -d)/manette"
+  mkfifo "$pipe"
+  adb shell uinput - < "$pipe" > "$OUT/manette.txt" 2>&1 &
+  pad_job=$!
+  exec 9> "$pipe"
+  printf '{"id":1,"command":"register","name":"%s","vid":1118,"pid":654,"bus":"usb","configuration":[{"type":100,"data":[1,3]},{"type":101,"data":[304,305,307,308,310,311,314,315,316,317,318]},{"type":103,"data":[0,1,2,3,4,5,16,17]}],"abs_info":[%s,%s,%s,%s,%s,%s,%s,%s]}\n' \
+    "$pad_name" "$(pad_axis 0 -32768 32767)" "$(pad_axis 1 -32768 32767)" "$(pad_axis 2 0 255)" "$(pad_axis 3 -32768 32767)" "$(pad_axis 4 -32768 32767)" "$(pad_axis 5 0 255)" "$(pad_axis 16 -1 1)" "$(pad_axis 17 -1 1)" >&9
+  for _ in $(seq 1 20); do
+    if adb shell dumpsys input | tr -d '\r' | grep -a -F "$pad_name" > /dev/null; then return 0; fi
+    sleep 1
+  done
+  echo "Android ne voit pas la manette :"
+  cat "$OUT/manette.txt"
+  return 1
+}
+# Des événements d'une manette Linux : « type, code, valeur », puis la fin de l'envoi (0,0,0).
+pad_event() { echo "{\"id\":1,\"command\":\"inject\",\"events\":[$1,0,0,0]}" >&9; }
+# Un appui franc : le rendu sans carte graphique donne peu d'images par seconde, et la page lit la manette
+# à chacune.
+pad_press() {
+  pad_event "1,$1,1"
+  sleep 0.7
+  pad_event "1,$1,0"
+  sleep 0.7
+}
+BTN_A=304 BTN_B=305 BTN_Y=308 BTN_START=315
+# Attend que cette ligne soit $2 fois dans le journal.
+wait_times() {
+  for _ in $(seq 1 60); do
+    if [ "$(adb logcat -d -s ForgeLecteur:V | tr -d '\r' | grep -a -c -F "$1")" -ge "$2" ]; then return 0; fi
+    sleep 1
+  done
+  adb logcat -d -s ForgeLecteur:V | tail -40
+  echo "Ligne attendue $2 fois au journal : $1"
+  return 1
+}
+# Le bouton ⏸, en haut à droite de l'image (vérifié dans tests/e2e/gamepad.engine.spec.ts).
+pause_point() { game_point 1 -30 0 28; }
+
+pad_plug
+play_until "forge-lecteur: prêt"
+wait_log "forge-lecteur: à reprendre : Niveau 3/3 : La cave"
+sleep 2
+clear_dialogs
+# Un navigateur ne montre une manette qu'après un premier appui : Y, dont le jeu ne se sert pas.
+pad_press "$BTN_Y"
+wait_log "forge-lecteur: manette : "
+# Le jeu était fini : A choisit « Recommencer du début », puis « Suivant ».
+pad_press "$BTN_A"
+wait_log "forge-lecteur: niveau 1/3 (Introduction)"
+sleep 1
+pad_press "$BTN_A"
+wait_log "forge-lecteur: niveau 2/3 (Le parc)"
+sleep 1
+# La pause à la manette : Start, puis B. B ne doit pas devenir le « retour » d'Android.
+pad_press "$BTN_START"
+wait_times "forge-lecteur: pause" 1
+adb exec-out screencap -p > "$OUT/pause-manette.png"
+pad_press "$BTN_B"
+wait_times "forge-lecteur: reprise" 1
+# La pause au doigt, reprise à la manette.
+read -r x y <<< "$(pause_point)"
+echo "⏸ touché en $x,$y"
+adb shell input tap "$x" "$y"
+wait_times "forge-lecteur: pause" 2
+pad_press "$BTN_B"
+wait_times "forge-lecteur: reprise" 2
+# Une autre application passe devant : au retour, le jeu attend en pause.
+adb shell input keyevent KEYCODE_HOME
+wait_log "forge-lecteur: pause (page en arrière-plan)"
+adb shell am start -W -n "$activity" > /dev/null
+sleep 2
+# Le premier appui au retour peut seulement refaire connaissance avec la manette : Y encore.
+pad_press "$BTN_Y"
+pad_press "$BTN_START"
+wait_times "forge-lecteur: reprise" 3
+# Gagné au stick, puis à la croix ; A passe au niveau suivant.
+pad_event "3,0,32767"
+wait_log "forge-lecteur: partie : Score=1 Vies=3 · fin : gagné (Trouvé !)"
+pad_event "3,0,0"
+sleep 2
+pad_press "$BTN_A"
+wait_log "forge-lecteur: niveau 3/3 (La cave)"
+pad_event "3,16,1"
+wait_log "forge-lecteur: partie : Score=2 Vies=3 · fin : gagné (Trouvé !)"
+pad_event "3,16,0"
+adb exec-out screencap -p > "$OUT/manette-fin.png"
+# Débranchée : le jeu le sait, et tourne toujours.
+exec 9>&-
+wait "$pad_job" || true
+wait_log "forge-lecteur: manette débranchée"
+adb shell pidof "$package" > /dev/null
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-manette.txt"
 
 # La clé d'essai ne quitte pas l'émulateur, et on l'efface.
 adb shell "rm -f $dev/cle-essai"

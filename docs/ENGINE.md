@@ -1,10 +1,10 @@
 # Le moteur graphique de Forge
 
-_Statut : **phases 14a à 14j terminées** (fondations, ECS et boucle de jeu, rendu 3D/2D, ressources, éditeur de scène, Conception 3D, lecteur universel, publication en APK, logique de jeu, physique et sons), **14k terminée** (styles graphiques dans Conception 3D et le Laboratoire, puis dans les jeux ; matières vivantes, prêtes à l'emploi ou faites soi-même), **14m terminée** (moteur plus sobre), **14n-1 et 14n-2 terminées** (jeux à plusieurs niveaux, progression et records) · Zone : **Builder** (sauf les fichiers de construction, la publication et le lecteur Android, en Core) · Décisions : ADR-111 à ADR-134_
+_Statut : **phases 14a à 14j terminées** (fondations, ECS et boucle de jeu, rendu 3D/2D, ressources, éditeur de scène, Conception 3D, lecteur universel, publication en APK, logique de jeu, physique et sons), **14k terminée** (styles graphiques dans Conception 3D et le Laboratoire, puis dans les jeux ; matières vivantes, prêtes à l'emploi ou faites soi-même), **14m terminée** (moteur plus sobre), **14n terminée** (jeux à plusieurs niveaux, progression et records, manette et pause) · Zone : **Builder** (sauf les fichiers de construction, la publication et le lecteur Android, en Core) · Décisions : ADR-111 à ADR-136_
 
 > **En clair** : un moteur graphique est le programme qui dessine une scène (des objets, une caméra, de la lumière) plusieurs dizaines de fois par seconde. Forge construit le sien, en **Rust**, pour qu'il soit rapide, sûr et identique sur le web, l'ordinateur et Android. Le jeu ou l'application que tu crées avec Forge, et que Boreal lira, tournera sur ce moteur.
 
-## 1. Ce qui existe après 14n-2
+## 1. Ce qui existe après 14n-3
 
 - Cinq **scènes d'essai** :
   - **Cubes** : de 1 à 10 000 cubes colorés qui tournent, éclairés, sur un fond sombre. Chaque cube est un **objet du jeu** (une entité de l'ECS) mis à jour 60 fois par seconde, et tous sont dessinés en un seul appel à la carte graphique.
@@ -37,6 +37,7 @@ _Statut : **phases 14a à 14j terminées** (fondations, ECS et boucle de jeu, re
 - **🧪 Mes matières** (éditeur, mode Expert, 14k-3b) : fabriquer une matière en reliant des boîtes, et la donner à plusieurs objets (§4 bis 4).
 - **Plusieurs niveaux** (scène d'un projet, 14n-1) : ajouter, copier, renommer, ranger, supprimer (et annuler) ; choisir **comment on avance** (gagner, à la suite, ou au choix du joueur) et les compteurs qui continuent (§6 quater).
 - **Progression et records** (14n-2) : un jeu fermé se reprend où l'on en était (« Continuer » ou « Recommencer ») ; le record du jeu, choisi dans Forge parmi ses compteurs, se montre à la fin et dans la ludothèque de Boreal ; tout reste sur l'appareil et s'efface (§6 quinquies).
+- **Manette et pause** (14n-3) : chaque jeu se joue à la manette, sans rien régler dans Forge, et se met en pause au clavier, au doigt, à la manette, ou tout seul quand la page passe derrière (§6 sexies).
 - **Boreal** lit les `.forgejeu` : ajoutés à la ludothèque avec leur couverture, ils se lancent avec **le même lecteur** et donnent **la même image** que dans Forge.
 - **📦 Publier en APK** (scène d'un projet, dans l'application Forge pour ordinateur ou Android) : le jeu devient **une application Android à part entière**, signée par **ta clé de publication**, qui s'installe sur un téléphone et lance le jeu tout de suite, en plein écran (§6). **Boreal pour Android** (`boreal-android.apk`) est construit à côté de Forge.
 - Les mêmes fichiers servent au web, à l'ordinateur (Windows, Linux) et à Android : le moteur est compilé une fois en **WebAssembly** et chargé par la fenêtre de l'application.
@@ -65,6 +66,8 @@ packages/engine/                     @eco/engine — Builder
 ├─ scripts/build.mjs                 Construction du WebAssembly — Core
 ├─ src/index.ts                      Façade TypeScript : startEngine, followPage, erreurs en français
 ├─ src/audio.ts                      Sons du jeu, joués avec Web Audio (14j)
+├─ src/gamepad.ts, controls.ts       Lire une manette ; en faire des gestes de jeu (14n-3)
+├─ src/screen-kit.ts                 Boutons et panneaux communs des écrans posés sur le jeu
 └─ pkg/                              Résultat de la construction (non versionné)
 apps/forge-web/src/engine.ts         Chargement à la demande du moteur
 apps/forge-web/src/views/EngineLab.tsx   Page « Laboratoire moteur »
@@ -411,6 +414,27 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 - **Format** : jeu `.forgejeu` **v9**, écrit seulement si le jeu a un record (`record: { counter, best }` dans la fiche). Sans record, un jeu garde **les mêmes octets qu'avant** et sa version d'avant ; ses niveaux se reprennent quand même.
 - **Limites connues** : une seule partie par jeu et par appareil ; pas de temps mesuré tout seul (un compteur et une règle « toutes les secondes » le font) ; deux fenêtres du même jeu ouvertes en même temps ne se voient pas, la dernière qui écrit gagne.
 
+## 6 sexies. Manette et pause (14n-3)
+
+> **En clair** : tu branches une manette, tu presses un bouton, et le jeu y répond. Le créateur n'a rien à régler : le lecteur regarde ce dont le jeu se sert, et donne à la manette ce qu'il faut. Et l'on peut enfin **poser le jeu** : il attend, avec sa musique, là où on l'a laissé.
+
+| La manette | Jeu avec un héros | Jeu sans héros | Visite |
+|---|---|---|---|
+| **Croix ou stick gauche** | Mène le héros (huit directions, comme le clavier) | Tourne la vue | Tourne la vue |
+| **A** | L'action, si une règle s'en sert | Pareil ; sinon, touche au viseur | Salle suivante |
+| **Stick droit et X** | Si des objets se touchent : déplace un **viseur**, et touche | Pareil | Le stick tourne la vue |
+| **Gâchettes** | S'approcher, s'éloigner | Pareil | Pareil |
+| **Start** | Pause | Pause | Pause |
+
+- **Dans tous les écrans** (ouverture, fin, liste des niveaux, pause) : la croix ou le stick choisissent, **A** valide, **B** ferme. Au clavier, les flèches, Entrée et Échap font pareil. Une direction gardée depuis le jeu ne choisit rien tant qu'on ne l'a pas relâchée, et l'écran de fin attend une demi-seconde : on ne le passe pas sans le voir.
+- **La pause** s'ouvre avec **Échap**, **P**, le bouton **⏸**, ou **Start** ; et **toute seule** quand la page passe derrière pendant une partie, ou quand la manette se débranche (l'écran dit pourquoi). Elle propose de reprendre, recommencer, voir les niveaux, couper le son, quitter, et rappelle comment jouer, avec les touches ou les boutons selon ce que tu tiens.
+- **En pause, tout attend ensemble** : le temps du jeu, l'image et le son. Rien n'est dessiné ni calculé. Si l'écran tourne, le même instant est redessiné une fois, sans avancer : l'empreinte d'une partie ne change pas. La liste des niveaux attend de la même façon.
+- **Échap a changé de sens** dans Boreal : elle ouvre la pause, qui propose « ← Ludothèque ». Avant que le jeu commence, à la fin ou après une panne, elle revient toujours directement.
+- **Sobre** : sans manette, rien ne tourne pour elle. Le navigateur prévient quand elle arrive ; elle est alors lue à chaque image, par la page seule. Rien n'est envoyé ni gardé.
+- **Architecture** : `gamepad.ts` lit la manette et ne connaît pas les jeux ; `controls.ts` en fait des gestes, à partir de ce que l'écran de jeu annonce (un héros ? un bouton ? des objets à toucher ?) ; un écran qui attend un choix se marque comme **panneau** (`screen-kit.ts`), et reçoit aussitôt le clavier et la manette. Le moteur Rust n'a pas changé : il recevait déjà une direction et un bouton.
+- **Application Android d'un jeu** : la page est choisie dès l'ouverture (la manette sert sans toucher l'écran), et un bouton que la page ne prend pas ne devient pas « retour ».
+- **Limites connues** : un seul joueur (plusieurs manettes mènent le même héros) ; les boutons ne se règlent pas ; pas de vibration ; la ludothèque de Boreal elle-même se parcourt encore au clavier, à la souris ou au doigt. Un navigateur ne montre une manette qu'après un premier appui : c'est sa règle, pour la vie privée. Essayé avec une manette simulée (Chromium) et une manette virtuelle (WebView d'Android) ; pas encore avec une vraie manette, ni dans les fenêtres de bureau de Forge (WebView2, WebKitGTK).
+
 ## 7. Feuille de route du moteur
 
 | Sous-phase | Contenu | Critère de sortie |
@@ -432,7 +456,7 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 | **14m · Moteur plus sobre** ✅ | Une image inchangée n'est plus redessinée ; boucle au repos, réveillée par tout ordre ; finesse qui s'adapte aux appareils lents ; décor de la page arrêté derrière une vue 3D (§4 bis 0) | Un jeu immobile n'envoie plus aucun ordre à la carte graphique, garde son image et répond au premier geste (vérifié dans le navigateur) ; mêmes empreintes de partie qu'avant |
 | **14n-1 · Plusieurs niveaux** ✅ | Niveaux d'un projet dans Forge ; trois façons d'avancer ; compteurs qui continuent ou non ; jeu v8 (§6 quater) | Trois sortes de jeu (aventure, mini-jeux, visite) jouées jusqu'au bout sans relancer le moteur ; mémoire graphique rendue ; un jeu simple inchangé à l'octet près |
 | **14n-2 · Progression et records** ✅ | « Continuer » à l'ouverture, record choisi dans Forge et montré dans Boreal, tout sur l'appareil, tout s'efface ; jeu v9 (§6 quinquies) | Sur l'émulateur, le jeu arrêté de force juste après une victoire retrouve son niveau et son score |
-| 14n-3 · Manette et pause | Manette, pause au clavier et au doigt | Partie jouée à la manette simulée |
+| **14n-3 · Manette et pause** ✅ | Manette pour tous les types de jeu, menus compris ; pause au clavier, au doigt, à la manette et toute seule (§6 sexies) | Une aventure de trois niveaux jouée en entier à la manette, dans le navigateur (simulée) et sur l'émulateur Android (branchée au niveau du système) |
 | 14l · Exports Windows/Linux et AAB | Moteur natif, AAB pour Google Play | Exécutables et AAB construits par la CI |
 
 ## 7 bis. Conception 3D (demande du 19/12/2026, ADR-118 et ADR-120)
@@ -484,6 +508,7 @@ La CSP de l'application n'a pas changé : elle autorisait déjà le WebAssembly 
 - **Photo d'une matière faite soi-même** (défaut de 14k-3b, corrigé en 14m) : la 📷 photo et la couverture d'un jeu montraient l'objet en **couleur unie**. Un test Rust compare maintenant la photo à l'image de l'écran, et le test navigateur aussi ; l'ancien test comparait deux photos entre elles, fausses de la même façon.
 - **Plusieurs niveaux (14n-1)** : Vitest : les trois façons d'avancer, compteurs, retour en arrière, niveau sans fin ; jeu v8 relu à l'identique, jeu simple aux mêmes octets ; rangement (page fermée en pleine écriture, appareil plein, carnet abîmé, ancien projet, projet supprimé). Navigateur : une aventure, des mini-jeux et une visite joués dans Boreal ; un jeu de trois niveaux fait dans Forge, rechargé, joué, exporté ; après six allers-retours entre deux niveaux aux modèles différents, la carte graphique garde **exactement** autant de tampons et d'images. Émulateur Android de la CI : l'aventure (mise à jour 1.9.0) gagnée au doigt jusqu'au dernier niveau, moteur démarré une seule fois.
 - **Progression et records (14n-2)** : Vitest : la sauvegarde commune (essayée avec un cours de langue, pas un jeu : abîmée, refusée par l'appareil, effacée, annulée), la reprise pour les trois façons d'avancer et après une nouvelle version du jeu, les règles du record, le jeu v9 relu à l'identique. Navigateur : une aventure fermée sur l'écran de fin et reprise, un record par mini-jeu, un musée quitté dans l'instant d'un changement de salle (12 fois de suite), l'application d'un jeu seul, les écrans sur un téléphone tenu droit. Émulateur Android de la CI (mise à jour 2.0.0) : la partie de la version d'avant est retrouvée ; le jeu est arrêté de force dès sa victoire, rouvert, continué, et le record est battu.
+- **Manette et pause (14n-3)** : Vitest : lire une manette (stick usé, diagonales, gâchettes à demi, manette absente, étrange ou refusée), avancer dans un menu, ne rien lire sans manette ; le son en pause, et l'image redessinée une fois sans avancer. Navigateur : une aventure entière à la manette seule, un jeu sans héros au viseur, une visite ; la pause au clavier, au doigt, quand la page passe derrière et quand la manette se débranche ; l'image de la pause identique au pixel après deux changements de taille ; les écrans sur un téléphone, droit et couché. Émulateur Android de la CI (mise à jour 2.1.0) : une manette branchée au niveau du système joue l'aventure jusqu'au bout, et B ne ferme pas le jeu.
 - **Photo refusée par la carte graphique** (vu sur l'émulateur Android, corrigé en 14n-1) : WebGL2 ne prévient pas quand il refuse la zone de dessin d'une photo ; elle était **noire**, et pourtant annoncée comme enregistrée. La façade demande maintenant à la carte graphique si elle a refusé : la photo est refaite **une fois** avec une zone neuve, puis l'échec est dit et rien n'est enregistré. Vérifié en faisant refuser la carte graphique exprès, dans le navigateur.
 - **Programmes sur un vrai pilote de téléphone** : certaines cartes OpenGL ES 3.0 (dont celle de l'émulateur Android) perdent les réglages d'un programme qui a un **tableau constant global**, et **rabotent les entiers plus grands que 2 147 483 647**. Un test Rust (`the_shaders_translate_to_webgl2`) refuse les deux dans tous nos programmes.
 - **Limite connue** : dans Chromium **sans écran**, configurer un canvas WebGPU détruit la carte virtuelle. Le test WebGPU dessine donc **hors écran** (« Vérifier WebGPU »). Sur un vrai appareil, le canvas WebGPU fonctionne normalement ; c'est à vérifier sur ton téléphone et ton ordinateur.

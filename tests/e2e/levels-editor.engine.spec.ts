@@ -124,7 +124,11 @@ test('14n-1 · critère de sortie : un jeu à trois niveaux fait dans Forge, gar
   await ready(page);
   await expect(player(page)).toHaveAttribute('data-player-level', 'niveau-2');
   await expect(counter(page, 1)).toHaveAttribute('data-value', '0');
-  await page.getByRole('link', { name: '← Retour à la scène' }).click();
+  // La pause (14n-3) ramène à la scène, au même niveau.
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('pause-quit')).toHaveText('← Retour à la scène');
+  await page.getByTestId('pause-quit').click();
+  await expect(levels(page)).toHaveAttribute('data-level', 'niveau-2', { timeout: 20_000 });
   await objects(page, 4);
 
   // Le jeu exporté a ses trois niveaux, dans l'ordre.

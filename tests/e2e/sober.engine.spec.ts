@@ -82,8 +82,10 @@ test('14m · un jeu immobile ne dessine plus rien, garde son image, et répond a
   await expect.poll(() => drawsInOneSecond(page), { timeout: 15_000 }).toBe(0);
   expect(changed(still, decodePng(await canvas.screenshot()))).toBeGreaterThan(0.02);
 
-  // De retour à la ludothèque, l'aurore reprend.
+  // Échap ouvre la pause (14n-3) : elle non plus ne dessine rien. De retour à la ludothèque, l'aurore reprend.
   await page.keyboard.press('Escape');
+  expect(await drawsInOneSecond(page)).toBe(0);
+  await page.getByTestId('pause-quit').click();
   await expect(canvas).toHaveCount(0);
   expect(await aurora()).toBe('running');
 });

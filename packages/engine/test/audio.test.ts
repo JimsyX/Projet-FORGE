@@ -280,6 +280,38 @@ describe('sons d’une partie (14j)', () => {
     expect(other.ctx().state).toBe('running');
   });
 
+  it('14n-3 · en pause, tout se tait ; un geste ou le retour de la page ne le réveille pas', () => {
+    const { audio, ctx } = setup();
+    // La pause peut venir avant le premier son : il commence en attendant.
+    audio.setWaiting(true);
+    audio.unlock();
+    expect([ctx().state, audio.audible]).toEqual(['suspended', false]);
+    audio.setHidden(true);
+    audio.setHidden(false);
+    audio.unlock();
+    expect(ctx().state).toBe('suspended');
+    audio.setWaiting(false);
+    expect([ctx().state, audio.audible]).toEqual(['running', true]);
+    // Reprendre pendant que la page est cachée attend son retour.
+    audio.setWaiting(true);
+    audio.setHidden(true);
+    audio.setWaiting(false);
+    expect(ctx().state).toBe('suspended');
+    audio.setHidden(false);
+    expect(ctx().state).toBe('running');
+  });
+
+  it('14n-3 · les deux boutons du son disent la même chose', () => {
+    const { audio } = setup();
+    const seen: boolean[] = [];
+    const stop = audio.onMuted(() => seen.push(audio.muted));
+    audio.setMuted(true);
+    audio.setMuted(false);
+    stop();
+    audio.setMuted(true);
+    expect(seen).toEqual([true, false]);
+  });
+
   it('fermé : tout s’arrête, et plus rien ne joue ; sans Web Audio, rien ne casse', () => {
     const { audio, ctx } = setup();
     audio.unlock();

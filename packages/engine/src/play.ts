@@ -468,7 +468,15 @@ export function playerHelp(setup?: PlaySetup): string {
   const parts = [setup?.hero ? 'Flèches ou ZQSD (ou la croix à l’écran) pour te déplacer' : 'Glisse pour tourner autour, pince (ou la molette) pour t’approcher'];
   if (setup && usesButton(setup)) parts.push('espace (ou le bouton A) pour l’action');
   if (setup?.rules.some((r) => r.when.kind === 'tap')) parts.push('touche un objet pour agir sur lui');
-  return `${parts.join(' ; ')}.`;
+  return `${parts.join(' ; ')}.${setup ? ' Échap ou ⏸ : pause.' : ''} Une manette marche aussi.`;
+}
+
+/** Comment jouer à la manette (14n-3), selon ce dont ce jeu se sert (`controls.ts`). */
+export function gamepadHelp(setup?: PlaySetup): string {
+  const parts = [`stick ou croix pour ${setup?.hero ? 'te déplacer' : 'tourner autour'}`];
+  if (setup && usesButton(setup)) parts.push('A pour l’action');
+  if (setup?.rules.some((r) => r.when.kind === 'tap')) parts.push(`stick droit pour viser, ${usesButton(setup) ? 'X' : 'A'} pour toucher`);
+  return `À la manette : ${[...parts, 'gâchettes pour t’approcher', 'Start pour la pause'].join(' ; ')}.`;
 }
 
 /**

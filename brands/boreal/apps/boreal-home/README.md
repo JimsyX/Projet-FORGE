@@ -25,7 +25,7 @@ pnpm dev:boreal    # http://localhost:3100
   récente : mise à jour ; plus ancienne : refusée.
 - **▶ Jouer** : le jeu est relu, revérifié, puis lancé par le **lecteur universel** du moteur de Forge
   (`@eco/engine`, chargé seulement au premier lancement) : tourner autour, s'approcher, 📷 Photo,
-  plein écran, « Réessayer en WebGL2 », Échap pour revenir. Un jeu sans règles se **visite** ; un jeu
+  plein écran, « Réessayer en WebGL2 », « ← Ludothèque » pour revenir. Un jeu sans règles se **visite** ; un jeu
   avec ses règles (phase 14i) se **joue** : héros aux flèches, ZQSD ou à la croix, bouton A, objets à
   toucher, compteurs affichés et écran de fin (« Gagné ! » ou « Perdu »). La même partie que dans Forge
   et dans l'APK : le moteur avance au pas fixe, en nombres entiers.
@@ -36,6 +36,9 @@ pnpm dev:boreal    # http://localhost:3100
   (« Continuer » ou « Recommencer ») ; son record, s'il en a un, est sur sa carte et sur l'écran de fin.
   Gardés sur l'appareil seulement (base `eco-boreal-saves`) ; « ↺ Remettre à zéro » et « Tout effacer »
   les retirent.
+- **Manette et pause** (phase 14n-3) : tout jeu se joue à la manette, menus compris (croix ou stick, A,
+  B, Start) ; Échap, P, ⏸ ou Start mettent en pause, et le jeu s'y met seul quand la page passe derrière
+  ou que la manette se débranche. « ← Ludothèque » est dans la pause.
 - Favoris, retrait avec « Annuler » (le jeu jouable revient avec ses fichiers et sa partie).
 - Données dans l'espace `eco:boreal:library:*` (format versionné du cerveau commun).
 - Identité visuelle propre (nuit polaire et aurores), aucune ressource externe, CSP stricte : seul le

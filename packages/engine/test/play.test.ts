@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkPlay, counterText, GRAVITIES, hasPlay, playerHelp, playProblems, keysDirection, padDirection, PAD_DEAD_ZONE, PlayError, playGestures, PLAY_LIMITS, playSoundKeys, playSummary, soundKeyOk, toPlayError, usesButton, usesPhysicsOrSound } from '../src/index.ts';
+import { checkPlay, counterText, GRAVITIES, hasPlay, gamepadHelp, playerHelp, playProblems, keysDirection, padDirection, PAD_DEAD_ZONE, PlayError, playGestures, PLAY_LIMITS, playSoundKeys, playSummary, soundKeyOk, toPlayError, usesButton, usesPhysicsOrSound } from '../src/index.ts';
 import { COIN_OBJECTS, COIN_PLAY, SOUND_PLAY } from './coins.ts';
 import { PHYSICS_OBJECTS, PHYSICS_PLAY } from './physics.ts';
 
@@ -97,12 +97,22 @@ describe('règles du jeu (14i)', () => {
   });
 
   it('dit comment jouer selon ce que le jeu utilise', () => {
-    expect(playerHelp()).toBe('Glisse pour tourner autour, pince (ou la molette) pour t’approcher.');
-    expect(playerHelp(COIN_PLAY)).toBe('Flèches ou ZQSD (ou la croix à l’écran) pour te déplacer.');
+    expect(playerHelp()).toBe('Glisse pour tourner autour, pince (ou la molette) pour t’approcher. Une manette marche aussi.');
+    expect(playerHelp(COIN_PLAY)).toBe('Flèches ou ZQSD (ou la croix à l’écran) pour te déplacer. Échap ou ⏸ : pause. Une manette marche aussi.');
     const all = { ...clone(COIN_PLAY), rules: [...COIN_PLAY.rules, { when: { kind: 'button' }, actions: [{ kind: 'restart' }] }, { when: { kind: 'tap', target: { kind: 'hero' } }, actions: [{ kind: 'restart' }] }] } as typeof COIN_PLAY;
-    expect(playerHelp(all)).toBe('Flèches ou ZQSD (ou la croix à l’écran) pour te déplacer ; espace (ou le bouton A) pour l’action ; touche un objet pour agir sur lui.');
+    expect(playerHelp(all)).toBe('Flèches ou ZQSD (ou la croix à l’écran) pour te déplacer ; espace (ou le bouton A) pour l’action ; touche un objet pour agir sur lui. Échap ou ⏸ : pause. Une manette marche aussi.');
     const { hero: _h, ...noHero } = all;
     expect(playerHelp(noHero)).toMatch(/^Glisse pour tourner autour.* ; espace/);
+  });
+
+  it('14n-3 · dit comment jouer à la manette, selon ce que le jeu utilise', () => {
+    expect(gamepadHelp()).toBe('À la manette : stick ou croix pour tourner autour ; gâchettes pour t’approcher ; Start pour la pause.');
+    expect(gamepadHelp(COIN_PLAY)).toBe('À la manette : stick ou croix pour te déplacer ; gâchettes pour t’approcher ; Start pour la pause.');
+    const tap = { when: { kind: 'tap', target: { kind: 'hero' } }, actions: [{ kind: 'restart' }] } as const;
+    const button = { when: { kind: 'button' }, actions: [{ kind: 'restart' }] } as const;
+    const help = (...rules: unknown[]) => gamepadHelp({ ...clone(COIN_PLAY), rules } as typeof COIN_PLAY);
+    expect(help(tap)).toContain('stick droit pour viser, A pour toucher');
+    expect(help(tap, button)).toContain('A pour l’action ; stick droit pour viser, X pour toucher');
   });
 
   it('résume une partie en une ligne (journal Android)', () => {

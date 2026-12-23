@@ -14,6 +14,7 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.util.Log;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -97,7 +98,9 @@ public final class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setSupportZoom(false);
-        settings.setMediaPlaybackRequiresUserGesture(true);
+        // Un appui sur une manette ne compte pas comme un geste pour la WebView : elle refuserait le son à qui
+        // joue sans toucher l'écran (14n-3). Les pages sont celles de l'APK, et attendent elles-mêmes un geste.
+        settings.setMediaPlaybackRequiresUserGesture(false);
         web.setWebViewClient(new LocalOnly());
         web.setWebChromeClient(new Chrome());
         web.addJavascriptInterface(new Bridge(), "ForgeAndroid");
@@ -114,6 +117,8 @@ public final class MainActivity extends Activity {
             });
         }
         setContentView(root);
+        // La manette parle à la vue choisie : la page, dès l'ouverture, sans toucher l'écran.
+        web.requestFocus();
         if (singleGame) hideSystemBars();
         // « Retour » : depuis Android 13, par un rappel (onBackPressed n'est plus appelé à partir d'Android 16).
         if (Build.VERSION.SDK_INT >= 33) {
@@ -167,6 +172,15 @@ public final class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
         back();
+    }
+
+    /**
+     * Les boutons d'une manette (14n-3) : la page les lit. Si elle n'en prend pas un, Android le changerait
+     * en une autre touche (B devient « retour », et fermerait le jeu) : il s'arrête ici.
+     */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        return super.dispatchKeyEvent(event) || KeyEvent.isGamepadButton(event.getKeyCode());
     }
 
     @Override
