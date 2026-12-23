@@ -1,6 +1,7 @@
 import { GameFileError, memoryStore, readGame, saveLocalScene, sceneModelKeys, type EditorObject, type PlaySetup } from '@eco/engine';
 import { describe, expect, it } from 'vitest';
-import { exportGame, gameFromScene, importGame, MAIN_SCENE, soundLabel } from '../src/views/engine/game-export.ts';
+import { exportGame, gameFromScene, importGame, soundLabel } from '../src/views/engine/game-export.ts';
+import { MAIN_SCENE } from '../src/views/engine/levels.ts';
 import { MODELS_INDEX_KEY, MODELS_MAX_BYTES, ModelShelf, type KeptModel } from '../src/views/engine/models.ts';
 import { loadWithSource, sourceOf } from '../src/views/engine/sources.ts';
 

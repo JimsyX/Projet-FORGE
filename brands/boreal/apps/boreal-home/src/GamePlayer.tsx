@@ -1,4 +1,4 @@
-import { ENGINE_MESSAGES, EngineError, hasPlay, lookLabel, PlayError, playerHelp, playSummary, startPlayer, type Game, type Player, type PlayerReport } from '@eco/engine';
+import { ENGINE_MESSAGES, EngineError, lookLabel, PlayError, playerHelp, playSummary, startPlayer, type Game, type Player, type PlayerLevel, type PlayerReport } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
 import { android, logForAndroid, toBase64 } from './android.ts';
 import { engineBuilt, loadEngine, mobileDevice as mobile } from './engine.ts';
@@ -20,7 +20,8 @@ async function toPng(photo: { width: number; height: number; data: Uint8Array })
 /**
  * Le jeu, lancé par le lecteur universel de l'écosystème (le même que « ▶ Jouer » dans Forge) : même
  * jeu, même écran, même image. Une scène sans règle se visite (glisser pour tourner, pincer ou
- * molette pour s'approcher) ; avec des règles (14i), elle se joue.
+ * molette pour s'approcher) ; avec des règles (14i), elle se joue. Un jeu à plusieurs niveaux (14n-1)
+ * passe de l'un à l'autre sans quitter cet écran.
  *
  * `onClose` absent (14h) : le jeu est seul dans son application Android ; il prend tout l'écran,
  * sans retour à la ludothèque (le bouton « retour » d'Android ferme l'application).
@@ -33,8 +34,7 @@ export function GamePlayer({ game, onClose }: { game: Game; onClose?: () => void
   const [stage, setStage] = useState<Stage>({ kind: 'starting' });
   const [forceWebgl2, setForceWebgl2] = useState(false);
   const [note, setNote] = useState<string>();
-  const entry = game.scenes.find((s) => s.id === game.entry);
-  const rules = hasPlay(entry?.play);
+  const [level, setLevel] = useState<PlayerLevel>();
 
   useEffect(() => {
     let cancelled = false;
@@ -46,8 +46,19 @@ export function GamePlayer({ game, onClose }: { game: Game; onClose?: () => void
       if (!engineBuilt) return setStage({ kind: 'failed', error: new EngineError('not-built') });
       if (!canvas.current) return;
       let started: Player;
+      /** Un niveau suivant (14n-1) : le premier est annoncé plus bas, une fois le moteur démarré. */
+      const onLevel = async (next: PlayerLevel) => {
+        if (cancelled) return;
+        setLevel(next);
+        if (!player.current) return;
+        setStage({ kind: 'playing' });
+        const report = await next.ready;
+        if (cancelled || player.current?.level !== next) return;
+        setStage({ kind: 'playing', report });
+        logForAndroid(`niveau ${next.index + 1}/${next.count} (${next.name}), ${report.ready} modèle(s), ${report.failed.length} illisible(s)`);
+      };
       try {
-        started = await startPlayer(canvas.current, game, { load: loadEngine, mobile, forceWebgl2, onError: (error) => !cancelled && fail(error), onPlayState: (state) => logForAndroid(playSummary(state)) });
+        started = await startPlayer(canvas.current, game, { load: loadEngine, mobile, forceWebgl2, onError: (error) => !cancelled && fail(error), onPlayState: (state) => logForAndroid(playSummary(state)), onLevel: (next) => void onLevel(next) });
       } catch (e) {
         if (!cancelled) fail(e instanceof EngineError || e instanceof PlayError ? e : new EngineError('crashed', String(e)));
         return;
@@ -55,8 +66,9 @@ export function GamePlayer({ game, onClose }: { game: Game; onClose?: () => void
       if (cancelled) return started.stop();
       player.current = started;
       setStage({ kind: 'playing' });
-      const report = await started.ready;
-      if (cancelled) return;
+      const first = started.level;
+      const report = await first.ready;
+      if (cancelled || started.level !== first) return;
       setStage({ kind: 'playing', report });
       logForAndroid(`prêt (${started.engine.info.api}), ${report.ready} modèle(s), ${report.failed.length} illisible(s)${started.look ? `, style ${lookLabel(started.look)}` : ''}`);
     };
@@ -127,7 +139,8 @@ export function GamePlayer({ game, onClose }: { game: Game; onClose?: () => void
       data-player-state={stage.kind === 'playing' ? (report ? 'ready' : 'loading') : stage.kind}
       data-player-models={report?.ready ?? ''}
       data-player-api={player.current?.engine.info.api ?? ''}
-      data-player-style={player.current?.look?.style ?? ''}
+      data-player-style={level?.look?.style ?? ''}
+      data-player-level={level?.id ?? ''}
     >
       {/* Un canvas neuf pour réessayer en WebGL2 (un canvas ne change pas de type de dessin). */}
       <canvas key={String(forceWebgl2)} ref={canvas} className="player-canvas" aria-label="Le jeu" />
@@ -174,7 +187,7 @@ export function GamePlayer({ game, onClose }: { game: Game; onClose?: () => void
       {failed}
       {missing}
       <p className="muted" data-testid="player-help">
-        {playerHelp(rules ? entry?.play : undefined)}
+        {playerHelp(level?.play)}
       </p>
       <div className="actions">
         <button className="btn" onClick={() => void photo()} disabled={!report} data-testid="player-photo">

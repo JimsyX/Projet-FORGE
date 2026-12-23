@@ -1,14 +1,16 @@
 /**
- * Le format des jeux (v2 en 14g, v3 en 14i, v4 en 14j, v5 en 14k-2, v6 et v7 en 14k-3) : un seul fichier `.forgejeu`, lu par le
+ * Le format des jeux (v2 en 14g, v3 en 14i, v4 en 14j, v5 en 14k-2, v6 et v7 en 14k-3, v8 en 14n-1) : un seul fichier `.forgejeu`, lu par le
  * lecteur universel (Forge, Boreal et les APK de 14h). La version 3 ajoute les règles du jeu et les
  * groupes d'objets, la version 4 la physique et les sons des règles, la version 5 le style graphique
  * de chaque scène, la version 6 les matières vivantes des objets, la version 7 les matières faites
- * soi-même (leurs recettes sont des données, comme les règles). Un jeu s'écrit toujours dans la plus petite version qui lui suffit (une version plus ancienne de Forge ou de Boreal le lit encore).
+ * soi-même (leurs recettes sont des données, comme les règles), la version 8 les jeux à plusieurs niveaux
+ * (leur ordre, et ce qui ouvre le suivant : voir `flow.ts`). Un jeu s'écrit toujours dans la plus petite version qui lui suffit (une version plus ancienne de Forge ou de Boreal le lit encore).
  *
  * En clair : c'est une boîte (un ZIP sans compression, voir `zip.ts`) qui contient
  * - `game.json` : la fiche du jeu (nom, version, scène de départ, liste de tout ce qu'il y a dedans) ;
  * - `scenes/<id>.forge-scene.json` : les scènes, au format de l'éditeur (14e), avec leurs règles (14i) ;
  * - `assets/<clé>/<fichier>` : les modèles, images et sons, chacun avec son empreinte SHA-256 ;
+ * - `flow.json` : comment les niveaux s'enchaînent (14n-1, seulement s'il y en a plusieurs) ;
  * - `plans/<clé>.json` : le plan d'un objet de la Conception 3D (pour le retoucher plus tard) ;
  * - `cover.png` : une image du jeu (facultative).
  *
@@ -16,6 +18,7 @@
  * **rien**. Un jeu ne contient aucun code : il n'y a rien à exécuter. Ses règles (14i) sont des données
  * vérifiées, appliquées par le moteur. L'écriture est déterministe : le même jeu donne le même fichier.
  */
+import { checkFlow, DEFAULT_FLOW, type GameFlow } from './flow.ts';
 import { readScene, SCENE_FILE_MAX_BYTES, sceneFileVersion, writeSceneFile, type EditorObject, type SceneFileVersion } from './editor.ts';
 import { checkLook, type SceneLook } from './look.ts';
 import { checkPlay, playSoundKeys, type PlaySetup } from './play.ts';
@@ -24,8 +27,10 @@ import { sha256Hex } from './sha256.ts';
 import { isSafePath, readZip, writeZip, ZipError, type ZipEntry } from './zip.ts';
 
 export const GAME_FORMAT = 'forge-game';
-/** La version la plus récente : un jeu avec des matières faites soi-même (14k-3b). */
-export const GAME_VERSION = 7;
+/** La version la plus récente : un jeu à plusieurs niveaux (14n-1), qui demande un lecteur sachant en changer. */
+export const GAME_VERSION = 8;
+/** La version d'un jeu d'un seul niveau avec des matières faites soi-même (14k-3b), toujours lue. */
+export const GAME_VERSION_RECIPE = 7;
 /** La version d'un jeu avec des matières vivantes prêtes à l'emploi seulement (14k-3a), toujours lue. */
 export const GAME_VERSION_MATTER = 6;
 /** La version d'un jeu avec un style graphique, sans matière vivante (14k-2), toujours lue. */
@@ -37,12 +42,13 @@ export const GAME_VERSION_RULES = 3;
 /** La version d'un jeu sans règle ni groupe (14g), toujours lue. */
 export const GAME_VERSION_PLAIN = 2;
 /** Les versions lues, et la plus récente version de scène que chacune peut contenir. */
-const SCENES_IN_GAME: Record<number, SceneFileVersion> = { [GAME_VERSION_PLAIN]: 1, [GAME_VERSION_RULES]: 2, [GAME_VERSION_PHYSICS]: 3, [GAME_VERSION_LOOK]: 4, [GAME_VERSION_MATTER]: 5, [GAME_VERSION]: 6 };
+const SCENES_IN_GAME: Record<number, SceneFileVersion> = { [GAME_VERSION_PLAIN]: 1, [GAME_VERSION_RULES]: 2, [GAME_VERSION_PHYSICS]: 3, [GAME_VERSION_LOOK]: 4, [GAME_VERSION_MATTER]: 5, [GAME_VERSION_RECIPE]: 6, [GAME_VERSION]: 6 };
 /** Dans l'autre sens : la version de jeu qu'il faut pour chaque version de scène. */
-const GAME_FOR_SCENE: Record<SceneFileVersion, number> = { 1: GAME_VERSION_PLAIN, 2: GAME_VERSION_RULES, 3: GAME_VERSION_PHYSICS, 4: GAME_VERSION_LOOK, 5: GAME_VERSION_MATTER, 6: GAME_VERSION };
+const GAME_FOR_SCENE: Record<SceneFileVersion, number> = { 1: GAME_VERSION_PLAIN, 2: GAME_VERSION_RULES, 3: GAME_VERSION_PHYSICS, 4: GAME_VERSION_LOOK, 5: GAME_VERSION_MATTER, 6: GAME_VERSION_RECIPE };
 
 /** La version de jeu qu'il faut pour ces scènes. */
 export function gameVersion(scenes: readonly Pick<GameScene, 'objects' | 'play' | 'look' | 'matters'>[]): number {
+  if (scenes.length > 1) return GAME_VERSION;
   return Math.max(GAME_VERSION_PLAIN, ...scenes.map((s) => GAME_FOR_SCENE[sceneFileVersion(s.objects, s.play, s.look, s.matters)]));
 }
 export const GAME_EXTENSION = '.forgejeu';
@@ -110,7 +116,10 @@ export interface Game {
   madeWith?: string;
   /** La scène de départ. */
   entry: string;
+  /** Les niveaux (14n-1), dans l'ordre du jeu ; un seul pour un jeu simple. */
   scenes: GameScene[];
+  /** Ce qui ouvre le niveau suivant (14n-1) ; sans lui, gagner l'ouvre. Sans effet avec un seul niveau. */
+  flow?: GameFlow;
   assets: GameAsset[];
   /** Une image PNG du jeu. */
   cover?: Uint8Array;
@@ -202,6 +211,7 @@ function checkGame(game: Game): void {
     ids.add(s.id);
   }
   if (!ids.has(game.entry)) throw fail('la scène de départ n’existe pas');
+  if (game.flow !== undefined && !checkFlow(game.flow)) throw fail('le déroulement des niveaux est invalide');
   if (game.assets.length > GAME_LIMITS.maxAssets) throw fail(`${GAME_LIMITS.maxAssets} ressources au plus`);
   const keys = new Set<string>();
   for (const a of game.assets) {
@@ -224,12 +234,14 @@ function checkGame(game: Game): void {
 }
 
 const scenePath = (id: string) => `scenes/${id}.forge-scene.json`;
+const FLOW_PATH = 'flow.json';
 const planPath = (key: string) => `plans/${key}.json`;
 
 /** Écrit un jeu dans un fichier `.forgejeu` (mêmes octets pour le même jeu). */
 export function writeGame(game: Game): Uint8Array {
   checkGame(game);
-  const scenes = [...game.scenes].sort((a, b) => a.id.localeCompare(b.id));
+  // L'ordre des scènes est celui des niveaux (14n-1) : il est gardé tel quel.
+  const { scenes } = game;
   const assets = [...game.assets].sort((a, b) => a.key.localeCompare(b.key));
   const entries: ZipEntry[] = [];
   const manifest = {
@@ -250,6 +262,9 @@ export function writeGame(game: Game): Uint8Array {
   };
   entries.push({ path: 'game.json', bytes: encoder.encode(JSON.stringify(manifest, null, 2) + '\n') });
   if (game.cover) entries.push({ path: 'cover.png', bytes: game.cover });
+  // À part de la fiche : une version plus ancienne dit alors que le format est trop récent pour elle,
+  // au lieu de buter sur un champ qu'elle ne connaît pas.
+  if (scenes.length > 1) entries.push({ path: FLOW_PATH, bytes: encoder.encode(JSON.stringify(checkFlow(game.flow ?? DEFAULT_FLOW), null, 2) + '\n') });
   for (const s of scenes) entries.push({ path: scenePath(s.id), bytes: encoder.encode(writeSceneFile(s.objects, s.play, s.look, s.matters)) });
   for (const a of assets) for (const f of a.files) entries.push({ path: `assets/${a.key}/${f.name}`, bytes: f.bytes });
   for (const a of assets) {
@@ -316,16 +331,20 @@ export function readGame(bytes: Uint8Array): Game {
   if (rawManifest.length > GAME_LIMITS.maxManifestBytes) throw bad('fiche trop longue');
   const m = json(rawManifest, 'game.json');
   if (!isObject(m)) throw bad('fiche inattendue');
-  onlyKeys(m, ['format', 'version', 'name', 'gameVersion', 'madeWith', 'entry', 'scenes', 'assets', 'cover'], 'la fiche');
   if (m.format !== GAME_FORMAT) throw bad('format inconnu');
   const newestScene = typeof m.version === 'number' ? SCENES_IN_GAME[m.version] : undefined;
   if (newestScene === undefined) {
-    throw new GameFileError('bad-file', `${NOT_A_GAME} que cette version sait lire (format ${String(m.version)}, attendu de ${GAME_VERSION_PLAIN} à ${GAME_VERSION}).`);
+    throw new GameFileError('bad-file', `${NOT_A_GAME} que cette version sait lire (format ${String(m.version)}, attendu de ${GAME_VERSION_PLAIN} à ${GAME_VERSION})${typeof m.version === 'number' && m.version > GAME_VERSION ? ' : il vient d’une version plus récente, mets l’application à jour' : ''}.`);
   }
+  onlyKeys(m, ['format', 'version', 'name', 'gameVersion', 'madeWith', 'entry', 'scenes', 'assets', 'cover'], 'la fiche');
   if (!isText(m.name, GAME_LIMITS.maxNameChars)) throw bad('nom du jeu invalide');
   if (typeof m.gameVersion !== 'string' || !VERSION.test(m.gameVersion)) throw bad('version du jeu invalide');
   if (m.madeWith !== undefined && !isText(m.madeWith, 60)) throw bad('« fait avec » invalide');
   if (typeof m.entry !== 'string' || !SCENE_ID.test(m.entry)) throw bad('scène de départ invalide');
+
+  // Un jeu de version 8 dit toujours comment ses niveaux s'enchaînent ; avant, il n'y en avait qu'un.
+  const flow = m.version === GAME_VERSION ? checkFlow(json(take(FLOW_PATH, 'le déroulement des niveaux'), FLOW_PATH)) : undefined;
+  if (flow === null) throw bad('déroulement des niveaux invalide');
 
   if (!Array.isArray(m.scenes) || m.scenes.length < 1 || m.scenes.length > GAME_LIMITS.maxScenes) throw bad(`il faut de 1 à ${GAME_LIMITS.maxScenes} scènes`);
   const scenes: GameScene[] = [];
@@ -400,5 +419,5 @@ export function readGame(bytes: Uint8Array): Game {
   const silent = missingSounds(scenes, assets);
   if (silent.length) throw new GameFileError('incomplete', `${NOT_A_GAME} complet : ${silent.length} son(s) des règles manque(nt).`);
 
-  return { name: m.name, version: m.gameVersion, ...(m.madeWith !== undefined ? { madeWith: m.madeWith as string } : {}), entry: m.entry, scenes, assets, ...(cover ? { cover } : {}) };
+  return { name: m.name, version: m.gameVersion, ...(m.madeWith !== undefined ? { madeWith: m.madeWith as string } : {}), entry: m.entry, scenes, ...(flow ? { flow } : {}), assets, ...(cover ? { cover } : {}) };
 }

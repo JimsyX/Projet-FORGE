@@ -7,14 +7,18 @@
  * suit, un toucher sur un objet peut déclencher une règle, et l'écran de jeu montre les compteurs,
  * les textes et la fin de partie. Ses sons (14j) s'entendent du côté de l'objet qui les joue, et son
  * style graphique (14k-2) est celui choisi dans Forge.
+ *
+ * 14n-1 : un jeu à plusieurs niveaux passe de l'un à l'autre dans le même moteur, sans le relancer.
+ * Chaque niveau a ses objets, ses règles, son style ; seuls ses modèles et ses sons sont en mémoire.
  */
 import { EditorGestures, type EditorObject, type GestureTarget, type NdcPoint, type PointerInput } from './editor.ts';
 import type { Game } from './game.ts';
-import { followPage, startEngine, type EditorApi, type EngineHandle, type PlayApi, type StartOptions } from './index.ts';
+import { GameRun, type LevelChoice } from './flow.ts';
+import { EngineError, followPage, startEngine, type EditorApi, type EngineHandle, type PlayApi, type StartOptions } from './index.ts';
 import { GameAudio, type GameAudioOptions } from './audio.ts';
 import { applyLook, type SceneLook } from './look.ts';
-import { hasPlay, playSoundKeys, type PlayState } from './play.ts';
-import { attachPlayOverlay } from './play-ui.ts';
+import { playSoundKeys, type PlaySetup, type PlayState } from './play.ts';
+import { attachLevelMenu, attachPlayOverlay, type LevelControls } from './play-ui.ts';
 
 /** Le cadre où toute la scène doit tenir au départ (1 = le bord de l'image). */
 export const FRAME_MARGIN = 0.9;
@@ -110,8 +114,10 @@ export interface PlayerReport {
 }
 
 export interface PlayerOptions extends StartOptions {
-  /** La scène à lancer (celle de départ du jeu sinon). */
+  /** Le niveau où commencer (la scène de départ du jeu sinon) ; ceux d'avant sont alors ouverts. */
   scene?: string;
+  /** À l'entrée de chaque niveau (14n-1), le premier compris. */
+  onLevel?: (level: PlayerLevel) => void;
   /** Au-delà, les modèles encore en route sont comptés comme refusés. */
   timeoutMs?: number;
   /** Attente entre deux regards sur les modèles (pour les essais). */
@@ -122,17 +128,42 @@ export interface PlayerOptions extends StartOptions {
   audio?: GameAudioOptions;
 }
 
+/** Un niveau en cours (14n-1). Un jeu simple n'en a qu'un. */
+export interface PlayerLevel {
+  id: string;
+  name: string;
+  /** Sa place, à partir de 0. */
+  index: number;
+  /** Combien le jeu en a. */
+  count: number;
+  /** Ses règles, avec les compteurs venus du niveau d'avant ; `undefined` : une scène à visiter. */
+  play?: PlaySetup;
+  look: SceneLook | null;
+  /** Ses modèles et ses sons sont prêts (ou refusés) : l'image est complète. */
+  ready: Promise<PlayerReport>;
+}
+
 export interface Player {
   readonly engine: EngineHandle;
   readonly game: Game;
-  /** Tous les modèles sont prêts (ou refusés) : l'image est complète. */
+  /** Le niveau en cours (14n-1). */
+  readonly level: PlayerLevel;
+  /** Tous les modèles du niveau en cours sont prêts (ou refusés) : l'image est complète. */
   readonly ready: Promise<PlayerReport>;
-  /** La scène se joue avec des règles (14i), au lieu de se visiter. */
+  /** Le niveau en cours se joue avec des règles (14i), au lieu de se visiter. */
   readonly playing: boolean;
-  /** Le style graphique de la scène (14k-2), s'il y en a un. */
+  /** Le style graphique du niveau en cours (14k-2), s'il y en a un. */
   readonly look: SceneLook | null;
-  /** Le son de la partie (14j), si ses règles jouent des sons. */
+  /** Le son de la partie (14j), si les règles du jeu en jouent. */
   readonly audio: GameAudio | null;
+  /** Les niveaux du jeu, et ceux qui sont ouverts. */
+  levels(): LevelChoice[];
+  /** Passe au niveau suivant ; `false` s'il n'est pas encore ouvert. */
+  next(): boolean;
+  /** Va à ce niveau ; `false` s'il n'est pas ouvert. */
+  go(id: string): boolean;
+  /** Reprend le jeu au départ, compteurs remis à zéro. */
+  restartGame(): void;
   /** Arrête le jeu et libère le moteur. Sans effet la deuxième fois. */
   stop(): void;
 }
@@ -141,9 +172,9 @@ export interface Player {
  * Écoute les gestes du canvas : la caméra seulement, et pendant une partie, les touchers sur les
  * objets. Renvoie de quoi arrêter d'écouter.
  */
-export function attachPlayerGestures(engine: EngineHandle, canvas: HTMLCanvasElement, playing = false): () => void {
+export function attachPlayerGestures(engine: EngineHandle, canvas: HTMLCanvasElement, playing: () => boolean = () => false): () => void {
   const gestures = new EditorGestures(
-    playing ? playGestures(engine.editor, engine.play) : viewOnly(engine.editor),
+    playGestures(engine.editor, { tap: (p) => (playing() ? engine.play.tap(p) : null) }),
     () => ({ width: canvas.clientWidth, height: canvas.clientHeight }),
     () => 'move',
   );
@@ -197,99 +228,193 @@ export async function waitForModels(engine: Pick<EngineHandle, 'assetInfo' | 'st
 
 /**
  * Lance un jeu (déjà lu et vérifié par `readGame`) dans ce canvas : le moteur démarre (WebGPU, ou
- * WebGL2 en secours), les modèles du jeu sont chargés, la scène est posée et cadrée, et seuls les
- * gestes de caméra répondent. Lève une `EngineError` si le moteur ne peut pas démarrer.
+ * WebGL2 en secours), les modèles du premier niveau sont chargés, sa scène est posée et cadrée, et
+ * seuls les gestes de caméra répondent. Lève une `EngineError` si le moteur ne peut pas démarrer.
  */
 export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options: PlayerOptions): Promise<Player> {
-  const scene = game.scenes.find((s) => s.id === (options.scene ?? game.entry));
-  if (!scene) throw new Error(`scène inconnue : ${options.scene ?? game.entry}`);
+  const run = new GameRun(game, options.scene);
   const engine = await startEngine(canvas, options);
-  const failed: string[] = [];
-  const loaded: { id: number; name: string }[] = [];
-  let detach: () => void = () => undefined;
-  let unplay: () => void = () => undefined;
-  const setup = hasPlay(scene.play) ? scene.play : undefined;
-  const playing = setup !== undefined;
-  // Les sons que les règles de cette scène jouent (14j) : décodés par le moteur, puis rendus à la page.
-  const wanted = new Set(playSoundKeys(setup));
-  const audio = wanted.size > 0 ? new GameAudio(options.audio) : null;
-  const sounds: { id: number; name: string; key: string }[] = [];
-  try {
+  const container = canvas.parentElement ?? canvas;
+  const wait = options.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const timeoutMs = options.timeoutMs ?? 30_000;
+  const audio = game.scenes.some((s) => playSoundKeys(s.play).length > 0) ? new GameAudio(options.audio) : null;
+  /** Les modèles chargés dans le moteur, par leur clé. */
+  const models = new Map<string, { id: number; name: string }>();
+  /** Le passage en cours : un chargement plus ancien ne fait plus rien. */
+  let turn = 0;
+  let stopped = false;
+  let leave: () => void = () => undefined;
+  let level!: PlayerLevel;
+
+  /** Charge un fichier du jeu dans le moteur ; `null` s'il est trop lourd ou illisible pour cet appareil. */
+  const load = (key: string): { id: number; name: string } | { failed: string } | null => {
+    const [main, ...extra] = game.assets.find((a) => a.key === key)?.files ?? [];
+    if (!main) return null;
+    try {
+      return { id: engine.loadAsset(main, extra), name: main.name };
+    } catch {
+      return { failed: main.name };
+    }
+  };
+
+  /** Entre dans le niveau en cours de `run`. */
+  const enter = () => {
+    const mine = ++turn;
+    const current = () => mine === turn && !stopped;
+    leave();
+    leave = () => undefined;
+    const scene = run.level;
+    const setup = run.setup();
+    const failed: string[] = [];
+    // La scène repart de zéro : la partie d'avant s'arrête, et la caméra revient à sa place.
     engine.setScene('editeur');
     applyLook(engine, scene.look);
     engine.setRecipes(scene.matters ?? []);
-    for (const asset of game.assets) {
-      const [main, ...extra] = asset.files;
-      if (!main) continue;
-      if (asset.kind === 'sound' && wanted.has(asset.key)) {
-        try {
-          sounds.push({ id: engine.loadAsset(main, extra), name: main.name, key: asset.key });
-        } catch {
-          // Trop lourd ou illisible pour cet appareil : ce son reste muet.
-          failed.push(main.name);
-        }
-        continue;
-      }
-      if (asset.kind !== 'model') continue;
-      try {
-        loaded.push({ id: engine.loadAsset(main, extra), name: main.name });
-      } catch {
-        // Trop lourd ou illisible pour cet appareil : l'objet reste en boîte grise.
-        failed.push(main.name);
+
+    const used = new Set(scene.objects.flatMap((o) => (o.kind === 'asset' && o.asset ? [o.asset] : [])));
+    const waited: { id: number; name: string }[] = [];
+    for (const key of used) {
+      const known = models.get(key);
+      const asset = known ?? load(key);
+      if (!asset) continue;
+      // Trop lourd ou illisible pour cet appareil : l'objet reste en boîte grise.
+      if ('failed' in asset) failed.push(asset.failed);
+      else {
+        models.set(key, asset);
+        waited.push(asset);
       }
     }
+    // Les sons que les règles de ce niveau jouent (14j) : décodés par le moteur, puis rendus à la page.
+    const wanted = new Set(playSoundKeys(setup));
+    audio?.keep(wanted);
+    const sounds: { id: number; name: string; key: string }[] = [];
+    for (const key of wanted) {
+      if (audio?.has(key)) continue;
+      const asset = load(key);
+      if (!asset) continue;
+      if ('failed' in asset) failed.push(asset.failed);
+      else sounds.push({ ...asset, key });
+    }
+
     engine.editor.load(scene.objects);
     engine.editor.select(null);
+    // Ce que ce niveau n'utilise pas ne prend plus de mémoire.
+    for (const [key, asset] of models) {
+      if (used.has(key)) continue;
+      engine.releaseAsset(asset.id);
+      models.delete(key);
+    }
     engine.resize(FRAME_VIEW.width, FRAME_VIEW.height);
     frameScene(engine.editor, scene.objects);
     engine.resize(canvas.clientWidth, canvas.clientHeight);
+
+    let unplay: () => void = () => undefined;
+    const controls: LevelControls | undefined = run.several
+      ? { list: () => run.levels(), outcome: (state) => run.outcome(state), next: () => void move(() => run.next(engine.play.state())), go: (id) => void move(() => run.go(id, engine.play.state())), restartGame }
+      : undefined;
+    const menu = controls ? attachLevelMenu(container, engine, controls) : null;
+    leave = () => {
+      unplay();
+      menu?.detach();
+      engine.play.stop();
+    };
     // Les règles : la partie commence une fois la vue cadrée (« vers la droite » suit la caméra).
-    if (setup) {
+    const begin = () => {
+      if (!setup) {
+        // Une visite : pas de partie, donc plus de musique.
+        audio?.update(null);
+        menu?.update(null);
+        return;
+      }
       engine.play.start(setup);
-      unplay = attachPlayOverlay(canvas.parentElement ?? canvas, engine, setup, { onState: options.onPlayState, ...(audio ? { audio } : {}) });
+      const onState = (state: PlayState) => {
+        menu?.update(state);
+        options.onPlayState?.(state);
+      };
+      unplay = attachPlayOverlay(container, engine, setup, { onState, ...(audio ? { audio } : {}), ...(controls ? { levels: controls } : {}) });
+    };
+
+    const placed = waitForModels(engine, waited, timeoutMs, wait);
+    // Le temps ne court pas pendant qu'un niveau suivant charge ses modèles ; le premier commence tout de suite.
+    const pending = mine > 1 && waited.some(({ id }) => engine.assetInfo(id)?.status !== 'ready');
+    if (!pending) begin();
+    const started = pending ? placed.then(() => current() && guard(begin)) : undefined;
+    // Chaque son prêt passe à la page, puis le moteur l'oublie (il ne sert plus qu'à Web Audio).
+    const heard = waitForModels(engine, sounds, timeoutMs, wait).then((report) => {
+      const silent = new Set(report.failed);
+      for (const s of sounds) {
+        const samples = silent.has(s.name) || !current() ? null : engine.assetSound(s.id);
+        if (samples) audio?.add(s.key, samples);
+        else silent.add(s.name);
+        engine.releaseAsset(s.id);
+      }
+      return sounds.filter((s) => silent.has(s.name)).map((s) => s.name);
+    });
+    const ready = Promise.all([placed, heard, started]).then(([report, silent]) => ({ ready: report.ready, failed: [...failed, ...report.failed, ...silent] }));
+    level = { id: scene.id, name: scene.name, index: run.index, count: game.scenes.length, ...(setup ? { play: setup } : {}), look: scene.look ?? null, ready };
+    options.onLevel?.(level);
+  };
+
+  /** Un niveau que le moteur refuse en cours de jeu : le jeu s'arrête, et la page le dit. */
+  const guard = (go: () => void) => {
+    try {
+      go();
+    } catch (e) {
+      stop();
+      options.onError?.(e instanceof EngineError ? e : new EngineError('crashed', e instanceof Error ? e.message : String(e)));
     }
+  };
+  const move = (change: () => boolean): boolean => {
+    if (stopped || !change()) return false;
+    guard(enter);
+    return true;
+  };
+  const restartGame = () => {
+    run.restart();
+    move(() => true);
+  };
+
+  let detach: () => void = () => undefined;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    detach();
+    leave();
+    audio?.close();
+    engine.stop();
+  };
+  try {
+    enter();
     const unfollow = followPage(engine, canvas);
-    const ungesture = attachPlayerGestures(engine, canvas, playing);
+    const ungesture = attachPlayerGestures(engine, canvas, () => level.play !== undefined);
     detach = () => {
       unfollow();
       ungesture();
-      unplay();
     };
   } catch (e) {
-    unplay();
-    audio?.close();
-    engine.stop();
+    stop();
     throw e;
   }
-  const wait = options.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  const timeoutMs = options.timeoutMs ?? 30_000;
-  const models = waitForModels(engine, loaded, timeoutMs, wait);
-  // Chaque son prêt passe à la page, puis le moteur l'oublie (il ne sert plus qu'à Web Audio).
-  const heard = waitForModels(engine, sounds, timeoutMs, wait).then((report) => {
-    const silent = new Set(report.failed);
-    for (const s of sounds) {
-      const samples = silent.has(s.name) ? null : engine.assetSound(s.id);
-      if (samples) audio?.add(s.key, samples);
-      else silent.add(s.name);
-      engine.releaseAsset(s.id);
-    }
-    return sounds.filter((s) => silent.has(s.name)).map((s) => s.name);
-  });
-  const ready = Promise.all([models, heard]).then(([report, silent]) => ({ ready: report.ready, failed: [...failed, ...report.failed, ...silent] }));
-  let stopped = false;
   return {
     engine,
     game,
-    ready,
-    playing,
-    look: scene.look ?? null,
     audio,
-    stop() {
-      if (stopped) return;
-      stopped = true;
-      detach();
-      audio?.close();
-      engine.stop();
+    get level() {
+      return level;
     },
+    get ready() {
+      return level.ready;
+    },
+    get playing() {
+      return level.play !== undefined;
+    },
+    get look() {
+      return level.look;
+    },
+    levels: () => run.levels(),
+    next: () => move(() => run.next(engine.play.state())),
+    go: (id) => move(() => run.go(id, engine.play.state())),
+    restartGame,
+    stop,
   };
 }

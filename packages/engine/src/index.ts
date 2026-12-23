@@ -873,11 +873,13 @@ export * from './matter.ts';
 export * from './recipe.ts';
 // Le format v2 des jeux (14g) : un seul fichier .forgejeu, lu par le lecteur universel.
 export * from './game.ts';
+// Les jeux à plusieurs niveaux (14n-1) : ce qui ouvre le suivant, et les compteurs qui continuent.
+export * from './flow.ts';
 export { sha256Hex } from './sha256.ts';
 export { ZipError } from './zip.ts';
 export * from './device-store.ts';
 // Le lecteur universel (14g) : le même dans Forge (« ▶ Jouer ») et dans Boreal.
 export * from './player.ts';
 export * from './play.ts';
-export { ACTION_SIZE, attachPlayOverlay, counterText, PAD_SIZE, type PlayOverlayOptions } from './play-ui.ts';
+export { ACTION_SIZE, attachLevelMenu, attachPlayOverlay, counterText, PAD_SIZE, type LevelControls, type LevelMenu, type PlayOverlayOptions } from './play-ui.ts';
 export * from './audio.ts';

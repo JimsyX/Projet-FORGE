@@ -2,21 +2,18 @@ import {
   ENGINE_MESSAGES,
   EngineError,
   GameFileError,
-  hasPlay,
   loadLocalSceneData,
   lookLabel,
   PlayError,
   playerHelp,
-  playProblems,
   playSummary,
-  projectSceneKey,
   readGame,
-  SCENE_STORAGE_KEY,
   startPlayer,
+  type GameFlow,
+  type GameScene,
   type Player,
+  type PlayerLevel,
   type PlayerReport,
-  type PlaySetup,
-  type SceneLook,
 } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
 import { Badge } from '../components/ui.tsx';
@@ -24,7 +21,8 @@ import { engineBuilt, loadEngine, mobileDevice as mobile } from '../engine.ts';
 import { forge } from '../forge.ts';
 import { saveBytes } from '../platform.ts';
 import { href } from '../router.ts';
-import { coverFromPhoto, exportGame } from './engine/game-export.ts';
+import { coverFromPhoto, exportLevels, levelProblem, rulesToFix } from './engine/game-export.ts';
+import { levelShelf, MAIN_SCENE } from './engine/levels.ts';
 import { modelShelf } from './engine/models.ts';
 
 /** La taille des photos du jeu (16:9, comme la vue). */
@@ -40,9 +38,11 @@ type Stage =
  * ▶ Jouer (14g) : la scène devient un jeu `.forgejeu`, relu puis lancé par le lecteur universel,
  * exactement comme Boreal le lancera. Sans règle, jouer veut dire visiter la scène (tourner autour,
  * s'approcher) ; avec des règles (14i), c'est une partie : héros, compteurs, « Gagné ! ».
- * `project` : la scène de ce projet (celle du Laboratoire sinon).
+ * `project` : le jeu de ce projet (la scène du Laboratoire sinon), avec tous ses niveaux (14n-1) ;
+ * `level` : commencer à ce niveau. On essaie alors un niveau sans attendre que les autres soient prêts :
+ * ceux qui ne le sont pas sont laissés de côté, et la page le dit.
  */
-export default function Play({ project }: { project?: string }) {
+export default function Play({ project, level: start }: { project?: string; level?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<HTMLDivElement>(null);
   const player = useRef<Player>(undefined);
@@ -50,10 +50,12 @@ export default function Play({ project }: { project?: string }) {
   const [title, setTitle] = useState(project ? '' : 'Ma scène');
   const [forceWebgl2, setForceWebgl2] = useState(false);
   const [note, setNote] = useState<string>();
-  const [rules, setRules] = useState<PlaySetup>();
-  const [look, setLook] = useState<SceneLook>();
+  const [level, setLevel] = useState<PlayerLevel>();
+  const [left, setLeft] = useState<string>();
   const [summary, setSummary] = useState<string>();
-  const sceneHref = project ? href({ name: 'moteur', scene: 'editeur', project }) : href({ name: 'moteur', scene: 'editeur' });
+  // « Modifier la scène » ouvre le niveau où l'on est (14n-1).
+  const here = level && level.count > 1 ? level.id : start;
+  const sceneHref = project ? href({ name: 'moteur', scene: 'editeur', project, ...(here ? { level: here } : {}) }) : href({ name: 'moteur', scene: 'editeur' });
 
   useEffect(() => {
     let cancelled = false;
@@ -68,30 +70,55 @@ export default function Play({ project }: { project?: string }) {
       }
       if (cancelled) return;
       setTitle(name);
-      const { objects, play, look: chosen, matters } = loadLocalSceneData(undefined, project ? projectSceneKey(project) : SCENE_STORAGE_KEY);
-      if (objects.length === 0) return setStage({ kind: 'blocked', text: 'La scène est vide : place d’abord des objets, puis reviens jouer.', fix: { href: sceneHref, label: 'Ouvrir la scène' } });
-      const setup = hasPlay(play) ? play : undefined;
-      const problems = setup ? playProblems(setup, objects) : [];
-      if (problems.length) {
-        const list = problems.slice(0, 3).map((p) => p.message).join(' ; ');
-        return setStage({ kind: 'blocked', text: `Les règles du jeu sont à reprendre avant de jouer : ${list}${problems.length > 3 ? '…' : ''}`, fix: { href: sceneHref, label: 'Ouvrir la scène' } });
+      const fixScene = (text: string, id?: string) => {
+        const to = project ? href({ name: 'moteur', scene: 'editeur', project, ...(id ? { level: id } : {}) }) : sceneHref;
+        if (!cancelled) setStage({ kind: 'blocked', text, fix: { href: to, label: 'Ouvrir la scène' } });
+      };
+      let levels: GameScene[];
+      let flow: GameFlow | undefined;
+      try {
+        if (project) ({ levels, flow } = await levelShelf().levels(project));
+        else levels = [{ ...MAIN_SCENE, ...loadLocalSceneData() }];
+      } catch (e) {
+        return fixScene(`Une scène gardée n’a pas pu être relue : ${e instanceof Error ? e.message : String(e)}`);
       }
-      setRules(setup);
-      setLook(chosen);
+      const several = levels.length > 1;
+      const wanted = levels.some((l) => l.id === start) ? start : undefined;
+      const faults = levels.flatMap((l) => (levelProblem(l) ? [{ id: l.id, name: l.name, why: levelProblem(l)! }] : []));
+      const stops = wanted ? faults.filter((f) => f.id === wanted) : faults;
+      if (stops.length) {
+        const [first] = stops;
+        if (!several) return fixScene(levels[0]!.objects.length === 0 ? 'La scène est vide : place d’abord des objets, puis reviens jouer.' : `Les règles du jeu sont à reprendre avant de jouer : ${rulesToFix(levels[0]!)}`);
+        return fixScene(`${stops.length === 1 ? 'Un niveau n’est pas prêt' : `${stops.length} niveaux ne sont pas prêts`} : ${stops.map((f) => `« ${f.name} », ${f.why}`).join('. ')}.`, first!.id);
+      }
+      const ready = levels.filter((l) => !faults.some((f) => f.id === l.id));
+      if (!cancelled) setLeft(faults.length ? faults.map((f) => `« ${f.name} » (${f.why})`).join(', ') : undefined);
       let game;
       try {
         // Le même chemin que Boreal : le fichier .forgejeu est écrit, puis relu et vérifié.
-        game = readGame(await exportGame({ name, version, objects, ...(setup ? { play: setup } : {}), ...(chosen ? { look: chosen } : {}), ...(matters ? { matters } : {}) }, modelShelf()));
+        game = readGame(await exportLevels({ name, version, levels: ready, ...(flow ? { flow } : {}) }, modelShelf()));
       } catch (e) {
-        return setStage({ kind: 'blocked', text: e instanceof GameFileError ? e.message : String(e), fix: { href: sceneHref, label: 'Ouvrir la scène' } });
+        return fixScene(e instanceof GameFileError ? e.message : String(e), wanted);
       }
       if (cancelled || !canvas.current) return;
       let started: Player;
+      /** Un niveau suivant (14n-1) ; le premier est annoncé plus bas, une fois le moteur démarré. */
+      const onLevel = async (next: PlayerLevel) => {
+        if (cancelled) return;
+        setLevel(next);
+        if (!player.current) return;
+        setSummary(undefined);
+        setStage({ kind: 'playing' });
+        const report = await next.ready;
+        if (!cancelled && player.current?.level === next) setStage({ kind: 'playing', report });
+      };
       try {
         started = await startPlayer(canvas.current, game, {
           load: loadEngine,
           mobile,
           forceWebgl2,
+          ...(wanted ? { scene: wanted } : {}),
+          onLevel: (next) => void onLevel(next),
           onError: (error) => !cancelled && setStage({ kind: 'failed', error }),
           onPlayState: (state) => !cancelled && setSummary(playSummary(state)),
         });
@@ -102,8 +129,9 @@ export default function Play({ project }: { project?: string }) {
       if (cancelled) return started.stop();
       player.current = started;
       setStage({ kind: 'playing' });
-      const report = await started.ready;
-      if (!cancelled) setStage({ kind: 'playing', report });
+      const first = started.level;
+      const report = await first.ready;
+      if (!cancelled && started.level === first) setStage({ kind: 'playing', report });
     };
     void run();
     return () => {
@@ -111,8 +139,8 @@ export default function Play({ project }: { project?: string }) {
       player.current?.stop();
       player.current = undefined;
     };
-    // Relancé seulement pour un autre projet, ou pour réessayer en WebGL2.
-  }, [project, forceWebgl2]);
+    // Relancé seulement pour un autre projet ou un autre départ, ou pour réessayer en WebGL2.
+  }, [project, start, forceWebgl2]);
 
   const photo = async () => {
     const engine = player.current?.engine;
@@ -129,6 +157,8 @@ export default function Play({ project }: { project?: string }) {
 
   const fullscreen = () => void view.current?.requestFullscreen?.().catch(() => undefined);
   const report = stage.kind === 'playing' ? stage.report : undefined;
+  const rules = level?.play;
+  const look = level?.look;
   return (
     <div className="page player-page">
       <header className="page-head">
@@ -142,6 +172,7 @@ export default function Play({ project }: { project?: string }) {
           </p>
         </div>
         <Badge tone="info">
+          {level && level.count > 1 ? `niveau ${level.index + 1} sur ${level.count} · ` : ''}
           {rules ? `jeu · ${rules.rules.length} règle(s)` : 'visite'}
           {look ? ` · ${lookLabel(look)}` : ''}
         </Badge>
@@ -166,7 +197,8 @@ export default function Play({ project }: { project?: string }) {
             data-player-models={report?.ready ?? ''}
             data-player-api={player.current?.engine.info.api ?? ''}
             data-play-summary={summary ?? ''}
-            data-player-style={player.current?.look?.style ?? ''}
+            data-player-style={look?.style ?? ''}
+            data-player-level={level?.id ?? ''}
           >
             {/* Un canvas neuf pour réessayer en WebGL2 (un canvas ne change pas de type de dessin). */}
             <canvas key={String(forceWebgl2)} ref={canvas} className="player-canvas" aria-label="Le jeu" />
@@ -195,6 +227,11 @@ export default function Play({ project }: { project?: string }) {
           {report && report.failed.length > 0 && (
             <p className="status-warn" role="status" data-testid="player-missing">
               ⚠ {report.failed.length === 1 ? 'Un modèle n’a pas pu être lu' : `${report.failed.length} modèles n’ont pas pu être lus`} sur cet appareil ({report.failed.join(', ')}) : il apparaît en boîte grise.
+            </p>
+          )}
+          {left && (
+            <p className="status-warn" role="status" data-testid="player-left">
+              ⚠ Laissés de côté pour cet essai, parce qu’ils ne sont pas prêts : {left}.
             </p>
           )}
           <div className="row">

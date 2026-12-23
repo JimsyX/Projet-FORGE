@@ -1,5 +1,5 @@
 import { compareVersions, containsSecret, createKernel, parseVersion, defaultStorage, namespaced, VersionedStore, type Kernel, type StorageAdapter } from '@eco/core';
-import { deviceStore, GAME_LIMITS, GameFileError, readGame, type DeviceStore, type Game } from '@eco/engine';
+import { deviceStore, GAME_LIMITS, GameFileError, hasPlay, readGame, type DeviceStore, type Game } from '@eco/engine';
 
 /**
  * Ludothèque de Boreal : les jeux ajoutés depuis Forge, rangés dans l'espace de la marque BOREAL
@@ -20,6 +20,8 @@ export interface PlayableInfo {
   objects: number;
   models: number;
   cover: boolean;
+  /** Combien de niveaux (14n-1) ; absent : un seul. */
+  levels?: number;
 }
 
 export interface LibraryGame {
@@ -115,9 +117,11 @@ export function readForgeArchive(text: string): Omit<LibraryGame, 'id' | 'addedA
 
 /** Une ligne pour la carte d'un jeu lancé depuis son fichier. */
 function describeGame(game: Game, objects: number, models: number): string {
+  const how = game.scenes.some((s) => hasPlay(s.play)) ? 'À jouer.' : 'À visiter : tourne autour, approche-toi.';
+  if (game.scenes.length > 1) return `Un jeu en ${game.scenes.length} niveaux, fait avec ${game.madeWith ?? 'Forge'}. ${how}`;
   const parts = [`${objects} objet${objects > 1 ? 's' : ''}`];
   if (models) parts.push(`${models} modèle${models > 1 ? 's' : ''} 3D`);
-  return `Une scène de ${parts.join(', ')}, faite avec ${game.madeWith ?? 'Forge'}. À visiter : tourne autour, approche-toi.`;
+  return `Une scène de ${parts.join(', ')}, faite avec ${game.madeWith ?? 'Forge'}. ${how}`;
 }
 
 /** Lit un jeu `.forgejeu` (vérifié de bout en bout) ; tout refus devient un message clair. */
@@ -130,8 +134,8 @@ export function readGameFile(bytes: Uint8Array): { game: Game; play: PlayableInf
     throw new ImportRefusedError(e instanceof GameFileError ? e.message : 'Ce fichier n’est pas un jeu de Forge.');
   }
   if (!isVersion(game.version)) throw new ImportRefusedError('Le jeu n’a pas de version valide.');
-  const scene = game.scenes.find((s) => s.id === game.entry)!;
-  return { game, play: { version: game.version, bytes: bytes.length, objects: scene.objects.length, models: game.assets.filter((a) => a.kind === 'model').length, cover: Boolean(game.cover) } };
+  const objects = game.scenes.reduce((n, s) => n + s.objects.length, 0);
+  return { game, play: { version: game.version, bytes: bytes.length, objects, ...(game.scenes.length > 1 ? { levels: game.scenes.length } : {}), models: game.assets.filter((a) => a.kind === 'model').length, cover: Boolean(game.cover) } };
 }
 
 const gameKey = (id: string) => `game:${id}`;

@@ -377,6 +377,36 @@ impl Engine {
         Ok(info.key)
     }
 
+    /// Rend la mémoire de la carte graphique prise par les modèles que le document ne désigne plus.
+    /// Seulement quand il vient d'être remplacé (autre fichier, autre niveau d'un jeu, 14n-1) : il
+    /// n'y a alors plus d'historique, donc « Annuler » ne peut pas les faire revenir. Le fichier
+    /// lui-même appartient toujours à celui qui l'a importé.
+    fn forget_unused_models(&mut self) {
+        if self.playing.is_some() {
+            return;
+        }
+        let doc = self.editor.doc();
+        let unused: Vec<String> = self
+            .models
+            .0
+            .keys()
+            .filter(|&key| {
+                !doc.objects()
+                    .iter()
+                    .any(|o| matches!(&o.kind, ObjectKind::Asset { key: used } if used == key))
+            })
+            .cloned()
+            .collect();
+        for key in unused {
+            if let Some(model) = self.models.0.remove(&key) {
+                self.renderer.remove_model(&model.uploaded);
+            }
+            if let Some(id) = self.assets.find_key(&key) {
+                self.assets.release(id);
+            }
+        }
+    }
+
     /// Met la scène à jour d'après le document (seulement dans la scène « éditeur »), ou d'après
     /// la partie en cours.
     pub(crate) fn refresh_editor(&mut self, assets_changed: bool) {
@@ -635,6 +665,7 @@ impl Engine {
         let count = doc.len() as u32;
         self.editor.load(doc);
         self.refresh_editor(false);
+        self.forget_unused_models();
         Ok(count)
     }
 

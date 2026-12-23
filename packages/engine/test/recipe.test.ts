@@ -5,8 +5,8 @@ import {
   checkRecipe,
   checkRecipes,
   customMatter,
-  GAME_VERSION,
   GAME_VERSION_MATTER,
+  GAME_VERSION_RECIPE,
   gameVersion,
   linkNodes,
   loadLocalSceneData,
@@ -215,7 +215,7 @@ describe('Recettes : scène version 6 et jeu version 7', () => {
   it('suivent le jeu, dans la plus petite version de jeu qui suffit', () => {
     const scene = { id: 'principale', name: 'Principale', objects: [mine(1)], matters };
     const game = { name: 'Musée', version: '1.0.0', entry: 'principale', scenes: [scene], assets: [] };
-    expect(gameVersion([scene])).toBe(GAME_VERSION);
+    expect(gameVersion([scene])).toBe(GAME_VERSION_RECIPE);
     expect(gameVersion([{ objects: [cube(1, { matter: usualMatter('metal') })] }])).toBe(GAME_VERSION_MATTER);
     expect(readGame(writeGame(game)).scenes[0]).toEqual(scene);
     expect(() => writeGame({ ...game, scenes: [{ ...scene, matters: [{ ...matters[0]!, name: '' }] }] })).toThrow('matières de la scène');

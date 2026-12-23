@@ -1,4 +1,4 @@
-import { API_LABELS, customMatter, newRecipe, RECIPE_TEMPLATES, type Matter, type Recipe, ASSET_ACCEPT, ASSET_KIND_LABELS, ASSET_STATUS_LABELS, AssetLoadError, EFFECTS, ENGINE_MESSAGES, ENTITY_COUNTS, EngineError, followPage, formatBytes, isSceneId, MATTERS, probeGraphics, projectSceneKey, QUALITY_LABELS, SCENES, splitImport, startEngine, UPDATE_BUDGET_MS, usualMatter, webgpuSelfTest, type AssetInfo, type EffectId, type EngineHandle, type EnginePhoto, type EngineStats, type GraphicsSupport, type SceneId } from '@eco/engine';
+import { API_LABELS, customMatter, newRecipe, RECIPE_TEMPLATES, type Matter, type Recipe, ASSET_ACCEPT, ASSET_KIND_LABELS, ASSET_STATUS_LABELS, AssetLoadError, EFFECTS, ENGINE_MESSAGES, ENTITY_COUNTS, EngineError, followPage, formatBytes, isSceneId, MATTERS, probeGraphics, QUALITY_LABELS, SCENES, splitImport, startEngine, UPDATE_BUDGET_MS, usualMatter, webgpuSelfTest, type AssetInfo, type EffectId, type EngineHandle, type EnginePhoto, type EngineStats, type GraphicsSupport, type SceneId } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
 import { Badge, Card, Empty } from '../components/ui.tsx';
 import { attachOrbit, engineBuilt, loadEngine, mobileDevice as mobile } from '../engine.ts';
@@ -6,6 +6,7 @@ import { forge, useAsync } from '../forge.ts';
 import { href } from '../router.ts';
 import { hasPlacement } from './conception/scene-link.ts';
 import { loadWithSource } from './engine/sources.ts';
+import ProjectScene from './engine/ProjectScene.tsx';
 import SceneEditor from './SceneEditor.tsx';
 
 const PHOTO = { width: 240, height: 150 };
@@ -43,9 +44,9 @@ function assetDetails(a: AssetInfo): string {
 /**
  * `scene` : la scène ouverte au départ (adresse #/moteur/<scène>). `project` : la scène d'un projet
  * (#/moteur/editeur/<projet>, 14g) ; l'éditeur s'ouvre tout seul sur la scène gardée de ce projet,
- * et « Exporter le jeu » prend son nom et sa version.
+ * et « Exporter le jeu » prend son nom et sa version. `level` : le niveau à ouvrir (14n-1).
  */
-export default function EngineLab({ scene, project }: { scene?: string; project?: string } = {}) {
+export default function EngineLab({ scene, project, level }: { scene?: string; project?: string; level?: string } = {}) {
   const owner = useAsync(async () => (project ? forge.core().projects.get(project) : undefined), [project]);
   const projectInfo = project ? owner.data : undefined;
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -386,7 +387,7 @@ export default function EngineLab({ scene, project }: { scene?: string; project?
           )}
           {engine && sceneId === 'editeur' && !project && <SceneEditor engine={engine} canvas={canvas} assets={assets} playHref={href({ name: 'jouer' })} />}
           {engine && sceneId === 'editeur' && projectInfo && (
-            <SceneEditor engine={engine} canvas={canvas} assets={assets} sceneKey={projectSceneKey(projectInfo.id)} game={{ name: projectInfo.name, version: projectInfo.version, projectId: projectInfo.id }} playHref={href({ name: 'jouer', project: projectInfo.id })} />
+            <ProjectScene engine={engine} canvas={canvas} assets={assets} game={{ name: projectInfo.name, version: projectInfo.version, projectId: projectInfo.id }} level={level} />
           )}
           {engine && sceneId === 'ressources' && (
             <div className="engine-assets" aria-label="Ressources importées">
