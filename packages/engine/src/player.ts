@@ -25,7 +25,7 @@ import { GameAudio, type GameAudioOptions } from './audio.ts';
 import { applyLook, type SceneLook } from './look.ts';
 import { attachControls, type PauseReason } from './controls.ts';
 import { gamepadHelp, playerHelp, playSoundKeys, type PlaySetup, type PlayState } from './play.ts';
-import { attachLevelMenu, attachOpening, attachPause, attachPlayOverlay, type GameWait, type LevelControls, type LevelMenu, type PlayOverlay, type QuitChoice } from './play-ui.ts';
+import { attachLevelMenu, attachOpening, attachPause, attachPauseButton, attachPlayOverlay, type GameWait, type LevelControls, type LevelMenu, type PlayOverlay, type QuitChoice } from './play-ui.ts';
 import { recordLabel, recordLine, type PlayerSave, type RecordEntry } from './record.ts';
 import { openPanel } from './screen-kit.ts';
 
@@ -143,6 +143,8 @@ export interface PlayerOptions extends StartOptions {
   onControl?: (note: ControlNote) => void;
   /** L'écran de pause propose de quitter le jeu, si la page sait où revenir (14n-3). */
   quit?: QuitChoice;
+  /** Un jeu publié seul le dit dans l'écran de pause (14l-3b) ; une visite reçoit alors le bouton ⏸. */
+  privacy?: string;
 }
 
 export type ControlNote = { kind: 'pause'; why: PauseReason } | { kind: 'resume' } | { kind: 'gamepad'; name: string | null };
@@ -373,8 +375,10 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
       : undefined;
     let closeOpening: () => void = () => undefined;
     let closePause: () => void = () => undefined;
+    let closeCorner: () => void = () => undefined;
     leave = () => {
       closePause();
+      closeCorner();
       closeOpening();
       overlay?.detach();
       menu?.detach();
@@ -399,6 +403,7 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
         ...(controls && menu ? { levels: { show: then(menu.show), ...(next ? { next: { name: next.name, go: then(controls.next) } } : {}) } } : {}),
         ...(audio && playSoundKeys(setup).length > 0 ? { sound: audio } : {}),
         ...(options.quit ? { quit: options.quit } : {}),
+        ...(options.privacy ? { privacy: options.privacy } : {}),
       });
       closePause = () => {
         closePause = () => undefined;
@@ -414,6 +419,7 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
         // Une visite : pas de partie, donc plus de musique.
         audio?.update(null);
         menu?.update(null);
+        if (options.privacy) closeCorner = attachPauseButton(container, () => pause('asked'));
         return;
       }
       engine.play.start(setup);

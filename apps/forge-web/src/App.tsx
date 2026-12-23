@@ -60,8 +60,15 @@ export default function App() {
     );
   }, []);
 
-  // Un projet supprimé emporte ses niveaux (14n-1) : ils ne restent pas à prendre de la place.
-  useEffect(() => forge.kernel.bus.on('forge:project:removed', ({ id }) => void import('./views/engine/levels.ts').then(({ levelShelf }) => levelShelf().remove(id)).catch((e: unknown) => console.warn('Niveaux du projet pas retirés :', e))), []);
+  // Un projet supprimé emporte ses niveaux (14n-1), sa fiche et ses photos (14l-3b).
+  useEffect(
+    () =>
+      forge.kernel.bus.on('forge:project:removed', ({ id }) => {
+        void import('./views/engine/levels.ts').then(({ levelShelf }) => levelShelf().remove(id)).catch((e: unknown) => console.warn('Niveaux du projet pas retirés :', e));
+        void import('./views/engine/listing.ts').then(({ listingShelf }) => listingShelf().remove(id)).catch((e: unknown) => console.warn('Fiche du projet pas retirée :', e));
+      }),
+    [],
+  );
 
   // Changer de page referme la feuille « Plus » (la route est comparée par son adresse).
   const where = href(route);

@@ -1,4 +1,4 @@
-import { ENGINE_MESSAGES, EngineError, lookLabel, PlayError, playerHelp, playSummary, startPlayer, type ControlNote, type EngineModule, type Game, type Player, type PlayerLevel, type PlayerReport } from '@eco/engine';
+import { ENGINE_MESSAGES, EngineError, GAME_PRIVACY, lookLabel, PlayError, playerHelp, playSummary, startPlayer, type ControlNote, type EngineModule, type Game, type Player, type PlayerLevel, type PlayerReport } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
 import { android, logForAndroid, toBase64 } from './android.ts';
 import { engineBuilt, loadEngine, mobileDevice as mobile } from './engine.ts';
@@ -39,7 +39,7 @@ function controlLine(note: ControlNote): string {
  * `save` : où garder la partie et les records (14n-2) ; absent, le jeu n'a rien à garder.
  *
  * `onClose` absent : le jeu est seul, dans son application (14h, 14l-2) ou sa page web (14l-1) ; il
- * prend toute la place, sans retour à la ludothèque.
+ * prend toute la place, sans retour à la ludothèque, et dit dans la pause ce qu'il fait des données.
  *
  * `load` : le moteur, s'il ne vient pas d'un fichier à côté de la page.
  */
@@ -85,7 +85,7 @@ export function GamePlayer({ game, save, load = loadEngine, onClose }: { game: G
           onError: (error) => !cancelled && fail(error),
           onPlayState: (state) => logForAndroid(playSummary(state)),
           onLevel: (next) => void onLevel(next),
-          ...(single ? {} : { quit: { label: '← Ludothèque', go: () => close.current?.() } }),
+          ...(single ? { privacy: GAME_PRIVACY } : { quit: { label: '← Ludothèque', go: () => close.current?.() } }),
           onControl: (note) => logForAndroid(controlLine(note)),
           onSave: (note) => logForAndroid(note.kind === 'offer' ? `à reprendre : ${note.where}` : `record : ${note.text.replaceAll('🏆 ', '')}`),
         });

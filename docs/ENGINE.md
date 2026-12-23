@@ -43,6 +43,7 @@ _Statut : **phases 14a à 14j terminées** (fondations, ECS et boucle de jeu, re
 - **🖥️ Publier pour Windows et Linux** (même bouton, partout, même au téléphone) : le jeu devient **une application**, avec son nom, son icône et sa fenêtre : un seul `.exe` pour Windows, une archive pour Linux (§6 octies).
 - **📦 Publier en APK** (même bouton, dans l'application Forge pour ordinateur ou Android) : le jeu devient **une application Android à part entière**, signée par **ta clé de publication**, qui s'installe sur un téléphone et lance le jeu tout de suite, en plein écran (§6). **Boreal pour Android** (`boreal-android.apk`) est construit à côté de Forge.
 - **▶️ Google Play** (même bouton, dans l'application Forge) : le jeu devient le **fichier que Google demande** pour son magasin, avec son icône. Forge le prépare ; c'est toi qui l'envoies (§6 nonies).
+- **📁 Fiche** (même bouton) : un **dossier** avec tout ce qu'un magasin demande pour présenter le jeu : images, textes, page de confidentialité, réponses aux formulaires. Le même pour itch.io et Google Play (§6 decies).
 - Les mêmes fichiers servent au web, à l'ordinateur (Windows, Linux) et à Android : le moteur est compilé une fois en **WebAssembly** et chargé par la fenêtre de l'application.
 
 ## 2. Architecture (option B validée)
@@ -332,6 +333,21 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 - **Boreal pour Android** : le même lecteur, sans jeu rangé dedans : la ludothèque (ajouter un `.forgejeu`, jouer) ; « retour » ferme d'abord le jeu en cours.
 - **Pas encore** : construction dans le nuage (option GitHub Actions), iOS. Le format de Google Play : §6 nonies.
 
+## 6 decies. La fiche du jeu : un dossier pour les magasins (14l-3b)
+
+> **En clair** : pour présenter ton jeu, un magasin demande une icône, des photos, des textes et une page de confidentialité. Forge prépare tout, **à partir de ton jeu**, dans un seul dossier (ZIP). Tu relis, tu copies, tu envoies. **Sans IA, et rien ne part de ton appareil.**
+
+- **Où** : dans la scène d'un projet, **« 🚀 Publier » → « 📁 Fiche »**, sur ordinateur comme sur téléphone. Le même dossier sert à **itch.io** (gratuit) et à **Google Play**.
+- **Les photos** : dans « ▶ Jouer », le bouton **« 📸 Garder pour la fiche »** garde l'instant en 1920 × 1080 (JPEG), huit au plus. La photo choisie ★ fait aussi les deux images de présentation. Elles sont dessinées par le moteur : ni score, ni boutons dessus.
+- **Les images** (`listing-images.ts`) : icône 512 × 512 (PNG, 1 Mo au plus), bannière Google Play 1024 × 500 et image itch.io 630 × 500, avec le nom du jeu, qui se fait plus petit plutôt que de déborder. L'icône vient de la vue de la scène, comme celle de l'application Android.
+- **Les textes** (`listing.ts`) : un brouillon tiré du jeu (niveaux, commandes, record, style), avec **une phrase entre crochets que toi seul peux écrire**. Les limites de Google sont comptées à l'écran (30, 80 et 4 000 caractères). Ce qui manque est dit ; ce que Google refuse souvent (emojis, « n° 1 », prix) est un conseil, jamais un blocage.
+- **La page de confidentialité** : en français et en anglais, à mettre en ligne toi-même. Elle ne dit que ce qui est vrai de tout jeu publié par Forge. **Le jeu le dit aussi**, dans son écran de pause (`GAME_PRIVACY`), parce que Google le demande dans l'application : page web, APK, Google Play, Windows et Linux. Une visite (une scène sans règle) a pour cela son propre bouton ⏸. Dans Boreal, l'écran de pause ne change pas.
+- **Les réponses aux formulaires** : prêtes pour ce qui est vrai de tous les jeux de Forge (ni publicité, ni compte, ni donnée collectée) ; laissées à l'auteur pour ce qui dépend du jeu (violence, genre, prix). **« 13 ans et plus » est conseillé** : pour les enfants, Google applique ses règles « Familles ».
+- **Gardé sur l'appareil** : la fiche et ses photos (IndexedDB, `forge-listings`), à chaque frappe, sans synchronisation.
+- **Vérifié** : la taille, le poids et le format de chaque image ; les limites des textes ; le parcours complet sur ordinateur et sur téléphone, sans aucune demande au réseau ; la page de confidentialité ouverte hors ligne ; les images faites sous la politique de sécurité de l'application ; la phrase lue dans la pause de l'application Google Play, sur un téléphone Android émulé.
+- **Sources** (extraits de l'aide officielle, le 23/12/2026) : [images](https://support.google.com/googleplay/android-developer/answer/9866151), [textes](https://support.google.com/googleplay/android-developer/answer/9859152), [confidentialité](https://support.google.com/googleplay/android-developer/answer/10144311), [public visé](https://support.google.com/googleplay/android-developer/answer/9867159), [itch.io](https://itch.io/docs/creators/getting-started).
+- **Limites connues** : les écrans exacts de la Play Console sont à confirmer avec un vrai compte. **Écrans pliables** : [Google annonce](https://developer.android.com/blog/posts/elevating-game-quality-foldables-large-screens-google-play) des photos en plus à partir d'avril 2027, puis, à partir d'août 2027, des jeux qui **remplissent** ces écrans. Notre lecteur montre aujourd'hui une image 16:9 avec des bandes noires : l'adapter est une étape à part, à approuver (ROADMAP). Forge ne fait donc pas encore ces photos : elles montreraient un affichage que le jeu n'a pas.
+
 ## 6 bis. Logique de jeu : des règles en phrases (14i)
 
 > **En clair** : un jeu, ce sont des **règles** : « quand le héros touche une pièce, la pièce disparaît et le score monte ». Dans Forge, tu les écris **en choisissant dans des listes**, jamais en tapant du code. Le moteur les applique 60 fois par seconde, **en nombres entiers** : la même partie donne exactement le même score et la même fin dans Forge, dans Boreal et dans l'application Android.
@@ -480,7 +496,7 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 - **L'icône du jeu** : le milieu de sa photo, en 288 × 288 points. Le téléphone la découpe à sa façon (rond, carré arrondi) et montre l'image entière.
 - **Comment c'est fait** (`forge-apk`, Rust, Core) : l'AAB contient presque les mêmes fichiers que l'APK, rangés autrement. Forge n'emporte donc le lecteur qu'une fois, plus un **complément de 4 ko** (`lecteur/lecteur-google.bin`, fabriqué par GitHub en comparant les deux). À la publication, il remet l'AAB ensemble, remplace les textes provisoires (deux fichiers « protobuf », `proto.rs`), ajoute le jeu et l'icône, signe (`jar.rs`), puis revérifie tout.
 - **Vérifié** : l'outil officiel de Google (`bundletool`) accepte le fichier et en tire l'application, comme Google le fera ; celui de Java (`jarsigner`) confirme la signature. L'application est installée à côté de l'APK et jouée sur un téléphone Android émulé, où la clé et le fichier se font aussi.
-- **Limites connues** : l'envoi à Google Play lui-même ne peut être vérifié qu'avec ton compte. La fiche du magasin (images, description, confidentialité) arrive en 14l-3b.
+- **Limites connues** : l'envoi à Google Play lui-même ne peut être vérifié qu'avec ton compte. La fiche du magasin : §6 decies.
 
 ## 7. Feuille de route du moteur
 

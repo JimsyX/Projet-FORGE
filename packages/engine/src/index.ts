@@ -913,14 +913,14 @@ export * from './flow.ts';
 // La partie gardée et le record (14n-2).
 export * from './record.ts';
 export { sha256Hex } from './sha256.ts';
-export { ZipError } from './zip.ts';
+export { writeZip, ZipError, type ZipEntry } from './zip.ts';
 export * from './device-store.ts';
 // Un jeu entier dans une seule page web (14l-1).
 export * from './web-page.ts';
 // Le lecteur universel (14g) : le même dans Forge (« ▶ Jouer ») et dans Boreal.
 export * from './player.ts';
 export * from './play.ts';
-export { ACTION_SIZE, attachLevelMenu, attachOpening, attachPause, attachPlayOverlay, counterText, PAD_SIZE, type GameWait, type LevelControls, type LevelMenu, type OpeningOptions, type PauseOptions, type PlayOverlay, type PlayOverlayOptions, type QuitChoice } from './play-ui.ts';
+export { ACTION_SIZE, attachLevelMenu, attachOpening, attachPause, attachPlayOverlay, counterText, GAME_PRIVACY, PAD_SIZE, type GameWait, type LevelControls, type LevelMenu, type OpeningOptions, type PauseOptions, type PlayOverlay, type PlayOverlayOptions, type QuitChoice } from './play-ui.ts';
 // La manette et la pause (14n-3), les mêmes pour tous les types de jeu.
 export * from './gamepad.ts';
 export { type PauseReason } from './controls.ts';

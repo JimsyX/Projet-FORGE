@@ -27,6 +27,8 @@ import { saveBytes } from '../platform.ts';
 import { href } from '../router.ts';
 import { coverFromPhoto, exportLevels, levelProblem, rulesToFix } from './engine/game-export.ts';
 import { levelShelf, MAIN_SCENE } from './engine/levels.ts';
+import { listingShelf, LISTING_PHOTO, LISTING_PHOTOS } from './engine/listing.ts';
+import { photoJpeg } from './engine/listing-images.ts';
 import { modelShelf } from './engine/models.ts';
 
 /** La taille des photos du jeu (16:9, comme la vue). */
@@ -57,6 +59,7 @@ export default function Play({ project, level: start }: { project?: string; leve
   const [title, setTitle] = useState(project ? '' : 'Ma scène');
   const [forceWebgl2, setForceWebgl2] = useState(false);
   const [note, setNote] = useState<string>();
+  const [keeping, setKeeping] = useState(false);
   const [level, setLevel] = useState<PlayerLevel>();
   const [left, setLeft] = useState<string>();
   /** Ce que le jeu garde ailleurs, et pas ici (14n-2). */
@@ -170,6 +173,22 @@ export default function Play({ project, level: start }: { project?: string; leve
     }
   };
 
+  /** « 📸 Garder pour la fiche » (14l-3b) : la photo reste sur l'appareil, avec la fiche du projet. */
+  const keepPhoto = async () => {
+    const engine = player.current?.engine;
+    if (!engine || !project) return;
+    setKeeping(true);
+    try {
+      const jpeg = await photoJpeg(await engine.capture(LISTING_PHOTO.width, LISTING_PHOTO.height));
+      const count = await listingShelf().addPhoto(project, jpeg);
+      setNote(count === null ? `La fiche a déjà ${LISTING_PHOTOS.max} photos : retires-en une dans 🚀 Publier, « 📁 Fiche ».` : `Photo gardée pour la fiche (${count} sur ${LISTING_PHOTOS.max}). Tu la retrouves dans 🚀 Publier, « 📁 Fiche ».`);
+    } catch (e) {
+      setNote(`La photo n’a pas pu être gardée : ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setKeeping(false);
+    }
+  };
+
   const fullscreen = () => void view.current?.requestFullscreen?.().catch(() => undefined);
   const report = stage.kind === 'playing' ? stage.report : undefined;
   const rules = level?.play;
@@ -258,6 +277,11 @@ export default function Play({ project, level: start }: { project?: string; leve
             <button className="btn" onClick={() => void photo()} disabled={!report} data-testid="player-photo">
               📷 Photo
             </button>
+            {project && (
+              <button className="btn" onClick={() => void keepPhoto()} disabled={!report || keeping} data-testid="player-keep-photo">
+                📸 Garder pour la fiche
+              </button>
+            )}
             {typeof document !== 'undefined' && document.fullscreenEnabled && (
               <button className="btn" onClick={fullscreen}>
                 ⛶ Plein écran
