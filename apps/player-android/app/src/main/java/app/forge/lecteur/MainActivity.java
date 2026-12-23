@@ -11,10 +11,13 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.util.Log;
+import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -119,6 +122,7 @@ public final class MainActivity extends Activity {
         setContentView(root);
         // La manette parle à la vue choisie : la page, dès l'ouverture, sans toucher l'écran.
         web.requestFocus();
+        lookForGamepads();
         if (singleGame) hideSystemBars();
         // « Retour » : depuis Android 13, par un rappel (onBackPressed n'est plus appelé à partir d'Android 16).
         if (Build.VERSION.SDK_INT >= 33) {
@@ -172,6 +176,20 @@ public final class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
         back();
+    }
+
+    /**
+     * La WebView ne cherche les manettes qu'au premier geste de manette reçu, et une page ne voit pas un
+     * bouton déjà enfoncé quand sa manette est découverte : le premier appui du joueur ne ferait rien (vu
+     * sur l'émulateur, 14n-3). Un geste vide (sticks au repos) la fait chercher dès l'ouverture.
+     */
+    private void lookForGamepads() {
+        long now = SystemClock.uptimeMillis();
+        MotionEvent rest = MotionEvent.obtain(now, now, MotionEvent.ACTION_MOVE, 0, 0, 0);
+        rest.setSource(InputDevice.SOURCE_JOYSTICK);
+        // Donné directement : pas encore affichée, la page ne recevrait pas un geste envoyé par la fenêtre.
+        web.onGenericMotionEvent(rest);
+        rest.recycle();
     }
 
     /**

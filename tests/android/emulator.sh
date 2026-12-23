@@ -532,9 +532,15 @@ play_until "forge-lecteur: prêt"
 wait_log "forge-lecteur: à reprendre : Niveau 3/3 : La cave"
 sleep 2
 clear_dialogs
-# Un navigateur ne montre une manette qu'après un premier appui : Y, dont le jeu ne se sert pas.
+# Le tout premier appui doit compter : Y, dont le jeu ne se sert pas. (Sans « lookForGamepads » dans
+# MainActivity, la WebView ne découvre la manette qu'à cet appui, et n'en dit rien à la page.)
 pad_press "$BTN_Y"
-wait_log "forge-lecteur: manette : "
+if ! wait_log "forge-lecteur: manette : "; then
+  pad_press "$BTN_Y"
+  sleep 5
+  echo "Après un deuxième appui : $(adb logcat -d -s ForgeLecteur:V | grep -a -c -F "forge-lecteur: manette : " || true) ligne(s) « manette »."
+  exit 1
+fi
 # Le jeu était fini : A choisit « Recommencer du début », puis « Suivant ».
 pad_press "$BTN_A"
 wait_log "forge-lecteur: niveau 1/3 (Introduction)"
