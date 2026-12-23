@@ -1,4 +1,4 @@
-import { ENGINE_MESSAGES, EngineError, lookLabel, PlayError, playerHelp, playSummary, startPlayer, type Game, type Player, type PlayerLevel, type PlayerReport } from '@eco/engine';
+import { ENGINE_MESSAGES, EngineError, lookLabel, PlayError, playerHelp, playSummary, startPlayer, type ControlNote, type Game, type Player, type PlayerLevel, type PlayerReport } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
 import { android, logForAndroid, toBase64 } from './android.ts';
 import { engineBuilt, loadEngine, mobileDevice as mobile } from './engine.ts';
@@ -18,11 +18,20 @@ async function toPng(photo: { width: number; height: number; data: Uint8Array })
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
 }
 
+/** Ce que la pause et la manette disent au journal d'Android (14n-3). */
+function controlLine(note: ControlNote): string {
+  if (note.kind === 'resume') return 'reprise';
+  if (note.kind === 'gamepad') return note.name === null ? 'manette débranchée' : `manette : ${note.name}`;
+  return { asked: 'pause', page: 'pause (page en arrière-plan)', gamepad: 'pause (manette débranchée)' }[note.why];
+}
+
 /**
  * Le jeu, lancé par le lecteur universel de l'écosystème (le même que « ▶ Jouer » dans Forge) : même
  * jeu, même écran, même image. Une scène sans règle se visite (glisser pour tourner, pincer ou
  * molette pour s'approcher) ; avec des règles (14i), elle se joue. Un jeu à plusieurs niveaux (14n-1)
  * passe de l'un à l'autre sans quitter cet écran.
+ *
+ * La pause (14n-3) s'ouvre avec Échap, P, ⏸ ou le bouton Start d'une manette.
  *
  * `save` : où garder la partie et les records (14n-2) ; absent, le jeu n'a rien à garder.
  *
@@ -38,6 +47,8 @@ export function GamePlayer({ game, save, onClose }: { game: Game; save?: GameSav
   const [forceWebgl2, setForceWebgl2] = useState(false);
   const [note, setNote] = useState<string>();
   const [level, setLevel] = useState<PlayerLevel>();
+  const close = useRef(onClose);
+  close.current = onClose;
 
   useEffect(() => {
     let cancelled = false;
@@ -69,6 +80,8 @@ export function GamePlayer({ game, save, onClose }: { game: Game; save?: GameSav
           onError: (error) => !cancelled && fail(error),
           onPlayState: (state) => logForAndroid(playSummary(state)),
           onLevel: (next) => void onLevel(next),
+          ...(single ? {} : { quit: { label: '← Ludothèque', go: () => close.current?.() } }),
+          onControl: (note) => logForAndroid(controlLine(note)),
           onSave: (note) => logForAndroid(note.kind === 'offer' ? `à reprendre : ${note.where}` : `record : ${note.text.replaceAll('🏆 ', '')}`),
         });
       } catch (e) {
@@ -90,9 +103,10 @@ export function GamePlayer({ game, save, onClose }: { game: Game; save?: GameSav
       player.current?.stop();
       player.current = undefined;
     };
-  }, [game, save, forceWebgl2]);
+  }, [game, save, single, forceWebgl2]);
 
-  // Échap revient à la ludothèque (hors plein écran, où Échap en sort d'abord).
+  // Échap revient à la ludothèque (hors plein écran, où Échap en sort d'abord). Pendant le jeu, le lecteur
+  // la prend d'abord pour la pause (14n-3) : ici, c'est avant qu'il commence, à la fin ou après un échec.
   useEffect(() => {
     if (!onClose) return;
     const key = (e: KeyboardEvent) => e.key === 'Escape' && !document.fullscreenElement && onClose();

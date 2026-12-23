@@ -390,6 +390,9 @@ jobs:
             if grep -a -F "fin : gagné (Fin)" "$RUNNER_TEMP/emulateur/journal-concert.txt" > /dev/null 2>&1; then
               echo "- 14j : le jeu des sons décode ses sons sur le téléphone et va jusqu'au bout."
             fi
+            if grep -a -F "manette débranchée" "$RUNNER_TEMP/emulateur/journal-manette.txt" > /dev/null 2>&1; then
+              echo "- 14n-3 : l'aventure à trois niveaux se joue en entier **à la manette** (branchée au niveau du système), et se met en pause au doigt, à la manette et toute seule."
+            fi
             echo "- Captures d'écran et journaux : artefact « emulateur-android »."
           } >> "$GITHUB_STEP_SUMMARY"
 

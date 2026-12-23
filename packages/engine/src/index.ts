@@ -552,6 +552,7 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
   let frameId: number | null = null;
   /** Au repos : de quoi annuler le prochain coup d'œil. */
   let endRest: (() => void) | null = null;
+  let paused = false;
   const next = () => {
     endRest = null;
     frameId = scheduler.request(tick);
@@ -663,6 +664,7 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
       return lastStats;
     },
     pause() {
+      paused = true;
       if (frameId !== null) scheduler.cancel(frameId);
       frameId = null;
       endRest?.();
@@ -670,6 +672,7 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
     },
     resume() {
       if (stopped || handle.running) return;
+      paused = false;
       raw.wake();
       next();
     },
@@ -697,6 +700,11 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
       if (stopped) return;
       try {
         raw.resize(cssWidth, cssHeight, ratio());
+        // En pause, un canvas qui change de taille serait vide : on redessine l'instant où l'on est, sans avancer le temps.
+        if (paused) {
+          raw.wake();
+          engine.frame(0);
+        }
       } catch (e) {
         crash(e);
       }
@@ -819,10 +827,11 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
 
 /**
  * Suit la page et le canvas : pause quand la page est cachée (batterie des téléphones),
- * nouvelle taille quand le canvas change. Renvoie la fonction qui arrête ce suivi.
+ * nouvelle taille quand le canvas change. `waiting` : le jeu est en pause (14n-3), et le reste même si la
+ * page revient. Renvoie la fonction qui arrête ce suivi.
  */
-export function followPage(handle: EngineHandle, canvas: HTMLCanvasElement): () => void {
-  const onVisibility = () => (document.hidden ? handle.pause() : handle.resume());
+export function followPage(handle: EngineHandle, canvas: HTMLCanvasElement, waiting: () => boolean = () => false): () => void {
+  const onVisibility = () => (document.hidden || waiting() ? handle.pause() : handle.resume());
   document.addEventListener('visibilitychange', onVisibility);
   const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => handle.resize(canvas.clientWidth, canvas.clientHeight));
   observer?.observe(canvas);
@@ -909,5 +918,8 @@ export * from './device-store.ts';
 // Le lecteur universel (14g) : le même dans Forge (« ▶ Jouer ») et dans Boreal.
 export * from './player.ts';
 export * from './play.ts';
-export { ACTION_SIZE, attachLevelMenu, attachOpening, attachPlayOverlay, counterText, PAD_SIZE, type LevelControls, type LevelMenu, type OpeningOptions, type PlayOverlayOptions } from './play-ui.ts';
+export { ACTION_SIZE, attachLevelMenu, attachOpening, attachPause, attachPlayOverlay, counterText, PAD_SIZE, type GameWait, type LevelControls, type LevelMenu, type OpeningOptions, type PauseOptions, type PlayOverlay, type PlayOverlayOptions, type QuitChoice } from './play-ui.ts';
+// La manette et la pause (14n-3), les mêmes pour tous les types de jeu.
+export * from './gamepad.ts';
+export { type PauseReason } from './controls.ts';
 export * from './audio.ts';

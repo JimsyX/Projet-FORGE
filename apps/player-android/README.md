@@ -24,6 +24,18 @@ lecteur universel) dans une WebView. Elle sert deux fois :
   (ou « rouverte ») quand Android recrée l'écran.
 - Pas de sauvegarde Google (`allowBackup=false`).
 
+## Manette
+
+La WebView donne à la page les manettes branchées à l'appareil (USB ou Bluetooth), et la page fait le
+reste (phase 14n-3, [ENGINE §6 sexies](../../docs/ENGINE.md)). Le lecteur ne fait que quatre choses :
+
+- la page reçoit les touches dès l'ouverture, sans toucher l'écran ;
+- la WebView cherche les manettes dès l'ouverture : d'elle-même, elle attend le premier appui, et cet
+  appui se perd (vu sur l'émulateur, avec la WebView 113) ;
+- un bouton de manette que la page n'a pas pris s'arrête là (sinon Android change B en « retour », ce qui
+  fermerait le jeu) ;
+- la page peut ouvrir le son après un appui sur la manette, qu'Android ne compte pas comme un geste.
+
 ## Recréation de l'écran
 
 Brancher un clavier ou une manette, tourner l'écran ou changer de thème ne recrée pas l'écran : la

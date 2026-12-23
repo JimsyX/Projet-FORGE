@@ -98,6 +98,9 @@ export class GameAudio {
   #music: { key: string; source: AudioBufferSourceNode } | null = null;
   #muted: boolean;
   #hidden = false;
+  /** Le jeu est en pause (14n-3), ou la liste des niveaux est ouverte. */
+  #waiting = false;
+  readonly #mutedListeners = new Set<() => void>();
   #closed = false;
   readonly #create: () => AudioContext | null;
   readonly #storage: Pick<Storage, 'getItem' | 'setItem'> | null;
@@ -115,7 +118,12 @@ export class GameAudio {
 
   /** Le son peut s'entendre maintenant : déjà un geste, page visible, et pas fermé. */
   get audible(): boolean {
-    return !this.#closed && !this.#hidden && this.#ctx?.state === 'running';
+    return !this.#closed && !this.#quiet && this.#ctx?.state === 'running';
+  }
+
+  /** La page est cachée ou le jeu attend : tout se tait, sans rien perdre. */
+  get #quiet(): boolean {
+    return this.#hidden || this.#waiting;
   }
 
   /** Les sons en train de jouer (sans la musique). */
@@ -162,7 +170,7 @@ export class GameAudio {
       for (const [key, samples] of this.#samples) this.#store(key, samples);
       this.#samples.clear();
     }
-    if (!this.#hidden && this.#ctx.state === 'suspended') this.#ctx.resume().catch(() => undefined);
+    this.#follow();
   }
 
   /** Coupe ou remet le son (le temps du jeu continue : seul le volume change). */
@@ -174,16 +182,34 @@ export class GameAudio {
       // Stockage plein ou refusé : le choix vaut pour cette partie seulement.
     }
     if (this.#master) this.#master.gain.value = muted ? 0 : 1;
+    for (const heard of this.#mutedListeners) heard();
+  }
+
+  /** Prévient quand le son est coupé ou remis (deux boutons le font : l'écran de jeu et la pause). */
+  onMuted(heard: () => void): () => void {
+    this.#mutedListeners.add(heard);
+    return () => void this.#mutedListeners.delete(heard);
   }
 
   /** La page est cachée (ou revient) : tout se tait, puis reprend. */
   setHidden(hidden: boolean): void {
     if (this.#closed || this.#hidden === hidden) return;
     this.#hidden = hidden;
+    this.#follow();
+  }
+
+  /** Le jeu est en pause (ou reprend) : sa musique et ses bruitages s'arrêtent net, et reprennent au même endroit. */
+  setWaiting(waiting: boolean): void {
+    if (this.#closed || this.#waiting === waiting) return;
+    this.#waiting = waiting;
+    this.#follow();
+  }
+
+  #follow() {
     const ctx = this.#ctx;
     if (!ctx) return;
-    if (hidden) ctx.suspend().catch(() => undefined);
-    else if (ctx.state === 'suspended') ctx.resume().catch(() => undefined);
+    // Sans regarder l'état : se taire prend un instant, et une pause aussitôt levée laisserait le jeu muet.
+    (this.#quiet ? ctx.suspend() : ctx.resume()).catch(() => undefined);
   }
 
   /**

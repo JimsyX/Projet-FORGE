@@ -236,6 +236,24 @@ describe('chargeur du moteur', () => {
     expect(handle.stats().frames).toBe(1);
   });
 
+  it('14n-3 · en pause, un canvas qui change de taille est redessiné une fois, sans avancer', async () => {
+    const times: number[] = [];
+    let woken = 0;
+    const { raw } = fakeRaw({ frame: (now) => (times.push(now), false), wake: () => void woken++ });
+    const loop = manualScheduler();
+    const handle = await startEngine(canvas, { load: async () => moduleWith(raw), scheduler: loop.scheduler });
+    loop.step(16);
+    handle.pause();
+    const before = woken;
+    handle.resize(640, 360);
+    // L'horloge est oubliée juste avant : cette image ne compte aucun temps.
+    expect([times.length, woken - before, loop.pending.size, handle.running]).toEqual([2, 1, 0, false]);
+    handle.resume();
+    handle.resize(320, 180);
+    expect([times.length, loop.pending.size]).toEqual([2, 1]);
+    handle.stop();
+  });
+
   it('un plantage pendant une image arrête le moteur et prévient l’interface', async () => {
     const { raw, calls } = fakeRaw({
       frame: () => {

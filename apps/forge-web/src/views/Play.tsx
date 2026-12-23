@@ -133,6 +133,7 @@ export default function Play({ project, level: start }: { project?: string; leve
           ...(wanted ? { scene: wanted } : {}),
           ...(save ? { save } : {}),
           onLevel: (next) => void onLevel(next),
+          quit: { label: '← Retour à la scène', go: () => void (window.location.hash = sceneHref) },
           onError: (error) => !cancelled && setStage({ kind: 'failed', error }),
           onPlayState: (state) => !cancelled && setSummary(playSummary(state)),
         });

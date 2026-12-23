@@ -10,13 +10,19 @@
  * 14n-2 : à l'ouverture d'un jeu déjà commencé, {@link attachOpening} propose « Continuer » ou
  * « Recommencer » ; l'écran de fin dit le record, et « Tout effacer » demande deux touchers.
  *
+ * 14n-3 : le bouton ⏸ ({@link attachPause} en est l'écran), et ce que la manette demande arrive par
+ * {@link PlayOverlay}. Les panneaux (fin, niveaux, ouverture, pause) se parcourent au clavier et à la
+ * manette (`controls.ts`).
+ *
  * Tout est écrit avec `textContent` : un texte du jeu n'est jamais lu comme du HTML.
  */
 import type { GameAudio } from './audio.ts';
+import type { NdcPoint } from './editor.ts';
 import type { LevelChoice, LevelOutcome } from './flow.ts';
 import type { EngineHandle } from './index.ts';
 import { ACTION_KEYS, DIRECTION_KEYS, keysDirection, padDirection, playSoundKeys, usesButton, type PlaySetup, type PlayState } from './play.ts';
 import type { RecordLine } from './record.ts';
+import { asPanel, button, BUTTON, element, END_KEYS_WAIT_MS, overIt, PANEL, panelStyle, PRIMARY, SCREEN_FONT, SECONDARY, type Style } from './screen-kit.ts';
 
 export interface PlayOverlayOptions {
   /** Appelé chaque fois que ce qu'il faut afficher change (compteurs, texte, fin). */
@@ -29,6 +35,24 @@ export interface PlayOverlayOptions {
   record?: (state: PlayState) => RecordLine | null;
   /** Efface la partie gardée et les records, et repart du début : proposé avec le record. */
   onErase?: () => void;
+  /** Met le jeu en pause (14n-3) : le bouton ⏸ est là. */
+  onPause?: () => void;
+}
+
+/** L'écran de jeu posé, et ce que la manette y fait (14n-3). */
+export interface PlayOverlay {
+  /** Quand la partie a fini (l'heure de la page) ; `null` : elle continue. */
+  readonly endedAt: number | null;
+  /** Le jeu a un héros : la direction le mène. Sinon, elle tourne la vue. */
+  readonly hero: boolean;
+  /** Une règle attend le bouton d'action ; une autre, qu'on touche un objet. */
+  readonly button: boolean;
+  readonly tap: boolean;
+  /** La direction de la manette (la croix à l'écran et le clavier passent avant). */
+  steer(dx: number, dy: number): void;
+  /** Montre le viseur de la manette à cet endroit de l'image, ou le cache (`null`). */
+  aim(at: NdcPoint | null): void;
+  detach(): void;
 }
 
 /** Ce que l'écran de jeu demande au lecteur pour changer de niveau (14n-1). */
@@ -47,44 +71,6 @@ export interface LevelControls {
 export const PAD_SIZE = 132;
 /** Taille du bouton d'action. */
 export const ACTION_SIZE = 72;
-
-type Style = Partial<Record<keyof CSSStyleDeclaration, string>>;
-
-function element(doc: Document, tag: string, style: Style, testId?: string): HTMLElement {
-  const el = doc.createElement(tag);
-  Object.assign(el.style, style);
-  if (testId) el.dataset.testid = testId;
-  return el;
-}
-
-const PANEL: Style = {
-  background: 'rgba(12, 11, 20, 0.62)',
-  borderRadius: '10px',
-  padding: '4px 12px',
-  fontWeight: '600',
-};
-
-const BUTTON: Style = { font: 'inherit', fontSize: '0.9em', padding: '8px 18px', borderRadius: '999px', border: 'none', cursor: 'pointer', maxWidth: '100%' };
-const PRIMARY: Style = { ...BUTTON, color: '#0C0B14', background: 'linear-gradient(90deg, #FF9A3D, #F0508A)' };
-const SECONDARY: Style = { ...BUTTON, color: '#EFEDF6', background: 'rgba(239, 237, 246, 0.18)' };
-
-/** Sous cette hauteur (un téléphone tenu droit : l'image 16:9 y est petite), les panneaux se serrent. */
-const TIGHT_HEIGHT = 260;
-/** La mise en page d'un panneau de l'écran de jeu ; s'il ne tient toujours pas, il défile. */
-function panelStyle(container: HTMLElement): { panel: Style; button: Style } {
-  const tight = container.clientHeight > 0 && container.clientHeight < TIGHT_HEIGHT;
-  return {
-    panel: { ...PANEL, background: 'rgba(12, 11, 20, 0.92)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: tight ? '5px' : '10px', padding: tight ? '6px 14px' : '16px 24px', maxHeight: '96%', maxWidth: '90%', overflowY: 'auto', boxSizing: 'border-box', textAlign: 'center', ...(tight ? { fontSize: '13px' } : {}) },
-    button: tight ? { padding: '4px 14px' } : {},
-  };
-}
-
-function button(doc: Document, style: Style, testId: string, onClick: () => void): HTMLButtonElement {
-  const el = element(doc, 'button', style, testId) as HTMLButtonElement;
-  el.type = 'button';
-  el.addEventListener('click', onClick);
-  return el;
-}
 
 /** Le temps de confirmer « Tout effacer » ; ensuite, le bouton redevient comme avant. */
 const ERASE_CONFIRM_MS = 5000;
@@ -111,26 +97,20 @@ function eraseButton(doc: Document, style: Style, onErase: () => void): HTMLButt
   return el;
 }
 
-/** Après la fin d'une partie, espace et Entrée attendent un peu : on les tapait encore pour jouer. */
-const END_KEYS_WAIT_MS = 500;
 
 /** Le texte d'un compteur : « Score : 3 ». */
 export const counterText = (c: { name: string; value: number }) => `${c.name} : ${c.value.toLocaleString('fr-FR')}`;
 
-/**
- * Pose l'écran de jeu dans `container` (l'élément qui contient le canvas) et écoute le clavier.
- * Renvoie de quoi tout retirer.
- */
-export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, setup: PlaySetup, options: PlayOverlayOptions = {}): () => void {
+/** Pose l'écran de jeu dans `container` (l'élément qui contient le canvas) et écoute le clavier. */
+export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, setup: PlaySetup, options: PlayOverlayOptions = {}): PlayOverlay {
   const doc = container.ownerDocument;
   const win = doc.defaultView ?? window;
-  const position = container.style.position;
-  if (win.getComputedStyle(container).position === 'static') container.style.position = 'relative';
+  const uncover = overIt(container);
 
   const root = element(
     doc,
     'div',
-    { position: 'absolute', inset: '0', pointerEvents: 'none', color: '#EFEDF6', font: '600 clamp(14px, 3.4vmin, 22px)/1.3 system-ui, sans-serif', textShadow: '0 1px 2px rgba(0,0,0,0.6)', userSelect: 'none', zIndex: '2' },
+    { position: 'absolute', inset: '0', pointerEvents: 'none', color: '#EFEDF6', font: SCREEN_FONT, textShadow: '0 1px 2px rgba(0,0,0,0.6)', userSelect: 'none', zIndex: '2' },
     'play-hud',
   );
   const counters = element(doc, 'div', { position: 'absolute', top: '10px', left: '10px', display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'flex-start' });
@@ -155,14 +135,17 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
   const erase = options.onErase ? eraseButton(doc, look.button, options.onErase) : null;
   endPanel.append(endText, record, finale, forward, again, replay, ...(erase ? [erase] : []));
   end.append(endPanel);
+  asPanel(end, 'end');
   root.append(counters, message);
 
   // La croix (si le jeu a un héros) et le bouton d'action (si une règle s'en sert).
   let padDir = { dx: 0, dy: 0 };
   let padPointer: number | null = null;
   const pressed = new Set<string>();
+  let stick = { dx: 0, dy: 0 };
   const send = () => {
-    const d = padPointer !== null ? padDir : keysDirection(pressed);
+    const keys = keysDirection(pressed);
+    const d = padPointer !== null ? padDir : keys.dx || keys.dy ? keys : stick;
     engine.play.input(d.dx, d.dy);
   };
   const cleanups: (() => void)[] = [];
@@ -230,33 +213,43 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
     root.append(action);
   }
 
-  // Le son (14j) : un bouton pour le couper, en haut à droite, si les règles jouent des sons.
+  // En haut à droite : le son (14j), si les règles en jouent, et la pause (14n-3).
   const audio = options.audio;
+  const corner = element(doc, 'div', { position: 'absolute', top: '10px', right: '10px', display: 'flex', gap: '6px' });
+  const cornerButton = (testId: string, onClick: () => void) => {
+    const el = button(doc, { ...PANEL, border: 'none', color: 'inherit', font: 'inherit', padding: '6px 10px', minWidth: '40px', minHeight: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px', pointerEvents: 'auto', cursor: 'pointer' }, testId, () => {
+      onClick();
+      // Espace redevient aussitôt le bouton d'action.
+      el.blur();
+    });
+    corner.append(el);
+    return el;
+  };
+  let showMute: () => void = () => undefined;
   if (audio) {
     cleanups.push(audio.listen(win));
     if (playSoundKeys(setup).length > 0) {
-      const mute = element(
-        doc,
-        'button',
-        { ...PANEL, position: 'absolute', top: '10px', right: '10px', border: 'none', color: 'inherit', font: 'inherit', padding: '6px 10px', pointerEvents: 'auto', cursor: 'pointer' },
-        'play-mute',
-      );
-      mute.setAttribute('type', 'button');
-      const show = () => {
+      const mute = cornerButton('play-mute', () => audio.setMuted(!audio.muted));
+      showMute = () => {
         mute.textContent = audio.muted ? '🔇' : '🔊';
         mute.setAttribute('aria-label', audio.muted ? 'Remettre le son' : 'Couper le son');
         mute.setAttribute('aria-pressed', String(audio.muted));
       };
-      mute.addEventListener('click', () => {
-        audio.setMuted(!audio.muted);
-        show();
-        // Espace redevient aussitôt le bouton d'action.
-        mute.blur();
-      });
-      show();
-      root.append(mute);
+      cleanups.push(audio.onMuted(showMute));
+      showMute();
     }
   }
+  if (options.onPause) {
+    const pause = cornerButton('play-pause', options.onPause);
+    // Deux barres dessinées : selon la police, le signe ⏸ est minuscule ou en couleur.
+    for (let i = 0; i < 2; i++) pause.append(element(doc, 'span', { width: '5px', height: '16px', borderRadius: '1px', background: 'currentColor' }));
+    pause.setAttribute('aria-label', 'Mettre en pause');
+  }
+  root.append(corner);
+
+  // Le viseur de la manette (14n-3) : un jeu où l'on touche des objets se joue aussi sans doigt.
+  const aim = element(doc, 'div', { position: 'absolute', left: '50%', top: '50%', width: '26px', height: '26px', margin: '-13px 0 0 -13px', boxSizing: 'border-box', borderRadius: '50%', border: '3px solid rgba(239, 237, 246, 0.9)', boxShadow: '0 0 0 2px rgba(12, 11, 20, 0.55), inset 0 0 0 2px rgba(12, 11, 20, 0.55)', display: 'none' }, 'play-aim');
+  root.append(aim);
 
   // Par-dessus la croix et les boutons : sur un petit écran, ils passaient devant « Suivant ».
   root.append(end);
@@ -355,11 +348,27 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
   tick();
 
   container.append(root);
-  return () => {
-    win.cancelAnimationFrame(frame);
-    for (const c of cleanups) c();
-    root.remove();
-    container.style.position = position;
+  return {
+    get endedAt() {
+      return endedAt;
+    },
+    hero: setup.hero !== undefined,
+    button: usesButton(setup),
+    tap: setup.rules.some((r) => r.when.kind === 'tap'),
+    steer(dx, dy) {
+      if (dx === stick.dx && dy === stick.dy) return;
+      stick = { dx, dy };
+      send();
+    },
+    aim(at) {
+      Object.assign(aim.style, at ? { display: '', left: `${50 + 50 * at.x}%`, top: `${50 - 50 * at.y}%` } : { display: 'none' });
+    },
+    detach() {
+      win.cancelAnimationFrame(frame);
+      for (const c of cleanups) c();
+      root.remove();
+      uncover();
+    },
   };
 }
 
@@ -367,7 +376,15 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
 export interface LevelMenu {
   /** À chaque changement de la partie (`null` : une scène à visiter) : « Suivant » apparaît ou disparaît. */
   update(state: PlayState | null): void;
+  /** Ouvre la liste (la manette et l'écran de pause y mènent aussi, 14n-3). */
+  show(): void;
   detach(): void;
+}
+
+/** Fait attendre le jeu, puis le relance (14n-3) : le temps, l'image et le son. */
+export interface GameWait {
+  hold(): void;
+  release(): void;
 }
 
 /**
@@ -375,15 +392,13 @@ export interface LevelMenu {
  * encore ouvert porte un cadenas ; le jeu attend pendant ce temps), et « Suivant » est proposé dès que
  * le niveau n'a plus rien à gagner. Le même dans une partie et dans une scène à visiter.
  */
-export function attachLevelMenu(container: HTMLElement, engine: Pick<EngineHandle, 'pause' | 'resume'>, levels: LevelControls): LevelMenu {
+export function attachLevelMenu(container: HTMLElement, wait: GameWait, levels: LevelControls): LevelMenu {
   const doc = container.ownerDocument;
-  const win = doc.defaultView ?? window;
-  const position = container.style.position;
-  if (win.getComputedStyle(container).position === 'static') container.style.position = 'relative';
+  const uncover = overIt(container);
   const root = element(
     doc,
     'div',
-    { position: 'absolute', inset: '0', pointerEvents: 'none', color: '#EFEDF6', font: '600 clamp(14px, 3.4vmin, 22px)/1.3 system-ui, sans-serif', userSelect: 'none', zIndex: '3' },
+    { position: 'absolute', inset: '0', pointerEvents: 'none', color: '#EFEDF6', font: SCREEN_FONT, userSelect: 'none', zIndex: '3' },
     'level-menu',
   );
   const choices = levels.list();
@@ -395,18 +410,17 @@ export function attachLevelMenu(container: HTMLElement, engine: Pick<EngineHandl
   panel.setAttribute('aria-label', 'Les niveaux du jeu');
   const box = element(doc, 'div', { ...PANEL, background: 'rgba(12, 11, 20, 0.92)', display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '8px', padding: '16px 20px', maxHeight: '90%', maxWidth: '90%', overflowY: 'auto', boxSizing: 'border-box' });
   panel.append(box);
+  asPanel(panel, 'levels');
 
   const isOpen = () => panel.style.display !== 'none';
-  /** Revenir sur la page réveille le moteur (`followPage`) : tant que la liste est ouverte, le jeu attend quand même. */
-  const hold = () => engine.pause();
   const close = () => {
     if (!isOpen()) return;
-    doc.removeEventListener('visibilitychange', hold);
     panel.style.display = 'none';
     open.setAttribute('aria-expanded', 'false');
-    engine.resume();
+    wait.release();
   };
   const show = () => {
+    if (isOpen()) return;
     const rows = levels.list().map((l, i) => {
       const row = button(doc, { ...(l.current ? PRIMARY : SECONDARY), textAlign: 'left', ...(l.open ? {} : { opacity: '0.5', cursor: 'not-allowed' }) }, 'level-choice', () => {
         close();
@@ -425,14 +439,14 @@ export function attachLevelMenu(container: HTMLElement, engine: Pick<EngineHandl
     again.textContent = '⏮ Recommencer le jeu';
     const back = button(doc, SECONDARY, 'level-close', close);
     back.textContent = '✕ Fermer';
+    asPanel(panel, 'levels', back);
     box.replaceChildren(...rows, again, back);
     panel.style.display = 'flex';
     open.setAttribute('aria-expanded', 'true');
-    doc.addEventListener('visibilitychange', hold);
-    engine.pause();
+    wait.hold();
     (rows[here] ?? back).focus({ preventScroll: true });
   };
-  // Sous le bouton du son.
+  // Sous les boutons du son et de la pause.
   const open = button(doc, { ...PANEL, position: 'absolute', top: '56px', right: '10px', border: 'none', color: 'inherit', font: 'inherit', padding: '6px 10px', pointerEvents: 'auto', cursor: 'pointer' }, 'level-open', () => {
     if (isOpen()) close();
     else show();
@@ -444,18 +458,6 @@ export function attachLevelMenu(container: HTMLElement, engine: Pick<EngineHandl
   const forward = button(doc, { ...PRIMARY, position: 'absolute', bottom: '16px', left: '50%', transform: 'translateX(-50%)', maxWidth: '50%', pointerEvents: 'auto', display: 'none' }, 'level-next', () => levels.next());
   root.append(open, forward, panel);
 
-  const keydown = (e: KeyboardEvent) => {
-    if (!isOpen()) return;
-    if (e.key === 'Escape') {
-      // Seule la liste se ferme (Boreal, lui, quitterait le jeu).
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      close();
-    }
-    // La partie attend : ses touches aussi.
-    if (DIRECTION_KEYS[e.code]) e.stopImmediatePropagation();
-  };
-  win.addEventListener('keydown', keydown, { capture: true });
   container.append(root);
   return {
     update(state) {
@@ -464,11 +466,11 @@ export function attachLevelMenu(container: HTMLElement, engine: Pick<EngineHandl
       forward.style.display = next ? '' : 'none';
       forward.textContent = next ? `Suivant ▶ ${next.name}` : '';
     },
+    show,
     detach() {
       close();
-      win.removeEventListener('keydown', keydown, { capture: true });
       root.remove();
-      container.style.position = position;
+      uncover();
     },
   };
 }
@@ -494,17 +496,16 @@ export interface OpeningOptions {
  */
 export function attachOpening(container: HTMLElement, options: OpeningOptions): () => void {
   const doc = container.ownerDocument;
-  const win = doc.defaultView ?? window;
-  const position = container.style.position;
-  if (win.getComputedStyle(container).position === 'static') container.style.position = 'relative';
+  const uncover = overIt(container);
   const root = element(
     doc,
     'div',
-    { position: 'absolute', inset: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(12, 11, 20, 0.7)', color: '#EFEDF6', font: '600 clamp(14px, 3.4vmin, 22px)/1.3 system-ui, sans-serif', userSelect: 'none', zIndex: '4' },
+    { position: 'absolute', inset: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(12, 11, 20, 0.7)', color: '#EFEDF6', font: SCREEN_FONT, userSelect: 'none', zIndex: '4' },
     'opening',
   );
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-label', options.where);
+  asPanel(root, 'opening');
   const look = panelStyle(container);
   const box = element(doc, 'div', look.panel);
   const text = (content: string, style: Style, testId: string) => {
@@ -530,6 +531,80 @@ export function attachOpening(container: HTMLElement, options: OpeningOptions): 
   first.focus({ preventScroll: true });
   return () => {
     root.remove();
-    container.style.position = position;
+    uncover();
+  };
+}
+
+/** Le bouton de la pause qui quitte le jeu : la page dit où l'on revient. */
+export interface QuitChoice {
+  label: string;
+  go: () => void;
+}
+
+/** Ce que propose l'écran de pause (14n-3). */
+export interface PauseOptions {
+  /** Pourquoi, si personne ne l'a demandée : « La manette n'est plus branchée. » */
+  why?: string;
+  /** Comment jouer, en une phrase : dans l'application d'un jeu, c'est le seul endroit où le lire. */
+  help: string;
+  onResume: () => void;
+  /** Reprend le niveau (ou le jeu, s'il n'en a qu'un) à son début ; absent dans une visite. */
+  onRestart?: () => void;
+  /** Le jeu a plusieurs niveaux : leur liste, et le suivant s'il est déjà ouvert. */
+  levels?: { show(): void; next?: { name: string; go(): void } };
+  /** Le son de la partie, si les règles en jouent. */
+  sound?: Pick<GameAudio, 'muted' | 'setMuted'>;
+  /** Quitte le jeu (« ← Ludothèque » dans Boreal). */
+  quit?: QuitChoice;
+}
+
+/** L'écran de pause (14n-3). Le jeu attend derrière. Renvoie de quoi le retirer. */
+export function attachPause(container: HTMLElement, options: PauseOptions): () => void {
+  const doc = container.ownerDocument;
+  const uncover = overIt(container);
+  const root = element(
+    doc,
+    'div',
+    { position: 'absolute', inset: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(12, 11, 20, 0.7)', color: '#EFEDF6', font: SCREEN_FONT, userSelect: 'none', zIndex: '4' },
+    'pause',
+  );
+  root.setAttribute('role', 'dialog');
+  root.setAttribute('aria-label', 'Le jeu est en pause');
+  const look = panelStyle(container);
+  const box = element(doc, 'div', look.panel);
+  const title = element(doc, 'div', { fontSize: '1.3em' }, 'pause-title');
+  title.textContent = 'Pause';
+  const why = element(doc, 'div', { fontWeight: '400', display: options.why ? '' : 'none' }, 'pause-why');
+  why.textContent = options.why ?? '';
+  const choice = (testId: string, text: string, onClick: () => void, style: Style = SECONDARY) => {
+    const el = button(doc, { ...style, ...look.button }, testId, onClick);
+    el.textContent = text;
+    return el;
+  };
+  const resume = choice('pause-resume', '▶ Reprendre', options.onResume, PRIMARY);
+  const { levels, sound } = options;
+  // Côte à côte : sur un téléphone tenu droit, l'image est basse, et tout tient quand même.
+  const row = element(doc, 'div', { display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 'inherit' });
+  if (options.onRestart) row.append(choice('pause-restart', levels ? '↻ Recommencer le niveau' : '↻ Recommencer', options.onRestart));
+  if (levels) row.append(choice('pause-levels', '☰ Les niveaux', levels.show));
+  if (sound) {
+    const text = () => (sound.muted ? '🔇 Remettre le son' : '🔊 Couper le son');
+    const mute = choice('pause-mute', text(), () => {
+      sound.setMuted(!sound.muted);
+      mute.textContent = text();
+    });
+    row.append(mute);
+  }
+  if (options.quit) row.append(choice('pause-quit', options.quit.label, options.quit.go));
+  const help = element(doc, 'div', { fontWeight: '400', fontSize: '0.8em', maxWidth: '34em' }, 'pause-help');
+  help.textContent = options.help;
+  box.append(title, why, resume, ...(levels?.next ? [choice('pause-next', `Suivant ▶ ${levels.next.name}`, levels.next.go)] : []), row, help);
+  root.append(box);
+  asPanel(root, 'pause', resume);
+  container.append(root);
+  resume.focus({ preventScroll: true });
+  return () => {
+    root.remove();
+    uncover();
   };
 }

@@ -13,6 +13,9 @@
  *
  * 14n-2 : avec une sauvegarde (`save`), un jeu déjà commencé propose de continuer, et son record est tenu
  * à jour. Sans elle, chaque partie est un essai : rien n'est gardé.
+ *
+ * 14n-3 : la manette et la pause valent pour tout ce que le lecteur montre (une partie avec ou sans
+ * héros, une visite, un jeu à niveaux). En pause, le temps, l'image et le son attendent ensemble.
  */
 import { EditorGestures, type EditorObject, type GestureTarget, type NdcPoint, type PointerInput } from './editor.ts';
 import type { Game } from './game.ts';
@@ -20,9 +23,11 @@ import { GameRun, type LevelChoice } from './flow.ts';
 import { EngineError, followPage, startEngine, type EditorApi, type EngineHandle, type PlayApi, type StartOptions } from './index.ts';
 import { GameAudio, type GameAudioOptions } from './audio.ts';
 import { applyLook, type SceneLook } from './look.ts';
-import { playSoundKeys, type PlaySetup, type PlayState } from './play.ts';
-import { attachLevelMenu, attachOpening, attachPlayOverlay, type LevelControls, type LevelMenu } from './play-ui.ts';
+import { attachControls, type PauseReason } from './controls.ts';
+import { gamepadHelp, playerHelp, playSoundKeys, type PlaySetup, type PlayState } from './play.ts';
+import { attachLevelMenu, attachOpening, attachPause, attachPlayOverlay, type GameWait, type LevelControls, type LevelMenu, type PlayOverlay, type QuitChoice } from './play-ui.ts';
 import { recordLabel, recordLine, type PlayerSave, type RecordEntry } from './record.ts';
+import { openPanel } from './screen-kit.ts';
 
 /** Le cadre où toute la scène doit tenir au départ (1 = le bord de l'image). */
 export const FRAME_MARGIN = 0.9;
@@ -134,7 +139,19 @@ export interface PlayerOptions extends StartOptions {
   save?: PlayerSave;
   /** « Continuer ? » est proposé, ou une fin de partie a son mot sur le record (pour le journal de la page). */
   onSave?: (note: { kind: 'offer'; where: string } | { kind: 'record'; text: string }) => void;
+  /** Le jeu se met en pause ou reprend, une manette arrive ou s'en va (14n-3, pour le journal de la page). */
+  onControl?: (note: ControlNote) => void;
+  /** L'écran de pause propose de quitter le jeu, si la page sait où revenir (14n-3). */
+  quit?: QuitChoice;
 }
+
+export type ControlNote = { kind: 'pause'; why: PauseReason } | { kind: 'resume' } | { kind: 'gamepad'; name: string | null };
+
+const PAUSE_WHY: Record<PauseReason, string | undefined> = {
+  asked: undefined,
+  page: undefined,
+  gamepad: 'La manette n’est plus branchée.',
+};
 
 /** Ce jeu a quelque chose à garder d'une fois sur l'autre : plusieurs niveaux, ou un record (14n-2). */
 export const keepsSave = (game: Pick<Game, 'scenes' | 'record'>): boolean => game.scenes.length > 1 || game.record !== undefined;
@@ -256,6 +273,24 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
   let stopped = false;
   let leave: () => void = () => undefined;
   let level!: PlayerLevel;
+  /** Le moteur et le son attendent tant qu'un écran le demande (la pause, la liste des niveaux). */
+  let holds = 0;
+  const waiting: GameWait = {
+    hold() {
+      if (holds++ > 0) return;
+      engine.pause();
+      audio?.setWaiting(true);
+    },
+    release() {
+      if (holds === 0 || --holds > 0 || stopped) return;
+      audio?.setWaiting(false);
+      if (!canvas.ownerDocument.hidden) engine.resume();
+    },
+  };
+  /** Ce que la manette et le clavier trouvent dans le niveau en cours. */
+  let overlay: PlayOverlay | null = null;
+  let menu: LevelMenu | null = null;
+  let pause: (why: PauseReason) => void = () => undefined;
   const { save } = options;
   /** Une partie gardée est reprise : son niveau attend la réponse du joueur (14n-2). */
   let resumed = options.scene === undefined && save?.progress && run.resume(save.progress) ? { done: save.progress.done === true } : null;
@@ -333,17 +368,45 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
     frameScene(engine.editor, scene.objects);
     engine.resize(canvas.clientWidth, canvas.clientHeight);
 
-    let unplay: () => void = () => undefined;
     const controls: LevelControls | undefined = run.several
       ? { list: () => run.levels().map((l) => ({ ...l, ...(run.recordPlace(l.id)?.place && bestOf(l.id) ? { best: bestOf(l.id)!.value.toLocaleString('fr-FR') } : {}) })), outcome: (state) => run.outcome(state), next: () => void move(() => run.next(engine.play.state())), go: (id) => void move(() => run.go(id, engine.play.state())), restartGame }
       : undefined;
-    let menu: LevelMenu | null = null;
     let closeOpening: () => void = () => undefined;
+    let closePause: () => void = () => undefined;
     leave = () => {
+      closePause();
       closeOpening();
-      unplay();
+      overlay?.detach();
       menu?.detach();
+      overlay = menu = null;
       engine.play.stop();
+    };
+    pause = (why) => {
+      // Un écran attend déjà un choix (la fin, l'ouverture, les niveaux) : le jeu ne court pas.
+      if (!current() || openPanel(container)) return;
+      const then = (go: () => void) => () => {
+        closePause();
+        go();
+      };
+      const next = controls?.outcome(engine.play.state()).next;
+      const reason = PAUSE_WHY[why];
+      waiting.hold();
+      const remove = attachPause(container, {
+        ...(reason ? { why: reason } : {}),
+        help: commands.withGamepad ? gamepadHelp(setup) : playerHelp(setup),
+        onResume: then(() => undefined),
+        ...(overlay ? { onRestart: then(() => engine.play.restart()) } : {}),
+        ...(controls && menu ? { levels: { show: then(menu.show), ...(next ? { next: { name: next.name, go: then(controls.next) } } : {}) } } : {}),
+        ...(audio && playSoundKeys(setup).length > 0 ? { sound: audio } : {}),
+        ...(options.quit ? { quit: options.quit } : {}),
+      });
+      closePause = () => {
+        closePause = () => undefined;
+        remove();
+        waiting.release();
+        options.onControl?.({ kind: 'resume' });
+      };
+      options.onControl?.({ kind: 'pause', why });
     };
     // Les règles : la partie commence une fois la vue cadrée (« vers la droite » suit la caméra).
     const begin = () => {
@@ -370,10 +433,10 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
         if (line) options.onSave?.({ kind: 'record', text: line.text });
         return line;
       };
-      unplay = attachPlayOverlay(container, engine, setup, { onState, ...(audio ? { audio } : {}), ...(controls ? { levels: controls } : {}), ...(save && game.record ? { record, onErase: eraseAll } : {}) });
+      overlay = attachPlayOverlay(container, engine, setup, { onState, onPause: () => pause('asked'), ...(audio ? { audio } : {}), ...(controls ? { levels: controls } : {}), ...(save && game.record ? { record, onErase: eraseAll } : {}) });
     };
     const arrive = () => {
-      if (controls) menu = attachLevelMenu(container, engine, controls);
+      if (controls) menu = attachLevelMenu(container, waiting, controls);
       keep(null);
     };
 
@@ -440,10 +503,22 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
     restartGame();
   };
 
+  const commands = attachControls(container, {
+    overlay: () => overlay,
+    button: () => engine.play.button(),
+    tap: (at) => void engine.play.tap(at),
+    orbit: (dx, dy) => engine.editor.orbit(dx, dy),
+    zoom: (factor) => engine.editor.zoom(factor),
+    next: () => void (level.play === undefined && move(() => run.next(null))),
+    pause: (why) => pause(why),
+    gesture: () => audio?.unlock(),
+    gamepad: (name) => options.onControl?.({ kind: 'gamepad', name }),
+  });
   let detach: () => void = () => undefined;
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    commands.detach();
     detach();
     leave();
     audio?.close();
@@ -451,9 +526,14 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
   };
   try {
     enter();
-    const unfollow = followPage(engine, canvas);
+    // Une partie quittée des yeux (un appel, une autre application) attend sa pause : la reprendre se choisit.
+    const doc = canvas.ownerDocument;
+    const away = () => void (doc.hidden && overlay && overlay.endedAt === null && pause('page'));
+    doc.addEventListener('visibilitychange', away);
+    const unfollow = followPage(engine, canvas, () => holds > 0);
     const ungesture = attachPlayerGestures(engine, canvas, () => level.play !== undefined);
     detach = () => {
+      doc.removeEventListener('visibilitychange', away);
       unfollow();
       ungesture();
     };
