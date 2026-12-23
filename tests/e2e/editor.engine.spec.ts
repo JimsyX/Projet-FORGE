@@ -643,6 +643,55 @@ test('14h : un jeu rangé dans l’application Android se lance tout de suite, e
   await context.close();
 });
 
+// Vu sur l'émulateur Android de la CI (14n-1) : au moment de la photo, la carte graphique refuse la zone de
+// dessin (« framebuffer incomplete »). La photo était noire, et pourtant annoncée comme enregistrée.
+test('📷 : une carte graphique qui refuse la photo : elle est refaite, et jamais enregistrée noire', async ({ page }) => {
+  await withoutWebgpu(page);
+  await androidBridge(page, true);
+  await page.addInitScript(() => {
+    const w = window as unknown as { refusals: number };
+    w.refusals = 0;
+    const gl = WebGL2RenderingContext.prototype;
+    const { framebufferRenderbuffer, framebufferTexture2D, readPixels } = gl;
+    gl.framebufferRenderbuffer = function (...args) {
+      if (w.refusals === 0) framebufferRenderbuffer.apply(this, args);
+    };
+    gl.framebufferTexture2D = function (...args) {
+      if (w.refusals === 0) framebufferTexture2D.apply(this, args);
+    };
+    // La lecture des pixels finit une photo : la suivante a droit à un refus de moins.
+    gl.readPixels = function (...args: unknown[]) {
+      (readPixels as (...a: unknown[]) => void).apply(this, args);
+      if (w.refusals > 0) w.refusals--;
+    };
+  });
+  const game = shapesGame();
+  await page.route('**/jeu.forgejeu', (route) => route.fulfill({ status: 200, contentType: 'application/zip', body: game }));
+  await page.goto(BOREAL);
+  await expect(page.getByTestId('player')).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
+  const refuse = (times: number) => page.evaluate((n) => Object.assign(window, { refusals: n, __savedPhoto: undefined }), times).then(() => undefined);
+  const saved = () => page.evaluate(() => (window as unknown as { __savedPhoto?: { base64: string } }).__savedPhoto?.base64);
+  const photo = page.getByRole('button', { name: 'Prendre une photo du jeu' });
+
+  // Refusée une fois : la deuxième est la bonne.
+  await refuse(1);
+  await photo.click();
+  await expect(page.getByRole('status')).toHaveText('Photo rangée dans Images/Boreal.');
+  expect(bricks(decodePng(Buffer.from((await saved())!, 'base64')))).toBeGreaterThan(400);
+
+  // Refusée à chaque fois : c'est dit, et rien n'est enregistré.
+  await refuse(100);
+  await photo.click();
+  await expect(page.getByRole('status')).toHaveText('La photo n’a pas pu être prise : La carte graphique n’a pas pu dessiner cette image.');
+  expect(await saved()).toBeUndefined();
+
+  // La carte graphique remise, la photo aussi.
+  await refuse(0);
+  await photo.click();
+  await expect(page.getByRole('status')).toHaveText('Photo rangée dans Images/Boreal.');
+  expect(bricks(decodePng(Buffer.from((await saved())!, 'base64')))).toBeGreaterThan(400);
+});
+
 test('14h : Boreal pour Android garde sa ludothèque ; « retour » ferme d’abord le jeu', async ({ browser }) => {
   test.setTimeout(90_000);
   const context = await browser.newContext({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true });

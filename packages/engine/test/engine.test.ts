@@ -263,6 +263,37 @@ describe('chargeur du moteur', () => {
     await expect(failing.capture(2, 2)).rejects.toThrow(/trop lent/);
   });
 
+  it('refait une photo que la carte graphique a refusée (WebGL2), et ne rend jamais une image vide', async () => {
+    /** Une carte graphique qui refuse les `refusals` prochaines photos ; `noise` : une erreur sans rapport. */
+    const start = async (refusals: number, noise = 0) => {
+      const pending: number[] = [];
+      const gl = { NO_ERROR: 0, INVALID_FRAMEBUFFER_OPERATION: 0x506, OUT_OF_MEMORY: 0x505, getError: () => pending.shift() ?? 0 };
+      let taken = 0;
+      const { raw } = fakeRaw({
+        info: () => ({ ...INFO, api: 'webgl2' }),
+        capture: async (w, h) => {
+          taken++;
+          if (noise) pending.push(noise);
+          if (refusals-- > 0) pending.push(0x506);
+          return new Uint8Array(w * h * 4).fill(taken);
+        },
+      });
+      const handle = await startEngine({ ...canvas, getContext: () => gl } as unknown as HTMLCanvasElement, { load: async () => moduleWith(raw), scheduler: manualScheduler().scheduler });
+      return { handle, pending, taken: () => taken };
+    };
+    const once = await start(1);
+    // Une erreur d'avant la photo ne compte pas contre elle.
+    once.pending.push(0x506);
+    expect((await once.handle.capture(1, 1)).data[0]).toBe(2);
+    expect(once.taken()).toBe(2);
+    // Une autre erreur, sans effet sur l'image, ne la fait pas refaire.
+    const noisy = await start(0, 0x500);
+    expect((await noisy.handle.capture(1, 1)).data[0]).toBe(1);
+    const never = await start(9);
+    await expect(never.handle.capture(1, 1)).rejects.toMatchObject({ code: 'no-photo' });
+    expect(never.taken()).toBe(2);
+  });
+
   it('transmet le choix de WebGL2 forcé', async () => {
     const start = vi.fn();
     await startEngine(canvas, { load: async () => moduleWith(fakeRaw().raw, start), scheduler: manualScheduler().scheduler, forceWebgl2: true });

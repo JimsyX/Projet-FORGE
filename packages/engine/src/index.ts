@@ -304,13 +304,14 @@ export interface EngineModule {
   engineVersion(): string;
 }
 
-export type EngineErrorCode = 'not-built' | 'load-failed' | 'no-gpu' | 'no-device' | 'crashed';
+export type EngineErrorCode = 'not-built' | 'load-failed' | 'no-gpu' | 'no-device' | 'no-photo' | 'crashed';
 
 export const ENGINE_MESSAGES: Record<EngineErrorCode, string> = {
   'not-built': 'Le moteur n’est pas compilé dans cette version de Forge (« pnpm engine:build »).',
   'load-failed': 'Le moteur n’a pas pu être chargé.',
   'no-gpu': 'Cet appareil ne permet pas de dessiner en 3D (ni WebGPU, ni WebGL2).',
   'no-device': 'La carte graphique a refusé de démarrer.',
+  'no-photo': 'La carte graphique n’a pas pu dessiner cette image.',
   crashed: 'Le moteur s’est arrêté à cause d’une erreur.',
 };
 
@@ -517,6 +518,21 @@ const browserScheduler = (): Scheduler => ({
   },
 });
 
+/**
+ * La carte graphique a-t-elle refusé un dessin depuis la dernière question ? WebGL2 ne prévient pas : il
+ * laisse l'image vide et garde l'erreur pour qui la demande (WebGPU, lui, prévient tout seul).
+ */
+function drawingRefused(gl: WebGL2RenderingContext | null): boolean {
+  let refused = false;
+  // Une erreur à la fois, une par sorte au plus : la boucle est bornée.
+  for (let i = 0; gl && i < 8; i++) {
+    const error = gl.getError();
+    if (error === gl.NO_ERROR) break;
+    refused ||= error === gl.INVALID_FRAMEBUFFER_OPERATION || error === gl.OUT_OF_MEMORY;
+  }
+  return refused;
+}
+
 /** Démarre le moteur dans `canvas` et lance la boucle d'images. */
 export async function startEngine(canvas: HTMLCanvasElement, options: StartOptions): Promise<EngineHandle> {
   let module: EngineModule;
@@ -661,11 +677,21 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
       if (stopped) throw new EngineError('crashed', 'moteur arrêté');
       const w = Math.max(1, Math.round(width));
       const h = Math.max(1, Math.round(height));
-      try {
-        return { width: w, height: h, data: await raw.capture(w, h) };
-      } catch (e) {
-        throw toEngineError(e);
+      const gl = info.api === 'webgl2' ? canvas.getContext('webgl2') : null;
+      // Deux essais, chacun avec sa zone de dessin neuve : une photo refusée serait noire, et on ne la rend pas.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        drawingRefused(gl);
+        let data: Uint8Array;
+        try {
+          data = await raw.capture(w, h);
+        } catch (e) {
+          throw toEngineError(e);
+        }
+        if (!drawingRefused(gl)) return { width: w, height: h, data };
+        // Le jeu a été fermé pendant la photo.
+        if (stopped) break;
       }
+      throw new EngineError('no-photo');
     },
     resize(cssWidth, cssHeight) {
       if (stopped) return;
