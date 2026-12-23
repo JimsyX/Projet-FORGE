@@ -45,14 +45,15 @@ async function until<T>(what: string, read: () => Promise<T | false | undefined>
 
 /** Windows : une commande PowerShell, avec les quelques fonctions du système utiles ici. */
 const powershell = (script: string) =>
-  execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Drawing,System.Windows.Forms; Add-Type 'using System; using System.Text; using System.Runtime.InteropServices; public static class U { [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder t, int n); }'; ${script}`], { encoding: 'utf8' }).trim();
+  execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Drawing,System.Windows.Forms; Add-Type 'using System; using System.Text; using System.Runtime.InteropServices; public static class U { [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e); [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint k, uint t); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder t, int n); }'; ${script}`], { encoding: 'utf8' }).trim();
 
 const KEYS = { right: ['Right', 0x27], f11: ['F11', 0x7a], close: ['alt+F4', 0x73] } as const;
 function key(which: keyof typeof KEYS, how: 'press' | 'down' | 'up' = 'press') {
   const [linux, code] = KEYS[which];
   if (!WINDOWS) return void execFileSync('xdotool', [{ press: 'key', down: 'keydown', up: 'keyup' }[how], linux]);
   const EXTENDED = which === 'right' ? 1 : 0;
-  const send = (k: number, flags: number) => `[U]::keybd_event(${k}, 0, ${flags}, [UIntPtr]::Zero);`;
+  // Avec sa place sur le clavier, comme une vraie touche : c'est elle que le jeu lit.
+  const send = (k: number, flags: number) => `[U]::keybd_event(${k}, [byte][U]::MapVirtualKey(${k}, 0), ${flags}, [UIntPtr]::Zero);`;
   const down = send(code, EXTENDED);
   const up = send(code, EXTENDED | 2);
   const pressed = { press: down + up, down, up }[how];
@@ -200,6 +201,7 @@ if (WINDOWS) {
 const first = await open(program);
 // Le nom du jeu est celui de la fenêtre, et elle a le clavier dès l'ouverture.
 await until('la fenêtre du jeu devant', () => activeWindow() === name, 10_000);
+await until('le clavier donné à la page', () => first.read('document.hasFocus()') as Promise<boolean>, 10_000);
 assert.equal(await first.read('isSecureContext && typeof indexedDB'), 'object');
 await screen('ouverture');
 
@@ -209,10 +211,14 @@ await first.read(`(window.open('https://example.com/'), location.href = 'https:/
 await wait(1500);
 assert.match(String(await first.read('location.href')), /^(jeu:\/\/localhost\/|https:\/\/jeu\.localhost\/)$/);
 
-await first.read(`(${at('level-next')}.click(), 1)`);
+await first.read(`(addEventListener('keydown', (e) => (globalThis.touches = [...(globalThis.touches ?? []), e.code]), true), ${at('level-next')}.click(), 1)`);
 await wait(300);
 key('right', 'down');
-await until('la partie gagnée', async () => (await first.read(`${at('play-end')}?.dataset.win`)) === 'true', 30_000);
+await until('la partie gagnée', async () => (await first.read(`${at('play-end')}?.dataset.win`)) === 'true', 30_000).catch(async (problem) => {
+  console.log('touches reçues :', await first.read(`[document.hasFocus(), document.activeElement?.tagName, ...(globalThis.touches ?? [])].join()`));
+  await screen('probleme');
+  throw problem;
+});
 key('right', 'up');
 await screen('gagne');
 
