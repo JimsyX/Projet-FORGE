@@ -2,7 +2,7 @@
  * Écrit un jeu d'essai dans un fichier `.forgejeu` : la CI le range dans le lecteur modèle
  * (forge-apk), installe l'APK sur un émulateur et le fait jouer.
  *
- *   node --experimental-transform-types tests/android/make-game.ts <fichier.forgejeu> [formes|crayonne|matieres|recette|pieces|physique|concert|aventure|minijeux|musee]
+ *   node --experimental-transform-types tests/android/make-game.ts <fichier.forgejeu> [formes|crayonne|matieres|recette|pieces|physique|concert|aventure|minijeux|musee|record]
  *
  * « formes » (par défaut, 14h) : le petit jeu de `shapes-game.ts`, regardé au pixel.
  * « crayonne » (14k-2) : le même, dessiné sur du papier, regardé au pixel aussi.
@@ -12,6 +12,7 @@
  * « physique » (14j) : la scène de référence de `physics-game.ts`, qui finit avec son empreinte.
  * « concert » (14j) : le jeu des sons de `sound-game.ts`, ses sons décodés sur le téléphone.
  * « aventure », « minijeux », « musee » (14n-1) : les jeux à plusieurs niveaux de `levels-game.ts`.
+ * « record » (14n-2) : l'aventure, avec un record (le plus grand Score).
  */
 import { writeFileSync } from 'node:fs';
 import { coinsGame } from './coins-game.ts';
@@ -31,6 +32,7 @@ const GAMES: Record<string, () => Uint8Array> = {
   aventure: () => levelsGame('aventure'),
   minijeux: () => levelsGame('minijeux'),
   musee: () => levelsGame('musee'),
+  record: () => levelsGame('aventure', { record: { counter: 'Score', best: 'high' } }),
 };
 const [out, kind = 'formes'] = process.argv.slice(2);
 const make = GAMES[kind];

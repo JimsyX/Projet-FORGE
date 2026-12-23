@@ -32,7 +32,11 @@ pnpm dev:boreal    # http://localhost:3100
 - **Physique et sons** (phase 14j) : les objets d'un jeu tombent, rebondissent et se poussent (la même
   partie, au millimètre, que dans Forge et l'APK) ; ses sons s'entendent du côté de leur objet, avec une
   musique de fond ; 🔇 coupe le son (choix retenu), qui ne commence qu'après un premier geste.
-- Favoris, retrait avec « Annuler » (le jeu jouable revient avec ses fichiers).
+- **Progression et records** (phase 14n-2) : un jeu à plusieurs niveaux se reprend où l'on en était
+  (« Continuer » ou « Recommencer ») ; son record, s'il en a un, est sur sa carte et sur l'écran de fin.
+  Gardés sur l'appareil seulement (base `eco-boreal-saves`) ; « ↺ Remettre à zéro » et « Tout effacer »
+  les retirent.
+- Favoris, retrait avec « Annuler » (le jeu jouable revient avec ses fichiers et sa partie).
 - Données dans l'espace `eco:boreal:library:*` (format versionné du cerveau commun).
 - Identité visuelle propre (nuit polaire et aurores), aucune ressource externe, CSP stricte : seul le
   WebAssembly du moteur est permis (`'wasm-unsafe-eval'`).

@@ -1,5 +1,6 @@
-import { compareVersions, containsSecret, createKernel, parseVersion, defaultStorage, namespaced, VersionedStore, type Kernel, type StorageAdapter } from '@eco/core';
-import { deviceStore, GAME_LIMITS, GameFileError, hasPlay, readGame, type DeviceStore, type Game } from '@eco/engine';
+import { compareVersions, containsSecret, createKernel, parseVersion, defaultStorage, namespaced, VersionedStore, type Best, type Kernel, type Saved, type SaveShelf, type StorageAdapter } from '@eco/core';
+import { deviceStore, GAME_LIMITS, GameFileError, hasPlay, readGame, type DeviceStore, type Game, type GameRecord, type RunProgress } from '@eco/engine';
+import { gameSaves, type GameSave } from './saves.ts';
 
 /**
  * Ludothèque de Boreal : les jeux ajoutés depuis Forge, rangés dans l'espace de la marque BOREAL
@@ -8,7 +9,8 @@ import { deviceStore, GAME_LIMITS, GameFileError, hasPlay, readGame, type Device
  *
  * Deux fichiers sont acceptés : l'archive du projet (`.forge.json`, sa fiche seulement) et, depuis
  * 14g, le jeu lui-même (`.forgejeu`), que le lecteur universel lance. Les octets des jeux et leurs
- * images de couverture vont dans la base d'appareil de Boreal (`eco-boreal-games`), à part de Forge.
+ * images de couverture vont dans la base d'appareil de Boreal (`eco-boreal-games`), à part de Forge ;
+ * les parties et les records (14n-2), dans la leur (voir `saves.ts`).
  */
 export const GAMES_DB = 'eco-boreal-games';
 
@@ -22,6 +24,16 @@ export interface PlayableInfo {
   cover: boolean;
   /** Combien de niveaux (14n-1) ; absent : un seul. */
   levels?: number;
+  /** Ce que compte son record (14n-2) ; absent : il n'en a pas. */
+  record?: GameRecord;
+}
+
+/** Ce que Boreal a gardé d'un jeu, pour sa carte (14n-2). */
+export interface GameTrace {
+  /** Les records du jeu, tel qu'il est aujourd'hui : un, ou un par niveau. */
+  records: Best[];
+  /** Il y a une partie ou un record à effacer. */
+  any: boolean;
 }
 
 export interface LibraryGame {
@@ -135,7 +147,7 @@ export function readGameFile(bytes: Uint8Array): { game: Game; play: PlayableInf
   }
   if (!isVersion(game.version)) throw new ImportRefusedError('Le jeu n’a pas de version valide.');
   const objects = game.scenes.reduce((n, s) => n + s.objects.length, 0);
-  return { game, play: { version: game.version, bytes: bytes.length, objects, ...(game.scenes.length > 1 ? { levels: game.scenes.length } : {}), models: game.assets.filter((a) => a.kind === 'model').length, cover: Boolean(game.cover) } };
+  return { game, play: { version: game.version, bytes: bytes.length, objects, ...(game.scenes.length > 1 ? { levels: game.scenes.length } : {}), ...(game.record ? { record: game.record } : {}), models: game.assets.filter((a) => a.kind === 'model').length, cover: Boolean(game.cover) } };
 }
 
 const gameKey = (id: string) => `game:${id}`;
@@ -144,13 +156,14 @@ const coverKey = (id: string) => `cover:${id}`;
 export class BorealLibrary {
   readonly kernel: Kernel;
   private readonly state: VersionedStore<LibraryState>;
-  /** Les fichiers d'un jeu retiré, le temps de pouvoir « Annuler ». */
-  private readonly trash = new Map<string, { game?: Uint8Array; cover?: Uint8Array }>();
+  /** Les fichiers et la partie d'un jeu retiré, le temps de pouvoir « Annuler ». */
+  private readonly trash = new Map<string, { game?: Uint8Array; cover?: Uint8Array; saved: Saved<RunProgress> }>();
 
   constructor(
     root: StorageAdapter = defaultStorage(),
     private readonly now: () => Date = () => new Date(),
     private readonly files: DeviceStore<Uint8Array> = deviceStore<Uint8Array>(GAMES_DB),
+    private readonly saves: SaveShelf<RunProgress> = gameSaves(),
   ) {
     this.kernel = createKernel({ app: 'boreal', storage: root });
     this.state = new VersionedStore<LibraryState>(namespaced(this.kernel.storage, 'library'), 'games', { version: 1, defaults: () => ({ games: [] }) });
@@ -253,6 +266,18 @@ export class BorealLibrary {
     }
   }
 
+  /** La partie et les records de ce jeu (14n-2). */
+  save(id: string): Promise<GameSave> {
+    return this.saves.open(id);
+  }
+
+  /** Ce qui est gardé de ce jeu. Un record d'une version qui comptait autre chose ne se montre plus. */
+  async trace(game: LibraryGame): Promise<GameTrace> {
+    const save = await this.save(game.id);
+    const now = game.play?.record;
+    return { records: now ? save.bests().filter((b) => b.name === now.counter && b.goal === now.best) : [], any: !save.empty };
+  }
+
   async setFavorite(id: string, favorite: boolean): Promise<void> {
     await this.state.update((s) => ({ games: s.games.map((g) => (g.id === id ? { ...g, favorite } : g)) }));
   }
@@ -265,7 +290,9 @@ export class BorealLibrary {
     });
     if (removed?.play) {
       // Gardés en mémoire le temps d'« Annuler », puis retirés de l'appareil.
-      this.trash.set(id, { game: await this.files.get(gameKey(id)), cover: await this.cover(id) });
+      const save = await this.save(id);
+      this.trash.set(id, { game: await this.files.get(gameKey(id)), cover: await this.cover(id), saved: save.copy() });
+      if (!save.empty) await save.erase();
       await this.files.delete(gameKey(id));
       await this.files.delete(coverKey(id));
     }
@@ -278,6 +305,7 @@ export class BorealLibrary {
     this.trash.delete(game.id);
     if (kept?.game) await this.files.put(gameKey(game.id), kept.game);
     if (kept?.cover) await this.files.put(coverKey(game.id), kept.cover);
+    if (kept && (kept.saved.progress || Object.keys(kept.saved.bests).length)) await (await this.save(game.id)).restore(kept.saved);
     // Sans son fichier (page rechargée entre-temps), le jeu revient, mais plus jouable.
     const back: LibraryGame = kept?.game ? game : { ...game, play: undefined };
     await this.state.update((s) => (s.games.some((g) => g.id === game.id) ? s : { games: [...s.games, back] }));

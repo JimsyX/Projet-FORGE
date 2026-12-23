@@ -1,5 +1,5 @@
 import { writeGame } from '../../packages/engine/src/game.ts';
-import type { EditorObject, GameScene, PlaySetup } from '../../packages/engine/src/index.ts';
+import type { EditorObject, GameRecord, GameScene, PlaySetup } from '../../packages/engine/src/index.ts';
 import { COINS_CAMERA_YAW_DEG } from './coins-game.ts';
 
 /**
@@ -10,6 +10,8 @@ import { COINS_CAMERA_YAW_DEG } from './coins-game.ts';
  * le score continue, les vies repartent.
  * « minijeux » : les deux mêmes niveaux, à la suite : on continue, gagné ou perdu.
  * « musee » : trois salles sans règle, chacune d'une couleur, toutes ouvertes dès le départ.
+ *
+ * 14n-2 : avec un record (`record`), et des compteurs qui continuent ou non (`carry`).
  */
 const yaw = (COINS_CAMERA_YAW_DEG * Math.PI) / 180;
 /** Un point à tant de millimètres du milieu, vers la droite de l'écran (vue de départ du lecteur). */
@@ -54,7 +56,7 @@ export const LEVELS_GAMES = {
   musee: { name: 'Le musée', scenes: [room('rouge', 'Salle rouge', '#ff2020'), room('verte', 'Salle verte', '#20ff20'), room('bleue', 'Salle bleue', '#2020ff')], flow: { order: 'free', carry: [] } },
 } as const;
 
-export function levelsGame(kind: keyof typeof LEVELS_GAMES): Uint8Array {
+export function levelsGame(kind: keyof typeof LEVELS_GAMES, { record, carry }: { record?: GameRecord; carry?: string[] } = {}): Uint8Array {
   const { name, scenes, flow } = LEVELS_GAMES[kind];
-  return writeGame({ name, version: '1.0.0', madeWith: 'Forge', entry: scenes[0].id, scenes: [...scenes], flow: { order: flow.order, carry: [...flow.carry] }, assets: [] });
+  return writeGame({ name, version: '1.0.0', madeWith: 'Forge', entry: scenes[0].id, scenes: [...scenes], flow: { order: flow.order, carry: carry ?? [...flow.carry] }, ...(record ? { record } : {}), assets: [] });
 }

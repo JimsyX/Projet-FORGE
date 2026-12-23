@@ -166,6 +166,8 @@ export class VersionedStore<T> {
 
   async reset(): Promise<void> {
     this.value = this.options.defaults();
+    // Une écriture déjà prévue passerait après l'effacement, et remettrait la clé.
+    await this.pending;
     await this.adapter.delete(this.key);
   }
 

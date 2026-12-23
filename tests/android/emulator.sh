@@ -24,6 +24,9 @@
 #    jour 1.8.0), le montre sur le téléphone aussi, à l'écran et en photo.
 # 11. 14n-1 · critère de sortie : un jeu à trois niveaux (mise à jour 1.9.0) se joue au doigt jusqu'au
 #    bout : « Suivant » passe d'un niveau à l'autre sans relancer le jeu, et le score continue.
+# 12. 14n-2 · critère de sortie : le même jeu avec un record (mise à jour 2.0.0) retrouve la partie de la
+#    version d'avant ; puis, arrêté de force juste après une victoire, il se reprend au niveau atteint,
+#    avec le score de son début, et le record est battu.
 #
 # Variables : FORGE_TEST_BIN (l'essai de publication compilé pour Android), LECTEUR (le lecteur
 # modèle), JEU (le jeu .forgejeu), BOREAL_APK, OUT (dossier des captures et journaux),
@@ -43,7 +46,7 @@ adb push "$LECTEUR" "$dev/lecteur-modele.apk" > /dev/null
 adb push "$JEU" "$dev/jeu.forgejeu" > /dev/null
 node --experimental-transform-types tests/android/make-game.ts "$OUT/pieces.forgejeu" pieces
 adb push "$OUT/pieces.forgejeu" "$dev/pieces.forgejeu" > /dev/null
-for game in physique concert crayonne matieres recette aventure; do
+for game in physique concert crayonne matieres recette aventure record; do
   node --experimental-transform-types tests/android/make-game.ts "$OUT/$game.forgejeu" "$game"
   adb push "$OUT/$game.forgejeu" "$dev/$game.forgejeu" > /dev/null
 done
@@ -55,6 +58,10 @@ adb shell chmod 755 "$dev/publier"
 # « Affichage en plein écran — balayez vers le bas pour quitter » (le joueur appuie sur « OK ») ; ici
 # il cacherait le jeu sur la capture : on le dit déjà vu.
 adb shell settings put secure immersive_mode_confirmations confirmed
+# Le journal d'Android est petit et tourne en rond : à l'étape 12, il avait déjà perdu les lignes du jeu,
+# arrêté 20 secondes plus tôt (vu sur la CI, 14n-2). On lui donne de la place.
+adb logcat -G 16M || echo "(Journal d'Android : taille inchangée.)"
+adb logcat -g | tr -d '\r' | head -3 || true
 # « Démarré » ne veut pas dire « au calme » : on laisse Android finir d'annoncer son démarrage à toutes ses
 # applications (2 minutes au plus), sinon l'écran d'accueil lui-même peut ne plus répondre.
 timeout 120 adb shell am wait-for-broadcast-idle > /dev/null 2>&1 || echo "(Android est encore occupé : on continue.)"
@@ -123,14 +130,41 @@ launch() {
 
 focused() { adb shell dumpsys activity activities | tr -d '\r' | grep -m1 -E "topResumedActivity|mResumedActivity" || true; }
 
+# Ce qu'Android voit à l'écran (XML). Son outil, uiautomator, plante parfois tout seul en se fermant (« Bad
+# file descriptor », vu sur la CI, 14n-2, sur un jeu qui s'affichait bien) : trois essais, et chacun part
+# d'un fichier vide, pour ne jamais relire l'écran d'avant. C'est l'instrument qu'on relance, pas le jeu.
+screen_xml() {
+  local xml
+  for _ in 1 2 3; do
+    adb shell ": > /sdcard/ecran.xml" || true
+    if adb shell uiautomator dump /sdcard/ecran.xml > /dev/null 2>&1; then
+      xml="$(adb shell cat /sdcard/ecran.xml | tr -d '\r')" || xml=""
+      if grep -a -F "<hierarchy" <<< "$xml" > /dev/null; then
+        printf '%s\n' "$xml"
+        return 0
+      fi
+    fi
+    echo "(L'outil d'Android qui décrit l'écran n'a pas répondu : nouvel essai.)" >&2
+    sleep 1
+  done
+  echo "L'outil d'Android qui décrit l'écran (uiautomator) a échoué trois fois." >&2
+  return 1
+}
+
+# Le cadre de la page du jeu : « gauche haut droite bas », en pixels.
+webview_bounds() {
+  local xml
+  xml="$(screen_xml)" || return 1
+  grep -o 'class="android.webkit.WebView"[^>]*' <<< "$xml" | grep -o 'bounds="[^"]*"' | head -1 | tr -c '0-9\n' ' '
+}
+
 # En cas d'échec : ce qui est devant, les textes à l'écran, et les messages de la WebView.
 diagnose() {
   trap - ERR
   echo "== Diagnostic"
   focused
   adb shell dumpsys window | tr -d '\r' | grep -m2 -E "mCurrentFocus|mFocusedApp" || true
-  if adb shell uiautomator dump /sdcard/ecran.xml > /dev/null 2>&1; then
-    adb shell cat /sdcard/ecran.xml | tr -d '\r' > "$OUT/ecran.xml" || true
+  if screen_xml > "$OUT/ecran.xml"; then
     grep -oE '(text|content-desc|class|package)="[^"]+"' "$OUT/ecran.xml" | sort | uniq -c | sort -rn | head -40 || true
   fi
   adb logcat -d | tr -d '\r' | grep -a -E "ForgeLecteur|chromium|cr_Aw|AndroidRuntime|FATAL" | grep -a -v Cronet | tail -80 || true
@@ -139,6 +173,10 @@ diagnose() {
   echo "== Diagnostic : processus arrêtés, plantages, mémoire"
   adb logcat -d | tr -d '\r' | grep -a -E "Fatal signal|crash_dump|DEBUG +:|libc +:|lmkd|lowmemorykiller|has died|died|Killing|ANR in|EGL|gralloc|goldfish|libGLES" | tail -60 || true
   adb shell cat /proc/meminfo | tr -d '\r' | head -3 || true
+  # Un journal trop bavard efface ses vieilles lignes : qui écrit le plus, et depuis quand il se souvient.
+  echo "== Diagnostic : le journal lui-même"
+  adb logcat -d -b main -v brief | tr -d '\r' | cut -d'(' -f1 | sort | uniq -c | sort -rn | head -8 || true
+  adb logcat -d -b main | tr -d '\r' | sed -n 2p || true
   adb logcat -d > "$OUT/journal-complet.txt" 2>&1 || true
 }
 trap diagnose ERR
@@ -151,8 +189,7 @@ clear_dialogs() {
   local xml button
   cleared=0
   for _ in 1 2 3; do
-    adb shell uiautomator dump /sdcard/ecran.xml > /dev/null 2>&1 || return 0
-    xml="$(adb shell cat /sdcard/ecran.xml | tr -d '\r')"
+    xml="$(screen_xml)" || return 0
     button="$(grep -oE '<node [^>]*resource-id="android:id/aerr_wait"[^>]*>' <<< "$xml" | grep -oE 'bounds="[^"]*"' | head -1 | tr -c '0-9\n' ' ' || true)"
     [ -n "$button" ] || return 0
     if adb logcat -d | tr -d '\r' | grep -a -F "ANR in $package" > /dev/null; then
@@ -174,8 +211,7 @@ clear_dialogs() {
 take_photo() {
   local shot=$1 bounds density x y file=""
   adb shell rm -rf /sdcard/Pictures/* > /dev/null 2>&1 || true
-  adb shell uiautomator dump /sdcard/ecran.xml > /dev/null || return 1
-  bounds="$(adb shell cat /sdcard/ecran.xml | tr -d '\r' | grep -o 'class="android.webkit.WebView"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -c '0-9\n' ' ')"
+  bounds="$(webview_bounds)" || bounds=""
   density="$(adb shell wm density | tr -d '\r' | grep -oE '[0-9]+' | tail -1)"
   [ -n "$bounds" ] && [ -n "$density" ] || { echo "WebView introuvable à l'écran."; return 1; }
   # Bouton : 0,6 rem du bord, environ 44 × 32 px (CSS) ; un pixel CSS vaut densité/160 pixels.
@@ -205,8 +241,7 @@ take_photo() {
 # points sont vérifiés dans le navigateur (tests/e2e/play.engine.spec.ts et levels.engine.spec.ts).
 game_point() {
   local bounds density
-  adb shell uiautomator dump /sdcard/ecran.xml > /dev/null || return 1
-  bounds="$(adb shell cat /sdcard/ecran.xml | tr -d '\r' | grep -o 'class="android.webkit.WebView"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -c '0-9\n' ' ')"
+  bounds="$(webview_bounds)" || bounds=""
   density="$(adb shell wm density | tr -d '\r' | grep -oE '[0-9]+' | tail -1)"
   [ -n "$bounds" ] && [ -n "$density" ] || { echo "WebView introuvable à l'écran." >&2; return 1; }
   awk -v b="$bounds" -v d="$density" -v fx="$1" -v dx="$2" -v fy="$3" -v dy="$4" 'BEGIN {
@@ -222,6 +257,10 @@ pad_point() { game_point 0 141.4 1 -82; }
 # « Suivant » (14n-1) : en bas au milieu dans un niveau sans fin ; au milieu de l'écran de fin sinon.
 next_point() { game_point 0.5 0 1 -32; }
 end_next_point() { game_point 0.5 0 0.5 0; }
+# Le premier bouton de l'écran d'ouverture d'un jeu déjà commencé (14n-2 : « Continuer », ou « Recommencer
+# du début » si le jeu était fini) est presque au milieu : 3 px plus haut, le point est dedans avec ou sans
+# la ligne du record (vérifié dans tests/e2e/saves.engine.spec.ts).
+opening_point() { game_point 0.5 0 0.5 -3; }
 
 # Regarde l'écran du jeu, avec les options de check-screen.ts s'il y en a (le rendu se fait sans carte graphique : on lui laisse un peu de temps).
 check_game_screen() {
@@ -372,12 +411,19 @@ read -r x y <<< "$(next_point)"
 echo "« Suivant » touché en $x,$y"
 adb shell input tap "$x" "$y"
 wait_log "forge-lecteur: niveau 2/3 (Le parc)"
-# Gagne le niveau : le doigt posé à droite sur la croix, jusqu'à la pièce.
+# Gagne le niveau : le doigt posé à droite sur la croix, jusqu'à la pièce. Avec une deuxième ligne à
+# attendre (le mot sur le record, écrit juste après la victoire), le jeu est arrêté de force dès qu'elle
+# est au journal, doigt encore posé (14n-2) ; le journal est lu aussitôt, avant qu'Android ne le recycle.
 win_level() {
   read -r x y <<< "$(pad_point)"
   adb shell input swipe "$x" "$y" "$x" "$y" 20000 &
   finger=$!
   wait_log "forge-lecteur: partie : $1 · fin : gagné (Trouvé !)"
+  if [ -n "${2:-}" ]; then
+    wait_log "$2"
+    adb shell am force-stop "$package"
+    adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-arret.txt"
+  fi
   wait "$finger" || true
 }
 win_level "Score=1 Vies=3"
@@ -391,6 +437,38 @@ adb exec-out screencap -p > "$OUT/aventure-fin.png"
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-aventure.txt"
 # Le moteur n'a démarré qu'une fois pour les trois niveaux.
 [ "$(grep -a -c -F "forge-lecteur: prêt" "$OUT/journal-aventure.txt")" = 1 ]
+
+echo "== 12. 14n-2 : le jeu mis à jour en 2.0.0 (avec un record) retrouve sa partie, même arrêté de force"
+publish 2.0.0 "$dev/record.forgejeu"
+adb shell pm install -r "$dev/jeu-2.0.0.apk"
+adb shell dumpsys package "$package" | tr -d '\r' | grep "versionName=2.0.0"
+# Touche le premier bouton de l'écran d'ouverture.
+answer_opening() {
+  play_until "forge-lecteur: prêt"
+  wait_log "forge-lecteur: à reprendre : Niveau 3/3 : La cave"
+  sleep 2
+  clear_dialogs
+  adb exec-out screencap -p > "$OUT/$1.png"
+  read -r x y <<< "$(opening_point)"
+  echo "Écran d'ouverture touché en $x,$y"
+  adb shell input tap "$x" "$y"
+}
+# La version 1.9.0 avait fini le jeu : la mise à jour le sait encore, et propose de recommencer.
+answer_opening reprise-apres-mise-a-jour
+wait_log "forge-lecteur: niveau 1/3 (Introduction)"
+read -r x y <<< "$(next_point)"
+adb shell input tap "$x" "$y"
+wait_log "forge-lecteur: niveau 2/3 (Le parc)"
+# Gagné, puis arrêté de force aussitôt, sans toucher « Suivant ».
+win_level "Score=1 Vies=3" "forge-lecteur: record : Record à battre · Score : 1"
+if adb shell pidof "$package" > /dev/null 2>&1; then echo "Le jeu tourne encore après l'arrêt forcé."; exit 1; fi
+# Rouvert : le niveau atteint, avec le score de son début ; puis le record est battu.
+answer_opening reprise-apres-arret
+wait_log "forge-lecteur: partie : Score=1 Vies=3"
+win_level "Score=2 Vies=3"
+wait_log "forge-lecteur: record : Nouveau record ! Score : 2"
+adb exec-out screencap -p > "$OUT/record-battu.png"
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-record.txt"
 
 # La clé d'essai ne quitte pas l'émulateur, et on l'efface.
 adb shell "rm -f $dev/cle-essai"

@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { MemoryStorage } from '@eco/core';
-import { memoryStore, writeGame } from '@eco/engine';
+import { GameRun, memoryStore, readGame, WHOLE_GAME, writeGame, type Game, type PlayerSave } from '@eco/engine';
 import { BorealLibrary, ImportRefusedError, readForgeArchive, readGameFile } from '../src/library.ts';
+import { gameSaves } from '../src/saves.ts';
 
 function archive(manifest: Record<string, unknown>, readme = '# Jeu\n\nUn jeu de plateforme sous les aurores.\n') {
   return JSON.stringify({
@@ -157,5 +158,69 @@ describe('jeux jouables (.forgejeu, 14g)', () => {
     const other = new BorealLibrary(new MemoryStorage(), undefined, memoryStore<Uint8Array>());
     await other.restore(again!);
     expect((await other.list())[0]!.play).toBeUndefined();
+  });
+});
+
+describe('parties et records (14n-2)', () => {
+  const cube = { id: 1, name: 'Cube', kind: 'cube' as const, position: [0, 0, 0] as [number, number, number], yaw: 0, size: [500, 500, 500] as [number, number, number], color: '#e07a5f' };
+  const play = { counters: [{ id: 1, name: 'Score', start: 0, shown: true }], rules: [{ when: { kind: 'button' as const }, actions: [{ kind: 'end' as const, win: true, text: '' }] }] };
+  const level = (id: string) => ({ id, name: `Niveau ${id}`, objects: [cube], play });
+  const game = (version: string, record: Game['record'], carry = ['Score']): Uint8Array =>
+    writeGame({ name: 'Aurore', version, entry: 'a', scenes: [level('a'), level('b')], flow: { order: 'win', carry }, ...(record ? { record } : {}), assets: [] });
+  const HIGH = { counter: 'Score', best: 'high' as const };
+  const boreal = () => {
+    const [root, files, saves] = [new MemoryStorage(), memoryStore<Uint8Array>(), memoryStore<string>()];
+    return { files, saves, open: () => new BorealLibrary(root, undefined, files, gameSaves(saves)) };
+  };
+  /** Gagne le premier niveau avec ce score, comme le lecteur. */
+  const winFirst = (file: Uint8Array, save: PlayerSave, score: number) => {
+    const run = new GameRun(readGame(file));
+    const end = { ended: { win: true, text: '' }, counters: [{ id: 1, name: 'Score', value: score, shown: true }] };
+    const result = run.score(end);
+    if (result) save.offer(result.key, result.entry);
+    return save.keep(run.progress(end)!);
+  };
+
+  it('la partie et le record sont gardés, à part, et se retrouvent ; les retirer s’annule', async () => {
+    const device = boreal();
+    const lib = device.open();
+    const { game: card } = await lib.importGameFile(game('1.0.0', HIGH));
+    expect(card.play!.record).toEqual(HIGH);
+    expect(await lib.trace(card)).toEqual({ records: [], any: false });
+    expect(await device.saves.keys()).toEqual([]);
+    await winFirst(game('1.0.0', HIGH), await lib.save(card.id), 7);
+
+    // Boreal rouvert.
+    const again = device.open();
+    expect(await again.trace(card)).toEqual({ records: [{ name: 'Score', goal: 'high', value: 7 }], any: true });
+    expect((await again.save(card.id)).progress).toMatchObject({ level: 'b' });
+    expect(await device.saves.keys()).toEqual(['game_aurore']);
+    expect((await device.files.keys()).every((k) => !k.includes('save'))).toBe(true);
+
+    const removed = await again.remove(card.id);
+    expect(await device.saves.keys()).toEqual([]);
+    await again.restore(removed!);
+    expect((await device.open().save(card.id)).best(WHOLE_GAME)?.value).toBe(7);
+  });
+
+  it('une nouvelle version garde la partie ; si elle compte autre chose, l’ancien record ne se montre plus', async () => {
+    const lib = boreal().open();
+    const first = await lib.importGameFile(game('1.0.0', HIGH));
+    await winFirst(game('1.0.0', HIGH), await lib.save(first.game.id), 7);
+    const same = await lib.importGameFile(game('1.1.0', HIGH));
+    expect((await lib.trace(same.game)).records).toHaveLength(1);
+    const lowest = await lib.importGameFile(game('1.2.0', { counter: 'Score', best: 'low' }));
+    expect(await lib.trace(lowest.game)).toEqual({ records: [], any: true });
+    const none = await lib.importGameFile(game('1.3.0', undefined));
+    expect(none.game.play).not.toHaveProperty('record');
+    expect(await lib.trace(none.game)).toEqual({ records: [], any: true });
+    expect((await lib.save(none.game.id)).progress).toMatchObject({ level: 'b' });
+  });
+
+  it('un compteur qui repart à chaque niveau : un record par niveau, avec son nom', async () => {
+    const lib = boreal().open();
+    const { game: card } = await lib.importGameFile(game('1.0.0', HIGH, []));
+    await winFirst(game('1.0.0', HIGH, []), await lib.save(card.id), 4);
+    expect((await lib.trace(card)).records).toEqual([{ name: 'Score', goal: 'high', value: 4, place: 'Niveau a' }]);
   });
 });

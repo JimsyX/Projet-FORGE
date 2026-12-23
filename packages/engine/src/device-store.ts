@@ -68,6 +68,8 @@ export function deviceStore<T>(dbName: string, idb: IDBFactory | undefined = glo
     const tx = (await db()).transaction('items', 'readwrite');
     const done = committed(tx);
     change(tx.objectStore('items'));
+    // Enregistrer sans attendre que la page soit libre (elle peut être en train de dessiner, ou se fermer).
+    tx.commit?.();
     await done;
   };
   return {

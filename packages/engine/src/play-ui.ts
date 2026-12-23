@@ -7,12 +7,16 @@
  * 14n-1 : un jeu à plusieurs niveaux a aussi son menu ({@link attachLevelMenu}) : la liste des niveaux,
  * et « Suivant » dès que le suivant est ouvert (sur l'écran de fin, ou à tout moment dans une visite).
  *
+ * 14n-2 : à l'ouverture d'un jeu déjà commencé, {@link attachOpening} propose « Continuer » ou
+ * « Recommencer » ; l'écran de fin dit le record, et « Tout effacer » demande deux touchers.
+ *
  * Tout est écrit avec `textContent` : un texte du jeu n'est jamais lu comme du HTML.
  */
 import type { GameAudio } from './audio.ts';
 import type { LevelChoice, LevelOutcome } from './flow.ts';
 import type { EngineHandle } from './index.ts';
 import { ACTION_KEYS, DIRECTION_KEYS, keysDirection, padDirection, playSoundKeys, usesButton, type PlaySetup, type PlayState } from './play.ts';
+import type { RecordLine } from './record.ts';
 
 export interface PlayOverlayOptions {
   /** Appelé chaque fois que ce qu'il faut afficher change (compteurs, texte, fin). */
@@ -21,11 +25,16 @@ export interface PlayOverlayOptions {
   audio?: GameAudio;
   /** Les niveaux du jeu (14n-1), s'il en a plusieurs. */
   levels?: LevelControls;
+  /** À la fin d'une partie (une fois par fin), ce qu'il faut dire du record (14n-2). */
+  record?: (state: PlayState) => RecordLine | null;
+  /** Efface la partie gardée et les records, et repart du début : proposé avec le record. */
+  onErase?: () => void;
 }
 
 /** Ce que l'écran de jeu demande au lecteur pour changer de niveau (14n-1). */
 export interface LevelControls {
-  list(): LevelChoice[];
+  /** `best` : le record de ce niveau (14n-2), si chacun a le sien. */
+  list(): (LevelChoice & { best?: string })[];
   /** Ce qui s'ouvre avec cet état de la partie (`null` : une scène à visiter). */
   outcome(state: PlayState | null): LevelOutcome;
   next(): void;
@@ -59,10 +68,46 @@ const BUTTON: Style = { font: 'inherit', fontSize: '0.9em', padding: '8px 18px',
 const PRIMARY: Style = { ...BUTTON, color: '#0C0B14', background: 'linear-gradient(90deg, #FF9A3D, #F0508A)' };
 const SECONDARY: Style = { ...BUTTON, color: '#EFEDF6', background: 'rgba(239, 237, 246, 0.18)' };
 
+/** Sous cette hauteur (un téléphone tenu droit : l'image 16:9 y est petite), les panneaux se serrent. */
+const TIGHT_HEIGHT = 260;
+/** La mise en page d'un panneau de l'écran de jeu ; s'il ne tient toujours pas, il défile. */
+function panelStyle(container: HTMLElement): { panel: Style; button: Style } {
+  const tight = container.clientHeight > 0 && container.clientHeight < TIGHT_HEIGHT;
+  return {
+    panel: { ...PANEL, background: 'rgba(12, 11, 20, 0.92)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: tight ? '5px' : '10px', padding: tight ? '6px 14px' : '16px 24px', maxHeight: '96%', maxWidth: '90%', overflowY: 'auto', boxSizing: 'border-box', textAlign: 'center', ...(tight ? { fontSize: '13px' } : {}) },
+    button: tight ? { padding: '4px 14px' } : {},
+  };
+}
+
 function button(doc: Document, style: Style, testId: string, onClick: () => void): HTMLButtonElement {
   const el = element(doc, 'button', style, testId) as HTMLButtonElement;
   el.type = 'button';
   el.addEventListener('click', onClick);
+  return el;
+}
+
+/** Le temps de confirmer « Tout effacer » ; ensuite, le bouton redevient comme avant. */
+const ERASE_CONFIRM_MS = 5000;
+
+/** « Tout effacer » : le premier toucher demande, le deuxième efface. */
+function eraseButton(doc: Document, style: Style, onErase: () => void): HTMLButtonElement {
+  const win = doc.defaultView ?? window;
+  let asked = 0;
+  const el = button(doc, { ...BUTTON, padding: '6px 12px', color: '#EFEDF6', background: 'transparent', textDecoration: 'underline', fontWeight: '400', ...style }, 'save-erase', () => {
+    if (asked) {
+      calm();
+      onErase();
+      return;
+    }
+    el.textContent = '🗑 Vraiment tout effacer ?';
+    asked = win.setTimeout(calm, ERASE_CONFIRM_MS);
+  });
+  const calm = () => {
+    win.clearTimeout(asked);
+    asked = 0;
+    el.textContent = '🗑 Tout effacer';
+  };
+  calm();
   return el;
 }
 
@@ -92,21 +137,25 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
   const message = element(doc, 'div', { ...PANEL, position: 'absolute', top: '10px', left: '50%', transform: 'translateX(-50%)', maxWidth: '70%', textAlign: 'center', display: 'none' }, 'play-message');
   message.setAttribute('role', 'status');
   const end = element(doc, 'div', { position: 'absolute', inset: '0', display: 'none', alignItems: 'center', justifyContent: 'center', background: 'rgba(12, 11, 20, 0.55)' }, 'play-end');
-  const endPanel = element(doc, 'div', { ...PANEL, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '14px', padding: '20px 28px', pointerEvents: 'auto' });
+  const look = panelStyle(container);
+  const endPanel = element(doc, 'div', { ...look.panel, pointerEvents: 'auto' });
   const endText = element(doc, 'div', { fontSize: '1.6em', textAlign: 'center' }, 'play-end-text');
   endText.setAttribute('role', 'alert');
-  const replay = button(doc, PRIMARY, 'play-replay', () => engine.play.restart());
+  const replay = button(doc, { ...PRIMARY, ...look.button }, 'play-replay', () => engine.play.restart());
   replay.textContent = '↻ Rejouer';
   // Le niveau suivant, ou le jeu repris du début après le dernier (14n-1).
   const { levels } = options;
-  const forward = button(doc, PRIMARY, 'play-next', () => levels?.next());
-  const again = button(doc, PRIMARY, 'play-restart-game', () => levels?.restartGame());
+  const forward = button(doc, { ...PRIMARY, ...look.button }, 'play-next', () => levels?.next());
+  const again = button(doc, { ...PRIMARY, ...look.button }, 'play-restart-game', () => levels?.restartGame());
   again.textContent = '⏮ Recommencer le jeu';
   const finale = element(doc, 'div', { fontWeight: '400' }, 'play-last');
   finale.textContent = 'C’était le dernier niveau.';
-  endPanel.append(endText, finale, forward, again, replay);
+  // Le record (14n-2), et de quoi l'effacer.
+  const record = element(doc, 'div', { textAlign: 'center' }, 'play-record');
+  const erase = options.onErase ? eraseButton(doc, look.button, options.onErase) : null;
+  endPanel.append(endText, record, finale, forward, again, replay, ...(erase ? [erase] : []));
   end.append(endPanel);
-  root.append(counters, message, end);
+  root.append(counters, message);
 
   // La croix (si le jeu a un héros) et le bouton d'action (si une règle s'en sert).
   let padDir = { dx: 0, dy: 0 };
@@ -209,6 +258,9 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
     }
   }
 
+  // Par-dessus la croix et les boutons : sur un petit écran, ils passaient devant « Suivant ».
+  root.append(end);
+
   // Le clavier : les flèches ou ZQSD (par position des touches), espace ou Entrée pour l'action.
   const typing = (e: KeyboardEvent) => {
     const t = e.target as HTMLElement | null;
@@ -276,8 +328,13 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
     forward.style.display = next ? '' : 'none';
     forward.textContent = next ? `Suivant ▶ ${next.name}` : '';
     again.style.display = finale.style.display = over ? '' : 'none';
-    Object.assign(replay.style, next || over ? SECONDARY : PRIMARY);
+    Object.assign(replay.style, next || over ? SECONDARY : PRIMARY, look.button);
     if (state.ended && endedAt === null) {
+      const line = options.record?.(state) ?? null;
+      record.textContent = line?.text ?? '';
+      record.dataset.beaten = String(line?.beaten ?? false);
+      record.style.display = line ? '' : 'none';
+      if (erase) erase.style.display = line ? '' : 'none';
       endedAt = win.performance.now();
       (next ? forward : over ? again : replay).focus({ preventScroll: true });
     } else if (!state.ended) {
@@ -357,7 +414,7 @@ export function attachLevelMenu(container: HTMLElement, engine: Pick<EngineHandl
       });
       row.dataset.level = l.id;
       row.disabled = !l.open;
-      row.textContent = `${l.open ? '' : '🔒 '}${i + 1}. ${l.name}`;
+      row.textContent = `${l.open ? '' : '🔒 '}${i + 1}. ${l.name}${l.best ? ` · 🏆 ${l.best}` : ''}`;
       if (l.current) row.setAttribute('aria-current', 'step');
       return row;
     });
@@ -413,5 +470,66 @@ export function attachLevelMenu(container: HTMLElement, engine: Pick<EngineHandl
       root.remove();
       container.style.position = position;
     },
+  };
+}
+
+/** Ce que dit l'écran d'ouverture d'un jeu déjà commencé (14n-2). */
+export interface OpeningOptions {
+  /** Où l'on en était : « Niveau 3/5 : La cave ». */
+  where: string;
+  /** Les compteurs avec lesquels on reprend. */
+  counters: { name: string; value: number }[];
+  /** Le jeu a été fini : on propose d'abord de recommencer. */
+  done: boolean;
+  /** Le record, s'il y en a un. */
+  record?: string;
+  onContinue: () => void;
+  onRestart: () => void;
+  onErase: () => void;
+}
+
+/**
+ * L'écran d'ouverture d'un jeu déjà commencé (14n-2) : « Continuer », « Recommencer », « Tout effacer ».
+ * La partie attend derrière. Renvoie de quoi le retirer.
+ */
+export function attachOpening(container: HTMLElement, options: OpeningOptions): () => void {
+  const doc = container.ownerDocument;
+  const win = doc.defaultView ?? window;
+  const position = container.style.position;
+  if (win.getComputedStyle(container).position === 'static') container.style.position = 'relative';
+  const root = element(
+    doc,
+    'div',
+    { position: 'absolute', inset: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(12, 11, 20, 0.7)', color: '#EFEDF6', font: '600 clamp(14px, 3.4vmin, 22px)/1.3 system-ui, sans-serif', userSelect: 'none', zIndex: '4' },
+    'opening',
+  );
+  root.setAttribute('role', 'dialog');
+  root.setAttribute('aria-label', options.where);
+  const look = panelStyle(container);
+  const box = element(doc, 'div', look.panel);
+  const text = (content: string, style: Style, testId: string) => {
+    const el = element(doc, 'div', style, testId);
+    el.textContent = content;
+    return el;
+  };
+  const go = button(doc, { ...(options.done ? SECONDARY : PRIMARY), ...look.button }, 'opening-continue', options.onContinue);
+  go.textContent = options.done ? '▶ Revenir où j’en étais' : '▶ Continuer';
+  const again = button(doc, { ...(options.done ? PRIMARY : SECONDARY), ...look.button }, 'opening-restart', options.onRestart);
+  again.textContent = '⏮ Recommencer du début';
+  const first = options.done ? again : go;
+  box.append(
+    text(options.done ? 'Tu as fini ce jeu !' : 'Te revoilà !', { fontSize: '1.3em' }, 'opening-title'),
+    text([options.where, ...options.counters.map(counterText)].join(' · '), { fontWeight: '400' }, 'opening-where'),
+    ...(options.record ? [text(options.record, { fontWeight: '400' }, 'opening-record')] : []),
+    first,
+    options.done ? go : again,
+    eraseButton(doc, look.button, options.onErase),
+  );
+  root.append(box);
+  container.append(root);
+  first.focus({ preventScroll: true });
+  return () => {
+    root.remove();
+    container.style.position = position;
   };
 }

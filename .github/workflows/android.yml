@@ -402,12 +402,14 @@ jobs:
           if-no-files-found: warn
 
   # Lien de téléchargement direct. Tâche séparée : c'est la seule qui peut écrire dans le dépôt,
-  # et elle n'exécute aucun code du projet. Seulement sur la branche principale, et jamais un APK
-  # signé avec une clé temporaire (il ne pourrait pas être mis à jour).
+  # et elle n'exécute aucun code du projet. Jamais un APK signé avec une clé temporaire (il ne
+  # pourrait pas être mis à jour).
+  # Sur la branche principale : elle publie. Ailleurs (une demande de fusion) : elle vérifie tout ce
+  # qui sera publié, et s'arrête là. Le lien public ne montre donc que des versions acceptées.
   publish:
-    name: Publier le lien de téléchargement
+    name: ${{ github.ref == 'refs/heads/main' && 'Publier le lien de téléchargement' || 'Lien de téléchargement prêt (publié après la fusion)' }}
     needs: apk
-    if: github.ref == 'refs/heads/main' && needs.apk.outputs.mode == 'permanente'
+    if: needs.apk.outputs.mode == 'permanente'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -420,11 +422,12 @@ jobs:
         with:
           name: boreal-android
           path: dist
-      - name: Publication « android-latest »
+      - name: Vérification de ce qui sera publié
         env:
-          GH_TOKEN: ${{ github.token }}
           VERSION_CODE: ${{ needs.apk.outputs.version-code }}
         run: |
+          (cd dist && sha256sum --check --strict forge-android.apk.sha256 boreal-android.apk.sha256)
+          [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] || { echo "Numéro de version absent."; exit 1; }
           sha="$(cut -d' ' -f1 dist/forge-android.apk.sha256)"
           cat > notes.md <<NOTES
           Dernière version de **Forge pour Android**, construite automatiquement depuis \`main\` (${GITHUB_SHA::7}).
@@ -440,6 +443,19 @@ jobs:
           **Boreal pour Android** (\`boreal-android.apk\`) : la ludothèque des jeux créés avec Forge.
           Aucune permission demandée. Empreinte SHA-256 : \`$(cut -d' ' -f1 dist/boreal-android.apk.sha256)\`
           NOTES
+          if [ "$GITHUB_REF" = refs/heads/main ]; then exit 0; fi
+          {
+            echo "## Lien de téléchargement : prêt"
+            echo
+            echo "Les deux APK sont là, entiers, avec leurs empreintes. **Rien n'est publié depuis une demande de fusion** : le lien sera mis à jour tout seul après la fusion."
+            echo
+            cat notes.md
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Publication « android-latest »
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
           gh release delete android-latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create android-latest dist/forge-android.apk dist/forge-android.apk.sha256 \
             dist/boreal-android.apk dist/boreal-android.apk.sha256 \

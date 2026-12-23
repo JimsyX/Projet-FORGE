@@ -1,9 +1,9 @@
-import { GAME_ORDERS, toEditorError, type AssetInfo, type EngineHandle, type GameOrder } from '@eco/engine';
+import { GAME_ORDERS, RECORD_GOALS, toEditorError, type AssetInfo, type EngineHandle, type GameOrder, type GameRecord, type RecordGoal } from '@eco/engine';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { href } from '../../router.ts';
 import SceneEditor, { type SceneGame, type SceneKeeper, type SceneLevels } from '../SceneEditor.tsx';
 import { exportLevels } from './game-export.ts';
-import { addLevel, joinLevels, levelFacts, levelShelf, MAX_LEVEL_NAME, MAX_LEVELS, moveLevel, removeLevel, renameLevel, type LevelBook, type LevelFacts, type LevelScene } from './levels.ts';
+import { addLevel, joinLevels, levelFacts, levelShelf, MAX_LEVEL_NAME, MAX_LEVELS, moveLevel, recordHint, removeLevel, renameLevel, type LevelBook, type LevelFacts, type LevelScene } from './levels.ts';
 
 type Note = { ok: boolean; text: string; undo?: () => void };
 /** Le niveau montré dans l'éditeur ; `turn` change à chaque ouverture : l'éditeur repart de sa scène gardée. */
@@ -41,6 +41,8 @@ function LevelName({ name, onCommit }: { name: string; onCommit: (name: string) 
  * Tant qu'il n'y a qu'un niveau, rien d'autre ne change : un jeu simple reste simple. À partir de deux,
  * on choisit ce qui ouvre le suivant (gagner, continuer quoi qu'il arrive, ou au choix du joueur), et,
  * compteur par compteur, s'il repart à zéro ou continue.
+ *
+ * 14n-2 : dès qu'un niveau a un compteur, on peut en faire le record du jeu (le plus grand ou le plus petit).
  */
 export default function ProjectScene({ engine, canvas, assets, game, level }: { engine: EngineHandle; canvas: RefObject<HTMLCanvasElement | null>; assets: AssetInfo[]; game: SceneGame & { projectId: string }; level?: string }) {
   const shelf = levelShelf();
@@ -135,14 +137,16 @@ export default function ProjectScene({ engine, canvas, assets, game, level }: { 
     await shelf.removeScene(project, gone.id);
   });
 
+  const setRecord = ({ record: _before, ...now }: LevelBook, record: GameRecord | undefined) => change({ ...now, ...(record ? { record } : {}) });
+
   const info = { name: game.name, version: game.version };
   const several = (book?.levels.length ?? 0) > 1;
   const levels: SceneLevels = {
     several,
     playHref: href({ name: 'jouer', project, ...(book ? { level: book.open } : {}) }),
     makeGame: async (version, cover) => {
-      const { levels: all, flow } = await shelf.levels(project);
-      return exportLevels({ ...info, version, levels: all, flow, ...(cover ? { cover } : {}) });
+      const { levels: all, flow, record } = await shelf.levels(project);
+      return exportLevels({ ...info, version, levels: all, flow, ...(record ? { record } : {}), ...(cover ? { cover } : {}) });
     },
     openGame: (opened) => act(async (now) => {
       const first = now.levels.length === 1 ? await shelf.scene(project, now.open).catch(() => null) : null;
@@ -164,6 +168,8 @@ export default function ProjectScene({ engine, canvas, assets, game, level }: { 
       );
       if (empty && !joined.scenes.some((s) => s.id === now.open)) await shelf.removeScene(project, now.open);
     }),
+    // Seul niveau : le record est celui du jeu ouvert. Un niveau parmi d'autres : celui du projet reste.
+    openRecord: (opened) => act((now) => setRecord(now, now.levels.length > 1 ? (now.record ?? opened) : opened)),
   };
 
   const keeper = useMemo<SceneKeeper | undefined>(
@@ -187,6 +193,8 @@ export default function ProjectScene({ engine, canvas, assets, game, level }: { 
   const order = GAME_ORDERS.find((o) => o.id === book.flow.order)!;
   const counters = [...new Set(book.levels.flatMap((l) => facts[l.id]?.counters ?? []))];
   const full = book.levels.length >= MAX_LEVELS;
+  // Un compteur renommé ou retiré n'a plus de record : le jeu n'en aurait pas non plus.
+  const record = book.record && counters.includes(book.record.counter) ? book.record : undefined;
   return (
     <>
       <section className="levels" aria-label="Niveaux du jeu" data-testid="levels" data-levels={book.levels.length} data-level={shown.id}>
@@ -274,6 +282,54 @@ export default function ProjectScene({ engine, canvas, assets, game, level }: { 
                 {order.id === 'chain' && here?.ends === 'never' ? ' Sans fin de partie, on peut passer au suivant à tout moment.' : ''}
               </small>
             </p>
+          </>
+        )}
+        {counters.length > 0 && (
+          <>
+            <div className="rules-row">
+              <label className="editor-field">
+                <span>🏆 Record du jeu</span>
+                <select
+                  value={record?.counter ?? ''}
+                  onChange={(e) => {
+                    const counter = e.target.value;
+                    void act((now) => setRecord(now, counter ? { counter, best: now.record?.best ?? 'high' } : undefined));
+                  }}
+                  data-testid="record-counter"
+                >
+                  <option value="">aucun</option>
+                  {counters.map((name) => (
+                    <option key={name} value={name}>
+                      « {name} »
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {record && (
+                <label className="editor-field">
+                  <span>Le meilleur est</span>
+                  <select
+                    value={record.best}
+                    onChange={(e) => {
+                      const best = e.target.value as RecordGoal;
+                      void act((now) => (now.record ? setRecord(now, { ...now.record, best }) : Promise.resolve()));
+                    }}
+                    data-testid="record-best"
+                  >
+                    {RECORD_GOALS.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+            {record && (
+              <p className="muted" data-testid="record-hint">
+                <small>{recordHint({ ...book, record }, facts)}</small>
+              </p>
+            )}
           </>
         )}
         {note && (
