@@ -130,14 +130,41 @@ launch() {
 
 focused() { adb shell dumpsys activity activities | tr -d '\r' | grep -m1 -E "topResumedActivity|mResumedActivity" || true; }
 
+# Ce qu'Android voit à l'écran (XML). Son outil, uiautomator, plante parfois tout seul en se fermant (« Bad
+# file descriptor », vu sur la CI, 14n-2, sur un jeu qui s'affichait bien) : trois essais, et chacun part
+# d'un fichier vide, pour ne jamais relire l'écran d'avant. C'est l'instrument qu'on relance, pas le jeu.
+screen_xml() {
+  local xml
+  for _ in 1 2 3; do
+    adb shell ": > /sdcard/ecran.xml" || true
+    if adb shell uiautomator dump /sdcard/ecran.xml > /dev/null 2>&1; then
+      xml="$(adb shell cat /sdcard/ecran.xml | tr -d '\r')" || xml=""
+      if grep -a -F "<hierarchy" <<< "$xml" > /dev/null; then
+        printf '%s\n' "$xml"
+        return 0
+      fi
+    fi
+    echo "(L'outil d'Android qui décrit l'écran n'a pas répondu : nouvel essai.)" >&2
+    sleep 1
+  done
+  echo "L'outil d'Android qui décrit l'écran (uiautomator) a échoué trois fois." >&2
+  return 1
+}
+
+# Le cadre de la page du jeu : « gauche haut droite bas », en pixels.
+webview_bounds() {
+  local xml
+  xml="$(screen_xml)" || return 1
+  grep -o 'class="android.webkit.WebView"[^>]*' <<< "$xml" | grep -o 'bounds="[^"]*"' | head -1 | tr -c '0-9\n' ' '
+}
+
 # En cas d'échec : ce qui est devant, les textes à l'écran, et les messages de la WebView.
 diagnose() {
   trap - ERR
   echo "== Diagnostic"
   focused
   adb shell dumpsys window | tr -d '\r' | grep -m2 -E "mCurrentFocus|mFocusedApp" || true
-  if adb shell uiautomator dump /sdcard/ecran.xml > /dev/null 2>&1; then
-    adb shell cat /sdcard/ecran.xml | tr -d '\r' > "$OUT/ecran.xml" || true
+  if screen_xml > "$OUT/ecran.xml"; then
     grep -oE '(text|content-desc|class|package)="[^"]+"' "$OUT/ecran.xml" | sort | uniq -c | sort -rn | head -40 || true
   fi
   adb logcat -d | tr -d '\r' | grep -a -E "ForgeLecteur|chromium|cr_Aw|AndroidRuntime|FATAL" | grep -a -v Cronet | tail -80 || true
@@ -162,8 +189,7 @@ clear_dialogs() {
   local xml button
   cleared=0
   for _ in 1 2 3; do
-    adb shell uiautomator dump /sdcard/ecran.xml > /dev/null 2>&1 || return 0
-    xml="$(adb shell cat /sdcard/ecran.xml | tr -d '\r')"
+    xml="$(screen_xml)" || return 0
     button="$(grep -oE '<node [^>]*resource-id="android:id/aerr_wait"[^>]*>' <<< "$xml" | grep -oE 'bounds="[^"]*"' | head -1 | tr -c '0-9\n' ' ' || true)"
     [ -n "$button" ] || return 0
     if adb logcat -d | tr -d '\r' | grep -a -F "ANR in $package" > /dev/null; then
@@ -185,8 +211,7 @@ clear_dialogs() {
 take_photo() {
   local shot=$1 bounds density x y file=""
   adb shell rm -rf /sdcard/Pictures/* > /dev/null 2>&1 || true
-  adb shell uiautomator dump /sdcard/ecran.xml > /dev/null || return 1
-  bounds="$(adb shell cat /sdcard/ecran.xml | tr -d '\r' | grep -o 'class="android.webkit.WebView"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -c '0-9\n' ' ')"
+  bounds="$(webview_bounds)" || bounds=""
   density="$(adb shell wm density | tr -d '\r' | grep -oE '[0-9]+' | tail -1)"
   [ -n "$bounds" ] && [ -n "$density" ] || { echo "WebView introuvable à l'écran."; return 1; }
   # Bouton : 0,6 rem du bord, environ 44 × 32 px (CSS) ; un pixel CSS vaut densité/160 pixels.
@@ -216,8 +241,7 @@ take_photo() {
 # points sont vérifiés dans le navigateur (tests/e2e/play.engine.spec.ts et levels.engine.spec.ts).
 game_point() {
   local bounds density
-  adb shell uiautomator dump /sdcard/ecran.xml > /dev/null || return 1
-  bounds="$(adb shell cat /sdcard/ecran.xml | tr -d '\r' | grep -o 'class="android.webkit.WebView"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -c '0-9\n' ' ')"
+  bounds="$(webview_bounds)" || bounds=""
   density="$(adb shell wm density | tr -d '\r' | grep -oE '[0-9]+' | tail -1)"
   [ -n "$bounds" ] && [ -n "$density" ] || { echo "WebView introuvable à l'écran." >&2; return 1; }
   awk -v b="$bounds" -v d="$density" -v fx="$1" -v dx="$2" -v fy="$3" -v dy="$4" 'BEGIN {
