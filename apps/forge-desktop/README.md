@@ -107,22 +107,27 @@ Si la construction s'arrête à l'étape « Signature », son message dit quel s
 passe refusé, nom de clé inconnu, valeur base64 illisible). Les espaces et retours à la ligne
 ajoutés par un copier-coller autour d'un secret sont ignorés.
 
-**Lecteur modèle (14h)** : « 📦 Publier en APK » a besoin du lecteur modèle rangé dans Forge
-(`lecteur/lecteur-modele.apk`). La CI le construit (`apps/player-android`, Gradle) et le copie dans
+**Lecteur modèle (14h, 14l-3)** : « 📦 Application Android » a besoin du lecteur modèle rangé dans Forge
+(`lecteur/lecteur-modele.apk`), et « ▶️ Google Play » de son complément (`lecteur/lecteur-google.bin`, 4 ko). La CI le construit (`apps/player-android`, Gradle) et le copie dans
 `apps/forge-web/public/lecteur/` avant de construire Forge. Pour une construction locale, fais de même :
 
 ```bash
 pnpm --filter @eco/boreal build
-(cd apps/player-android && ./gradlew assembleRelease)
+(cd apps/player-android && ./gradlew assembleRelease bundleRelease)
 mkdir -p apps/forge-web/public/lecteur
 cp apps/player-android/app/build/outputs/apk/release/app-release-unsigned.apk apps/forge-web/public/lecteur/lecteur-modele.apk
+cargo run --manifest-path apps/forge-desktop/src-tauri/Cargo.toml -p forge-apk --example complement -- \
+  apps/forge-web/public/lecteur/lecteur-modele.apk \
+  apps/player-android/app/build/outputs/bundle/release/app-release.aab \
+  apps/forge-web/public/lecteur/lecteur-google.bin
 ```
 
-Sans lui, Forge fonctionne, et « Publier » explique que le lecteur n'est pas dans cette version.
+Le complément est lié à son APK (empreinte) : refais les deux ensemble. Sans eux, Forge fonctionne, et
+« Publier » explique que le lecteur n'est pas dans cette version.
 
 **iOS** : `tauri ios init` puis `tauri ios build` sur un **Mac avec Xcode** (impossible sous Linux).
 
-**Prérequis** : Rust stable, et sous Linux `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libdbus-1-dev`.
+**Prérequis** : Rust stable (1.88 ou plus récent), et sous Linux `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libdbus-1-dev`.
 
 ## Limites connues (prochaines phases)
 

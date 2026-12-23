@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 7 : l'image telle quelle (à partir d'Android 8, voir mipmap-anydpi-v26/ic_jeu.xml). -->
+<resources>
+    <item name="ic_jeu" type="mipmap">@mipmap/ic_jeu_image</item>
+</resources>

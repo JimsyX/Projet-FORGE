@@ -38,6 +38,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/player-desktop
+      - uses: ./.github/actions/paquets-ubuntu
+        if: runner.os == 'Linux'
+        with:
+          nom: lecteur
       - name: Bibliothèques système (Linux)
         if: runner.os == 'Linux'
         run: |

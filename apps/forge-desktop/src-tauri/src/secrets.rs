@@ -180,6 +180,71 @@ impl Vault for SystemVault {
     }
 }
 
+/// Le Gestionnaire d'identification de Windows refuse un secret de plus de 2 560 octets, soit 1 280
+/// caractères : au-delà de cette longueur, un secret est rangé en plusieurs morceaux.
+const MAX_WHOLE_CHARS: usize = 1200;
+const MAX_SECRET_PARTS: usize = 64;
+/// Le début de la fiche d'un secret en morceaux (« : » n'apparaît jamais dans un secret hexadécimal).
+const PARTS: &str = "morceaux:";
+
+fn secret_digest(value: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(value.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Range un secret hexadécimal, quelle que soit sa longueur : court, tel quel ; long, en morceaux
+/// (`reference.1`, `reference.2`…) puis une fiche qui les compte, écrite en **dernier** : une panne au
+/// milieu ne laisse jamais un secret à moitié rangé passer pour entier.
+pub fn set_long(vault: &dyn Vault, reference: &str, value: &str) -> Result<(), String> {
+    if !value.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("secret hexadécimal attendu".into());
+    }
+    if value.len() <= MAX_WHOLE_CHARS {
+        return vault.set(reference, value);
+    }
+    let parts: Vec<&[u8]> = value.as_bytes().chunks(MAX_WHOLE_CHARS).collect();
+    if parts.len() > MAX_SECRET_PARTS {
+        return Err("secret trop long".into());
+    }
+    for (i, part) in parts.iter().enumerate() {
+        let part = std::str::from_utf8(part).expect("hexadécimal");
+        vault.set(&format!("{reference}.{}", i + 1), part)?;
+    }
+    vault.set(
+        reference,
+        &format!("{PARTS}{}:{}", parts.len(), secret_digest(value)),
+    )
+}
+
+/// Relit un secret rangé par [`set_long`]. Un morceau absent ou changé est une **erreur**, jamais
+/// « aucun secret » : Forge ne doit pas en créer un autre à la place.
+pub fn read_long(vault: &dyn Vault, reference: &str) -> Result<Option<String>, String> {
+    let Some(head) = vault.read(reference)? else {
+        return Ok(None);
+    };
+    let Some(about) = head.strip_prefix(PARTS) else {
+        return Ok(Some(head));
+    };
+    let damaged = || "secret incomplet dans le coffre-fort".to_string();
+    let (count, digest) = about.split_once(':').ok_or_else(damaged)?;
+    let count: usize = count.parse().map_err(|_| damaged())?;
+    if count == 0 || count > MAX_SECRET_PARTS {
+        return Err(damaged());
+    }
+    let mut value = String::with_capacity(count * MAX_WHOLE_CHARS);
+    for i in 1..=count {
+        let part = vault.read(&format!("{reference}.{i}"))?;
+        value.push_str(&part.ok_or_else(damaged)?);
+    }
+    if secret_digest(&value) != digest {
+        return Err(damaged());
+    }
+    Ok(Some(value))
+}
+
 /// Coffre en mémoire, pour les tests.
 #[derive(Default)]
 pub struct MemoryVault(Mutex<HashMap<String, String>>);
@@ -217,8 +282,61 @@ impl Vault for MemoryVault {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// Un coffre qui refuse les secrets trop longs, comme celui de Windows (2 560 octets en UTF-16).
+    #[derive(Default)]
+    pub(crate) struct LikeWindows(MemoryVault);
+
+    impl Vault for LikeWindows {
+        fn set(&self, reference: &str, value: &str) -> Result<(), String> {
+            if value.encode_utf16().count() * 2 > 2560 {
+                return Err("secret trop long pour Windows".into());
+            }
+            self.0.set(reference, value)
+        }
+        fn exists(&self, reference: &str) -> Result<bool, String> {
+            self.0.exists(reference)
+        }
+        fn delete(&self, reference: &str) -> Result<(), String> {
+            self.0.delete(reference)
+        }
+        fn read(&self, reference: &str) -> Result<Option<String>, String> {
+            self.0.read(reference)
+        }
+    }
+
+    #[test]
+    fn secrets_longs_ranges_en_morceaux() {
+        let vault = LikeWindows::default();
+        let reference = "secret://forge/publication/essai";
+        assert_eq!(read_long(&vault, reference).unwrap(), None);
+        for length in [2, 1200, 1201, 4200, 64 * 1200] {
+            let value = "0123456789abcdef".repeat(length / 16 + 1)[..length].to_string();
+            set_long(&vault, reference, &value).unwrap();
+            assert_eq!(read_long(&vault, reference).unwrap(), Some(value.clone()));
+            // Court : rangé tel quel, comme avant.
+            let whole = vault.read(reference).unwrap().unwrap() == value;
+            assert_eq!(whole, length <= 1200, "{length}");
+        }
+        assert!(set_long(&vault, reference, &"a".repeat(64 * 1200 + 1)).is_err());
+        assert!(set_long(&vault, reference, "morceaux:1:x").is_err());
+        // Un morceau changé ou absent, une fiche abîmée : une erreur, jamais « aucun secret ».
+        set_long(&vault, reference, &"ab".repeat(1000)).unwrap();
+        vault.set(&format!("{reference}.2"), "ab").unwrap();
+        assert!(read_long(&vault, reference)
+            .unwrap_err()
+            .contains("incomplet"));
+        vault.delete(&format!("{reference}.2")).unwrap();
+        assert!(read_long(&vault, reference).is_err());
+        for head in ["morceaux:", "morceaux:0:x", "morceaux:65:x", "morceaux:x:y"] {
+            vault.set(reference, head).unwrap();
+            assert!(read_long(&vault, reference).is_err(), "{head}");
+        }
+        // Les morceaux portent des noms que le coffre accepte.
+        assert!(parse_ref(&format!("{reference}.64"), "forge").is_ok());
+    }
 
     #[test]
     fn references_et_isolation_des_marques() {

@@ -57,7 +57,7 @@ fn chunk(b: &[u8], at: usize) -> Result<(u16, usize, usize), ApkError> {
     let kind = u16_at(b, at)?;
     let header = u16_at(b, at + 2)? as usize;
     let size = u32_at(b, at + 4)? as usize;
-    if header < 8 || size < header || at.checked_add(size).map_or(true, |end| end > b.len()) {
+    if header < 8 || size < header || at.checked_add(size).is_none_or(|end| end > b.len()) {
         return Err(bad("morceau de taille impossible"));
     }
     Ok((kind, header, size))

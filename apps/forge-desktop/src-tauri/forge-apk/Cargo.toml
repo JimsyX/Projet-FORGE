@@ -3,13 +3,15 @@ name = "forge-apk"
 version = "0.1.0"
 description = "Forge : assembler et signer un APK Android (schéma de signature v2), sur l'ordinateur comme sur le téléphone"
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.88"
 publish = false
 
-# Aucune nouvelle bibliothèque : ring (signature ECDSA P-256, empreintes SHA-256, hasard du
-# système), crc32fast et flate2 (relire le manifeste compressé du lecteur modèle) sont déjà
-# utilisés par Forge (connexions HTTPS, images).
+# ring (signatures, empreintes SHA-256, hasard du système), crc32fast et flate2 (relire le manifeste
+# compressé du lecteur modèle) sont déjà utilisés par Forge (connexions HTTPS, images).
 [dependencies]
 ring = "0.17"
 crc32fast = "1"
 flate2 = "1"
+# 14l-3 : créer la clé RSA que demande Google Play, et rien d'autre (ring sait signer avec, pas la
+# créer) : voir src/upload_key.rs. À partir de 0.10 : avant, RUSTSEC-2023-0071.
+rsa = { version = "0.10", default-features = false, features = ["encoding"] }

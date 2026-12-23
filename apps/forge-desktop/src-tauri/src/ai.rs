@@ -77,7 +77,7 @@ fn has_card_number(text: &str) -> bool {
                 }
             })
             .sum();
-        digits.len() >= 13 && sum % 10 == 0
+        digits.len() >= 13 && sum.is_multiple_of(10)
     })
 }
 

@@ -58,10 +58,12 @@ impl SigningKey {
             .map_err(|_| ApkError::Key("le système n'a pas pu créer la clé".into()))?;
         let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &rng)
             .map_err(|_| ApkError::Key("clé créée illisible".into()))?;
-        let mut serial = [0u8; 16];
-        rng.fill(&mut serial)
-            .map_err(|_| ApkError::Key("hasard du système indisponible".into()))?;
-        let certificate = self_signed(&pair, &owner, now, serial)?;
+        let public_key = public_key_info(pair.public_key().as_ref());
+        let certificate = self_signed(&owner, now, &ECDSA_SHA256, &public_key, |tbs| {
+            pair.sign(&rng, tbs)
+                .map(|s| s.as_ref().to_vec())
+                .map_err(|_| ApkError::Key("le certificat n'a pas pu être signé".into()))
+        })?;
         Ok(Self {
             pkcs8: pkcs8.as_ref().to_vec(),
             certificate,
@@ -146,7 +148,7 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn owner_name(owner: &str) -> Result<String, ApkError> {
+pub(crate) fn owner_name(owner: &str) -> Result<String, ApkError> {
     let owner = owner.trim();
     if owner.is_empty()
         || owner.chars().count() > MAX_OWNER_CHARS
@@ -161,7 +163,7 @@ fn owner_name(owner: &str) -> Result<String, ApkError> {
 
 // --- DER (le format binaire des certificats), écrit à la main : seulement ce qu'il faut. ---
 
-fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
+pub(crate) fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
     let mut out = vec![tag];
     let len = content.len();
     if len < 0x80 {
@@ -179,7 +181,7 @@ fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
     out
 }
 
-fn sequence(parts: &[&[u8]]) -> Vec<u8> {
+pub(crate) fn sequence(parts: &[&[u8]]) -> Vec<u8> {
     tlv(0x30, &parts.concat())
 }
 
@@ -241,12 +243,19 @@ pub(crate) fn validity(now: i64) -> Vec<u8> {
     ])
 }
 
-fn self_signed(
-    pair: &EcdsaKeyPair,
+/// Le certificat X.509 « auto-signé » d'une clé : au nom de `owner`, valable [`VALIDITY_YEARS`] ans.
+/// `algorithm` : comment il est signé (AlgorithmIdentifier) ; `public_key` : la clé publique (DER).
+pub(crate) fn self_signed(
     owner: &str,
     now: i64,
-    mut serial: [u8; 16],
+    algorithm: &[u8],
+    public_key: &[u8],
+    sign: impl FnOnce(&[u8]) -> Result<Vec<u8>, ApkError>,
 ) -> Result<Vec<u8>, ApkError> {
+    let mut serial = [0u8; 16];
+    SystemRandom::new()
+        .fill(&mut serial)
+        .map_err(|_| ApkError::Key("hasard du système indisponible".into()))?;
     // Numéro de série positif et non nul.
     serial[0] &= 0x7f;
     serial[0] |= 0x01;
@@ -254,19 +263,15 @@ fn self_signed(
     let tbs = sequence(&[
         &tlv(0xa0, &tlv(0x02, &[2])), // version 3
         &tlv(0x02, &serial),
-        &ECDSA_SHA256,
+        algorithm,
         &subject,
         &validity(now),
         &subject,
-        &public_key_info(pair.public_key().as_ref()),
+        public_key,
     ]);
-    let rng = SystemRandom::new();
-    let signature = pair
-        .sign(&rng, &tbs)
-        .map_err(|_| ApkError::Key("le certificat n'a pas pu être signé".into()))?;
     let mut bits = vec![0u8];
-    bits.extend_from_slice(signature.as_ref());
-    Ok(sequence(&[&tbs, &ECDSA_SHA256, &tlv(0x03, &bits)]))
+    bits.extend_from_slice(&sign(&tbs)?);
+    Ok(sequence(&[&tbs, algorithm, &tlv(0x03, &bits)]))
 }
 
 #[cfg(test)]

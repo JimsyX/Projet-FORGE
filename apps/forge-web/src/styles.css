@@ -677,6 +677,7 @@ body:has(canvas.engine-canvas, canvas.player-canvas) .ambient > * { animation-pl
 .publish-rule ul { margin: 0.4rem 0; padding-left: 1.2rem; display: grid; gap: 0.35rem; }
 .publish-fingerprint { overflow-wrap: anywhere; }
 .publish-apk .row .field { margin-bottom: 0.5rem; max-width: 12rem; }
+.publish-apk .row[role='tablist'] { margin-bottom: 0.75rem; }
 .publish-backup { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--border); max-width: 26rem; }
 /* 14i : les règles du jeu, des phrases « Quand … alors … » choisies dans des listes. */
 .rules { display: grid; gap: 0.6rem; padding: 0.75rem; border: 1px solid var(--border); border-radius: 12px; }

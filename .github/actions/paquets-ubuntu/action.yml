@@ -1,6 +1,7 @@
 # Paquets Ubuntu (apt) sans dépendre d'un serveur lent. À appeler avant les étapes qui en installent.
 # Certains jours, le serveur habituel de GitHub (azure.archive.ubuntu.com) descend à 100 Ko/s : les
-# 199 Mo dont Firefox et WebKit ont besoin prenaient alors 40 minutes au lieu d'une.
+# 199 Mo dont Firefox et WebKit ont besoin prenaient alors 40 minutes au lieu d'une, et les 55 Mo du
+# lecteur Linux dépassaient la limite de 20 minutes.
 #   1. Les paquets déjà téléchargés sont repris d'une fois sur l'autre, après vérification de leur
 #      empreinte ; apt ne télécharge que ceux qui manquent ou qui ont changé.
 #   2. Pour le reste, le plus rapide des serveurs officiels d'Ubuntu passe en premier.

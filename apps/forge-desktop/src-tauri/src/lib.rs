@@ -418,6 +418,16 @@ async fn publish_key_restore(
     blocking(move || publication::key_restore_op(&b, &actor, &file, &password)).await
 }
 
+/// Crée la clé d'envoi pour Google Play (14l-3), au nom de l'auteur de la clé de publication.
+#[tauri::command]
+async fn publish_google_key_create(
+    state: State<'_, Shared>,
+    actor: Actor,
+) -> CmdResult<publication::KeyStatus> {
+    let b = state.inner().clone();
+    blocking(move || publication::google_key_create_op(&b, &actor, now_seconds())).await
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PublishedView {
@@ -436,19 +446,33 @@ fn header(request: &tauri::ipc::Request<'_>, name: &str) -> CmdResult<String> {
         .ok_or_else(|| Refusal::Invalid(format!("en-tête {name} absent")))
 }
 
-/// Publie un jeu en APK : le jeu (`.forgejeu`) arrive tel quel (corps brut), le reste dans les
-/// en-têtes. Le lecteur modèle vient de Forge lui-même ; l'APK signé est vérifié, puis enregistré
-/// là où tu le choisis.
-#[tauri::command]
-async fn publish_apk(
+/// Un fichier du lecteur Android livré avec Forge. Un fichier absent n'est pas « rien » pour Tauri : il
+/// renvoie la page d'accueil à la place. Seul un vrai fichier ZIP compte donc.
+fn reader_asset(app: &AppHandle, path: &str) -> Option<Vec<u8>> {
+    app.asset_resolver()
+        .get(path.to_string())
+        .map(|a| a.bytes)
+        .filter(|bytes| bytes.starts_with(b"PK\x03\x04"))
+}
+
+/// Publie un jeu : son icône (s'il en a une) puis le jeu (`.forgejeu`) arrivent tels quels (corps brut),
+/// le reste dans les en-têtes. Le lecteur vient de Forge lui-même ; le fichier signé est vérifié, puis
+/// enregistré là où tu le choisis.
+async fn publish(
     app: AppHandle,
     state: State<'_, Shared>,
     request: tauri::ipc::Request<'_>,
+    place: publication::Place,
 ) -> CmdResult<PublishedView> {
-    let tauri::ipc::InvokeBody::Raw(game) = request.body() else {
+    let tauri::ipc::InvokeBody::Raw(body) = request.body() else {
         return Err(Refusal::Invalid("jeu attendu (.forgejeu)".into()));
     };
-    if game.len() > forge_apk::publish::MAX_GAME_BYTES {
+    let icon_bytes: usize = header(&request, "x-forge-icon-bytes")?
+        .parse()
+        .ok()
+        .filter(|&n| n <= forge_apk::icon::MAX_ICON_BYTES && n <= body.len())
+        .ok_or_else(|| Refusal::Invalid("icône illisible".into()))?;
+    if body.len() - icon_bytes > forge_apk::publish::MAX_GAME_BYTES {
         return Err(Refusal::Invalid("jeu trop lourd (64 Mo au plus)".into()));
     }
     let actor: Actor = serde_json::from_str(&header(&request, "x-forge-actor")?)
@@ -456,41 +480,47 @@ async fn publish_apk(
     let project = header(&request, "x-forge-project")?;
     let name = header(&request, "x-forge-name")?;
     let version = header(&request, "x-forge-version")?;
-    let game = game.clone();
+    let body = body.clone();
     let b = state.inner().clone();
     blocking(move || {
-        // Un fichier absent n'est pas « rien » pour Tauri : il renvoie la page d'accueil à la
-        // place. Seul un vrai fichier ZIP (un APK) compte donc comme le lecteur modèle.
-        let template = app
-            .asset_resolver()
-            .get(publication::TEMPLATE_ASSET.to_string())
-            .map(|a| a.bytes)
-            .filter(|bytes| bytes.starts_with(b"PK\x03\x04"));
-        let (apk, published) = publication::publish_op(
+        let (icon, game) = body.split_at(icon_bytes);
+        let template = reader_asset(&app, publication::TEMPLATE_ASSET);
+        let google = reader_asset(&app, publication::GOOGLE_ASSET);
+        let (file, published) = publication::publish_op(
             &b,
             &actor,
-            template.as_deref(),
+            place,
+            publication::Reader {
+                template: template.as_deref(),
+                google: google.as_deref(),
+            },
             &publication::Publication {
                 project_id: &project,
                 name: &name,
                 version: &version,
-                game: &game,
+                game,
+                icon: (!icon.is_empty()).then_some(icon),
             },
         )?;
-        let file = format!(
-            "{} {version}.apk",
+        let (extension, title) = match place {
+            publication::Place::Apk => ("apk", "Enregistrer l'application du jeu"),
+            publication::Place::GooglePlay => ("aab", "Enregistrer le fichier pour Google Play"),
+        };
+        let file_name = format!(
+            "{} {version}.{extension}",
             name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], " ")
         );
-        let file = safe_file_name(file.trim()).unwrap_or_else(|_| "jeu.apk".into());
+        let file_name =
+            safe_file_name(file_name.trim()).unwrap_or_else(|_| format!("jeu.{extension}"));
         let saved = match app
             .dialog()
             .file()
-            .set_title("Enregistrer l'application du jeu")
-            .set_file_name(&file)
+            .set_title(title)
+            .set_file_name(&file_name)
             .blocking_save_file()
         {
             Some(chosen) => {
-                let saved = write_chosen_file(&app, chosen, &file, &apk)?;
+                let saved = write_chosen_file(&app, chosen, &file_name, &file)?;
                 b.control
                     .append("export", &actor.label(), None, Some(&saved), None)?;
                 Some(saved)
@@ -500,6 +530,26 @@ async fn publish_apk(
         Ok(PublishedView { published, saved })
     })
     .await
+}
+
+/// Publie un jeu en application Android (APK).
+#[tauri::command]
+async fn publish_apk(
+    app: AppHandle,
+    state: State<'_, Shared>,
+    request: tauri::ipc::Request<'_>,
+) -> CmdResult<PublishedView> {
+    publish(app, state, request, publication::Place::Apk).await
+}
+
+/// Prépare le fichier Google Play (AAB) d'un jeu. Rien n'est envoyé à Google.
+#[tauri::command]
+async fn publish_google(
+    app: AppHandle,
+    state: State<'_, Shared>,
+    request: tauri::ipc::Request<'_>,
+) -> CmdResult<PublishedView> {
+    publish(app, state, request, publication::Place::GooglePlay).await
 }
 
 // ---------------------------------------------------------------- Intelligence Hub
@@ -842,6 +892,8 @@ pub fn run() {
             publish_key_backup,
             publish_key_restore,
             publish_apk,
+            publish_google_key_create,
+            publish_google,
             ai_local,
             ai_cloud_list,
             ai_cloud_save,

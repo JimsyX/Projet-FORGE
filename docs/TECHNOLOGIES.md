@@ -44,6 +44,8 @@ _Statut : **approuvée** · Rien n'est installé tant que la phase concernée n'
 | **gltf** 1.4 | Modèles 3D du moteur | ✅ Adopté (14d, ADR-121) | 14 | Lecture de la structure glTF 2.0 seulement (sans ses lecteurs de données ni d'images) : chaque accès aux données est vérifié par notre code. Licence MIT/Apache. |
 | **hound** 3.5 | Sons WAV du moteur | ✅ Adopté (14d, ADR-121) | 14 | Petit lecteur WAV pur Rust. Licence Apache. |
 | **lewton** 0.10 | Sons Ogg Vorbis du moteur | ✅ Adopté (14d, ADR-121) | 14 | Lecteur Vorbis pur Rust, paquet par paquet. Licence MIT/Apache. |
+| **rsa** 0.10 | Créer la clé d'envoi Google Play (RSA 2048) | ✅ Adopté (14l-3, ADR-139) | 14 | Google refuse les clés ECDSA, et `ring` ne sait pas créer une clé RSA. `rsa` ne fait que cela ; `ring` signe et vérifie. Pas avant la 0.10 : les versions 0.9 ont une faille connue (RUSTSEC-2023-0071). Demande Rust 1.88. Pur Rust, licence MIT/Apache. |
+| **bundletool** 1.18 | Vérifier le fichier Google Play | ✅ Adopté (CI seulement, 14l-3) | 14 | L'outil officiel de Google, déjà contenu dans le greffon Android de Gradle. Il valide le fichier de Forge et en tire l'application jouée sur l'émulateur. Jamais livré avec Forge. |
 
 ## Outils déjà présents, conservés
 

@@ -88,3 +88,11 @@ androidComponents {
         variant.sources.assets?.addGeneratedSourceDirectory(copyWeb, CopyWeb::output)
     }
 }
+
+// L'outil officiel de Google pour les fichiers Google Play (14l-3) : le greffon Android l'a déjà en lui,
+// rien de plus n'est téléchargé. La CI lui donne le fichier fait par Forge (.github/workflows/android.yml) :
+// ./gradlew -q :app:bundletool --args="validate --bundle=/chemin/jeu.aab"
+tasks.register<JavaExec>("bundletool") {
+    classpath = files(listOf(project, rootProject).map { it.buildscript.configurations.getByName("classpath") })
+    mainClass = "com.android.tools.build.bundletool.BundleToolMain"
+}

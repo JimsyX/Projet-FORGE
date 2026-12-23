@@ -107,7 +107,7 @@ jobs:
         working-directory: apps/player-android
         run: |
           for attempt in 1 2 3; do
-            if ./gradlew --no-daemon assembleRelease; then break; fi
+            if ./gradlew --no-daemon assembleRelease bundleRelease; then break; fi
             if [ "$attempt" = 3 ]; then exit 1; fi
             echo "::warning::Essai $attempt échoué ; nouvel essai dans 60 s."
             sleep 60
@@ -126,6 +126,17 @@ jobs:
             exit 1
           fi
           echo "Lecteur modèle : $(du -h "$model" | cut -f1)"
+          cp app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/lecteur/lecteur-modele.aab"
+
+      # 14l-3 : ce que le fichier Google Play (AAB) du lecteur a en plus de son APK, quelques ko.
+      - name: Complément Google Play du lecteur, rangé dans Forge
+        run: |
+          dir="$RUNNER_TEMP/lecteur"
+          cargo run --locked --manifest-path apps/forge-desktop/src-tauri/Cargo.toml -p forge-apk --example complement -- \
+            "$dir/lecteur-modele.apk" "$dir/lecteur-modele.aab" "$dir/lecteur-google.bin"
+          cp "$dir/lecteur-google.bin" apps/forge-web/public/lecteur/lecteur-google.bin
+          # Tout ce que l'APK a déjà doit venir de lui : sinon Forge grossirait sans raison.
+          test "$(stat -c %s "$dir/lecteur-google.bin")" -lt 20000
 
       - name: Lecteurs Windows et Linux, rangés dans Forge
         uses: actions/download-artifact@v4
@@ -181,7 +192,8 @@ jobs:
           set -o pipefail
           dir="$RUNNER_TEMP/lecteur"
           node --experimental-transform-types tests/android/make-game.ts "$dir/aurore.forgejeu"
-          FORGE_LECTEUR_IN="$dir/lecteur-modele.apk" FORGE_JEU_IN="$dir/aurore.forgejeu" FORGE_APK_OUT="$dir/jeu-essai.apk" \
+          node --experimental-transform-types tests/android/make-icon.ts "$dir/icone.png"
+          FORGE_ICONE_IN="$dir/icone.png" FORGE_LECTEUR_IN="$dir/lecteur-modele.apk" FORGE_JEU_IN="$dir/aurore.forgejeu" FORGE_APK_OUT="$dir/jeu-essai.apk" \
             cargo test --locked --manifest-path apps/forge-desktop/src-tauri/Cargo.toml -p forge-apk --test publish -- --ignored --exact vrai_lecteur --nocapture \
             | tee "$dir/publication.txt"
           apk="$dir/jeu-essai.apk"
@@ -194,6 +206,42 @@ jobs:
           echo "$badging" | grep -E "^package: name='${package}' versionCode='1002003' versionName='1.2.3'"
           echo "$badging" | grep -F "application-label:'Aurore boréale'"
           unzip -l "$apk" | grep -F "assets/web/jeu.forgejeu"
+          # 14l-3 : son icône est celle du jeu, seule image de l'APK.
+          unzip -p "$apk" 'res/*.png' | cmp - "$dir/icone.png"
+
+      # 14l-3 : le même jeu pour Google Play (AAB). L'outil de Java vérifie la signature, l'outil officiel de
+      # Google (bundletool) vérifie le fichier, puis en fait l'application comme Google le fera. Elle est
+      # signée ici par une clé jetable, et jouée plus bas sur l'émulateur.
+      - name: Fichier Google Play fait par Forge, vérifié par jarsigner et bundletool
+        run: |
+          set -o pipefail
+          dir="$RUNNER_TEMP/lecteur"
+          FORGE_ICONE_IN="$dir/icone.png" FORGE_LECTEUR_IN="$dir/lecteur-modele.apk" FORGE_GOOGLE_IN="$dir/lecteur-google.bin" \
+          FORGE_JEU_IN="$dir/aurore.forgejeu" FORGE_AAB_OUT="$dir/jeu-essai.aab" \
+            cargo test --locked --manifest-path apps/forge-desktop/src-tauri/Cargo.toml -p forge-apk --test publish -- --ignored --exact vrai_google --nocapture \
+            | tee "$dir/google.txt"
+          # Signé en entier, par la clé d'envoi de l'auteur (la même empreinte que celle que Forge montre).
+          jarsigner -verify "$dir/jeu-essai.aab" | tee "$dir/jarsigner.txt"
+          grep -q "jar verified" "$dir/jarsigner.txt"
+          if grep -i "unsigned" "$dir/jarsigner.txt"; then exit 1; fi
+          print="$(sed -n 's/^certificat: //p' "$dir/google.txt")"
+          keytool -printcert -jarfile "$dir/jeu-essai.aab" | sed -n 's/.*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f' | grep -x "$print"
+          bundletool() { (cd apps/player-android && ./gradlew --no-daemon -q :app:bundletool --args="$1"); }
+          bundletool "validate --bundle=$dir/jeu-essai.aab" | tee "$dir/bundletool.txt"
+          grep -q "assets/web/jeu.forgejeu" "$dir/bundletool.txt"
+          password="$(openssl rand -hex 16)"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/jetable.jks" -storepass "$password" -alias jetable -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Essai jetable"
+          (umask 077; printf '%s' "$password" > "$RUNNER_TEMP/jetable.txt")
+          bundletool "build-apks --mode=universal --bundle=$dir/jeu-essai.aab --output=$dir/jeu-essai.apks --aapt2=$ANDROID_BUILD_TOOLS/aapt2 --ks=$RUNNER_TEMP/jetable.jks --ks-pass=file:$RUNNER_TEMP/jetable.txt --ks-key-alias=jetable"
+          rm -f "$RUNNER_TEMP/jetable.jks" "$RUNNER_TEMP/jetable.txt"
+          unzip -p "$dir/jeu-essai.apks" universal.apk > "$dir/jeu-google.apk"
+          package="$(sed -n 's/^forge-apk: package=\([^ ]*\) .*/\1/p' "$dir/google.txt")"
+          badging="$("$ANDROID_BUILD_TOOLS/aapt2" dump badging "$dir/jeu-google.apk")"
+          echo "$badging" | head -5
+          echo "$badging" | grep -E "^package: name='${package}' versionCode='1002003' versionName='1.2.3'"
+          echo "$badging" | grep -F "application-label:'Aurore boréale'"
+          if echo "$badging" | grep -E '^(uses-permission|native-code):'; then echo "Le jeu ne doit rien demander."; exit 1; fi
+          unzip -p "$dir/jeu-google.apk" 'res/*.png' | cmp - "$dir/icone.png"
 
       - name: Signature
         id: sign
@@ -239,9 +287,9 @@ jobs:
           if echo "$boreal" | grep -E '^(uses-permission|native-code):'; then echo "Boreal ne doit rien demander."; exit 1; fi
           # 14h : Forge emporte le lecteur modèle (publier sans Internet) et le coffre-fort du téléphone
           # (greffon VaultPlugin, gardé sous son vrai nom par R8 : Tauri le cherche par ce nom).
-          # 14l-2 : et les lecteurs Windows et Linux.
+          # 14l-2 : et les lecteurs Windows et Linux ; 14l-3 : et le complément Google Play.
           unzip -p dist/forge-android.apk 'lib/arm64-v8a/*.so' > "$RUNNER_TEMP/forge.so"
-          for reader in modele.apk windows.bin linux.bin; do
+          for reader in modele.apk google.bin windows.bin linux.bin; do
             grep -a -q -F "lecteur/lecteur-$reader" "$RUNNER_TEMP/forge.so" || { echo "Forge n'emporte pas lecteur-$reader"; exit 1; }
           done
           dex="$RUNNER_TEMP/forge-dex"
@@ -267,6 +315,7 @@ jobs:
             echo "- Numéro de version Android : ${VERSION_CODE}."
             echo "- **Boreal pour Android** : boreal-android.apk ($(du -h dist/boreal-android.apk | cut -f1)), aucune permission demandée."
             echo "- Lecteur modèle rangé dans Forge : $(du -h "$RUNNER_TEMP/lecteur/lecteur-modele.apk" | cut -f1) ; un jeu d'essai publié par Forge est vérifié par apksigner et aapt2."
+            echo "- Google Play : le même jeu, en fichier AAB ($(du -h "$RUNNER_TEMP/lecteur/jeu-essai.aab" | cut -f1)), est accepté par bundletool (Google) et jarsigner (Java)."
             if [ "$MODE" = "permanente" ]; then
               echo "- Signature : clé permanente. Cette version peut remplacer la précédente."
             else
@@ -300,6 +349,9 @@ jobs:
           path: |
             ${{ runner.temp }}/lecteur/lecteur-modele.apk
             ${{ runner.temp }}/lecteur/jeu-essai.apk
+            ${{ runner.temp }}/lecteur/jeu-google.apk
+            ${{ runner.temp }}/lecteur/lecteur-google.bin
+            ${{ runner.temp }}/lecteur/icone.png
             ${{ runner.temp }}/lecteur/aurore.forgejeu
           retention-days: 7
           if-no-files-found: error
@@ -371,6 +423,9 @@ jobs:
         env:
           LECTEUR: ${{ runner.temp }}/lecteur/lecteur-modele.apk
           JEU: ${{ runner.temp }}/lecteur/aurore.forgejeu
+          ICONE: ${{ runner.temp }}/lecteur/icone.png
+          LECTEUR_GOOGLE: ${{ runner.temp }}/lecteur/lecteur-google.bin
+          JEU_GOOGLE: ${{ runner.temp }}/lecteur/jeu-google.apk
           BOREAL_APK: ${{ runner.temp }}/boreal/boreal-android.apk
           OUT: ${{ runner.temp }}/emulateur
         with:
@@ -409,6 +464,9 @@ jobs:
             fi
             if grep -a -F "manette débranchée" "$RUNNER_TEMP/emulateur/journal-manette.txt" > /dev/null 2>&1; then
               echo "- 14n-3 : l'aventure à trois niveaux se joue en entier **à la manette** (branchée au niveau du système), et se met en pause au doigt, à la manette et toute seule."
+            fi
+            if [ -f "$RUNNER_TEMP/emulateur/journal-google.txt" ]; then
+              echo "- 14l-3 : le jeu tiré du **fichier Google Play** (par l'outil officiel de Google) s'installe à côté de l'APK et se lance ; l'icône du jeu se voit dans les réglages du téléphone ; la clé Google Play est créée sur l'appareil même."
             fi
             echo "- Captures d'écran et journaux : artefact « emulateur-android »."
           } >> "$GITHUB_STEP_SUMMARY"

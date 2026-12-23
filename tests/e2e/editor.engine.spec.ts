@@ -510,8 +510,15 @@ test('14h : « 📦 Publier en APK » est proposé pour la scène d’un projet 
   // La nouvelle règle d'Android pour les applications hors du magasin, expliquée simplement (14l-1).
   await page.getByTestId('publish-rule').locator('summary').click();
   await expect(page.getByTestId('publish-rule')).toContainText('50 appareils au plus');
+  // Google Play (14l-3) : la même explication, avec ce que Google demande et ce qui reste gratuit.
+  await page.getByTestId('publish-to-google').click();
+  await expect(page.getByTestId('publish-google-web')).toContainText('application Forge');
+  await expect(page.getByTestId('publish-google')).toHaveCount(0);
+  await page.getByTestId('publish-google-rule').locator('summary').click();
+  await expect(page.getByTestId('publish-google-rule')).toContainText('une seule fois');
+  await expect(page.getByTestId('publish-google-rule')).toContainText('Sans rien payer');
   await page.getByRole('button', { name: 'Fermer' }).click();
-  await expect(page.getByTestId('publish-web')).toHaveCount(0);
+  await expect(page.getByTestId('publish-google-web')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

@@ -2,6 +2,7 @@
 //!
 //! - [`StoredKey`] : la clé et son auteur, mis en octets pour le **coffre-fort** de l'appareil
 //!   (trousseau de l'ordinateur, Keystore d'Android). Ces octets ne quittent jamais le backend.
+//!   Il y en a une pour les APK et, si l'auteur le demande, une pour Google Play (14l-3).
 //! - [`seal`] / [`open`] : la **copie de secours** (fichier `.forgecle`), chiffrée par un mot de
 //!   passe que l'auteur choisit. Sans elle, une clé perdue (téléphone changé, ordinateur réinstallé)
 //!   ne peut plus publier de mise à jour : Android refuse une autre signature.
@@ -9,7 +10,7 @@
 //! Chiffrement : PBKDF2-HMAC-SHA256 (600 000 tours, sel au hasard) donne la clé d'AES-256-GCM, qui
 //! chiffre et authentifie (un fichier modifié ou un mauvais mot de passe sont refusés, sans indice).
 
-use crate::{ApkError, SigningKey};
+use crate::{ApkError, SigningKey, UploadKey};
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM, NONCE_LEN};
 use ring::pbkdf2;
 use ring::rand::{SecureRandom, SystemRandom};
@@ -27,16 +28,43 @@ const SALT_LEN: usize = 16;
 pub const MIN_PASSWORD_CHARS: usize = 10;
 pub const MAX_PASSWORD_CHARS: usize = 200;
 
-const STORED_MAGIC: &[u8; 4] = b"FCLE";
 const STORED_VERSION: u8 = 1;
 const MAX_PART: usize = 16 * 1024;
 
-/// La clé de publication et ce qu'on montre d'elle (l'auteur, la date de création).
-pub struct StoredKey {
+/// Une clé de l'auteur : la clé de publication (APK) ou la clé d'envoi (Google Play, 14l-3).
+pub trait AuthorKey: Sized {
+    /// Les quatre premiers octets de la clé gardée : jamais l'une prise pour l'autre.
+    const MAGIC: &'static [u8; 4];
+    fn from_parts(pkcs8: &[u8], certificate: &[u8]) -> Result<Self, ApkError>;
+    fn pkcs8(&self) -> &[u8];
+    fn certificate(&self) -> &[u8];
+}
+
+macro_rules! author_key {
+    ($key:ty, $magic:literal) => {
+        impl AuthorKey for $key {
+            const MAGIC: &'static [u8; 4] = $magic;
+            fn from_parts(pkcs8: &[u8], certificate: &[u8]) -> Result<Self, ApkError> {
+                <$key>::from_parts(pkcs8, certificate)
+            }
+            fn pkcs8(&self) -> &[u8] {
+                <$key>::pkcs8(self)
+            }
+            fn certificate(&self) -> &[u8] {
+                <$key>::certificate(self)
+            }
+        }
+    };
+}
+author_key!(SigningKey, b"FCLE");
+author_key!(UploadKey, b"FCLG");
+
+/// Une clé de l'auteur et ce qu'on montre d'elle (l'auteur, la date de création).
+pub struct StoredKey<K = SigningKey> {
     pub owner: String,
     /// Création (secondes depuis 1970).
     pub created: i64,
-    pub key: SigningKey,
+    pub key: K,
 }
 
 fn part(out: &mut Vec<u8>, bytes: &[u8]) {
@@ -61,11 +89,11 @@ fn take_part<'a>(b: &mut &'a [u8]) -> Result<&'a [u8], ApkError> {
     take(b, len)
 }
 
-impl StoredKey {
+impl<K: AuthorKey> StoredKey<K> {
     /// Les octets à ranger dans le coffre (à effacer après usage : ils contiennent la clé privée).
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(1024);
-        out.extend_from_slice(STORED_MAGIC);
+        let mut out = Vec::with_capacity(4096);
+        out.extend_from_slice(K::MAGIC);
         out.push(STORED_VERSION);
         out.extend_from_slice(&self.created.to_be_bytes());
         part(&mut out, self.owner.as_bytes());
@@ -75,27 +103,63 @@ impl StoredKey {
     }
 
     /// Relit une clé gardée ; la clé privée et le certificat doivent aller ensemble.
-    pub fn decode(bytes: &[u8]) -> Result<Self, ApkError> {
-        let mut b = bytes;
-        if take(&mut b, 4)? != STORED_MAGIC || take(&mut b, 1)? != [STORED_VERSION] {
+    pub fn decode(mut bytes: &[u8]) -> Result<Self, ApkError> {
+        let key = Self::take(&mut bytes)?;
+        nothing_left(bytes)?;
+        Ok(key)
+    }
+
+    fn take(b: &mut &[u8]) -> Result<Self, ApkError> {
+        if take(b, 4)? != K::MAGIC || take(b, 1)? != [STORED_VERSION] {
             return Err(ApkError::Key(
                 "ce n'est pas une clé de publication de Forge".into(),
             ));
         }
-        let created = i64::from_be_bytes(take(&mut b, 8)?.try_into().expect("8 octets"));
-        let owner = String::from_utf8(take_part(&mut b)?.to_vec())
+        let created = i64::from_be_bytes(take(b, 8)?.try_into().expect("8 octets"));
+        let owner = String::from_utf8(take_part(b)?.to_vec())
             .map_err(|_| ApkError::Key("nom de l'auteur illisible".into()))?;
-        let pkcs8 = take_part(&mut b)?;
-        let certificate = take_part(&mut b)?;
-        if !b.is_empty() {
-            return Err(ApkError::Key("clé gardée illisible".into()));
-        }
+        let pkcs8 = take_part(b)?;
+        let certificate = take_part(b)?;
         Ok(Self {
             owner,
             created,
-            key: SigningKey::from_parts(pkcs8, certificate)?,
+            key: K::from_parts(pkcs8, certificate)?,
         })
     }
+}
+
+fn nothing_left(b: &[u8]) -> Result<(), ApkError> {
+    if b.is_empty() {
+        Ok(())
+    } else {
+        Err(ApkError::Key("clé gardée illisible".into()))
+    }
+}
+
+/// Le contenu d'une copie de secours, avant chiffrement : la clé de publication, puis la clé Google Play
+/// s'il y en a une. Sans elle, c'est exactement la copie d'avant (14h-3).
+pub fn encode_keys(main: &StoredKey, google: Option<&StoredKey<UploadKey>>) -> Vec<u8> {
+    let mut out = main.encode();
+    if let Some(google) = google {
+        let mut more = google.encode();
+        out.extend_from_slice(&more);
+        more.iter_mut().for_each(|b| *b = 0);
+    }
+    out
+}
+
+/// Relit ce contenu.
+pub fn decode_keys(
+    mut bytes: &[u8],
+) -> Result<(StoredKey, Option<StoredKey<UploadKey>>), ApkError> {
+    let main = StoredKey::take(&mut bytes)?;
+    let google = if bytes.is_empty() {
+        None
+    } else {
+        Some(StoredKey::take(&mut bytes)?)
+    };
+    nothing_left(bytes)?;
+    Ok((main, google))
 }
 
 /// Vérifie un mot de passe de copie de secours (10 caractères au moins).
@@ -135,7 +199,7 @@ fn header(rounds: u32, salt: &[u8]) -> Vec<u8> {
     h
 }
 
-/// Chiffre une clé gardée (`plain`, voir [`StoredKey::encode`]) en fichier de copie de secours.
+/// Chiffre des clés gardées (`plain`, voir [`encode_keys`]) en fichier de copie de secours.
 pub fn seal(plain: &[u8], password: &str) -> Result<Vec<u8>, ApkError> {
     seal_with(plain, password, PBKDF2_ROUNDS)
 }
@@ -214,25 +278,51 @@ mod tests {
     fn cle_gardee_relue() {
         let s = stored();
         let bytes = s.encode();
-        let back = StoredKey::decode(&bytes).unwrap();
+        let back = StoredKey::<SigningKey>::decode(&bytes).unwrap();
         assert_eq!(back.owner, "Camille Aurore");
         assert_eq!(back.created, NOW);
         assert_eq!(back.key.certificate_sha256(), s.key.certificate_sha256());
         // Tronquée, allongée, autre format : refusée.
-        assert!(StoredKey::decode(&bytes[..bytes.len() - 1]).is_err());
+        assert!(StoredKey::<SigningKey>::decode(&bytes[..bytes.len() - 1]).is_err());
         let mut longer = bytes.clone();
         longer.push(0);
-        assert!(StoredKey::decode(&longer).is_err());
-        assert!(StoredKey::decode(b"FCLE\x02").is_err());
+        assert!(StoredKey::<SigningKey>::decode(&longer).is_err());
+        assert!(StoredKey::<SigningKey>::decode(b"FCLE\x02").is_err());
         // Une clé privée qui ne va pas avec le certificat : refusée.
         let other = stored();
-        let mut m = STORED_MAGIC.to_vec();
+        let mut m = b"FCLE".to_vec();
         m.push(STORED_VERSION);
         m.extend_from_slice(&NOW.to_be_bytes());
         part(&mut m, b"Camille");
         part(&mut m, s.key.pkcs8());
         part(&mut m, other.key.certificate());
-        assert!(StoredKey::decode(&m).is_err());
+        assert!(StoredKey::<SigningKey>::decode(&m).is_err());
+    }
+
+    #[test]
+    fn deux_cles_dans_une_copie() {
+        let main = stored();
+        let key = crate::upload_key::tests::key();
+        let google = StoredKey {
+            owner: main.owner.clone(),
+            created: NOW + 60,
+            key: UploadKey::from_parts(key.pkcs8(), key.certificate()).unwrap(),
+        };
+        // Sans clé Google Play : la même copie qu'avant.
+        assert_eq!(encode_keys(&main, None), main.encode());
+        assert!(decode_keys(&main.encode()).unwrap().1.is_none());
+        let both = encode_keys(&main, Some(&google));
+        let (a, b) = decode_keys(&both).unwrap();
+        let b = b.unwrap();
+        assert_eq!(a.key.certificate_sha256(), main.key.certificate_sha256());
+        assert_eq!(b.key.certificate_sha256(), key.certificate_sha256());
+        assert_eq!(b.created, NOW + 60);
+        // Jamais l'une prise pour l'autre, rien en trop, rien de tronqué.
+        assert!(StoredKey::<SigningKey>::decode(&google.encode()).is_err());
+        assert!(StoredKey::<UploadKey>::decode(&main.encode()).is_err());
+        assert!(decode_keys(&google.encode()).is_err());
+        assert!(decode_keys(&both[..both.len() - 1]).is_err());
+        assert!(decode_keys(&[&both[..], &[0]].concat()).is_err());
     }
 
     #[test]
