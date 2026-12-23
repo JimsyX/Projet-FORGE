@@ -43,11 +43,20 @@ const committed = (tx: IDBTransaction) =>
     tx.onabort = () => reject(tx.error ?? new Error('IndexedDB : écriture annulée'));
   });
 
+/** La base du navigateur ; absente si la page n'y a pas droit (la demander suffit parfois à être refusé). */
+const deviceDatabase = (): IDBFactory | undefined => {
+  try {
+    return globalThis.indexedDB;
+  } catch {
+    return undefined;
+  }
+};
+
 /**
  * L'armoire IndexedDB `dbName` (une seule table). Sans IndexedDB (navigateur très ancien, mode
  * restreint), elle se replie sur la mémoire : l'appelant le sait par `persistent`.
  */
-export function deviceStore<T>(dbName: string, idb: IDBFactory | undefined = globalThis.indexedDB): DeviceStore<T> & { persistent: boolean } {
+export function deviceStore<T>(dbName: string, idb: IDBFactory | undefined = deviceDatabase()): DeviceStore<T> & { persistent: boolean } {
   if (!idb) return { ...memoryStore<T>(), persistent: false };
   let opened: Promise<IDBDatabase> | null = null;
   const db = () =>

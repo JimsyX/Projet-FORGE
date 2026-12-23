@@ -2,10 +2,11 @@ import { FORGE_MODULES, type Project, type VersionsAPI } from '@eco/forge';
 import { useMemo, useState } from 'react';
 import { Badge, Card, Empty } from '../../components/ui.tsx';
 import { download, forge } from '../../forge.ts';
+import { href } from '../../router.ts';
 import { slug } from './inputs.ts';
 
-/** Espace « Publier », l'essentiel : où publier, télécharger l'archive, enregistrer une version. */
-export function PublishSpace({ project, readme }: { project: Project; readme: string }) {
+/** Espace « Publier », l'essentiel : donner son jeu (14l), où publier, télécharger l'archive, enregistrer une version. */
+export function PublishSpace({ project, readme, hasGame }: { project: Project; readme: string; hasGame: boolean }) {
   const network = forge.network();
   const plan = useMemo(() => network.publishPlan(project.blueprint), [network, project.blueprint]);
   const [note, setNote] = useState('');
@@ -26,6 +27,14 @@ export function PublishSpace({ project, readme }: { project: Project; readme: st
   return (
     <div className="grid-2">
       <Card title="Où publier" icon="🚀">
+        {hasGame && (
+          <p>
+            <a className="btn btn-primary" href={href({ name: 'moteur', scene: 'editeur', project: project.id })} data-testid="publish-game">
+              🚀 Publier le jeu
+            </a>{' '}
+            <small className="muted">Dans la scène, « 🚀 Publier » en fait une page web ou une application Android.</small>
+          </p>
+        )}
         {plan.length ? (
           <ul className="list">
             {plan.map((p) => (

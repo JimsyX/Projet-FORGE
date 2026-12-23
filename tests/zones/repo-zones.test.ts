@@ -114,6 +114,10 @@ describe('Carte des zones du dépôt', () => {
       'apps/forge-desktop/src-tauri/src/publication.rs',
       'apps/forge-desktop/src-tauri/forge-apk/src/backup.rs',
       'apps/forge-desktop/src-tauri/gen/android/app/src/main/java/app/ecosysteme/forge/VaultPlugin.kt',
+      // 14l-1 : ce qu'un jeu publié en page web a le droit de faire (sa politique de sécurité), et son lecteur.
+      'brands/boreal/apps/boreal-home/web-page.html',
+      'brands/boreal/apps/boreal-home/scripts/web-page.mjs',
+      'brands/boreal/apps/boreal-home/src/web-page.ts',
     ]) {
       expect(zone(p), p).toBe('core');
     }

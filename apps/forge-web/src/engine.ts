@@ -14,6 +14,18 @@ interface WasmBindgenModule extends EngineModule {
 const found = import.meta.glob<WasmBindgenModule>('../../../packages/engine/pkg/engine_web.js');
 export const engineBuilt = Object.keys(found).length > 0;
 
+/** L'adresse du fichier WebAssembly du moteur : le même que charge le module ci-dessus. */
+const wasm = import.meta.glob<string>('../../../packages/engine/pkg/engine_web_bg.wasm', { query: '?url', import: 'default', eager: true });
+
+/** Le moteur lui-même, pour le mettre dans un jeu publié en page web (14l-1). */
+export async function engineBytes(): Promise<Uint8Array> {
+  const [url] = Object.values(wasm);
+  if (!url) throw new EngineError('not-built');
+  const response = await fetch(url);
+  if (!response.ok) throw new EngineError('load-failed');
+  return new Uint8Array(await response.arrayBuffer());
+}
+
 let ready: Promise<EngineModule> | undefined;
 
 export function loadEngine(): Promise<EngineModule> {
@@ -26,6 +38,13 @@ export function loadEngine(): Promise<EngineModule> {
   ready.catch(() => (ready = undefined));
   return ready;
 }
+
+/** Le moteur se charge-t-il ici ? « ready », ou la raison (test de fumée de l'application). */
+export const engineState = (): Promise<string> =>
+  loadEngine().then(
+    () => 'ready',
+    (e: unknown) => (e instanceof EngineError ? e.code : String(e)),
+  );
 
 /** Téléphone ou tablette : le moteur choisit la qualité légère. */
 export const mobileDevice = isMobileApp || (typeof navigator !== 'undefined' && /Android|iPhone|iPad/i.test(navigator.userAgent));

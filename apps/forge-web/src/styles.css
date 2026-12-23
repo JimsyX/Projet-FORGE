@@ -668,7 +668,14 @@ body:has(canvas.engine-canvas, canvas.player-canvas) .ambient > * { animation-pl
 .levels .editor-field select, .levels .editor-field input { width: 100%; }
 .levels .btn { max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }
 /* 14h : « 📦 Publier en APK », sous les boutons de la scène. */
+.publish-panel { margin-top: 0.75rem; }
 .publish-apk { margin-top: 0.75rem; }
+.publish-choices { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; margin: 0.75rem 0; }
+.publish-choices > div { display: grid; gap: 0.35rem; justify-items: start; align-content: start; flex: 1 1 14rem; max-width: 22rem; }
+.publish-rule { margin-top: 0.9rem; border-top: 1px solid var(--border); padding-top: 0.6rem; font-size: 0.92rem; }
+.publish-rule summary { cursor: pointer; }
+.publish-rule ul { margin: 0.4rem 0; padding-left: 1.2rem; display: grid; gap: 0.35rem; }
+.publish-fingerprint { overflow-wrap: anywhere; }
 .publish-apk .row .field { margin-bottom: 0.5rem; max-width: 12rem; }
 .publish-backup { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--border); max-width: 26rem; }
 /* 14i : les règles du jeu, des phrases « Quand … alors … » choisies dans des listes. */

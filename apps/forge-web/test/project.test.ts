@@ -133,8 +133,8 @@ describe('prochaine étape utile : on ne reste plus bloqué', () => {
 
   it('un outil pas encore construit dit quand il arrive', () => {
     expect(stepView(item('create', 'Générer les installateurs.', 'Empaqueteur bureau'), ENGINE).action).toEqual({ kind: 'later', tool: 'Empaqueteur bureau', phase: '14l' });
-    // 14h : la publication en APK est arrivée, dans la scène du projet.
-    expect(stepView(item('deliver', 'Paquets Android / iOS', 'Empaqueteur mobile'), ENGINE).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur/prj_moteur', label: 'Ouvrir la scène (📦 Publier en APK)' });
+    // 14h, 14l-1 : la publication (page web, application Android) est dans la scène du projet.
+    expect(stepView(item('deliver', 'Paquets Android / iOS', 'Empaqueteur mobile'), ENGINE).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur/prj_moteur', label: 'Ouvrir la scène (🚀 Publier)' });
     // 14i : les règles du jeu se font sous la scène du projet.
     const game = { ...ENGINE, blueprint: { tools: [{ item: { id: 'tool.game-logic', name: 'Logique visuelle', description: 'Règles du jeu.', maturity: 'prototype' } }] } } as unknown as typeof ENGINE;
     expect(stepView(item('create', 'Règles du jeu.', 'Logique visuelle'), game).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur/prj_moteur', label: 'Ouvrir la scène (🎮 Règles du jeu)' });

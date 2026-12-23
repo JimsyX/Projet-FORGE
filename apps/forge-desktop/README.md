@@ -19,7 +19,7 @@ La même interface que Forge web (`apps/forge-web`), dans une application pour W
 | Fichiers | `export_file` (`src-tauri/src/lib.rs`) | Écriture uniquement à l'endroit choisi dans « Enregistrer sous » ; nom de fichier contrôlé ; journalisé. |
 
 Sécurité de la fenêtre :
-- CSP stricte : aucune ressource externe, aucun script en ligne, `eval()` refusé. Seule exception : `'wasm-unsafe-eval'`, qui permet de compiler le moteur WebAssembly du Runtime (phase 9, ADR-050).
+- CSP stricte : la page ne lit que les fichiers de l'application et le pont vers le backend (`connect-src 'self' ipc:`, 14l-1 : le moteur graphique est un de ces fichiers), aucune ressource externe, aucun script en ligne, `eval()` refusé. Seule exception : `'wasm-unsafe-eval'`, qui permet de compiler le moteur WebAssembly du Runtime (phase 9, ADR-050).
 - `freezePrototype` est activé.
 - Seules les 31 commandes de Forge sont permises (`capabilities/main.json`, liste fermée dans `build.rs`). Aucun accès direct au système, aux fichiers ou aux fenêtres de dialogue depuis la page.
 
@@ -33,7 +33,7 @@ pnpm build:desktop        # installateurs (.deb/.AppImage, .msi/.exe, .dmg selon
 pnpm test:desktop         # tests Rust : stockage, Control, coffre-fort, IA (cargo test)
 FORGE_OLLAMA_TEST=1 pnpm test:desktop   # en plus : une vraie réponse d'Ollama, s'il est lancé
 pnpm --filter @eco/forge-desktop build:check   # construction rapide, sans installateur
-xvfb-run -a pnpm --filter @eco/forge-desktop smoke   # test de fumée (Linux sans écran)
+xvfb-run -a pnpm --filter @eco/forge-desktop smoke   # test de fumée (Linux sans écran) : démarrage, modules et moteur graphique
 ```
 
 **Vérifier le Code Studio dans la vraie fenêtre** (Linux) : installer `webkit2gtk-driver` et `cargo install tauri-driver --locked`, lancer `tauri-driver`, puis piloter `src-tauri/target/debug/forge-desktop` en WebDriver (capacité `tauri:options.application`). Monaco, sa coloration, son analyse de syntaxe et les contrôles y ont été vérifiés (phase 7), ainsi que le graphe du Visual Studio et le glisser-déposer entre couches (phase 8), puis le Runtime (phase 9) : approbation dans la fenêtre native, moteur WebAssembly fonctionnel, aucune API réseau dans le moteur, boucle infinie arrêtée à 5 s, fenêtre toujours réactive. Phase 10 : un paquet chiffré créé dans le navigateur a été reçu dans la fenêtre (mot de passe, plan, approbation native, projet ajouté) ; un paquet chiffré a été créé et enregistré par la fenêtre « Enregistrer » du système, puis relu avec son mot de passe.

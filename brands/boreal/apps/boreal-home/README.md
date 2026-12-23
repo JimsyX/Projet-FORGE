@@ -48,6 +48,9 @@ pnpm dev:boreal    # http://localhost:3100
   range l'image dans « Images/Boreal ». Le **même lecteur**, avec un jeu rangé dedans, devient l'APK d'un
   jeu publié par Forge : la page lance alors ce jeu tout de suite, en plein écran, sans ludothèque
   (`src/android.ts`).
+- **Jeu publié en page web** (phase 14l-1) : le même lecteur encore, dans un seul fichier `.html` avec le
+  moteur et le jeu dedans, sans réseau. `pnpm --filter @eco/boreal build:web-page` prépare la page modèle
+  que Forge remplit (`web-page.html`, `scripts/web-page.mjs`, `src/web-page.ts`).
 
 ## Ce qui n'existe pas encore
 
@@ -61,5 +64,7 @@ pnpm dev:boreal    # http://localhost:3100
 | `src/library.ts` | `BorealLibrary` : lecture des archives et des `.forgejeu` de Forge, ludothèque, favoris, retrait/annulation |
 | `src/engine.ts` | Chargement à la demande du moteur (WebAssembly) |
 | `src/GamePlayer.tsx` | Le lecteur : lance un jeu avec `startPlayer` |
+| `src/SingleGame.tsx` | Un seul jeu, sans ludothèque : application Android et page web |
+| `src/web-page.ts`, `src/web-page-main.tsx` | Le jeu rangé dans sa page web |
 | `src/App.tsx`, `src/styles.css` | Interface |
 | `test/library.test.ts` | Tests de la ludothèque |

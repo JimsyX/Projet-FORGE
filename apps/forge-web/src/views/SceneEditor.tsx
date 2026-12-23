@@ -63,7 +63,7 @@ import { conceptionLibrary } from './conception/library.ts';
 import { glbFile, rememberSceneModel, sceneModelPlan, takePlacement } from './conception/scene-link.ts';
 import { coverFromPhoto, exportGame, importGame, soundLabel, type OpenedGame } from './engine/game-export.ts';
 import type { LevelScene } from './engine/levels.ts';
-import PublishApk from './PublishApk.tsx';
+import Publish from './Publish.tsx';
 import { modelShelf } from './engine/models.ts';
 import { loadWithSource, sourceOf } from './engine/sources.ts';
 import RulesEditor from './engine/RulesEditor.tsx';
@@ -1292,7 +1292,7 @@ export default function SceneEditor({
         </button>
         {game.projectId && (
           <button className="btn btn-small" onClick={() => setPublishing(!publishing)} disabled={nothing} aria-expanded={publishing} data-testid="editor-publish">
-            📦 Publier en APK
+            🚀 Publier
           </button>
         )}
         <button className="btn btn-small" onClick={() => void saveFile()} disabled={state.objects.length === 0} data-testid="editor-save">
@@ -1307,7 +1307,7 @@ export default function SceneEditor({
         <input ref={sceneInput} type="file" accept={`${SCENE_FILE_EXTENSION},.json,application/json,${GAME_EXTENSION}`} hidden onChange={(e) => void openFile(e.target.files)} data-testid="editor-open-input" />
       </div>
       {publishing && game.projectId && !nothing && (
-        <PublishApk name={game.name} version={game.version} projectId={game.projectId} makeGame={gameBytes} onClose={() => setPublishing(false)} />
+        <Publish name={game.name} version={game.version} projectId={game.projectId} makeGame={gameBytes} onClose={() => setPublishing(false)} />
       )}
       <p className="muted">
         <small>

@@ -72,8 +72,15 @@ img.cover { width: 100%; object-fit: cover; display: block; }
 /* Un jeu seul dans son application Android (14h) : tout l'écran, l'image en 16:9 au centre. */
 .playing.single { position: fixed; inset: 0; margin: 0; background: #000; display: grid; place-items: center; z-index: 10; }
 .playing.single .player-view { width: min(100vw, calc(100vh * 16 / 9)); height: auto; margin: 0; border: 0; border-radius: 0; }
-.player-photo { position: absolute; right: 0.6rem; bottom: 0.6rem; opacity: 0.75; }
+.player-tools { position: absolute; right: 0.6rem; bottom: 0.6rem; display: flex; gap: 0.35rem; }
+.player-tools .btn { opacity: 0.75; }
 .single-notes { position: fixed; left: 0.75rem; right: 0.75rem; bottom: 0.75rem; display: grid; gap: 0.4rem; }
 .single-notes .muted { background: rgba(0, 0, 0, 0.6); padding: 0.35rem 0.6rem; border-radius: 0.5rem; margin: 0; }
 .single-wait, .single-error { position: fixed; inset: 0; display: grid; place-items: center; margin: 0; padding: 1.5rem; text-align: center; }
 .single-error { inset: auto 1rem 1rem 1rem; }
+
+/* Un jeu en page web (14l-1) : ce qu'on voit avant que le lecteur démarre, puis un conseil s'il tarde. */
+.page-wait { position: fixed; inset: 0; display: grid; place-content: center; gap: 0.5rem; margin: 0; padding: 1.5rem; text-align: center; color: var(--muted); }
+.page-wait p { margin: 0; }
+.page-late { opacity: 0; animation: page-late 0.4s 12s forwards; }
+@keyframes page-late { to { opacity: 1; } }

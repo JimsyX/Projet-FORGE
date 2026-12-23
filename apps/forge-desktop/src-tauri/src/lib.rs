@@ -646,12 +646,16 @@ async fn github_token_status(state: State<'_, Shared>) -> CmdResult<Value> {
 // ---------------------------------------------------------------- Démarrage
 
 /// L'interface signale qu'elle a démarré. En mode vérification (FORGE_SMOKE=1), l'application
-/// affiche le rapport et se ferme : c'est le test de fumée du desktop.
+/// demande en plus (réponse `true`) de charger le moteur graphique, affiche le rapport complet et se
+/// ferme : c'est le test de fumée du desktop. Le moteur ne se charge donc pas au démarrage normal.
 #[tauri::command]
-fn app_ready(app: AppHandle, report: Value) {
+fn app_ready(app: AppHandle, report: Value) -> bool {
     if std::env::var_os("FORGE_SMOKE").is_none() {
-        return;
+        return false;
     }
+    let Some(engine) = report.pointer("/engine").and_then(Value::as_str) else {
+        return true;
+    };
     println!("FORGE_SMOKE {report}");
     let active = report
         .pointer("/modules/active")
@@ -662,11 +666,14 @@ fn app_ready(app: AppHandle, report: Value) {
         .and_then(Value::as_u64)
         .unwrap_or(0);
     let storage = report.pointer("/storage").and_then(Value::as_str) == Some("desktop");
-    app.exit(if total > 0 && active == total && storage {
+    // « not-built » : Forge construit sans Rust pour le moteur ; la CI, elle, l'exige (smoke.mjs).
+    let engine = engine == "ready" || engine == "not-built";
+    app.exit(if total > 0 && active == total && storage && engine {
         0
     } else {
         3
     });
+    false
 }
 
 /// Fenêtre d'approbation du système : la page ne peut ni l'ouvrir elle-même, ni y répondre.

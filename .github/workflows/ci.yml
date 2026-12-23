@@ -34,6 +34,10 @@ jobs:
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
+      # Un jeu publié en page web (14l-1) s'ouvre aussi dans Firefox et dans WebKit (la famille de
+      # Safari). Tous deux dessinent en 3D sans carte graphique seulement avec un écran, ici virtuel.
+      - run: pnpm exec playwright install --with-deps firefox webkit
+      - run: xvfb-run -a pnpm test:e2e:browsers
 
   # Moteur graphique (14a) : format, analyse (natif et WebAssembly) et tests, dont un vrai rendu
   # hors écran avec lavapipe (Vulkan logiciel) : ENGINE_REQUIRE_GPU interdit de sauter ces tests.

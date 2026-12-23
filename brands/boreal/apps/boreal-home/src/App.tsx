@@ -1,63 +1,21 @@
-import { keepsSave, recordLabel, type Game } from '@eco/engine';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { bytesToBase64, keepsSave, recordLabel } from '@eco/engine';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { embeddedGameBytes, logForAndroid, singleGame } from './android.ts';
 import { BorealLibrary, ImportRefusedError, readGameFile, type GameTrace, type LibraryGame } from './library.ts';
-import { gameSaves, SINGLE_GAME_SAVE, type GameSave } from './saves.ts';
-
-// Le lecteur (et le moteur) ne sont chargés qu'au lancement d'un jeu.
-const GamePlayer = lazy(() => import('./GamePlayer.tsx').then((m) => ({ default: m.GamePlayer })));
+import { gameSaves, SINGLE_GAME_SAVE } from './saves.ts';
+import { GamePlayer, SingleGame, type Playing, type SingleGameSource } from './SingleGame.tsx';
 
 /** Une image PNG → adresse `data:` (la politique de sécurité de Boreal n'autorise que celles-là). */
-function dataUrl(png: Uint8Array): string {
-  let text = '';
-  for (let i = 0; i < png.length; i += 0x8000) text += String.fromCharCode(...png.subarray(i, i + 0x8000));
-  return `data:image/png;base64,${btoa(text)}`;
-}
-
-/** Un jeu à lancer, avec sa sauvegarde (14n-2) s'il a quelque chose à garder. */
-interface Playing {
-  game: Game;
-  save?: GameSave;
-}
+const dataUrl = (png: Uint8Array) => `data:image/png;base64,${bytesToBase64(png)}`;
 
 /** Ludothèque de Boreal, dans l'espace de données de la marque BOREAL (pas utilisée pour un jeu seul). */
 const library = singleGame ? undefined : new BorealLibrary();
 
-/**
- * Un jeu publié par Forge en application Android (14h) : le jeu rangé dans l'application, lu avec
- * les mêmes contrôles qu'un fichier ajouté à la ludothèque, se lance tout de suite.
- */
-function SingleGame() {
-  const [playing, setPlaying] = useState<Playing>();
-  const [error, setError] = useState<string>();
-  useEffect(() => {
-    embeddedGameBytes()
-      .then(async (bytes) => {
-        const { game } = readGameFile(bytes);
-        setPlaying({ game, ...(keepsSave(game) ? { save: await gameSaves().open(SINGLE_GAME_SAVE) } : {}) });
-      })
-      .catch((e: unknown) => {
-        setError(e instanceof ImportRefusedError ? e.message : `Ce jeu ne peut pas être lancé : ${String((e as Error)?.message ?? e)}`);
-        logForAndroid('échec (lecture du jeu)');
-      });
-  }, []);
-  if (error)
-    return (
-      <div className="notice error single-error" role="alert">
-        {error}
-      </div>
-    );
-  return playing ? (
-    <Suspense fallback={<p className="muted single-wait">Le jeu se charge…</p>}>
-      <GamePlayer {...playing} />
-    </Suspense>
-  ) : (
-    <p className="muted single-wait">Le jeu se charge…</p>
-  );
-}
+/** Un jeu publié par Forge en application Android (14h) : il est rangé dans l'application. */
+const androidGame: SingleGameSource = { game: embeddedGameBytes, save: () => gameSaves().open(SINGLE_GAME_SAVE) };
 
 export function App() {
-  return singleGame ? <SingleGame /> : <Library lib={library!} />;
+  return singleGame ? <SingleGame source={androidGame} /> : <Library lib={library!} />;
 }
 
 type Notice = { tone: 'ok' | 'error'; text: string; undo?: () => Promise<void> };

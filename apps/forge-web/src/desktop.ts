@@ -218,7 +218,11 @@ export const githubPush = (grant: string, request: PushRequest, actor: Actor = L
 export const githubStatus = (branch: string, installed?: string) => call<LabGitHubStatus>('github_status', { branch, installed: installed || null });
 export const githubTokenStatus = () => call<{ configured: boolean; canPush: boolean; problem?: string }>('github_token_status');
 
-/** Signale au backend que l'interface a démarré (sert au test de fumée du desktop). */
-export async function reportReady(report: Record<string, unknown>): Promise<void> {
-  await call<void>('app_ready', { report: { ...report, storage: 'desktop' } });
+/**
+ * Signale au backend que l'interface a démarré. Pendant le test de fumée seulement, le backend demande
+ * aussi l'état du moteur graphique : `engine` le charge, sous la vraie politique de sécurité de l'application.
+ */
+export async function reportReady(report: Record<string, unknown>, engine: () => Promise<string>): Promise<void> {
+  const full = { ...report, storage: 'desktop' };
+  if (await call<boolean>('app_ready', { report: full })) await call<boolean>('app_ready', { report: { ...full, engine: await engine() } });
 }
