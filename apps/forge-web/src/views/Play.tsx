@@ -1,7 +1,10 @@
+import { MemoryStorage, SaveShelf } from '@eco/core';
 import {
+  checkProgress,
   ENGINE_MESSAGES,
   EngineError,
   GameFileError,
+  keepsSave,
   loadLocalSceneData,
   lookLabel,
   PlayError,
@@ -10,6 +13,7 @@ import {
   readGame,
   startPlayer,
   type GameFlow,
+  type GameRecord,
   type GameScene,
   type Player,
   type PlayerLevel,
@@ -41,6 +45,9 @@ type Stage =
  * `project` : le jeu de ce projet (la scène du Laboratoire sinon), avec tous ses niveaux (14n-1) ;
  * `level` : commencer à ce niveau. On essaie alors un niveau sans attendre que les autres soient prêts :
  * ceux qui ne le sont pas sont laissés de côté, et la page le dit.
+ *
+ * 14n-2 : ici, on essaie. Le record se montre comme dans le jeu, mais rien n'est gardé : la page fermée,
+ * tout repart du début (Boreal et l'application du jeu, eux, gardent la partie et le record).
  */
 export default function Play({ project, level: start }: { project?: string; level?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -52,6 +59,8 @@ export default function Play({ project, level: start }: { project?: string; leve
   const [note, setNote] = useState<string>();
   const [level, setLevel] = useState<PlayerLevel>();
   const [left, setLeft] = useState<string>();
+  /** Ce que le jeu garde ailleurs, et pas ici (14n-2). */
+  const [kept, setKept] = useState<string>();
   const [summary, setSummary] = useState<string>();
   // « Modifier la scène » ouvre le niveau où l'on est (14n-1).
   const here = level && level.count > 1 ? level.id : start;
@@ -76,8 +85,9 @@ export default function Play({ project, level: start }: { project?: string; leve
       };
       let levels: GameScene[];
       let flow: GameFlow | undefined;
+      let record: GameRecord | undefined;
       try {
-        if (project) ({ levels, flow } = await levelShelf().levels(project));
+        if (project) ({ levels, flow, record } = await levelShelf().levels(project));
         else levels = [{ ...MAIN_SCENE, ...loadLocalSceneData() }];
       } catch (e) {
         return fixScene(`Une scène gardée n’a pas pu être relue : ${e instanceof Error ? e.message : String(e)}`);
@@ -96,11 +106,14 @@ export default function Play({ project, level: start }: { project?: string; leve
       let game;
       try {
         // Le même chemin que Boreal : le fichier .forgejeu est écrit, puis relu et vérifié.
-        game = readGame(await exportLevels({ name, version, levels: ready, ...(flow ? { flow } : {}) }, modelShelf()));
+        game = readGame(await exportLevels({ name, version, levels: ready, ...(flow ? { flow } : {}), ...(record ? { record } : {}) }, modelShelf()));
       } catch (e) {
         return fixScene(e instanceof GameFileError ? e.message : String(e), wanted);
       }
       if (cancelled || !canvas.current) return;
+      setKept(!keepsSave(game) ? undefined : !game.record ? 'la partie est gardée' : game.scenes.length > 1 ? 'la partie et le record sont gardés' : 'le record est gardé');
+      const save = keepsSave(game) ? await new SaveShelf(new MemoryStorage(), checkProgress).open('essai') : undefined;
+      if (cancelled) return;
       let started: Player;
       /** Un niveau suivant (14n-1) ; le premier est annoncé plus bas, une fois le moteur démarré. */
       const onLevel = async (next: PlayerLevel) => {
@@ -118,6 +131,7 @@ export default function Play({ project, level: start }: { project?: string; leve
           mobile,
           forceWebgl2,
           ...(wanted ? { scene: wanted } : {}),
+          ...(save ? { save } : {}),
           onLevel: (next) => void onLevel(next),
           onError: (error) => !cancelled && setStage({ kind: 'failed', error }),
           onPlayState: (state) => !cancelled && setSummary(playSummary(state)),
@@ -232,6 +246,11 @@ export default function Play({ project, level: start }: { project?: string; leve
           {left && (
             <p className="status-warn" role="status" data-testid="player-left">
               ⚠ Laissés de côté pour cet essai, parce qu’ils ne sont pas prêts : {left}.
+            </p>
+          )}
+          {kept && (
+            <p className="muted" data-testid="player-trial">
+              <small>Ici, c’est un essai : rien n’est gardé. Dans Boreal et dans l’application de ton jeu, {kept} sur l’appareil du joueur.</small>
             </p>
           )}
           <div className="row">

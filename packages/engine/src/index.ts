@@ -901,11 +901,13 @@ export * from './recipe.ts';
 export * from './game.ts';
 // Les jeux à plusieurs niveaux (14n-1) : ce qui ouvre le suivant, et les compteurs qui continuent.
 export * from './flow.ts';
+// La partie gardée et le record (14n-2).
+export * from './record.ts';
 export { sha256Hex } from './sha256.ts';
 export { ZipError } from './zip.ts';
 export * from './device-store.ts';
 // Le lecteur universel (14g) : le même dans Forge (« ▶ Jouer ») et dans Boreal.
 export * from './player.ts';
 export * from './play.ts';
-export { ACTION_SIZE, attachLevelMenu, attachPlayOverlay, counterText, PAD_SIZE, type LevelControls, type LevelMenu, type PlayOverlayOptions } from './play-ui.ts';
+export { ACTION_SIZE, attachLevelMenu, attachOpening, attachPlayOverlay, counterText, PAD_SIZE, type LevelControls, type LevelMenu, type OpeningOptions, type PlayOverlayOptions } from './play-ui.ts';
 export * from './audio.ts';

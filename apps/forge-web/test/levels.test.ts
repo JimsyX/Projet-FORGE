@@ -1,7 +1,7 @@
 import { GAME_LIMITS, memoryStore, projectSceneKey, readGame, SCENE_STORAGE_KEY, writeSceneFile, type EditorObject, type Game, type PlaySetup } from '@eco/engine';
 import { describe, expect, it } from 'vitest';
 import { exportGame, exportLevels, importGame, levelProblem } from '../src/views/engine/game-export.ts';
-import { addLevel, joinLevels, levelFacts, LevelShelf, LEVELS_NOTE, MAIN_SCENE, MAX_LEVELS, moveLevel, newLevelId, readBook, removeLevel, renameLevel, type LevelBook } from '../src/views/engine/levels.ts';
+import { addLevel, joinLevels, levelFacts, LevelShelf, LEVELS_NOTE, MAIN_SCENE, MAX_LEVELS, moveLevel, newLevelId, readBook, recordHint, removeLevel, renameLevel, type LevelBook, type LevelFacts } from '../src/views/engine/levels.ts';
 import { ModelShelf, type KeptModel } from '../src/views/engine/models.ts';
 
 /** Un localStorage en mémoire ; `limit` : au-delà, il refuse d'écrire, comme un appareil plein. */
@@ -241,5 +241,41 @@ describe('un jeu fait de plusieurs niveaux (14n-1)', () => {
     await expect(failed).rejects.toThrow(/2 niveaux ne sont pas prêts.*« Le parc » : la scène est vide.*« La cave » : règles à reprendre/);
     const absent = exportLevels({ name: 'X', version: '0.1.0', levels: [{ id: 'a', name: 'Le parc', objects: [cube(1)] }, { id: 'b', name: 'La cave', objects: [model(1, 'ff-9')] }] }, await shelves());
     await expect(absent).rejects.toThrow('« Objet 1 » (La cave)');
+  });
+});
+
+describe('le record d’un projet (14n-2)', () => {
+  const HIGH = { counter: 'Score', best: 'high' as const };
+  const book = (n: number, extra: Partial<LevelBook> = {}): LevelBook => ({ levels: Array.from({ length: n }, (_, i) => ({ id: `n${i}`, name: `Niveau ${i + 1}` })), flow: { order: 'win', carry: [] }, open: 'n0', ...extra });
+
+  it('se garde dans le carnet ; abîmé, il est oublié sans perdre les niveaux', () => {
+    expect(readBook(JSON.stringify(book(2, { record: HIGH })))).toEqual(book(2, { record: HIGH }));
+    expect(readBook(JSON.stringify({ ...book(2), record: { counter: 'Score' } }))).toEqual(book(2));
+  });
+
+  it('part avec le jeu si un niveau a encore son compteur, même avec un seul niveau', async () => {
+    const shelf = new ModelShelf(memoryStore<KeptModel>(), { getItem: () => null, setItem: () => undefined });
+    const levels = [{ ...MAIN_SCENE, objects: [cube(1)], play: play(true) }];
+    expect(readGame(await exportLevels({ name: 'X', version: '0.1.0', levels, record: HIGH }, shelf)).record).toEqual(HIGH);
+    expect(readGame(await exportLevels({ name: 'X', version: '0.1.0', levels, record: { counter: 'Temps', best: 'low' } }, shelf))).not.toHaveProperty('record');
+  });
+
+  it('un jeu ouvert dans un projet vide y apporte son record ; un projet commencé garde le sien', () => {
+    const scenes = [{ id: 'a', name: 'A', objects: [cube(1)], play: play(true) }, { id: 'b', name: 'B', objects: [cube(1)] }];
+    expect(joinLevels(book(1), { scenes, record: HIGH }, true)!.book.record).toEqual(HIGH);
+    expect(joinLevels(book(1, { record: { counter: 'Vies', best: 'low' } }), { scenes, record: HIGH }, false)!.book.record).toEqual({ counter: 'Vies', best: 'low' });
+    expect(joinLevels(book(1, { record: HIGH }), { scenes }, true)!.book).not.toHaveProperty('record');
+  });
+
+  it('dit quand il se garde, selon le jeu', () => {
+    const fact = (ends: LevelFacts['ends'], counters = ['Score']): LevelFacts => ({ objects: 1, counters, ends });
+    const both = { n0: fact('win'), n1: fact('win') };
+    const hint = (n: number, best: 'high' | 'low', carry: string[] = [], facts: Record<string, LevelFacts> = both) => recordHint({ ...book(n, { flow: { order: 'win', carry } }), record: { counter: 'Score', best } }, facts);
+    expect(hint(1, 'high')).toBe('Gardé à chaque fin de partie, gagnée ou perdue.');
+    expect(hint(1, 'low')).toBe('Gardé quand la partie est gagnée (perdre vite n’est pas un record).');
+    expect(hint(2, 'high')).toMatch(/^Un record par niveau, parce que « Score » repart à chaque niveau\. Gardé à chaque fin/);
+    expect(hint(2, 'high', ['Score'])).toMatch(/^Un record pour tout le jeu\. Gardé à chaque fin/);
+    expect(hint(2, 'low', ['Score'])).toBe('Un record pour tout le jeu. Gardé quand on finit le dernier niveau.');
+    expect(hint(2, 'high', [], { n0: fact('never'), n1: fact('visit', []) })).toMatch(/^Aucune partie ne finit encore/);
   });
 });

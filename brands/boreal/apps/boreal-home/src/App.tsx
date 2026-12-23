@@ -1,7 +1,8 @@
-import type { Game } from '@eco/engine';
+import { keepsSave, recordLabel, type Game } from '@eco/engine';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { embeddedGameBytes, logForAndroid, singleGame } from './android.ts';
-import { BorealLibrary, ImportRefusedError, readGameFile, type LibraryGame } from './library.ts';
+import { BorealLibrary, ImportRefusedError, readGameFile, type GameTrace, type LibraryGame } from './library.ts';
+import { gameSaves, SINGLE_GAME_SAVE, type GameSave } from './saves.ts';
 
 // Le lecteur (et le moteur) ne sont chargés qu'au lancement d'un jeu.
 const GamePlayer = lazy(() => import('./GamePlayer.tsx').then((m) => ({ default: m.GamePlayer })));
@@ -13,6 +14,12 @@ function dataUrl(png: Uint8Array): string {
   return `data:image/png;base64,${btoa(text)}`;
 }
 
+/** Un jeu à lancer, avec sa sauvegarde (14n-2) s'il a quelque chose à garder. */
+interface Playing {
+  game: Game;
+  save?: GameSave;
+}
+
 /** Ludothèque de Boreal, dans l'espace de données de la marque BOREAL (pas utilisée pour un jeu seul). */
 const library = singleGame ? undefined : new BorealLibrary();
 
@@ -21,11 +28,14 @@ const library = singleGame ? undefined : new BorealLibrary();
  * les mêmes contrôles qu'un fichier ajouté à la ludothèque, se lance tout de suite.
  */
 function SingleGame() {
-  const [game, setGame] = useState<Game>();
+  const [playing, setPlaying] = useState<Playing>();
   const [error, setError] = useState<string>();
   useEffect(() => {
     embeddedGameBytes()
-      .then((bytes) => setGame(readGameFile(bytes).game))
+      .then(async (bytes) => {
+        const { game } = readGameFile(bytes);
+        setPlaying({ game, ...(keepsSave(game) ? { save: await gameSaves().open(SINGLE_GAME_SAVE) } : {}) });
+      })
       .catch((e: unknown) => {
         setError(e instanceof ImportRefusedError ? e.message : `Ce jeu ne peut pas être lancé : ${String((e as Error)?.message ?? e)}`);
         logForAndroid('échec (lecture du jeu)');
@@ -37,9 +47,9 @@ function SingleGame() {
         {error}
       </div>
     );
-  return game ? (
+  return playing ? (
     <Suspense fallback={<p className="muted single-wait">Le jeu se charge…</p>}>
-      <GamePlayer game={game} />
+      <GamePlayer {...playing} />
     </Suspense>
   ) : (
     <p className="muted single-wait">Le jeu se charge…</p>
@@ -50,25 +60,37 @@ export function App() {
   return singleGame ? <SingleGame /> : <Library lib={library!} />;
 }
 
-type Notice = { tone: 'ok' | 'error'; text: string; undo?: LibraryGame };
+type Notice = { tone: 'ok' | 'error'; text: string; undo?: () => Promise<void> };
+
+/** Les records d'un jeu, en une ligne : « 🏆 Record · Score : 12 », ou un par niveau. */
+function recordsText(records: GameTrace['records']): string {
+  const [first] = records;
+  if (!first) return '';
+  return first.place === undefined ? recordLabel(first) : `🏆 ${first.name} · ${records.map((r) => `${r.place} : ${r.value.toLocaleString('fr-FR')}`).join(' · ')}`;
+}
 
 function Library({ lib: library }: { lib: BorealLibrary }) {
   const [games, setGames] = useState<LibraryGame[]>();
   const [notice, setNotice] = useState<Notice>();
   const [busy, setBusy] = useState(false);
   const [covers, setCovers] = useState<Record<string, string>>({});
-  const [playing, setPlaying] = useState<Game>();
+  const [traces, setTraces] = useState<Record<string, GameTrace>>({});
+  const [playing, setPlaying] = useState<Playing>();
   const fileInput = useRef<HTMLInputElement>(null);
 
   const refresh = async () => {
     const list = await library.list();
     setGames(list);
     const next: Record<string, string> = {};
+    const kept: Record<string, GameTrace> = {};
     for (const g of list) {
       const png = g.play?.cover ? await library.cover(g.id) : undefined;
       if (png) next[g.id] = dataUrl(png);
+      // Un jeu à visiter, sans niveaux ni record, n'a rien à garder.
+      if (g.play && (g.play.levels || g.play.record)) kept[g.id] = await library.trace(g);
     }
     setCovers(next);
+    setTraces(kept);
   };
   useEffect(() => {
     // Sur Android, une ligne dans le journal du téléphone (vérifiée sur émulateur par la CI, 14h).
@@ -103,13 +125,27 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
 
   async function remove(game: LibraryGame) {
     const removed = await library.remove(game.id);
-    setNotice({ tone: 'ok', text: `« ${game.name} » a été retiré de la ludothèque.`, undo: removed });
+    setNotice({ tone: 'ok', text: `« ${game.name} » a été retiré de la ludothèque.`, undo: removed && (() => restore(removed)) });
     await refresh();
   }
 
-  async function undo(game: LibraryGame) {
+  async function restore(game: LibraryGame) {
     await library.restore(game);
     setNotice({ tone: 'ok', text: `« ${game.name} » est de retour.` });
+    await refresh();
+  }
+
+  /** Efface la partie et les records d'un jeu (14n-2) ; le jeu reste. */
+  async function erase(game: LibraryGame) {
+    const save = await library.save(game.id);
+    const before = save.copy();
+    await save.erase();
+    const undo = async () => {
+      await save.restore(before);
+      setNotice({ tone: 'ok', text: `La partie et les records de « ${game.name} » sont de retour.` });
+      await refresh();
+    };
+    setNotice({ tone: 'ok', text: `La partie et les records de « ${game.name} » sont effacés.`, undo });
     await refresh();
   }
 
@@ -121,18 +157,23 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
   async function play(game: LibraryGame) {
     setNotice(undefined);
     try {
-      setPlaying(await library.loadGame(game.id));
+      const loaded = await library.loadGame(game.id);
+      setPlaying({ game: loaded, ...(keepsSave(loaded) ? { save: await library.save(game.id) } : {}) });
     } catch (e) {
       setNotice({ tone: 'error', text: e instanceof ImportRefusedError ? e.message : `Ce jeu ne peut pas être lancé : ${String((e as Error)?.message ?? e)}` });
     }
   }
-  const stopPlaying = useCallback(() => setPlaying(undefined), []);
+  const stopPlaying = useCallback(() => {
+    setPlaying(undefined);
+    // La carte montre le record qu'on vient de faire.
+    void refresh();
+  }, []);
 
   // Le bouton « retour » d'Android (Boreal pour Android) : d'abord fermer le jeu, puis l'application.
   useEffect(() => {
     window.forgeBack = () => {
       if (!playing) return false;
-      setPlaying(undefined);
+      stopPlaying();
       return true;
     };
     return () => {
@@ -170,14 +211,14 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
       <main>
         {playing && (
           <Suspense fallback={<p className="muted">Le lecteur se charge…</p>}>
-            <GamePlayer game={playing} onClose={stopPlaying} />
+            <GamePlayer {...playing} onClose={stopPlaying} />
           </Suspense>
         )}
         {notice && (
           <div className={`notice ${notice.tone}`} role="status">
             <span>{notice.text}</span>
             {notice.undo && (
-              <button className="btn small" onClick={() => void undo(notice.undo!)}>
+              <button className="btn small" onClick={() => void notice.undo!()}>
                 Annuler
               </button>
             )}
@@ -213,6 +254,11 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
                       {g.name} <span className="version">v{g.version}</span>
                     </h3>
                     <p className="summary">{g.summary || 'Pas encore de description.'}</p>
+                    {(traces[g.id]?.records.length ?? 0) > 0 && (
+                      <p className="records" data-testid="game-records">
+                        {recordsText(traces[g.id]!.records)}
+                      </p>
+                    )}
                     {g.technologies.length > 0 && (
                       <p className="tags">
                         {g.technologies.slice(0, 5).map((t) => (
@@ -233,6 +279,11 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
                       <button className="btn ghost" aria-pressed={g.favorite} onClick={() => void toggleFavorite(g)} aria-label={`Favori : « ${g.name} »`} title={g.favorite ? 'Favori (cliquer pour enlever)' : 'Mettre en favori'}>
                         {g.favorite ? '★' : '☆'}
                       </button>
+                      {traces[g.id]?.any && (
+                        <button className="btn ghost" onClick={() => void erase(g)} aria-label={`Remettre à zéro « ${g.name} » (partie et records)`} title="Effacer la partie et les records">
+                          ↺ Remettre à zéro
+                        </button>
+                      )}
                       <button className="btn ghost" onClick={() => void remove(g)} aria-label={`Retirer « ${g.name} »`}>
                         Retirer
                       </button>
@@ -246,7 +297,7 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
       </main>
 
       <footer className="foot">
-        Vos jeux et vos préférences restent dans l’espace de Boreal, sur cet appareil : Forge et Hope n’y ont pas accès.
+        Vos jeux, vos parties et vos préférences restent dans l’espace de Boreal, sur cet appareil : Forge et Hope n’y ont pas accès.
       </footer>
     </div>
   );

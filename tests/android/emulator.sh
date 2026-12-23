@@ -24,6 +24,9 @@
 #    jour 1.8.0), le montre sur le téléphone aussi, à l'écran et en photo.
 # 11. 14n-1 · critère de sortie : un jeu à trois niveaux (mise à jour 1.9.0) se joue au doigt jusqu'au
 #    bout : « Suivant » passe d'un niveau à l'autre sans relancer le jeu, et le score continue.
+# 12. 14n-2 · critère de sortie : le même jeu avec un record (mise à jour 2.0.0) retrouve la partie de la
+#    version d'avant ; puis, arrêté de force juste après une victoire, il se reprend au niveau atteint,
+#    avec le score de son début, et le record est battu.
 #
 # Variables : FORGE_TEST_BIN (l'essai de publication compilé pour Android), LECTEUR (le lecteur
 # modèle), JEU (le jeu .forgejeu), BOREAL_APK, OUT (dossier des captures et journaux),
@@ -43,7 +46,7 @@ adb push "$LECTEUR" "$dev/lecteur-modele.apk" > /dev/null
 adb push "$JEU" "$dev/jeu.forgejeu" > /dev/null
 node --experimental-transform-types tests/android/make-game.ts "$OUT/pieces.forgejeu" pieces
 adb push "$OUT/pieces.forgejeu" "$dev/pieces.forgejeu" > /dev/null
-for game in physique concert crayonne matieres recette aventure; do
+for game in physique concert crayonne matieres recette aventure record; do
   node --experimental-transform-types tests/android/make-game.ts "$OUT/$game.forgejeu" "$game"
   adb push "$OUT/$game.forgejeu" "$dev/$game.forgejeu" > /dev/null
 done
@@ -222,6 +225,10 @@ pad_point() { game_point 0 141.4 1 -82; }
 # « Suivant » (14n-1) : en bas au milieu dans un niveau sans fin ; au milieu de l'écran de fin sinon.
 next_point() { game_point 0.5 0 1 -32; }
 end_next_point() { game_point 0.5 0 0.5 0; }
+# Le premier bouton de l'écran d'ouverture d'un jeu déjà commencé (14n-2 : « Continuer », ou « Recommencer
+# du début » si le jeu était fini) est presque au milieu : 3 px plus haut, le point est dedans avec ou sans
+# la ligne du record (vérifié dans tests/e2e/saves.engine.spec.ts).
+opening_point() { game_point 0.5 0 0.5 -3; }
 
 # Regarde l'écran du jeu, avec les options de check-screen.ts s'il y en a (le rendu se fait sans carte graphique : on lui laisse un peu de temps).
 check_game_screen() {
@@ -372,12 +379,14 @@ read -r x y <<< "$(next_point)"
 echo "« Suivant » touché en $x,$y"
 adb shell input tap "$x" "$y"
 wait_log "forge-lecteur: niveau 2/3 (Le parc)"
-# Gagne le niveau : le doigt posé à droite sur la croix, jusqu'à la pièce.
+# Gagne le niveau : le doigt posé à droite sur la croix, jusqu'à la pièce. Avec « couper », le jeu est
+# arrêté de force dès que la victoire est au journal (14n-2).
 win_level() {
   read -r x y <<< "$(pad_point)"
   adb shell input swipe "$x" "$y" "$x" "$y" 20000 &
   finger=$!
   wait_log "forge-lecteur: partie : $1 · fin : gagné (Trouvé !)"
+  if [ "${2:-}" = couper ]; then adb shell am force-stop "$package"; fi
   wait "$finger" || true
 }
 win_level "Score=1 Vies=3"
@@ -391,6 +400,40 @@ adb exec-out screencap -p > "$OUT/aventure-fin.png"
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-aventure.txt"
 # Le moteur n'a démarré qu'une fois pour les trois niveaux.
 [ "$(grep -a -c -F "forge-lecteur: prêt" "$OUT/journal-aventure.txt")" = 1 ]
+
+echo "== 12. 14n-2 : le jeu mis à jour en 2.0.0 (avec un record) retrouve sa partie, même arrêté de force"
+publish 2.0.0 "$dev/record.forgejeu"
+adb shell pm install -r "$dev/jeu-2.0.0.apk"
+adb shell dumpsys package "$package" | tr -d '\r' | grep "versionName=2.0.0"
+# Touche le premier bouton de l'écran d'ouverture.
+answer_opening() {
+  play_until "forge-lecteur: prêt"
+  wait_log "forge-lecteur: à reprendre : Niveau 3/3 : La cave"
+  sleep 2
+  clear_dialogs
+  adb exec-out screencap -p > "$OUT/$1.png"
+  read -r x y <<< "$(opening_point)"
+  echo "Écran d'ouverture touché en $x,$y"
+  adb shell input tap "$x" "$y"
+}
+# La version 1.9.0 avait fini le jeu : la mise à jour le sait encore, et propose de recommencer.
+answer_opening reprise-apres-mise-a-jour
+wait_log "forge-lecteur: niveau 1/3 (Introduction)"
+read -r x y <<< "$(next_point)"
+adb shell input tap "$x" "$y"
+wait_log "forge-lecteur: niveau 2/3 (Le parc)"
+# Gagné, puis arrêté de force aussitôt, sans toucher « Suivant ».
+win_level "Score=1 Vies=3" couper
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-arret.txt"
+grep -a -F "forge-lecteur: record : Record à battre · Score : 1" "$OUT/journal-arret.txt" > /dev/null
+if adb shell pidof "$package" > /dev/null 2>&1; then echo "Le jeu tourne encore après l'arrêt forcé."; exit 1; fi
+# Rouvert : le niveau atteint, avec le score de son début ; puis le record est battu.
+answer_opening reprise-apres-arret
+wait_log "forge-lecteur: partie : Score=1 Vies=3"
+win_level "Score=2 Vies=3"
+wait_log "forge-lecteur: record : Nouveau record ! Score : 2"
+adb exec-out screencap -p > "$OUT/record-battu.png"
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-record.txt"
 
 # La clé d'essai ne quitte pas l'émulateur, et on l'efface.
 adb shell "rm -f $dev/cle-essai"

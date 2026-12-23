@@ -8,8 +8,10 @@
  *
  * 14n-1 : un projet donne tous ses niveaux, dans l'ordre. Un modèle dont se servent plusieurs niveaux
  * n'est rangé qu'une fois dans le jeu.
+ *
+ * 14n-2 : le record choisi dans le projet part avec le jeu, si un niveau a encore son compteur.
  */
-import { GameFileError, hasPlay, playProblems, playSoundKeys, readGame, writeGame, type EditorObject, type Game, type GameAsset, type GameFlow, type GameScene, type PlaySetup, type Recipe, type SceneData, type SceneLook } from '@eco/engine';
+import { GameFileError, hasPlay, playProblems, playSoundKeys, readGame, writeGame, type EditorObject, type Game, type GameAsset, type GameFlow, type GameRecord, type GameScene, type PlaySetup, type Recipe, type SceneData, type SceneLook } from '@eco/engine';
 import { MAIN_SCENE } from './levels.ts';
 import { modelShelf, type KeptModel, type ModelShelf } from './models.ts';
 
@@ -34,6 +36,7 @@ export interface GameSource extends GameInfo {
 export interface LevelsSource extends GameInfo {
   levels: readonly GameScene[];
   flow?: GameFlow;
+  record?: GameRecord;
 }
 
 /** Ce qu'il faut reprendre dans les règles d'une scène, en une phrase ; `null` s'il n'y a rien. */
@@ -103,7 +106,7 @@ export async function gameFromLevels(source: LevelsSource, shelf: Pick<ModelShel
       `Le jeu ne peut pas être fait : ${silent.length === 1 ? 'un son des règles n’est' : `${silent.length} sons des règles ne sont`} plus sur cet appareil. Réimporte-le dans « Sons du jeu » (ou change la règle), puis recommence.`,
     );
   }
-  // Un compteur renommé ou retiré depuis ne continue plus nulle part.
+  // Un compteur renommé ou retiré depuis ne continue plus nulle part, et n'a plus de record.
   const counters = new Set(levels.flatMap((l) => (l.play?.counters ?? []).map((c) => c.name)));
   return {
     name: source.name,
@@ -112,6 +115,7 @@ export async function gameFromLevels(source: LevelsSource, shelf: Pick<ModelShel
     entry: levels[0]!.id,
     scenes: levels.map(({ id, name, objects: own, play, look, matters }) => ({ id, name, objects: own, ...(hasPlay(play) ? { play } : {}), ...(look ? { look } : {}), ...(matters?.length ? { matters } : {}) })),
     ...(several && source.flow ? { flow: { ...source.flow, carry: source.flow.carry.filter((n) => counters.has(n)) } } : {}),
+    ...(source.record && counters.has(source.record.counter) ? { record: source.record } : {}),
     assets,
     ...(source.cover ? { cover: source.cover } : {}),
   };

@@ -10,6 +10,9 @@
  *
  * 14n-1 : un jeu à plusieurs niveaux passe de l'un à l'autre dans le même moteur, sans le relancer.
  * Chaque niveau a ses objets, ses règles, son style ; seuls ses modèles et ses sons sont en mémoire.
+ *
+ * 14n-2 : avec une sauvegarde (`save`), un jeu déjà commencé propose de continuer, et son record est tenu
+ * à jour. Sans elle, chaque partie est un essai : rien n'est gardé.
  */
 import { EditorGestures, type EditorObject, type GestureTarget, type NdcPoint, type PointerInput } from './editor.ts';
 import type { Game } from './game.ts';
@@ -18,7 +21,8 @@ import { EngineError, followPage, startEngine, type EditorApi, type EngineHandle
 import { GameAudio, type GameAudioOptions } from './audio.ts';
 import { applyLook, type SceneLook } from './look.ts';
 import { playSoundKeys, type PlaySetup, type PlayState } from './play.ts';
-import { attachLevelMenu, attachPlayOverlay, type LevelControls } from './play-ui.ts';
+import { attachLevelMenu, attachOpening, attachPlayOverlay, type LevelControls, type LevelMenu } from './play-ui.ts';
+import { recordLabel, recordLine, type PlayerSave, type RecordEntry } from './record.ts';
 
 /** Le cadre où toute la scène doit tenir au départ (1 = le bord de l'image). */
 export const FRAME_MARGIN = 0.9;
@@ -126,7 +130,14 @@ export interface PlayerOptions extends StartOptions {
   onPlayState?: (state: PlayState) => void;
   /** Le son de la partie (14j, pour les essais). */
   audio?: GameAudioOptions;
+  /** Où garder la partie et les records (14n-2). Commencer à un niveau choisi (`scene`) ne reprend rien. */
+  save?: PlayerSave;
+  /** « Continuer ? » est proposé, ou une fin de partie a son mot sur le record (pour le journal de la page). */
+  onSave?: (note: { kind: 'offer'; where: string } | { kind: 'record'; text: string }) => void;
 }
+
+/** Ce jeu a quelque chose à garder d'une fois sur l'autre : plusieurs niveaux, ou un record (14n-2). */
+export const keepsSave = (game: Pick<Game, 'scenes' | 'record'>): boolean => game.scenes.length > 1 || game.record !== undefined;
 
 /** Un niveau en cours (14n-1). Un jeu simple n'en a qu'un. */
 export interface PlayerLevel {
@@ -245,6 +256,20 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
   let stopped = false;
   let leave: () => void = () => undefined;
   let level!: PlayerLevel;
+  const { save } = options;
+  /** Une partie gardée est reprise : son niveau attend la réponse du joueur (14n-2). */
+  let resumed = options.scene === undefined && save?.progress && run.resume(save.progress) ? { done: save.progress.done === true } : null;
+  /** Le record qui concerne ce niveau, tel qu'il est gardé. */
+  const bestOf = (id?: string): RecordEntry | null => {
+    const place = run.recordPlace(id);
+    const best = place && save?.best(place.key);
+    return best && best.name === game.record!.counter && best.goal === game.record!.best ? best : null;
+  };
+  const keep = (state: PlayState | null) => {
+    const progress = save && run.progress(state);
+    // « Recommencer » n'efface rien tout de suite : l'ancienne partie reste tant que la nouvelle n'a pas avancé.
+    if (progress) save.keep(progress);
+  };
 
   /** Charge un fichier du jeu dans le moteur ; `null` s'il est trop lourd ou illisible pour cet appareil. */
   const load = (key: string): { id: number; name: string } | { failed: string } | null => {
@@ -310,10 +335,12 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
 
     let unplay: () => void = () => undefined;
     const controls: LevelControls | undefined = run.several
-      ? { list: () => run.levels(), outcome: (state) => run.outcome(state), next: () => void move(() => run.next(engine.play.state())), go: (id) => void move(() => run.go(id, engine.play.state())), restartGame }
+      ? { list: () => run.levels().map((l) => ({ ...l, ...(run.recordPlace(l.id)?.place && bestOf(l.id) ? { best: bestOf(l.id)!.value.toLocaleString('fr-FR') } : {}) })), outcome: (state) => run.outcome(state), next: () => void move(() => run.next(engine.play.state())), go: (id) => void move(() => run.go(id, engine.play.state())), restartGame }
       : undefined;
-    const menu = controls ? attachLevelMenu(container, engine, controls) : null;
+    let menu: LevelMenu | null = null;
+    let closeOpening: () => void = () => undefined;
     leave = () => {
+      closeOpening();
       unplay();
       menu?.detach();
       engine.play.stop();
@@ -327,17 +354,51 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
         return;
       }
       engine.play.start(setup);
+      let ended = false;
       const onState = (state: PlayState) => {
         menu?.update(state);
+        // Un niveau passé est gardé dès l'écran de fin : on peut fermer le jeu sans toucher « Suivant ».
+        if (Boolean(state.ended) !== ended) keep(state);
+        ended = Boolean(state.ended);
         options.onPlayState?.(state);
       };
-      unplay = attachPlayOverlay(container, engine, setup, { onState, ...(audio ? { audio } : {}), ...(controls ? { levels: controls } : {}) });
+      const record = (state: PlayState) => {
+        const score = run.score(state);
+        const before = bestOf();
+        const kept = score !== null && save!.offer(score.key, score.entry);
+        const line = recordLine(score?.entry ?? null, before, kept);
+        if (line) options.onSave?.({ kind: 'record', text: line.text });
+        return line;
+      };
+      unplay = attachPlayOverlay(container, engine, setup, { onState, ...(audio ? { audio } : {}), ...(controls ? { levels: controls } : {}), ...(save && game.record ? { record, onErase: eraseAll } : {}) });
+    };
+    const arrive = () => {
+      if (controls) menu = attachLevelMenu(container, engine, controls);
+      keep(null);
     };
 
     const placed = waitForModels(engine, waited, timeoutMs, wait);
     // Le temps ne court pas pendant qu'un niveau suivant charge ses modèles ; le premier commence tout de suite.
     const pending = mine > 1 && waited.some(({ id }) => engine.assetInfo(id)?.status !== 'ready');
-    if (!pending) begin();
+    const asking = resumed;
+    resumed = null;
+    if (asking) {
+      // La scène où l'on en était se voit derrière ; la partie commence avec la réponse.
+      const where = `Niveau ${run.index + 1}/${game.scenes.length} : ${scene.name}`;
+      const best = bestOf();
+      const go = () => {
+        closeOpening();
+        guard(() => {
+          arrive();
+          begin();
+        });
+      };
+      closeOpening = attachOpening(container, { where, counters: run.carried(), done: asking.done, ...(best ? { record: recordLabel(best) } : {}), onContinue: go, onRestart: restartGame, onErase: eraseAll });
+      options.onSave?.({ kind: 'offer', where });
+    } else {
+      arrive();
+      if (!pending) begin();
+    }
     const started = pending ? placed.then(() => current() && guard(begin)) : undefined;
     // Chaque son prêt passe à la page, puis le moteur l'oublie (il ne sert plus qu'à Web Audio).
     const heard = waitForModels(engine, sounds, timeoutMs, wait).then((report) => {
@@ -372,6 +433,11 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
   const restartGame = () => {
     run.restart();
     move(() => true);
+  };
+
+  const eraseAll = () => {
+    save?.erase();
+    restartGame();
   };
 
   let detach: () => void = () => undefined;

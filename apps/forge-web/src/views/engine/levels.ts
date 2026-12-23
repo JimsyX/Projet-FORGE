@@ -13,7 +13,7 @@
  * La scène d'un projet d'avant 14n-1 devient son premier niveau ; l'ancienne copie n'est retirée
  * qu'après relecture de la nouvelle. La scène du Laboratoire reste où elle est (une seule, sans projet).
  */
-import { canEnd, checkFlow, cleanName, DEFAULT_FLOW, deviceStore, GAME_LIMITS, loadLocalSceneData, MAX_CARRY, playSoundKeys, projectSceneKey, readScene, sceneModelKeys, writeSceneFile, type DeviceStore, type Game, type GameFlow, type GameScene, type SceneData } from '@eco/engine';
+import { canEnd, checkFlow, checkRecord, cleanName, DEFAULT_FLOW, deviceStore, GAME_LIMITS, loadLocalSceneData, MAX_CARRY, playSoundKeys, projectSceneKey, readScene, sceneModelKeys, writeSceneFile, type DeviceStore, type Game, type GameFlow, type GameRecord, type GameScene, type SceneData } from '@eco/engine';
 
 export const LEVELS_DB = 'forge-engine-scenes';
 /** Les écritures pas encore confirmées, dans localStorage. */
@@ -33,6 +33,8 @@ export interface LevelBook {
   /** Dans l'ordre du jeu ; au moins un. */
   levels: LevelInfo[];
   flow: GameFlow;
+  /** Le compteur dont le jeu garde le meilleur résultat (14n-2). */
+  record?: GameRecord;
   /** Le niveau ouvert dans l'éditeur. */
   open: string;
 }
@@ -50,11 +52,11 @@ const isLevel = (v: unknown): v is LevelInfo => {
 /** Relit un carnet ; `null` s'il est abîmé. */
 export function readBook(text: string): LevelBook | null {
   try {
-    const { levels, flow, open } = JSON.parse(text) as Record<string, unknown>;
+    const { levels, flow, record, open } = JSON.parse(text) as Record<string, unknown>;
     if (!Array.isArray(levels) || levels.length === 0 || levels.length > MAX_LEVELS || !levels.every(isLevel)) return null;
     const clean = levels.map(({ id, name }) => ({ id, name }));
     if (new Set(clean.map((l) => l.id)).size !== clean.length) return null;
-    return { levels: clean, flow: checkFlow(flow) ?? DEFAULT_FLOW, open: clean.some((l) => l.id === open) ? (open as string) : clean[0]!.id };
+    return { levels: clean, flow: checkFlow(flow) ?? DEFAULT_FLOW, ...(checkRecord(record) ? { record: checkRecord(record)! } : {}), open: clean.some((l) => l.id === open) ? (open as string) : clean[0]!.id };
   } catch {
     return null;
   }
@@ -121,7 +123,7 @@ export function removeLevel(book: LevelBook, id: string): LevelBook {
  * Reçoit les niveaux d'un jeu ouvert : à la suite de ceux du projet, ou à leur place si le projet est
  * encore vide. Renvoie le carnet et les scènes à garder ; `null` s'il y aurait trop de niveaux.
  */
-export function joinLevels(book: LevelBook, game: Pick<Game, 'scenes' | 'flow'>, empty: boolean): { book: LevelBook; scenes: { id: string; scene: LevelScene }[] } | null {
+export function joinLevels(book: LevelBook, game: Pick<Game, 'scenes' | 'flow' | 'record'>, empty: boolean): { book: LevelBook; scenes: { id: string; scene: LevelScene }[] } | null {
   if (!empty && book.levels.length + game.scenes.length > MAX_LEVELS) return null;
   const levels = empty ? [] : numbered(book.levels);
   const scenes: { id: string; scene: LevelScene }[] = [];
@@ -132,7 +134,9 @@ export function joinLevels(book: LevelBook, game: Pick<Game, 'scenes' | 'flow'>,
   }
   const flow = game.flow ?? DEFAULT_FLOW;
   const carry = [...new Set([...book.flow.carry, ...flow.carry])].slice(0, MAX_CARRY);
-  return { book: { levels, flow: empty ? flow : { order: book.flow.order, carry }, open: scenes[0]!.id }, scenes };
+  // Un projet vide prend le record du jeu ouvert ; un projet déjà commencé garde le sien.
+  const record = empty ? game.record : (book.record ?? game.record);
+  return { book: { levels, flow: empty ? flow : { order: book.flow.order, carry }, ...(record ? { record } : {}), open: scenes[0]!.id }, scenes };
 }
 
 /** Ce que l'éditeur retient de chaque niveau, sans garder sa scène entière. */
@@ -149,6 +153,19 @@ export const levelFacts = ({ objects, play }: Pick<LevelScene, 'objects' | 'play
   counters: [...new Set((play?.counters ?? []).map((c) => c.name))],
   ends: !play?.rules.length ? 'visit' : canEnd(play, true) ? 'win' : canEnd(play) ? 'lose' : 'never',
 });
+
+/**
+ * Quand le record se garde (14n-2), en une phrase : cela dépend du jeu, pas d'un réglage de plus. Les
+ * mêmes règles que le lecteur (`GameRun.score`).
+ */
+export function recordHint({ levels, flow, record }: Pick<LevelBook, 'levels' | 'flow'> & { record: GameRecord }, facts: Readonly<Record<string, LevelFacts>>): string {
+  const own = levels.flatMap((l) => (facts[l.id]?.counters.includes(record.counter) ? [facts[l.id]!] : []));
+  if (own.length > 0 && own.every((f) => f.ends === 'never' || f.ends === 'visit')) return 'Aucune partie ne finit encore : ajoute une règle « … alors fin de partie », et le record se gardera à ce moment-là.';
+  const when = record.best === 'high' ? 'à chaque fin de partie, gagnée ou perdue' : 'quand la partie est gagnée (perdre vite n’est pas un record)';
+  if (levels.length === 1) return `Gardé ${when}.`;
+  if (!flow.carry.includes(record.counter)) return `Un record par niveau, parce que « ${record.counter} » repart à chaque niveau. Gardé ${when}.`;
+  return record.best === 'high' ? `Un record pour tout le jeu. Gardé ${when}.` : 'Un record pour tout le jeu. Gardé quand on finit le dernier niveau.';
+}
 
 /* ------------------------------------------------------------------------------------------ */
 /* L'armoire                                                                                  */
@@ -214,10 +231,10 @@ export class LevelShelf {
   }
 
   /** Tous les niveaux d'un projet, dans l'ordre, prêts à devenir un jeu. */
-  async levels(project: string): Promise<{ levels: GameScene[]; flow: GameFlow; open: string }> {
+  async levels(project: string): Promise<{ levels: GameScene[]; flow: GameFlow; record?: GameRecord; open: string }> {
     const book = await this.book(project);
     const levels = await Promise.all(book.levels.map(async (l) => ({ ...l, ...(await this.scene(project, l.id)) })));
-    return { levels, flow: book.flow, open: book.open };
+    return { levels, flow: book.flow, ...(book.record ? { record: book.record } : {}), open: book.open };
   }
 
   /** Le projet a quelque chose à jouer. */

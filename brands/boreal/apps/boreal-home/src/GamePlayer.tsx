@@ -2,6 +2,7 @@ import { ENGINE_MESSAGES, EngineError, lookLabel, PlayError, playerHelp, playSum
 import { useEffect, useRef, useState } from 'react';
 import { android, logForAndroid, toBase64 } from './android.ts';
 import { engineBuilt, loadEngine, mobileDevice as mobile } from './engine.ts';
+import type { GameSave } from './saves.ts';
 
 /** La taille des photos du jeu (16:9, comme la vue ; la même que dans Forge). */
 const PHOTO = { width: 960, height: 540 } as const;
@@ -23,10 +24,12 @@ async function toPng(photo: { width: number; height: number; data: Uint8Array })
  * molette pour s'approcher) ; avec des règles (14i), elle se joue. Un jeu à plusieurs niveaux (14n-1)
  * passe de l'un à l'autre sans quitter cet écran.
  *
+ * `save` : où garder la partie et les records (14n-2) ; absent, le jeu n'a rien à garder.
+ *
  * `onClose` absent (14h) : le jeu est seul dans son application Android ; il prend tout l'écran,
  * sans retour à la ludothèque (le bouton « retour » d'Android ferme l'application).
  */
-export function GamePlayer({ game, onClose }: { game: Game; onClose?: () => void }) {
+export function GamePlayer({ game, save, onClose }: { game: Game; save?: GameSave; onClose?: () => void }) {
   const single = !onClose;
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<HTMLDivElement>(null);
@@ -58,7 +61,16 @@ export function GamePlayer({ game, onClose }: { game: Game; onClose?: () => void
         logForAndroid(`niveau ${next.index + 1}/${next.count} (${next.name}), ${report.ready} modèle(s), ${report.failed.length} illisible(s)`);
       };
       try {
-        started = await startPlayer(canvas.current, game, { load: loadEngine, mobile, forceWebgl2, onError: (error) => !cancelled && fail(error), onPlayState: (state) => logForAndroid(playSummary(state)), onLevel: (next) => void onLevel(next) });
+        started = await startPlayer(canvas.current, game, {
+          load: loadEngine,
+          mobile,
+          forceWebgl2,
+          ...(save ? { save } : {}),
+          onError: (error) => !cancelled && fail(error),
+          onPlayState: (state) => logForAndroid(playSummary(state)),
+          onLevel: (next) => void onLevel(next),
+          onSave: (note) => logForAndroid(note.kind === 'offer' ? `à reprendre : ${note.where}` : `record : ${note.text.replaceAll('🏆 ', '')}`),
+        });
       } catch (e) {
         if (!cancelled) fail(e instanceof EngineError || e instanceof PlayError ? e : new EngineError('crashed', String(e)));
         return;
@@ -78,7 +90,7 @@ export function GamePlayer({ game, onClose }: { game: Game; onClose?: () => void
       player.current?.stop();
       player.current = undefined;
     };
-  }, [game, forceWebgl2]);
+  }, [game, save, forceWebgl2]);
 
   // Échap revient à la ludothèque (hors plein écran, où Échap en sort d'abord).
   useEffect(() => {

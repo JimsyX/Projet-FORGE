@@ -45,6 +45,7 @@ import {
   type EffectId,
   type EngineHandle,
   type GameFile,
+  type GameRecord,
   type GestureTarget,
   type Matter,
   type MatterSetting,
@@ -108,6 +109,8 @@ export interface SceneLevels {
   makeGame(version: string, cover?: Uint8Array): Promise<Uint8Array>;
   /** Reçoit les niveaux d'un jeu qui en a plusieurs. */
   openGame(opened: OpenedGame): Promise<void>;
+  /** Un jeu d'un seul niveau vient d'être ouvert dans ce niveau : son record (14n-2), s'il en a un. */
+  openRecord(record: GameRecord | undefined): Promise<void>;
 }
 
 /** Octets → « 3,4 Mo ». */
@@ -1047,6 +1050,7 @@ export default function SceneEditor({
     setLook(opened.look, false);
     replaceMatters(opened.matters ?? []);
     setPlay(opened.play ?? EMPTY_PLAY);
+    void levels?.openRecord(opened.game.record);
     setNote(
       opened.refused
         ? { ok: false, text: `${n} objet(s) ouverts depuis ${file.name}, mais ${opened.refused} modèle(s) n’ont pas pu être gardés sur l’appareil (place ou stockage).` }
