@@ -43,6 +43,9 @@ jobs:
           merge-multiple: true
           path: apps/forge-web/public/lecteur
       - run: pnpm build
+      - uses: ./.github/actions/paquets-ubuntu
+        with:
+          nom: navigateurs
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
         env:
