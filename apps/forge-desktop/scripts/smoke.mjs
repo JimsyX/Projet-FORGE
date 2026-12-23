@@ -1,6 +1,7 @@
 // Test de fumée du desktop : lance l'application construite (`pnpm build:check`) en mode
-// vérification. L'interface démarre, charge ses modules via la base locale, puis l'application
-// se ferme d'elle-même : code 0 si tout est en ordre.
+// vérification. L'interface démarre, charge ses modules via la base locale, puis le moteur graphique
+// (14l-1 : dans la vraie application, sous sa politique de sécurité), et l'application se ferme
+// d'elle-même : code 0 si tout est en ordre. Sans moteur compilé, le test passe sauf en CI.
 // Sous Linux sans écran : xvfb-run -a pnpm --filter @eco/forge-desktop smoke
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -26,7 +27,9 @@ child.on('error', (e) => {
 });
 child.on('exit', (code) => {
   rmSync(data, { recursive: true, force: true });
-  const ok = code === 0 && report.includes('FORGE_SMOKE');
+  const engine = report.includes('"engine":"ready"');
+  const ok = code === 0 && report.includes('FORGE_SMOKE') && (engine || !process.env.CI);
+  if (!engine) console.log('⚠️ Le moteur graphique ne s’est pas chargé (voir « engine » dans le rapport).');
   console.log(ok ? '✅ Forge desktop démarre correctement.' : `❌ Échec du test de fumée (code ${code}).`);
   process.exitCode = ok ? 0 : 1;
 });

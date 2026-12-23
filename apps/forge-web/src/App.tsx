@@ -53,7 +53,7 @@ export default function App() {
         setStatus('ready');
         if (isDesktop) {
           const modules = forge.kernel.registry.list((m) => m.apps?.includes('forge') ?? false);
-          void loadDesktop().then((d) => d.reportReady({ modules: { active: modules.filter((m) => m.status === 'active').length, total: modules.length } }));
+          void loadDesktop().then((d) => d.reportReady({ modules: { active: modules.filter((m) => m.status === 'active').length, total: modules.length } }, () => import('./engine.ts').then((e) => e.engineState())));
         }
       },
       (e: unknown) => setStatus(e instanceof Error ? e.message : String(e)),
