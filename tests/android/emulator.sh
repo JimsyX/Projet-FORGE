@@ -34,6 +34,9 @@
 #    officiel de Google, s'installe à côté de l'APK, se lance, et montre l'icône du jeu dans les réglages du
 #    téléphone. La clé Google Play et le fichier se font aussi sur l'appareil même. 14l-3b : son écran de
 #    pause, ouvert au doigt, dit ce que le jeu fait des données du joueur.
+# 15. 14o-2 · critère de sortie : en pleine partie, l'appareil se déplie, se tourne, partage son écran avec
+#    une autre application, puis se replie. Le jeu remplit la place qu'il a, le doigt y touche ce qu'il voit,
+#    et c'est toujours la même partie : ni la page ni le moteur ne redémarrent.
 #
 # Variables : FORGE_TEST_BIN (l'essai de publication compilé pour Android), LECTEUR (le lecteur
 # modèle), JEU (le jeu .forgejeu), ICONE (son icône), LECTEUR_GOOGLE (le complément Google Play du lecteur),
@@ -244,16 +247,23 @@ take_photo() {
   node --experimental-transform-types tests/android/check-screen.ts "$shot" --dump "${@:2}"
 }
 
+# Ce que l'appareil cache sur les bords du jeu (la caméra), dit par la page : « haut droite bas gauche », en px CSS.
+edges() { adb logcat -d -s ForgeLecteur:V | tr -d '\r' | sed -n 's/.*forge-lecteur: bords : //p' | tail -1; }
+
 # Un point de l'écran de jeu : $1 × sa largeur + $2 px CSS, $3 × sa hauteur + $4 px CSS (un pixel CSS vaut
-# densité/160 pixels). La page ne se voit pas d'ici, mais le jeu remplit toute la WebView (14o). Les mêmes
+# densité/160 pixels). La page ne se voit pas d'ici, mais le jeu remplit toute la WebView (14o) ; compté
+# depuis un bord (0 ou 1), un point s'écarte de la caméra comme les boutons du jeu (14o-2). Les mêmes
 # points sont vérifiés dans le navigateur (tests/e2e/play.engine.spec.ts et levels.engine.spec.ts).
 game_point() {
-  local bounds density
+  local bounds density hidden
+  hidden="$(edges)"
+  [ -n "$hidden" ] || { echo "Le jeu n'a pas dit ses bords." >&2; return 1; }
   bounds="$(webview_bounds)" || bounds=""
   density="$(adb shell wm density | tr -d '\r' | grep -oE '[0-9]+' | tail -1)"
   [ -n "$bounds" ] && [ -n "$density" ] || { echo "WebView introuvable à l'écran." >&2; return 1; }
-  awk -v b="$bounds" -v d="$density" -v fx="$1" -v dx="$2" -v fy="$3" -v dy="$4" 'BEGIN {
-    gsub(/^ +| +$/, "", b); split(b, v, " +"); px = d / 160;
+  awk -v b="$bounds" -v d="$density" -v h="$hidden" -v fx="$1" -v dx="$2" -v fy="$3" -v dy="$4" 'BEGIN {
+    gsub(/^ +| +$/, "", b); split(b, v, " +"); split(h, e, " "); px = d / 160;
+    dx += fx == 0 ? e[4] : fx == 1 ? -e[2] : 0; dy += fy == 0 ? e[1] : fy == 1 ? -e[3] : 0;
     printf "%d %d\n", v[1] + fx * (v[3] - v[1]) + dx * px, v[2] + fy * (v[4] - v[2]) + dy * px }'
 }
 # Le bouton 📷 : à 0,6 rem du coin bas droit, environ 44 × 32 px CSS.
@@ -637,6 +647,110 @@ adb shell am start -W -a android.settings.APPLICATION_DETAILS_SETTINGS -d "packa
 sleep 3
 clear_dialogs
 check_game_screen "$OUT/icone.png" --icone
+
+echo "== 15. 14o-2 : déplié, tourné, partagé et replié en pleine partie, le jeu continue"
+package=$apk_package
+adb shell am force-stop com.android.settings
+# La rotation est donnée par l'essai, pas par le capteur.
+adb shell settings put system accelerometer_rotation 0
+adb shell settings put system user_rotation 0
+# Attend que la page du jeu couvre tout l'écran : $1 × $2 pixels.
+fills() {
+  local bounds=""
+  for _ in $(seq 1 15); do
+    # shellcheck disable=SC2046
+    bounds="$(echo $(webview_bounds))" || bounds=""
+    if [ "$bounds" = "0 0 $1 $2" ]; then
+      echo "Le jeu remplit l'écran : $1 × $2 pixels ; bords cachés (haut droite bas gauche, px CSS) : $(edges)"
+      return 0
+    fi
+    sleep 2
+  done
+  echo "Le jeu ne remplit pas l'écran ($1 × $2 attendus) : $bounds"
+  adb shell wm size
+  adb logcat -d -s ForgeLecteur:V | tail -20
+  return 1
+}
+play_until "forge-lecteur: prêt"
+wait_log "forge-lecteur: à reprendre : Niveau 3/3 : La cave"
+sleep 2
+clear_dialogs
+fills 2340 1080
+# La caméra de cet appareil est à gauche quand il est couché : le jeu passe dessous, ses boutons s'écartent.
+[ "$(edges | cut -d' ' -f4 | cut -d. -f1)" -gt 0 ]
+read -r x y <<< "$(opening_point)"
+adb shell input tap "$x" "$y"
+wait_log "forge-lecteur: niveau 1/3 (Introduction)"
+sleep 1
+read -r x y <<< "$(next_point)"
+adb shell input tap "$x" "$y"
+wait_log "forge-lecteur: niveau 2/3 (Le parc)"
+
+echo "-- Déplié : un grand écran, d'une autre finesse, tenu droit"
+adb shell wm size 1768x2208
+adb shell wm density 420
+fills 1768 2208
+adb exec-out screencap -p > "$OUT/deplie.png"
+win_level "Score=1 Vies=3"
+
+echo "-- Tourné"
+adb shell settings put system user_rotation 1
+fills 2208 1768
+read -r x y <<< "$(end_next_point)"
+adb shell input tap "$x" "$y"
+wait_log "forge-lecteur: niveau 3/3 (La cave)"
+adb exec-out screencap -p > "$OUT/tourne.png"
+
+echo "-- Partagé avec les réglages d'Android"
+task="$(adb shell dumpsys activity activities | tr -d '\r' | grep -oE "Task\{[^}]*#[0-9]+[^}]*:$package" | grep -oE '#[0-9]+' | head -1 | tr -d '#')"
+[ -n "$task" ]
+adb shell am start -W -a android.settings.SETTINGS > /dev/null
+wait_log "forge-lecteur: pause (page en arrière-plan)"
+# Ce que fait « Écran partagé » dans les applications récentes.
+adb shell dumpsys activity service SystemUIService WMShell splitscreen moveToSideStage "$task" 1 | tr -d '\r' | sed -n 1,20p
+if ! wait_log "dp, libre, partagé"; then
+  adb shell dumpsys activity service SystemUIService WMShell help | tr -d '\r' | sed -n 1,60p
+  exit 1
+fi
+sleep 3
+adb exec-out screencap -p > "$OUT/partage.png"
+# La fenêtre du jeu, d'après Android : l'outil qui décrit l'écran ne voit que l'application choisie.
+read -r left top right bottom <<< "$(adb shell dumpsys window windows | tr -d '\r' | awk -v p="$package/" '
+  /Window #/ { mine = index($0, p) } mine && match($0, / frame=\[[-0-9]+,[-0-9]+\]\[[-0-9]+,[-0-9]+\]/) && !found {
+    f = substr($0, RSTART + 7, RLENGTH - 7); gsub(/[^-0-9]+/, " ", f); print f; found = 1 }')"
+echo "Le jeu partage l'écran : de $left,$top à $right,$bottom ; bords cachés : $(edges)"
+# Au plus les deux tiers de l'écran, dans un sens ou dans l'autre.
+[ $(((right - left) * (bottom - top) * 3)) -lt $((2208 * 1768 * 2)) ]
+# Le doigt choisit le jeu (à côté des boutons de la pause), puis « Reprendre », puis ⏸ dans son coin : sur
+# un écran partagé aussi, un toucher arrive là où l'on voit le bouton.
+adb shell input tap $((left + 24)) $(((top + bottom) / 2))
+sleep 2
+read -r x y <<< "$(screen_xml | grep -oE '<node [^>]*Reprendre[^>]*>' | grep -oE 'bounds="[^"]*"' | sed -n 1p | tr -c '0-9\n' ' ' | awk '{ print int(($1 + $3) / 2), int(($2 + $4) / 2) }')"
+echo "« Reprendre » touché en $x,$y"
+adb shell input tap "$x" "$y"
+wait_times "forge-lecteur: reprise" 1
+read -r x y <<< "$(pause_point)"
+echo "⏸ touché en $x,$y"
+adb shell input tap "$x" "$y"
+wait_times "forge-lecteur: pause" 2
+# L'autre application se ferme : le jeu reprend tout l'écran, toujours en pause ; P la quitte.
+adb shell am force-stop com.android.settings
+fills 2208 1768
+adb shell input keyevent KEYCODE_P
+wait_times "forge-lecteur: reprise" 2
+
+echo "-- Replié : de nouveau un téléphone, couché"
+adb shell wm size reset
+adb shell wm density reset
+fills 2340 1080
+adb exec-out screencap -p > "$OUT/replie.png"
+# Le score du niveau d'avant est toujours là.
+win_level "Score=2 Vies=3"
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-ecrans.txt"
+# Une seule partie du début à la fin : le moteur n'a démarré qu'une fois, Android n'a rien recréé.
+[ "$(grep -a -c -F "forge-lecteur: prêt" "$OUT/journal-ecrans.txt")" = 1 ]
+if grep -a -F "activité recréée" "$OUT/journal-ecrans.txt"; then echo "Android a recréé l'écran : la partie en cours aurait été perdue."; exit 1; fi
+adb shell settings put system accelerometer_rotation 1
 
 # La clé d'essai ne quitte pas l'émulateur, et on l'efface.
 adb shell "rm -f $dev/cle-essai"

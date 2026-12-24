@@ -1,4 +1,4 @@
-# Lecteur Android (phases 14h, 14i et 14j)
+# Lecteur Android (depuis la phase 14h)
 
 Une petite application Android qui ne fait qu'une chose : afficher la page de **Boreal** (et son
 lecteur universel) dans une WebView. Elle sert deux fois :
@@ -8,7 +8,7 @@ lecteur universel) dans une WebView. Elle sert deux fois :
   `0000000000.0000000000.0000000000`), puis **rangé dans Forge**. Quand tu publies un jeu en APK,
   Forge (crate `forge-apk`, en Rust) remplace ces textes, ajoute le jeu (`assets/web/jeu.forgejeu`)
   remplace l'icône par celle du jeu, et signe le tout avec ta clé de publication. La page lance alors ce jeu tout de suite, en plein
-  écran, à l'horizontale.
+  écran (voir « L'écran change »).
 - **Le fichier Google Play (AAB)** du même lecteur (14l-3) : Forge n'en garde que ce que l'APK n'a pas, un
   **complément** de 4 ko (`lecteur-google.bin`), et remet le reste ensemble à la publication
   ([ENGINE §6 nonies](../../docs/ENGINE.md)).
@@ -20,11 +20,12 @@ lecteur universel) dans une WebView. Elle sert deux fois :
 - **Aucune permission** (pas même Internet) et **aucun code natif**.
 - La WebView ne lit que les fichiers rangés dans l'APK (`https://appassets.androidplatform.net/`) :
   toute autre adresse est refusée.
-- Le pont `ForgeAndroid` ne propose que deux choses : savoir si un jeu est rangé dans l'APK, et ranger
-  une photo PNG (8 Mo au plus) dans « Images/<nom de l'application> ».
+- Le pont `ForgeAndroid` ne propose que trois choses : savoir si un jeu est rangé dans l'APK, ranger
+  une photo PNG (8 Mo au plus) dans « Images/<nom de l'application> », et lire ce que la caméra ou une barre
+  cache sur les bords du jeu (quatre distances).
 - Seules les lignes de la page qui commencent par `forge-lecteur:` vont dans le journal du téléphone
-  (et les erreurs). Le lecteur y ajoute une seule ligne à lui : « activité recréée : page reprise »
-  (ou « rouverte ») quand Android recrée l'écran.
+  (et les erreurs). Le lecteur y ajoute deux lignes à lui : « écran : … dp, couché » (ou « libre ») quand
+  l'écran change, et « activité recréée : page reprise » (ou « rouverte ») si Android le recrée.
 - Pas de sauvegarde Google (`allowBackup=false`).
 
 ## Manette
@@ -39,10 +40,18 @@ reste (phase 14n-3, [ENGINE §6 sexies](../../docs/ENGINE.md)). Le lecteur ne fa
   fermerait le jeu) ;
 - la page peut ouvrir le son après un appui sur la manette, qu'Android ne compte pas comme un geste.
 
-## Recréation de l'écran
+## L'écran change
 
-Brancher un clavier ou une manette, tourner l'écran ou changer de thème ne recrée pas l'écran : la
-partie continue (`configChanges`). Si Android le recrée quand même, la page reprend où elle en était ;
+Plier ou déplier l'appareil, le tourner, partager l'écran, brancher un clavier ou une manette, changer de
+thème : rien de tout cela ne recrée l'écran, et la partie continue (`configChanges`, phase 14o-2,
+[ENGINE §6 undecies](../../docs/ENGINE.md)).
+
+- **Le sens** (`chooseOrientation`) : couché sur un téléphone ; libre à partir de 600 dp de petit côté
+  (tablette, pliable ouvert) et en écran partagé.
+- **Les bords** (`tellEdges`) : un jeu se dessine jusque sous la caméra ; la page lit ce qui est caché et en
+  écarte ses boutons. Boreal, la ludothèque, reste entre les barres du téléphone.
+
+Si Android recrée l'écran quand même, la page reprend où elle en était ;
 si elle n'avait pas encore commencé à s'ouvrir, elle est rouverte (avant 14i, l'écran restait alors
 vide : vu une fois sur l'émulateur, juste après le lancement).
 
@@ -81,3 +90,7 @@ donner `fin : gagné (Fin) · empreinte 2f5fa2b347966eaf`, la même empreinte qu
 navigateur (`tests/e2e/physics.engine.spec.ts`) ; puis « Le concert » (1.5.0), joué jusqu'à la fin avec
 ses sons. Le lecteur coupe le son quand l'application passe en arrière-plan (`onPause` de la WebView)
 et le rend au retour (`onResume`).
+
+Depuis 14o-2, l'émulateur change aussi de forme en pleine partie (étape 15) : déplié, tourné, partagé avec
+une autre application, replié. Le journal ne doit montrer qu'un seul « forge-lecteur: prêt », et aucune
+« activité recréée ».

@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -15,6 +16,7 @@ import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.util.Log;
+import android.view.DisplayCutout;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -42,6 +44,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -61,6 +64,8 @@ public final class MainActivity extends Activity {
     private static final String GAME = "web/jeu.forgejeu";
     private static final int PICK_FILE = 1;
     private static final int MAX_PHOTO_BYTES = 8 * 1024 * 1024;
+    /** À partir de ce petit côté (en dp), l'écran est celui d'une tablette ou d'un pliable ouvert. */
+    private static final int LARGE_SCREEN_DP = 600;
     /** Les lignes de la page recopiées dans le journal d'Android (lues par la vérification sur émulateur). */
     private static final String LOG_PREFIX = "forge-lecteur:";
     private static final Map<String, String> TYPES = new HashMap<>();
@@ -83,15 +88,18 @@ public final class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> pendingPick;
     private boolean singleGame;
+    /** Ce que l'appareil cache sur les bords du jeu : haut, droite, bas, gauche, en pixels de la page. */
+    private volatile String edges = "0 0 0 0";
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         singleGame = exists(GAME);
         if (singleGame) {
-            // Un jeu : en paysage (il remplit l'écran, 14o), écran allumé, plein écran.
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            // Un jeu : écran allumé, plein écran, jusque sous la caméra (14o).
+            chooseOrientation(getResources().getConfiguration());
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            drawEverywhere();
         }
         web = new WebView(this);
         web.setBackgroundColor(singleGame ? Color.BLACK : Color.rgb(0x0b, 0x10, 0x20));
@@ -108,11 +116,14 @@ public final class MainActivity extends Activity {
         web.setWebChromeClient(new Chrome());
         web.addJavascriptInterface(new Bridge(), "ForgeAndroid");
         // Depuis Android 15, l'application dessine sous les barres du système : la page est placée
-        // entre elles (sauf pour un jeu, qui les cache et prend tout l'écran).
+        // entre elles. Un jeu, lui, prend tout l'écran : la page apprend ce qui est caché, et en écarte
+        // ses boutons.
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(singleGame ? Color.BLACK : Color.rgb(0x0b, 0x10, 0x20));
         root.addView(web);
-        if (Build.VERSION.SDK_INT >= 30) {
+        if (singleGame) {
+            root.setOnApplyWindowInsetsListener((v, insets) -> tellEdges(insets));
+        } else if (Build.VERSION.SDK_INT >= 30) {
             root.setOnApplyWindowInsetsListener((v, insets) -> {
                 Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
                 v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
@@ -141,6 +152,75 @@ public final class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         web.saveState(out);
+    }
+
+    /**
+     * L'écran change (tourné, plié, partagé) : l'application continue, et la page se refait à la nouvelle
+     * taille (14o). Le manifeste liste ces changements ; pour un autre, Android recréerait l'écran.
+     */
+    @Override
+    public void onConfigurationChanged(Configuration now) {
+        super.onConfigurationChanged(now);
+        if (!singleGame) return;
+        chooseOrientation(now);
+        // La finesse de l'écran a pu changer : les bords se comptent en pixels de la page.
+        web.requestApplyInsets();
+    }
+
+    @Override
+    public void onMultiWindowModeChanged(boolean shared, Configuration now) {
+        super.onMultiWindowModeChanged(shared, now);
+        if (singleGame) chooseOrientation(now);
+    }
+
+    /**
+     * Un téléphone joue couché. Une tablette, un pliable ouvert ou un écran partagé se tiennent comme le
+     * joueur veut (le réglage « rotation automatique » du téléphone est respecté).
+     */
+    private void chooseOrientation(Configuration now) {
+        boolean free = isInMultiWindowMode() || now.smallestScreenWidthDp >= LARGE_SCREEN_DP;
+        int wanted = free ? ActivityInfo.SCREEN_ORIENTATION_FULL_USER : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+        if (getRequestedOrientation() != wanted) setRequestedOrientation(wanted);
+        Log.i(TAG, "écran : " + now.screenWidthDp + "×" + now.screenHeightDp + " dp, " + (free ? "libre" : "couché")
+                + (isInMultiWindowMode() ? ", partagé" : ""));
+    }
+
+    /** Le jeu se dessine jusqu'aux bords de l'écran, à côté de la caméra compris. */
+    private void drawEverywhere() {
+        if (Build.VERSION.SDK_INT < 28) return;
+        WindowManager.LayoutParams window = getWindow().getAttributes();
+        window.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30
+                ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        getWindow().setAttributes(window);
+        if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
+    }
+
+    /** Dit à la page ce que la caméra et les barres encore visibles (écran partagé) cachent du jeu. */
+    @SuppressWarnings("deprecation")
+    private WindowInsets tellEdges(WindowInsets insets) {
+        int top = 0;
+        int right = 0;
+        int bottom = 0;
+        int left = 0;
+        if (Build.VERSION.SDK_INT >= 30) {
+            Insets hidden = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            top = hidden.top;
+            right = hidden.right;
+            bottom = hidden.bottom;
+            left = hidden.left;
+        } else if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
+            DisplayCutout camera = insets.getDisplayCutout();
+            top = camera.getSafeInsetTop();
+            right = camera.getSafeInsetRight();
+            bottom = camera.getSafeInsetBottom();
+            left = camera.getSafeInsetLeft();
+        }
+        float px = getResources().getDisplayMetrics().density;
+        edges = String.format(Locale.ROOT, "%.1f %.1f %.1f %.1f", top / px, right / px, bottom / px, left / px);
+        web.evaluateJavascript("window.forgeEdges && window.forgeEdges()", null);
+        // Compté une seule fois : une WebView récente l'ajouterait elle-même à la page.
+        return Build.VERSION.SDK_INT >= 30 ? WindowInsets.CONSUMED : insets.consumeSystemWindowInsets();
     }
 
     @Override
@@ -320,6 +400,12 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public boolean hasEmbeddedGame() {
             return singleGame;
+        }
+
+        /** Ce que l'appareil cache sur les bords du jeu : « haut droite bas gauche », en pixels de la page. */
+        @JavascriptInterface
+        public String edges() {
+            return edges;
         }
 
         /** Enregistre une photo du jeu (PNG en base64) dans les images du téléphone. */

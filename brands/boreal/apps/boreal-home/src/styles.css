@@ -9,6 +9,12 @@
   --aurora-3: #2bc8ff;
   --danger: #ff6b8b;
   --radius: 16px;
+  /* Ce que l'appareil cache sur chaque bord (caméra, barres) : dit par le navigateur, ou par le lecteur
+     Android de Forge (--edge-…, android.ts). */
+  --safe-top: max(env(safe-area-inset-top, 0px), var(--edge-top, 0px));
+  --safe-right: max(env(safe-area-inset-right, 0px), var(--edge-right, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--edge-bottom, 0px));
+  --safe-left: max(env(safe-area-inset-left, 0px), var(--edge-left, 0px));
   color-scheme: dark;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;
 }
@@ -67,7 +73,7 @@ img.cover { width: 100%; object-fit: cover; display: block; }
 .playing-head h2 { margin: 0; text-transform: none; letter-spacing: 0; color: var(--ink); font-size: 1.3rem; }
 .player-view { position: relative; border-radius: var(--radius); overflow: hidden; background: #0f1219; border: 1px solid rgba(255, 255, 255, 0.12); aspect-ratio: 16 / 9; width: 100%; margin: 0.75rem 0; }
 /* Tout l'écran (14o), quelle que soit sa forme. Les boutons du jeu restent hors de ce que l'appareil cache. */
-.player-view:fullscreen, .player-view[data-filled], .playing.single .player-view { border-radius: 0; border: 0; margin: 0; --game-top: env(safe-area-inset-top, 0px); --game-right: env(safe-area-inset-right, 0px); --game-bottom: env(safe-area-inset-bottom, 0px); --game-left: env(safe-area-inset-left, 0px); }
+.player-view:fullscreen, .player-view[data-filled], .playing.single .player-view { border-radius: 0; border: 0; margin: 0; --game-top: var(--safe-top); --game-right: var(--safe-right); --game-bottom: var(--safe-bottom); --game-left: var(--safe-left); }
 .player-view[data-filled] { position: fixed; inset: 0; width: auto; aspect-ratio: auto; z-index: 20; }
 .player-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .player-wait { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--muted); }
@@ -76,7 +82,7 @@ img.cover { width: 100%; object-fit: cover; display: block; }
 .playing.single .player-view { width: 100%; height: 100%; aspect-ratio: auto; }
 .player-tools { position: absolute; right: calc(0.6rem + var(--game-right, 0px)); bottom: calc(0.6rem + var(--game-bottom, 0px)); display: flex; gap: 0.35rem; }
 .player-tools .btn { opacity: 0.75; }
-.single-notes { position: fixed; left: calc(0.75rem + env(safe-area-inset-left, 0px)); right: calc(0.75rem + env(safe-area-inset-right, 0px)); bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px)); display: grid; gap: 0.4rem; }
+.single-notes { position: fixed; left: calc(0.75rem + var(--safe-left)); right: calc(0.75rem + var(--safe-right)); bottom: calc(0.75rem + var(--safe-bottom)); display: grid; gap: 0.4rem; }
 .single-notes .muted { background: rgba(0, 0, 0, 0.6); padding: 0.35rem 0.6rem; border-radius: 0.5rem; margin: 0; }
 .single-wait, .single-error { position: fixed; inset: 0; display: grid; place-items: center; margin: 0; padding: 1.5rem; text-align: center; }
 .single-error { inset: auto 1rem 1rem 1rem; }
