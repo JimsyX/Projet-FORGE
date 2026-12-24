@@ -181,6 +181,8 @@ diagnose() {
   if screen_xml > "$OUT/ecran.xml"; then
     grep -oE '(text|content-desc|class|package)="[^"]+"' "$OUT/ecran.xml" | sort | uniq -c | sort -rn | head -40 || true
   fi
+  # La forme de l'écran, et la place qu'y ont les fenêtres (étape 15).
+  adb shell "wm size; wm density; dumpsys window windows" | tr -d '\r' | grep -a -E "^(Physical|Override)|Window #| frame=" | cut -c1-220 | sed -n 1,40p || true
   adb logcat -d | tr -d '\r' | grep -a -E "ForgeLecteur|chromium|cr_Aw|AndroidRuntime|FATAL" | grep -a -v Cronet | tail -80 || true
   # Un processus mort : plantage natif (libc, crash_dump, DEBUG), mémoire (lmkd), ou ce qu'en dit
   # Android (ActivityManager). Le journal complet est rangé avec les captures.
@@ -651,6 +653,8 @@ check_game_screen "$OUT/icone.png" --icone
 echo "== 15. 14o-2 : déplié, tourné, partagé et replié en pleine partie, le jeu continue"
 package=$apk_package
 adb shell am force-stop com.android.settings
+# L'étape 13 l'a laissé ouvert, sa partie finie : sans l'arrêter, Android ramènerait devant ce même écran.
+adb shell am force-stop "$package"
 # La rotation est donnée par l'essai, pas par le capteur.
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 0
@@ -721,9 +725,9 @@ read -r left top right bottom <<< "$(adb shell dumpsys window windows | tr -d '\
 echo "Le jeu partage l'écran : de $left,$top à $right,$bottom ; bords cachés : $(edges)"
 # Au plus les deux tiers de l'écran, dans un sens ou dans l'autre.
 [ $(((right - left) * (bottom - top) * 3)) -lt $((2208 * 1768 * 2)) ]
-# Le doigt choisit le jeu (à côté des boutons de la pause), puis « Reprendre », puis ⏸ dans son coin : sur
+# Le doigt choisit le jeu (sous les boutons de la pause), puis « Reprendre », puis ⏸ dans son coin : sur
 # un écran partagé aussi, un toucher arrive là où l'on voit le bouton.
-adb shell input tap $((left + 24)) $(((top + bottom) / 2))
+adb shell input tap $(((left + right) / 2)) $((top + (bottom - top) * 5 / 6))
 sleep 2
 read -r x y <<< "$(screen_xml | grep -oE '<node [^>]*Reprendre[^>]*>' | grep -oE 'bounds="[^"]*"' | sed -n 1p | tr -c '0-9\n' ' ' | awk '{ print int(($1 + $3) / 2), int(($2 + $4) / 2) }')"
 echo "« Reprendre » touché en $x,$y"
