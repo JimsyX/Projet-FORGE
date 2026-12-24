@@ -1,10 +1,10 @@
-import { ENGINE_MESSAGES, EngineError, GAME_PRIVACY, lookLabel, PlayError, playerHelp, playSummary, startPlayer, type ControlNote, type EngineModule, type Game, type Player, type PlayerLevel, type PlayerReport } from '@eco/engine';
+import { attachFill, ENGINE_MESSAGES, EngineError, GAME_PRIVACY, lookLabel, PlayError, playerHelp, playSummary, startPlayer, type ControlNote, type EngineModule, type Game, type Player, type PlayerLevel, type PlayerReport, type ScreenFill } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
 import { android, logForAndroid, toBase64 } from './android.ts';
 import { engineBuilt, loadEngine, mobileDevice as mobile } from './engine.ts';
 import type { GameSave } from './saves.ts';
 
-/** La taille des photos du jeu (16:9, comme la vue ; la même que dans Forge). */
+/** La taille des photos du jeu (16:9 ; la même que dans Forge). */
 const PHOTO = { width: 960, height: 540 } as const;
 
 /** Ici, le jeu est une application Windows ou Linux (14l-2, apps/player-desktop) : rien ne montre où va une photo. */
@@ -130,6 +130,17 @@ export function GamePlayer({ game, save, load = loadEngine, onClose }: { game: G
   }, [canFill]);
   const fill = () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => undefined);
 
+  // Dans la ludothèque (14o) : tout l'écran sur demande. Dans l'application Android, tout de suite : un
+  // téléphone n'a pas de place à perdre, et ⛶ rend la page.
+  const whole = useRef<ScreenFill>(undefined);
+  useEffect(() => {
+    if (single || !view.current) return;
+    const screen = attachFill(view.current, { inPage: Boolean(android), onChange: setFilled });
+    whole.current = screen;
+    if (android) screen.toggle();
+    return () => screen.detach();
+  }, [single]);
+
   // Seul, le jeu occupe tout l'écran : une phrase ne reste pas posée dessus.
   useEffect(() => {
     if (!single || !note) return;
@@ -159,6 +170,11 @@ export function GamePlayer({ game, save, load = loadEngine, onClose }: { game: G
   };
 
   const report = stage.kind === 'playing' ? stage.report : undefined;
+  // Un problème s'écrit sous le jeu : on rend la page pour qu'il se lise.
+  const trouble = stage.kind === 'failed' || (Boolean(android) && Boolean(report?.failed.length));
+  useEffect(() => {
+    if (trouble) whole.current?.leave();
+  }, [trouble]);
   const failed = stage.kind === 'failed' && (
     <div className="notice error" role="alert" data-testid="player-error">
       <span>{stage.error instanceof PlayError ? `Les règles de ce jeu sont refusées. ${stage.error.message}` : (ENGINE_MESSAGES[stage.error.code] ?? stage.error.message)}</span>
@@ -180,6 +196,11 @@ export function GamePlayer({ game, save, load = loadEngine, onClose }: { game: G
       ⚠ {report.failed.length === 1 ? 'Un modèle n’a pas pu être lu' : `${report.failed.length} modèles n’ont pas pu être lus`} sur cet appareil ({report.failed.join(', ')}) : il apparaît en boîte grise.
     </p>
   );
+  const fullButton = (onClick: () => void) => (
+    <button className="btn small" onClick={(e) => (e.currentTarget.blur(), onClick())} data-testid="player-full" aria-label={filled ? 'Quitter le plein écran' : 'Mettre en plein écran'}>
+      ⛶
+    </button>
+  );
   const screen = (
     <div
       ref={view}
@@ -196,21 +217,18 @@ export function GamePlayer({ game, save, load = loadEngine, onClose }: { game: G
       {(stage.kind === 'starting' || (stage.kind === 'playing' && !report)) && <p className="player-wait">Le jeu se prépare…</p>}
       {single && (
         <div className="player-tools">
-          {canFill && (
-            <button className="btn small" onClick={(e) => (e.currentTarget.blur(), fill())} data-testid="player-full" aria-label={filled ? 'Quitter le plein écran' : 'Mettre en plein écran'}>
-              ⛶
-            </button>
-          )}
+          {canFill && fullButton(fill)}
           {/* Sans garder le clavier : Espace reste le bouton d'action du jeu. */}
           <button className="btn small" onClick={(e) => (e.currentTarget.blur(), void photo())} disabled={!report} data-testid="player-photo" aria-label="Prendre une photo du jeu">
             📷
           </button>
         </div>
       )}
+      {!single && filled && <div className="player-tools">{fullButton(() => whole.current?.toggle())}</div>}
     </div>
   );
 
-  // Seul dans son application ou sa page : l'écran entier, l'image en 16:9 au centre (bandes noires autour).
+  // Seul dans son application ou sa page : le jeu remplit l'écran, quelle que soit sa forme (14o).
   if (single) {
     return (
       <section className="playing single" aria-label={`${game.name} ${game.version}`}>
@@ -250,11 +268,9 @@ export function GamePlayer({ game, save, load = loadEngine, onClose }: { game: G
         <button className="btn" onClick={() => void photo()} disabled={!report} data-testid="player-photo">
           📷 Photo
         </button>
-        {document.fullscreenEnabled && (
-          <button className="btn" onClick={() => void view.current?.requestFullscreen?.().catch(() => undefined)}>
-            ⛶ Plein écran
-          </button>
-        )}
+        <button className="btn" onClick={() => whole.current?.toggle()} data-testid="player-fill">
+          ⛶ Plein écran
+        </button>
       </div>
       {note && (
         <p className="muted" role="status">

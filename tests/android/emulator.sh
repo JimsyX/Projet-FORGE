@@ -221,23 +221,15 @@ clear_dialogs() {
   done
 }
 
-# 📷 Photo : touche le bouton (en bas à droite de l'image 16:9, au centre de la WebView), puis
+# 📷 Photo : touche le bouton (en bas à droite du jeu, qui remplit la WebView), puis
 # récupère la photo rangée dans « Images/<nom du jeu> ». La photo est dessinée par le moteur hors
 # écran : elle montre ce que le moteur dessine, même si l'affichage à l'écran avait un défaut.
 take_photo() {
-  local shot=$1 bounds density x y file=""
+  local shot=$1 x y file=""
   adb shell rm -rf /sdcard/Pictures/* > /dev/null 2>&1 || true
-  bounds="$(webview_bounds)" || bounds=""
-  density="$(adb shell wm density | tr -d '\r' | grep -oE '[0-9]+' | tail -1)"
-  [ -n "$bounds" ] && [ -n "$density" ] || { echo "WebView introuvable à l'écran."; return 1; }
-  # Bouton : 0,6 rem du bord, environ 44 × 32 px (CSS) ; un pixel CSS vaut densité/160 pixels.
-  read -r x y <<< "$(awk -v b="$bounds" -v d="$density" 'BEGIN {
-    gsub(/^ +| +$/, "", b); split(b, v, " +");
-    l = v[1]; t = v[2]; r = v[3]; bo = v[4]; w = r - l; h = bo - t; px = d / 160;
-    vw = (w < h * 16 / 9) ? w : h * 16 / 9; vh = vw * 9 / 16;
-    x0 = l + (w - vw) / 2; y0 = t + (h - vh) / 2;
-    printf "%d %d\n", x0 + vw - (9.6 + 22) * px, y0 + vh - (9.6 + 16) * px }')"
-  echo "📷 touché en $x,$y (WebView $bounds, densité $density)"
+  read -r x y <<< "$(photo_point)"
+  [ -n "$y" ] || return 1
+  echo "📷 touché en $x,$y"
   adb shell input tap "$x" "$y" || return 1
   # Un peu plus que la patience du moteur (30 s) : s'il renonce, son message est à l'écran.
   for _ in $(seq 1 40); do
@@ -252,8 +244,8 @@ take_photo() {
   node --experimental-transform-types tests/android/check-screen.ts "$shot" --dump "${@:2}"
 }
 
-# Un point de l'écran de jeu : $1 × la largeur de l'image + $2 px CSS, $3 × sa hauteur + $4 px CSS. La
-# page ne se voit pas d'ici : comme pour 📷, on part de l'image 16:9 au centre de la WebView. Les mêmes
+# Un point de l'écran de jeu : $1 × sa largeur + $2 px CSS, $3 × sa hauteur + $4 px CSS (un pixel CSS vaut
+# densité/160 pixels). La page ne se voit pas d'ici, mais le jeu remplit toute la WebView (14o). Les mêmes
 # points sont vérifiés dans le navigateur (tests/e2e/play.engine.spec.ts et levels.engine.spec.ts).
 game_point() {
   local bounds density
@@ -261,13 +253,12 @@ game_point() {
   density="$(adb shell wm density | tr -d '\r' | grep -oE '[0-9]+' | tail -1)"
   [ -n "$bounds" ] && [ -n "$density" ] || { echo "WebView introuvable à l'écran." >&2; return 1; }
   awk -v b="$bounds" -v d="$density" -v fx="$1" -v dx="$2" -v fy="$3" -v dy="$4" 'BEGIN {
-    gsub(/^ +| +$/, "", b); split(b, v, " +");
-    l = v[1]; t = v[2]; r = v[3]; bo = v[4]; w = r - l; h = bo - t; px = d / 160;
-    vw = (w < h * 16 / 9) ? w : h * 16 / 9; vh = vw * 9 / 16;
-    x0 = l + (w - vw) / 2; y0 = t + (h - vh) / 2;
-    printf "%d %d\n", x0 + fx * vw + dx * px, y0 + fy * vh + dy * px }'
+    gsub(/^ +| +$/, "", b); split(b, v, " +"); px = d / 160;
+    printf "%d %d\n", v[1] + fx * (v[3] - v[1]) + dx * px, v[2] + fy * (v[4] - v[2]) + dy * px }'
 }
-# La croix (14i) : 132 px CSS, à 16 px du coin bas gauche de l'image (packages/engine/src/play-ui.ts) ; le
+# Le bouton 📷 : à 0,6 rem du coin bas droit, environ 44 × 32 px CSS.
+photo_point() { game_point 1 -31.6 1 -25.6; }
+# La croix (14i) : 132 px CSS, à 16 px du coin bas gauche de l'écran (packages/engine/src/play-ui.ts) ; le
 # doigt se pose à droite, à 90 % du rayon.
 pad_point() { game_point 0 141.4 1 -82; }
 # « Suivant » (14n-1) : en bas au milieu dans un niveau sans fin ; au milieu de l'écran de fin sinon.

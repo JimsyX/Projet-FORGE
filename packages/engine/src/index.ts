@@ -252,6 +252,7 @@ export interface RawEngine {
   setScene(id: string): number;
   orbit(dYaw: number, dPitch: number): boolean;
   zoom(factor: number): boolean;
+  keepWidth(aspect: number): boolean;
   setEffect(id: string, intensity: number): void;
   setRecipes(recipes: readonly Recipe[]): void;
   editorPick(x: number, y: number): number;
@@ -423,6 +424,12 @@ export interface EngineHandle {
   orbit(dxPixels: number, dyPixels: number): boolean;
   /** Zoom de la caméra en orbite (`factor` < 1 : plus près) ; `false` si la scène n'en a pas. */
   zoom(factor: number): boolean;
+  /**
+   * Garde visible, sur un écran plus étroit, toute la largeur que montre un écran de forme `aspect`
+   * (largeur / hauteur, 14o) : l'image s'ouvre en haut et en bas au lieu de perdre ses côtés. Un écran
+   * aussi large ou plus large n'y change rien. 0 : rien à garder (et `setScene` l'oublie).
+   */
+  keepWidth(aspect: number): boolean;
   /** Effet d'image et intensité (0 à 1). */
   setEffect(id: EffectId, intensity: number): void;
   /**
@@ -747,6 +754,15 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
         return false;
       }
     },
+    keepWidth(aspect) {
+      if (stopped || !(aspect >= 0) || !Number.isFinite(aspect)) return false;
+      try {
+        return raw.keepWidth(aspect);
+      } catch (e) {
+        crash(e);
+        return false;
+      }
+    },
     setEffect(id, intensity) {
       if (stopped || !isEffectId(id)) return;
       const amount = Number.isFinite(intensity) ? Math.min(1, Math.max(0, intensity)) : 0;
@@ -922,6 +938,7 @@ export * from './player.ts';
 export * from './play.ts';
 export { ACTION_SIZE, attachLevelMenu, attachOpening, attachPause, attachPlayOverlay, counterText, GAME_PRIVACY, PAD_SIZE, type GameWait, type LevelControls, type LevelMenu, type OpeningOptions, type PauseOptions, type PlayOverlay, type PlayOverlayOptions, type QuitChoice } from './play-ui.ts';
 // La manette et la pause (14n-3), les mêmes pour tous les types de jeu.
+export { attachFill, type FillOptions, type ScreenFill } from './fill.ts';
 export * from './gamepad.ts';
 export { type PauseReason } from './controls.ts';
 export * from './audio.ts';

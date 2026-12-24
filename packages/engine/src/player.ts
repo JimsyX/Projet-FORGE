@@ -1,6 +1,7 @@
 /**
  * Le lecteur universel (14g) : il lance un jeu `.forgejeu` dans un canvas, et c'est le même dans
  * Forge (« ▶ Jouer ») et dans Boreal. Même jeu, même taille d'écran : même image, au pixel près.
+ * L'écran peut avoir toutes les formes (14o) : le jeu le remplit, sans couper ce qu'on voit au départ.
  *
  * Une scène sans règle se visite : glisser tourne autour, pincer (ou la molette) rapproche. Une
  * scène avec des règles (14i) se joue : le héros suit le clavier ou la croix à l'écran, la caméra le
@@ -36,6 +37,11 @@ export const FRAME_MARGIN = 0.9;
  * de l'écran, et c'est la même dans Forge et dans Boreal.
  */
 export const FRAME_VIEW = { width: 320, height: 180 } as const;
+/**
+ * La largeur que le lecteur garde sur les écrans plus étroits que 16:9 (14o), en forme d'écran (largeur /
+ * hauteur) : au moins un carré autour du héros, au plus tout ce que montre un écran 16:9.
+ */
+export const KEPT_WIDTH = { min: 1, max: FRAME_VIEW.width / FRAME_VIEW.height } as const;
 /** Un pas de zoom du cadrage (comme quelques crans de molette). */
 const FRAME_STEP = 1.15;
 const FRAME_MAX_STEPS = 24;
@@ -113,6 +119,31 @@ export function frameScene(camera: Pick<EditorApi, 'project' | 'zoom'>, objects:
     }
   }
   return steps;
+}
+
+/** Les coins de la boîte d'un objet tourné comme il l'est, en mètres (le même sens que le moteur). */
+function boxCorners(o: EditorObject): [number, number, number][] {
+  const [x, y, z] = o.position.map((mm) => mm / 1000) as [number, number, number];
+  const [w, h, d] = o.size.map((mm) => mm / 1000) as [number, number, number];
+  const [sin, cos] = [Math.sin((o.yaw * Math.PI) / 180), Math.cos((o.yaw * Math.PI) / 180)];
+  const points: [number, number, number][] = [];
+  for (const dx of [-w / 2, w / 2]) for (const dz of [-d / 2, d / 2]) for (const dy of [0, h]) points.push([x + dx * cos + dz * sin, y + dy, z - dx * sin + dz * cos]);
+  return points;
+}
+
+/**
+ * La largeur dont la scène a besoin une fois cadrée (14o) : la forme d'écran la plus étroite où tous ses
+ * objets se voient encore au départ, avec un peu d'air. L'image du moteur doit être celle de
+ * {@link FRAME_VIEW}. Elle ne dépend que de la scène : le même jeu garde la même largeur partout.
+ */
+export function neededWidth(camera: Pick<EditorApi, 'project'>, objects: readonly EditorObject[], margin = FRAME_MARGIN): number {
+  let side = 0;
+  for (const [x, y, z] of objects.flatMap(boxCorners)) {
+    const p = camera.project(x, y, z);
+    if (!p) return KEPT_WIDTH.max;
+    side = Math.max(side, Math.abs(p.x));
+  }
+  return Math.min(KEPT_WIDTH.max, Math.max(KEPT_WIDTH.min, (side / margin) * KEPT_WIDTH.max));
 }
 
 export interface PlayerReport {
@@ -368,6 +399,8 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
     }
     engine.resize(FRAME_VIEW.width, FRAME_VIEW.height);
     frameScene(engine.editor, scene.objects);
+    // Sur un écran plus étroit, l'image s'ouvre en haut et en bas : aucun objet du départ n'est coupé.
+    engine.keepWidth(neededWidth(engine.editor, scene.objects));
     engine.resize(canvas.clientWidth, canvas.clientHeight);
 
     const controls: LevelControls | undefined = run.several

@@ -1205,7 +1205,8 @@ impl Renderer {
             .min(device.limits().max_texture_dimension_2d);
         let sun =
             bounds.and_then(|b| style::sun_view(b, &frame.camera, env.sun_direction, shadow_size));
-        let (look, far, unit, perspective) = style::camera_data(&frame.camera, self.height);
+        let (look, far, unit, perspective) =
+            style::camera_data(&frame.camera, self.width, self.height);
         let [r, g, b] = crate::BACKGROUND_SRGB.map(|c| crate::srgb_to_linear(c) as f32);
         let uniforms = StyleUniforms {
             params: [

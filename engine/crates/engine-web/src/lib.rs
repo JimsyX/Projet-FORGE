@@ -943,6 +943,17 @@ impl Engine {
         moved
     }
 
+    /// Garde visible, sur un écran plus étroit, toute la largeur que montre un écran de forme
+    /// `aspect` (largeur / hauteur, 14o) ; 0 : rien à garder. Oublié au changement de scène.
+    #[wasm_bindgen(js_name = keepWidth)]
+    pub fn keep_width(&mut self, aspect: f32) -> bool {
+        let kept = self.scene.keep_width(aspect);
+        if kept {
+            self.collect();
+        }
+        kept
+    }
+
     /// Choisit l'effet d'image et son intensité, de 0 à 1 : « aucun », « noir-et-blanc », ou un
     /// style graphique (« anime », « crayonne », « comics », « realiste »).
     #[wasm_bindgen(js_name = setEffect)]

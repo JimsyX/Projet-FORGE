@@ -1,5 +1,6 @@
 import { MemoryStorage, SaveShelf } from '@eco/core';
 import {
+  attachFill,
   checkProgress,
   ENGINE_MESSAGES,
   EngineError,
@@ -18,12 +19,13 @@ import {
   type Player,
   type PlayerLevel,
   type PlayerReport,
+  type ScreenFill,
 } from '@eco/engine';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Badge } from '../components/ui.tsx';
 import { engineBuilt, loadEngine, mobileDevice as mobile } from '../engine.ts';
 import { forge } from '../forge.ts';
-import { saveBytes } from '../platform.ts';
+import { isMobileApp, saveBytes } from '../platform.ts';
 import { href } from '../router.ts';
 import { coverFromPhoto, exportLevels, levelProblem, rulesToFix } from './engine/game-export.ts';
 import { levelShelf, MAIN_SCENE } from './engine/levels.ts';
@@ -31,8 +33,20 @@ import { listingShelf, LISTING_PHOTO, LISTING_PHOTOS } from './engine/listing.ts
 import { photoJpeg } from './engine/listing-images.ts';
 import { modelShelf } from './engine/models.ts';
 
-/** La taille des photos du jeu (16:9, comme la vue). */
+/** La taille des photos du jeu (16:9, quelle que soit la forme d'écran essayée). */
 const PHOTO = { width: 960, height: 540 } as const;
+
+/** Les formes d'écran à essayer (14o), en largeur / hauteur. La première est celle de la page. */
+const SHAPES = [
+  { id: 'ordinateur', label: 'Ordinateur', ratio: 16 / 9 },
+  { id: 'telephone', label: 'Téléphone', ratio: 20 / 9 },
+  { id: 'telephone-debout', label: 'Téléphone debout', ratio: 9 / 20 },
+  { id: 'tablette', label: 'Tablette', ratio: 16 / 10 },
+  { id: 'tablette-debout', label: 'Tablette debout', ratio: 10 / 16 },
+  { id: 'pliable', label: 'Pliable ouvert', ratio: 1 },
+] as const;
+type ScreenShape = (typeof SHAPES)[number];
+const shapeStyle = (ratio: number) => ({ '--shape': ratio.toFixed(4) }) as CSSProperties;
 
 type Stage =
   | { kind: 'preparing' }
@@ -60,6 +74,9 @@ export default function Play({ project, level: start }: { project?: string; leve
   const [forceWebgl2, setForceWebgl2] = useState(false);
   const [note, setNote] = useState<string>();
   const [keeping, setKeeping] = useState(false);
+  const [shape, setShape] = useState<ScreenShape>(SHAPES[0]);
+  const [filled, setFilled] = useState(false);
+  const fill = useRef<ScreenFill>(undefined);
   const [level, setLevel] = useState<PlayerLevel>();
   const [left, setLeft] = useState<string>();
   /** Ce que le jeu garde ailleurs, et pas ici (14n-2). */
@@ -189,7 +206,18 @@ export default function Play({ project, level: start }: { project?: string; leve
     }
   };
 
-  const fullscreen = () => void view.current?.requestFullscreen?.().catch(() => undefined);
+  const shown = stage.kind !== 'blocked';
+  useEffect(() => {
+    if (!shown || !view.current) return;
+    const screen = attachFill(view.current, { inPage: isMobileApp, onChange: setFilled });
+    fill.current = screen;
+    return () => screen.detach();
+  }, [shown]);
+  // L'erreur s'écrit sous le jeu : on rend la page pour qu'elle se lise.
+  const failed = stage.kind === 'failed';
+  useEffect(() => {
+    if (failed) fill.current?.leave();
+  }, [failed]);
   const report = stage.kind === 'playing' ? stage.report : undefined;
   const rules = level?.play;
   const look = level?.look;
@@ -226,6 +254,7 @@ export default function Play({ project, level: start }: { project?: string; leve
           <div
             ref={view}
             className="player-view"
+            {...(shape === SHAPES[0] ? {} : { 'data-shape': shape.id, style: shapeStyle(shape.ratio) })}
             data-testid="player"
             data-player-state={stage.kind === 'playing' ? (report ? 'ready' : 'loading') : stage.kind}
             data-player-models={report?.ready ?? ''}
@@ -241,6 +270,22 @@ export default function Play({ project, level: start }: { project?: string; leve
                 {stage.kind === 'failed' ? '' : 'Le jeu se prépare…'}
               </p>
             ) : null}
+            {filled && (
+              <div className="player-tools">
+                {/* Sans garder le clavier : Espace reste le bouton d'action du jeu. */}
+                <button className="btn btn-small" onClick={(e) => (e.currentTarget.blur(), fill.current?.toggle())} data-testid="player-full" aria-label="Quitter le plein écran">
+                  ⛶
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="player-shapes" role="group" aria-label="Essayer une forme d’écran">
+            {SHAPES.map((s) => (
+              <button key={s.id} className={s === shape ? 'btn btn-small btn-primary' : 'btn btn-small'} aria-pressed={s === shape} onClick={(e) => (e.currentTarget.blur(), setShape(s))} data-testid={`shape-${s.id}`}>
+                <span className="shape" style={shapeStyle(s.ratio)} aria-hidden="true" />
+                {s.label}
+              </button>
+            ))}
           </div>
           {stage.kind === 'failed' && (
             <div className="alert alert-danger" role="alert" data-testid="player-error">
@@ -282,11 +327,9 @@ export default function Play({ project, level: start }: { project?: string; leve
                 📸 Garder pour la fiche
               </button>
             )}
-            {typeof document !== 'undefined' && document.fullscreenEnabled && (
-              <button className="btn" onClick={fullscreen}>
-                ⛶ Plein écran
-              </button>
-            )}
+            <button className="btn" onClick={() => fill.current?.toggle()} data-testid="player-fill">
+              ⛶ Plein écran
+            </button>
             <a className="btn" href={sceneHref}>
               ✏️ Modifier la scène
             </a>

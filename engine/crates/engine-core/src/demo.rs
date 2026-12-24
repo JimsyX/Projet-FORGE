@@ -24,6 +24,7 @@ pub fn camera() -> Camera {
         Vec3::ZERO,
         Projection::Perspective {
             fov_y_degrees: FIELD_OF_VIEW_DEGREES,
+            keep_aspect: 0.0,
             near: NEAR,
             far: FAR,
         },

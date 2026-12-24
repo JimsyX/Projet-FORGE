@@ -84,13 +84,9 @@ test('14i : sur un téléphone Android, la croix tactile gagne la même partie (
 
   // Un vrai doigt (événements tactiles) posé à droite sur la croix, et gardé. Le point est calculé
   // comme sur l'émulateur, qui ne voit pas la page (tests/android/emulator.sh, « pad_point ») :
-  // l'image 16:9 au centre de l'écran, la croix à 16 px du coin bas gauche, 90 % du rayon à droite.
+  // le jeu remplit l'écran (14o), la croix est à 16 px du coin bas gauche, 90 % du rayon à droite.
   const cdp = await context.newCDPSession(page);
-  const screen = { width: 915, height: 412 };
-  const vw = Math.min(screen.width, (screen.height * 16) / 9);
-  const vh = (vw * 9) / 16;
-  const [x0, y0] = [(screen.width - vw) / 2, (screen.height - vh) / 2];
-  const at = { x: x0 + 16 + 66 + 0.9 * 66, y: y0 + vh - 16 - 66 };
+  const at = { x: 16 + 66 + 0.9 * 66, y: 412 - 16 - 66 };
   expect(at.x).toBeGreaterThan(pad.x + pad.width * 0.75);
   expect(at.x).toBeLessThan(pad.x + pad.width);
   expect(Math.abs(at.y - (pad.y + pad.height / 2))).toBeLessThan(2);

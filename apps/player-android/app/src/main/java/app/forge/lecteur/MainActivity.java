@@ -89,7 +89,7 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         singleGame = exists(GAME);
         if (singleGame) {
-            // Un jeu : en paysage (comme la vue 16:9 du lecteur), écran allumé, plein écran.
+            // Un jeu : en paysage (il remplit l'écran, 14o), écran allumé, plein écran.
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
