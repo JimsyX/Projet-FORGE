@@ -420,8 +420,9 @@ launch app.ecosysteme.boreal
 wait_log "forge-lecteur: ludothèque prête"
 tap_text "$play_button"
 wait_log "ouverture n° 2"
-# Il n'a rien pu ranger dans les images du téléphone.
-[ -z "$(adb shell "ls /sdcard/Pictures/Boreal 2> /dev/null" | tr -d '\r')" ]
+# Il n'a rien pu ranger dans les images du téléphone. (« fini » : le dossier, souvent, n'existe pas, et le
+# téléphone doit avoir répondu.)
+[ "$(adb shell "ls /sdcard/Pictures/Boreal 2> /dev/null; echo fini" | tr -d '\r')" = fini ]
 adb shell am force-stop app.ecosysteme.boreal
 
 echo "== 6. 14i : le jeu des trois pièces, mis à jour en 1.3.0, se gagne au doigt"
