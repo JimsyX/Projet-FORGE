@@ -209,6 +209,9 @@ test.describe('Forge joue un jeu web (15-1)', () => {
     await expect(own.locator('html')).toHaveAttribute('data-ferme', 'oui');
     await own.reload();
     await box.getByRole('button', { name: '1 clic(s)' }).click();
+    // Sans un geste, ce qu'il y a à dire s'en va aussi : cela couvrait le bas du jeu.
+    await expect(own.locator('.dit')).toContainText('Il a voulu aller sur Internet');
+    await expect(own.locator('.dit')).toBeHidden({ timeout: 15_000 });
 
     // Le projet supprimé pendant que son jeu tourne : rien ne revient derrière lui.
     await page.reload();

@@ -20,6 +20,9 @@ declare global {
 /** Le nom du projet dans l'adresse de la page (`jeu.html?projet=…`). */
 export const PROJECT_PARAM = 'projet';
 
+/** Une remarque couvre le bas du jeu : elle s'en va toute seule. */
+const REMARK_MS = 10_000;
+
 export async function playInWindow(shelf: WebAppShelf, doc: Document = document): Promise<WebAppPlayer | undefined> {
   const win = doc.defaultView!;
   const say = doc.createElement('p');
@@ -58,18 +61,23 @@ export async function playInWindow(shelf: WebAppShelf, doc: Document = document)
   let state: WebAppState | undefined;
   let keepFailed = false;
   let read = '';
+  let away: ReturnType<typeof setTimeout> | undefined;
+  const dismiss = () => {
+    if (state?.stage !== 'open') return;
+    read = say.textContent ?? '';
+    show();
+  };
   const show = () => {
     if (!state || state.stage === 'opening') return;
     const failed = state.stage === 'failed';
     const text = [problem(state), ...remarks(state, keepFailed)].filter(Boolean).join('\n');
-    // Refermé par le joueur, le message ne revient que s'il a changé.
+    // Refermé, le message ne revient que s'il a changé.
     tell(failed || text !== read ? text : '', failed);
+    clearTimeout(away);
+    // Une progression qui ne se garde pas reste dite jusqu'à ce que le joueur l'ait vue.
+    if (!say.hidden && !failed && !keepFailed) away = setTimeout(dismiss, REMARK_MS);
   };
-  say.addEventListener('click', () => {
-    if (state?.stage !== 'open') return;
-    read = say.textContent ?? '';
-    show();
-  });
+  say.addEventListener('click', dismiss);
   let ready = false;
   player = openWebApp(view, app, {
     keep,
