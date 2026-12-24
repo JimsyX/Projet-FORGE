@@ -170,9 +170,7 @@ test('14n-1 : dans l’application Android, l’aventure se joue au doigt jusqu�
   await expect(page.getByTestId('player')).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
 
   // Le même calcul que « game_point » dans tests/android/emulator.sh, qui ne voit pas la page.
-  const vw = Math.min(screen.width, (screen.height * 16) / 9);
-  const vh = (vw * 9) / 16;
-  const point = (fx: number, dx: number, fy: number, dy: number) => ({ x: Math.round((screen.width - vw) / 2 + fx * vw + dx), y: Math.round((screen.height - vh) / 2 + fy * vh + dy) });
+  const point = (fx: number, dx: number, fy: number, dy: number) => ({ x: Math.round(fx * screen.width + dx), y: Math.round(fy * screen.height + dy) });
   const cdp = await context.newCDPSession(page);
   const touch = (type: 'touchStart' | 'touchEnd', touchPoints: { x: number; y: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
   const win = async (score: number) => {

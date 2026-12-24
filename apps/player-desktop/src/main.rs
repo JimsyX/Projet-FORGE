@@ -74,7 +74,7 @@ fn main() {
     }
 }
 
-/// Une fenêtre en 16:9 comme le jeu, sans dépasser l'écran.
+/// Une fenêtre en 16:9 au départ, sans dépasser l'écran ; le jeu suit ensuite sa forme (14o).
 fn window_size(events: &EventLoop<Ask>) -> LogicalSize<f64> {
     let screen = events
         .primary_monitor()

@@ -630,11 +630,8 @@ test('14h : un jeu rangé dans l’application Android se lance tout de suite, e
   await expect(page.getByRole('heading', { name: 'Ludothèque' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '← Ludothèque' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Aurore boréale 1.2.3' })).toBeVisible();
-  // L'image en 16:9, aussi grande que l'écran le permet, au centre (bandes noires sur les côtés).
-  const box = (await player.boundingBox())!;
-  expect(Math.abs(box.height - 412)).toBeLessThanOrEqual(1);
-  expect(Math.abs(box.width - (412 * 16) / 9)).toBeLessThanOrEqual(1);
-  expect(Math.abs(box.x - (915 - box.width) / 2)).toBeLessThanOrEqual(1);
+  // Le jeu remplit l'écran (14o), sans bande noire.
+  expect(await player.boundingBox()).toEqual({ x: 0, y: 0, width: 915, height: 412 });
   // La ligne attendue dans le journal d'Android (vérifiée sur émulateur en 14h-3).
   expect(logs).toContain('forge-lecteur: prêt (webgl2), 0 modèle(s), 0 illisible(s)');
 

@@ -11,7 +11,7 @@
 //! Tout fonctionne en WebGL2.
 
 use bytemuck::{Pod, Zeroable};
-use engine_core::camera::{Camera, Projection};
+use engine_core::camera::{Camera, Projection, opened_fov_y};
 use engine_core::glam::camera::rh::{proj::directx, view};
 use engine_core::glam::{Mat4, Vec3};
 
@@ -192,16 +192,19 @@ pub(crate) fn line_scale(width: u32, height: u32) -> f32 {
 }
 
 /// Direction du regard, distance la plus lointaine, points par unité et 1 en perspective.
-pub(crate) fn camera_data(camera: &Camera, height: u32) -> (Vec3, f32, f32, f32) {
+pub(crate) fn camera_data(camera: &Camera, width: u32, height: u32) -> (Vec3, f32, f32, f32) {
     let look = (camera.target - camera.eye)
         .try_normalize()
         .unwrap_or(Vec3::NEG_Z);
     let height = height as f32;
     match camera.projection {
         Projection::Perspective {
-            fov_y_degrees, far, ..
+            fov_y_degrees,
+            keep_aspect,
+            far,
+            ..
         } => {
-            let half = fov_y_degrees.clamp(1.0, 170.0).to_radians() * 0.5;
+            let half = opened_fov_y(fov_y_degrees, keep_aspect, width as f32 / height) * 0.5;
             (look, far.max(1.0), height / (2.0 * half.tan()), 1.0)
         }
         Projection::Orthographic {
@@ -687,9 +690,20 @@ mod tests {
         assert_eq!(line_scale(540, 1200), 1.0);
         assert_eq!(line_scale(1920, 1080), 2.0);
         assert_eq!(line_scale(1, 1), 0.5);
-        let (look, far, unit, perspective) = camera_data(&camera(Vec3::Z, Vec3::ZERO), 200);
+        let (look, far, unit, perspective) = camera_data(&camera(Vec3::Z, Vec3::ZERO), 200, 200);
         assert_eq!((look, far, perspective), (Vec3::NEG_Z, 100.0, 1.0));
         assert!((unit - 100.0 / 22.5f32.to_radians().tan()).abs() < 1e-3);
-        assert_eq!(camera_data(&Camera::flat(10.0), 200).2, 20.0);
+        assert_eq!(camera_data(&Camera::flat(10.0), 200, 200).2, 20.0);
+        // Un écran étroit dont la largeur est gardée (14o) : les mêmes points par mètre qu'un écran
+        // de la forme gardée, aussi large.
+        let mut kept = camera(Vec3::Z, Vec3::ZERO);
+        if let Projection::Perspective { keep_aspect, .. } = &mut kept.projection {
+            *keep_aspect = 1.5;
+        }
+        let (narrow, wide) = (
+            camera_data(&kept, 300, 600).2,
+            camera_data(&kept, 300, 200).2,
+        );
+        assert!((narrow - wide).abs() < 1e-3, "{narrow} {wide}");
     }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EditorGestures, FRAME_MARGIN, frameScene, sceneCorners, viewOnly, waitForModels, type AssetInfo, type EditorObject } from '../src/index.ts';
+import { EditorGestures, FRAME_MARGIN, frameScene, KEPT_WIDTH, neededWidth, sceneCorners, viewOnly, waitForModels, type AssetInfo, type EditorObject } from '../src/index.ts';
 
 const object = (extra: Partial<EditorObject> = {}): EditorObject => ({ id: 1, name: 'Cube', kind: 'cube', position: [0, 0, 0], yaw: 0, size: [1000, 1000, 1000], color: '#e07a5f', ...extra });
 
@@ -104,5 +104,32 @@ describe('lecteur universel (14g)', () => {
     // Trop long : on n'attend plus.
     const slow = await waitForModels({ stopped: false, assetInfo: (id) => ({ id, status: 'loading' }) as AssetInfo }, [{ id: 1, name: 'lent.glb' }], -1, async () => undefined);
     expect(slow).toEqual({ ready: 0, failed: ['lent.glb'] });
+  });
+
+  it('mesure la largeur dont la scène a besoin (14o) : d’un carré à toute l’image 16:9', () => {
+    const width = (objects: EditorObject[]) => {
+      const cam = camera();
+      frameScene(cam, objects);
+      return { cam, needed: neededWidth(cam, objects) };
+    };
+    // Un seul cube au milieu : un carré suffit. Une longue rangée : toute la largeur.
+    expect(width([object()]).needed).toBe(KEPT_WIDTH.min);
+    const row = [-6, -3, 0, 3, 6].map((x, i) => object({ id: i + 1, position: [x * 1000, 0, 0] }));
+    const { cam, needed } = width(row);
+    expect(needed).toBeGreaterThan(1.3);
+    expect(needed).toBeLessThanOrEqual(KEPT_WIDTH.max);
+    // Sur un écran de cette forme, les objets du bord arrivent juste à la marge.
+    const edge = Math.max(...row.flatMap((o) => [-500, 500].map((d) => Math.abs(cam.project((o.position[0] + d) / 1000, 0, 0.5)!.x))));
+    expect((edge * KEPT_WIDTH.max) / needed).toBeCloseTo(FRAME_MARGIN);
+  });
+
+  it('la largeur gardée suit la rotation de chaque objet, et reste prudente si un objet est derrière la caméra', () => {
+    // Un long mur vu par le bout prend peu de place ; tourné d'un quart de tour, il la prend toute.
+    const wall = object({ size: [12000, 500, 200] });
+    const cam = camera(10);
+    expect(neededWidth(cam, [{ ...wall, yaw: 90 }])).toBe(KEPT_WIDTH.min);
+    expect(neededWidth(cam, [wall])).toBeGreaterThan(1.5);
+    expect(neededWidth(cam, [object(), object({ id: 2, position: [0, 0, 20000] })])).toBe(KEPT_WIDTH.max);
+    expect(neededWidth(cam, [object({ position: [90000, 0, 0] })])).toBe(KEPT_WIDTH.max);
   });
 });

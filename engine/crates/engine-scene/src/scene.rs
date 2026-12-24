@@ -80,6 +80,9 @@ impl EntityDesc {
     }
 }
 
+/// La forme la plus large que [`Scene::keep_width`] garde (un écran de cinéma fait 2,4).
+pub const MAX_KEPT_ASPECT: f32 = 4.0;
+
 /// La caméra de la scène : fixe, ou en orbite autour d'un point (doigt, souris).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SceneCamera {
@@ -286,6 +289,19 @@ impl Scene {
                 true
             }
             SceneCamera::Fixed(_) => false,
+        }
+    }
+
+    /// Garde visible, sur un écran plus étroit, toute la largeur que montre un écran de forme `aspect`
+    /// (largeur / hauteur ; 0 : rien à garder). Renvoie `false` pour une caméra fixe ou une valeur
+    /// impossible.
+    pub fn keep_width(&mut self, aspect: f32) -> bool {
+        match &mut self.camera {
+            SceneCamera::Orbit(o) if (0.0..=MAX_KEPT_ASPECT).contains(&aspect) => {
+                o.keep_aspect = aspect;
+                true
+            }
+            _ => false,
         }
     }
 
@@ -692,6 +708,28 @@ mod tests {
         assert!((o.yaw - start.yaw - 0.5).abs() < 1e-5);
         assert!(o.distance < start.distance);
         assert_eq!(frame(&mut scene).camera, o.camera());
+    }
+
+    #[test]
+    fn a_kept_width_only_opens_the_image_of_narrower_screens() {
+        let mut scene = Scene::new();
+        assert!(!scene.keep_width(1.5), "caméra fixe : rien à garder");
+        let start = Orbit::looking_at(Vec3::new(0.0, 1.0, 4.0), Vec3::ZERO, 45.0);
+        scene.set_camera(SceneCamera::Orbit(start));
+        for wrong in [-1.0, MAX_KEPT_ASPECT + 0.1, f32::NAN, f32::INFINITY] {
+            assert!(!scene.keep_width(wrong), "{wrong}");
+        }
+        assert!(scene.keep_width(1.5));
+        let SceneCamera::Orbit(o) = scene.camera() else {
+            panic!("orbite attendue");
+        };
+        assert_eq!(
+            (o.keep_aspect, o.yaw, o.distance),
+            (1.5, start.yaw, start.distance)
+        );
+        // Zéro : comme avant, rien à garder.
+        assert!(scene.keep_width(0.0));
+        assert_eq!(scene.camera(), SceneCamera::Orbit(start));
     }
 
     #[test]

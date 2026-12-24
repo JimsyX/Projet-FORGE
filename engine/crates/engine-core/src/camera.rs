@@ -15,6 +15,10 @@ use glam::{Mat4, Vec2, Vec3};
 pub enum Projection {
     Perspective {
         fov_y_degrees: f32,
+        /// La forme d'écran (largeur / hauteur) dont toute la largeur reste visible, 0 pour aucune :
+        /// sur un écran plus étroit, l'image s'ouvre en haut et en bas au lieu de perdre ses côtés
+        /// (14o). Un écran aussi large ou plus large n'y change rien.
+        keep_aspect: f32,
         near: f32,
         far: f32,
     },
@@ -30,6 +34,7 @@ impl Projection {
     pub const fn perspective(fov_y_degrees: f32) -> Self {
         Self::Perspective {
             fov_y_degrees,
+            keep_aspect: 0.0,
             near: 0.1,
             far: 100.0,
         }
@@ -44,18 +49,15 @@ impl Projection {
     }
 
     pub fn matrix(&self, aspect: f32) -> Mat4 {
-        let aspect = if aspect.is_finite() && aspect > 0.0 {
-            aspect
-        } else {
-            1.0
-        };
+        let aspect = valid_aspect(aspect);
         match *self {
             Self::Perspective {
                 fov_y_degrees,
+                keep_aspect,
                 near,
                 far,
             } => {
-                let fov = fov_y_degrees.clamp(1.0, 170.0).to_radians();
+                let fov = opened_fov_y(fov_y_degrees, keep_aspect, aspect);
                 directx::perspective(fov, aspect, near.max(1e-4), far.max(near + 1e-3))
             }
             Self::Orthographic { height, near, far } => {
@@ -69,6 +71,27 @@ impl Projection {
             }
         }
     }
+}
+
+fn valid_aspect(aspect: f32) -> f32 {
+    if aspect.is_finite() && aspect > 0.0 {
+        aspect
+    } else {
+        1.0
+    }
+}
+
+/// L'angle vertical (en radians) d'une perspective sur un écran de forme `aspect` : celui de la
+/// caméra, ou plus ouvert quand l'écran est plus étroit que `keep_aspect` (voir
+/// [`Projection::Perspective`]).
+pub fn opened_fov_y(fov_y_degrees: f32, keep_aspect: f32, aspect: f32) -> f32 {
+    let fov = fov_y_degrees.clamp(1.0, 170.0).to_radians();
+    let aspect = valid_aspect(aspect);
+    if !keep_aspect.is_finite() || keep_aspect <= aspect {
+        return fov;
+    }
+    let half = (fov * 0.5).tan() * keep_aspect / aspect;
+    (2.0 * half.atan()).min(170f32.to_radians())
 }
 
 /// Une caméra : sa position (`eye`), le point regardé (`target`) et sa projection.
@@ -184,6 +207,8 @@ pub struct Orbit {
     pub min_distance: f32,
     pub max_distance: f32,
     pub fov_y_degrees: f32,
+    /// La forme d'écran dont toute la largeur reste visible (voir [`Projection::Perspective`]).
+    pub keep_aspect: f32,
 }
 
 /// On ne passe pas exactement au-dessus ni en dessous (l'image se retournerait).
@@ -202,6 +227,7 @@ impl Orbit {
             min_distance: distance * 0.25,
             max_distance: distance * 4.0,
             fov_y_degrees,
+            keep_aspect: 0.0,
         }
     }
 
@@ -229,11 +255,11 @@ impl Orbit {
     }
 
     pub fn camera(&self) -> Camera {
-        Camera::new(
-            self.eye(),
-            self.target,
-            Projection::perspective(self.fov_y_degrees),
-        )
+        let mut projection = Projection::perspective(self.fov_y_degrees);
+        if let Projection::Perspective { keep_aspect, .. } = &mut projection {
+            *keep_aspect = self.keep_aspect;
+        }
+        Camera::new(self.eye(), self.target, projection)
     }
 }
 
@@ -340,6 +366,43 @@ mod tests {
         orbit.zoom(-1.0);
         orbit.zoom(f32::NAN);
         assert_eq!(orbit.distance, orbit.max_distance);
+    }
+
+    #[test]
+    fn a_narrow_screen_keeps_the_chosen_width_and_opens_above_and_below() {
+        let orbit = |keep_aspect| Orbit {
+            keep_aspect,
+            ..Orbit::looking_at(Vec3::new(1.0, 3.0, 6.0), Vec3::new(0.0, 0.5, 0.0), 45.0)
+        };
+        let (plain, kept) = (orbit(0.0).camera(), orbit(1.5).camera());
+        let p = Vec3::new(1.2, 0.3, -0.7);
+        // Aussi large ou plus large que la forme gardée : la même image, au bit près.
+        for aspect in [1.5, 16.0 / 9.0, 2.2] {
+            assert_eq!(kept.view_projection(aspect), plain.view_projection(aspect));
+        }
+        let reference = plain.project(p, 1.5).unwrap();
+        for aspect in [1.2, 1.0, 0.625, 0.45] {
+            let at = kept.project(p, aspect).unwrap();
+            // Les côtés ne bougent pas ; la hauteur visible grandit d'autant que l'écran est étroit.
+            assert!((at.x - reference.x).abs() < 1e-5, "{aspect} : {at:?}");
+            assert!(
+                (at.y - reference.y * aspect / 1.5).abs() < 1e-5,
+                "{aspect} : {at:?}"
+            );
+            // Ce que l'on touche est toujours ce que l'on voit.
+            let ray = kept.ray(at, aspect).unwrap();
+            let closest = ray.at((p - ray.origin).dot(ray.direction));
+            assert!((closest - p).length() < 1e-3, "{aspect} : {closest:?}");
+        }
+        // Une valeur ou un écran impossibles ne cassent rien.
+        for keep in [f32::NAN, f32::INFINITY, -1.0] {
+            assert_eq!(
+                orbit(keep).camera().view_projection(1.0),
+                plain.view_projection(1.0)
+            );
+        }
+        assert!(orbit(1e9).camera().view_projection(1e-6).is_finite());
+        assert!(kept.view_projection(f32::NAN).is_finite());
     }
 
     #[test]

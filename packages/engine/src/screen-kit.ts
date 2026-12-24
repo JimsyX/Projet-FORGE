@@ -25,15 +25,44 @@ export const BUTTON: Style = { font: 'inherit', fontSize: '0.9em', padding: '8px
 export const PRIMARY: Style = { ...BUTTON, color: '#0C0B14', background: 'linear-gradient(90deg, #FF9A3D, #F0508A)' };
 export const SECONDARY: Style = { ...BUTTON, color: '#EFEDF6', background: 'rgba(239, 237, 246, 0.18)' };
 
-/** Sous cette hauteur (un téléphone tenu droit : l'image 16:9 y est petite), les panneaux se serrent. */
+/** À tant de pixels d'un bord de l'écran de jeu, hors de ce que l'appareil y cache (caméra, coins ronds, barres). */
+export const fromEdge = (side: 'top' | 'right' | 'bottom' | 'left', px: number): string => `calc(${px}px + var(--game-${side}, 0px))`;
+
+/** Rappelle `fit` maintenant, puis chaque fois que l'écran de jeu change de taille (l'appareil se tourne, se plie). */
+export function onSize(container: HTMLElement, fit: () => void): () => void {
+  fit();
+  const Observer = (container.ownerDocument.defaultView ?? globalThis).ResizeObserver;
+  if (!Observer) return () => undefined;
+  const observer = new Observer(fit);
+  observer.observe(container);
+  return () => observer.disconnect();
+}
+
+/**
+ * L'écran de jeu est étroit et assez haut (un téléphone tenu droit, un écran partagé) : ce qui est au milieu
+ * passe au-dessus ou au-dessous de ce qui est dans les coins, au lieu d'être à côté.
+ */
+export const isNarrow = ({ clientWidth: width, clientHeight: height }: Pick<HTMLElement, 'clientWidth' | 'clientHeight'>): boolean => height >= 360 && (width < 560 || width < height);
+
+/** Sous cette hauteur (un petit aperçu dans une page, un écran partagé en deux), les panneaux se serrent. */
 const TIGHT_HEIGHT = 260;
 /** La mise en page d'un panneau de l'écran de jeu ; s'il ne tient toujours pas, il défile. */
-export function panelStyle(container: HTMLElement): { panel: Style; button: Style } {
+function panelStyle(container: HTMLElement): { panel: Style; button: Style } {
   const tight = container.clientHeight > 0 && container.clientHeight < TIGHT_HEIGHT;
   return {
-    panel: { ...PANEL, background: 'rgba(12, 11, 20, 0.92)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: tight ? '5px' : '10px', padding: tight ? '6px 14px' : '16px 24px', maxHeight: '96%', maxWidth: '90%', overflowY: 'auto', boxSizing: 'border-box', textAlign: 'center', ...(tight ? { fontSize: '13px' } : {}) },
-    button: tight ? { padding: '4px 14px' } : {},
+    panel: { ...PANEL, background: 'rgba(12, 11, 20, 0.92)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: tight ? '5px' : '10px', padding: tight ? '6px 14px' : '16px 24px', maxHeight: '96%', maxWidth: '90%', overflowY: 'auto', boxSizing: 'border-box', textAlign: 'center', fontSize: tight ? '13px' : '' },
+    button: { padding: tight ? '4px 14px' : '' },
   };
+}
+
+/** Met en page un panneau et ses boutons, et les garde à la bonne taille. Renvoie de quoi arrêter. */
+export function fitPanel(container: HTMLElement, panel: HTMLElement): () => void {
+  const buttons = [...panel.querySelectorAll('button')].map((el) => ({ el, padding: el.style.padding }));
+  return onSize(container, () => {
+    const look = panelStyle(container);
+    Object.assign(panel.style, look.panel);
+    for (const { el, padding } of buttons) el.style.padding = look.button.padding || padding;
+  });
 }
 
 export function button(doc: Document, style: Style, testId: string, onClick: () => void): HTMLButtonElement {

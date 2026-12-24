@@ -22,7 +22,7 @@ import type { LevelChoice, LevelOutcome } from './flow.ts';
 import type { EngineHandle } from './index.ts';
 import { ACTION_KEYS, DIRECTION_KEYS, keysDirection, padDirection, playSoundKeys, usesButton, type PlaySetup, type PlayState } from './play.ts';
 import type { RecordLine } from './record.ts';
-import { asPanel, button, BUTTON, element, END_KEYS_WAIT_MS, overIt, PANEL, panelStyle, PRIMARY, SCREEN_FONT, SECONDARY, type Style } from './screen-kit.ts';
+import { asPanel, button, BUTTON, element, END_KEYS_WAIT_MS, fitPanel, fromEdge, isNarrow, onSize, overIt, PANEL, PRIMARY, SCREEN_FONT, SECONDARY, type Style } from './screen-kit.ts';
 
 export interface PlayOverlayOptions {
   /** Appelé chaque fois que ce qu'il faut afficher change (compteurs, texte, fin). */
@@ -76,10 +76,10 @@ export const ACTION_SIZE = 72;
 const ERASE_CONFIRM_MS = 5000;
 
 /** « Tout effacer » : le premier toucher demande, le deuxième efface. */
-function eraseButton(doc: Document, style: Style, onErase: () => void): HTMLButtonElement {
+function eraseButton(doc: Document, onErase: () => void): HTMLButtonElement {
   const win = doc.defaultView ?? window;
   let asked = 0;
-  const el = button(doc, { ...BUTTON, padding: '6px 12px', color: '#EFEDF6', background: 'transparent', textDecoration: 'underline', fontWeight: '400', ...style }, 'save-erase', () => {
+  const el = button(doc, { ...BUTTON, padding: '6px 12px', color: '#EFEDF6', background: 'transparent', textDecoration: 'underline', fontWeight: '400' }, 'save-erase', () => {
     if (asked) {
       calm();
       onErase();
@@ -120,7 +120,7 @@ function pauseButton(doc: Document, onPause: () => void): HTMLButtonElement {
   return pause;
 }
 
-const CORNER: Style = { position: 'absolute', top: '10px', right: '10px', display: 'flex', gap: '6px' };
+const CORNER: Style = { position: 'absolute', top: fromEdge('top', 10), right: fromEdge('right', 10), display: 'flex', gap: '6px' };
 
 /**
  * Le bouton ⏸ seul, pour une visite (une scène sans règle, qui n'a pas d'écran de jeu) : sans clavier ni
@@ -150,30 +150,35 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
     { position: 'absolute', inset: '0', pointerEvents: 'none', color: '#EFEDF6', font: SCREEN_FONT, textShadow: '0 1px 2px rgba(0,0,0,0.6)', userSelect: 'none', zIndex: '2' },
     'play-hud',
   );
-  const counters = element(doc, 'div', { position: 'absolute', top: '10px', left: '10px', display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'flex-start' });
-  const message = element(doc, 'div', { ...PANEL, position: 'absolute', top: '10px', left: '50%', transform: 'translateX(-50%)', maxWidth: '70%', textAlign: 'center', display: 'none' }, 'play-message');
+  const counters = element(doc, 'div', { position: 'absolute', top: fromEdge('top', 10), left: fromEdge('left', 10), display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'flex-start' });
+  const message = element(doc, 'div', { ...PANEL, position: 'absolute', top: fromEdge('top', 10), left: '50%', transform: 'translateX(-50%)', maxWidth: '70%', textAlign: 'center', display: 'none' }, 'play-message');
   message.setAttribute('role', 'status');
   const end = element(doc, 'div', { position: 'absolute', inset: '0', display: 'none', alignItems: 'center', justifyContent: 'center', background: 'rgba(12, 11, 20, 0.55)' }, 'play-end');
-  const look = panelStyle(container);
-  const endPanel = element(doc, 'div', { ...look.panel, pointerEvents: 'auto' });
+  const endPanel = element(doc, 'div', { pointerEvents: 'auto' });
   const endText = element(doc, 'div', { fontSize: '1.6em', textAlign: 'center' }, 'play-end-text');
   endText.setAttribute('role', 'alert');
-  const replay = button(doc, { ...PRIMARY, ...look.button }, 'play-replay', () => engine.play.restart());
+  const replay = button(doc, PRIMARY, 'play-replay', () => engine.play.restart());
   replay.textContent = '↻ Rejouer';
   // Le niveau suivant, ou le jeu repris du début après le dernier (14n-1).
   const { levels } = options;
-  const forward = button(doc, { ...PRIMARY, ...look.button }, 'play-next', () => levels?.next());
-  const again = button(doc, { ...PRIMARY, ...look.button }, 'play-restart-game', () => levels?.restartGame());
+  const forward = button(doc, PRIMARY, 'play-next', () => levels?.next());
+  const again = button(doc, PRIMARY, 'play-restart-game', () => levels?.restartGame());
   again.textContent = '⏮ Recommencer le jeu';
   const finale = element(doc, 'div', { fontWeight: '400' }, 'play-last');
   finale.textContent = 'C’était le dernier niveau.';
   // Le record (14n-2), et de quoi l'effacer.
   const record = element(doc, 'div', { textAlign: 'center' }, 'play-record');
-  const erase = options.onErase ? eraseButton(doc, look.button, options.onErase) : null;
+  const erase = options.onErase ? eraseButton(doc, options.onErase) : null;
   endPanel.append(endText, record, finale, forward, again, replay, ...(erase ? [erase] : []));
   end.append(endPanel);
   asPanel(end, 'end');
   root.append(counters, message);
+  // Sur un écran étroit, le texte passe sous les compteurs et les boutons du haut.
+  const placeMessage = () => {
+    const narrow = isNarrow(container);
+    message.style.top = narrow ? `${counters.offsetTop + Math.max(86, counters.offsetHeight) + 8}px` : fromEdge('top', 10);
+    message.style.maxWidth = narrow ? '90%' : '70%';
+  };
 
   // La croix (si le jeu a un héros) et le bouton d'action (si une règle s'en sert).
   let padDir = { dx: 0, dy: 0 };
@@ -185,12 +190,12 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
     const d = padPointer !== null ? padDir : keys.dx || keys.dy ? keys : stick;
     engine.play.input(d.dx, d.dy);
   };
-  const cleanups: (() => void)[] = [];
+  const cleanups: (() => void)[] = [fitPanel(container, endPanel), onSize(container, placeMessage)];
   if (setup.hero) {
     const pad = element(
       doc,
       'div',
-      { position: 'absolute', left: '16px', bottom: '16px', width: `${PAD_SIZE}px`, height: `${PAD_SIZE}px`, borderRadius: '50%', background: 'rgba(239, 237, 246, 0.16)', border: '2px solid rgba(239, 237, 246, 0.45)', pointerEvents: 'auto', touchAction: 'none' },
+      { position: 'absolute', left: fromEdge('left', 16), bottom: fromEdge('bottom', 16), width: `${PAD_SIZE}px`, height: `${PAD_SIZE}px`, borderRadius: '50%', background: 'rgba(239, 237, 246, 0.16)', border: '2px solid rgba(239, 237, 246, 0.45)', pointerEvents: 'auto', touchAction: 'none' },
       'play-pad',
     );
     pad.setAttribute('aria-label', 'Croix de direction');
@@ -235,7 +240,7 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
       doc,
       'button',
       // Au-dessus du coin bas droit, où le lecteur Android met le bouton 📷.
-      { position: 'absolute', right: '16px', bottom: '60px', width: `${ACTION_SIZE}px`, height: `${ACTION_SIZE}px`, borderRadius: '50%', border: '2px solid rgba(239, 237, 246, 0.6)', background: 'rgba(255, 122, 69, 0.55)', color: '#EFEDF6', font: 'inherit', pointerEvents: 'auto', touchAction: 'none', cursor: 'pointer' },
+      { position: 'absolute', right: fromEdge('right', 16), bottom: fromEdge('bottom', 60), width: `${ACTION_SIZE}px`, height: `${ACTION_SIZE}px`, borderRadius: '50%', border: '2px solid rgba(239, 237, 246, 0.6)', background: 'rgba(255, 122, 69, 0.55)', color: '#EFEDF6', font: 'inherit', pointerEvents: 'auto', touchAction: 'none', cursor: 'pointer' },
       'play-action',
     );
     action.textContent = 'A';
@@ -334,6 +339,7 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
           return el;
         }),
     );
+    placeMessage();
     message.textContent = state.message ?? '';
     message.style.display = state.message ? '' : 'none';
     end.style.display = state.ended ? 'flex' : 'none';
@@ -345,7 +351,8 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
     forward.style.display = next ? '' : 'none';
     forward.textContent = next ? `Suivant ▶ ${next.name}` : '';
     again.style.display = finale.style.display = over ? '' : 'none';
-    Object.assign(replay.style, next || over ? SECONDARY : PRIMARY, look.button);
+    const { padding } = replay.style;
+    Object.assign(replay.style, next || over ? SECONDARY : PRIMARY, { padding });
     if (state.ended && endedAt === null) {
       const line = options.record?.(state) ?? null;
       record.textContent = line?.text ?? '';
@@ -471,7 +478,7 @@ export function attachLevelMenu(container: HTMLElement, wait: GameWait, levels: 
     (rows[here] ?? back).focus({ preventScroll: true });
   };
   // Sous les boutons du son et de la pause.
-  const open = button(doc, { ...PANEL, position: 'absolute', top: '56px', right: '10px', border: 'none', color: 'inherit', font: 'inherit', padding: '6px 10px', pointerEvents: 'auto', cursor: 'pointer' }, 'level-open', () => {
+  const open = button(doc, { ...PANEL, position: 'absolute', top: fromEdge('top', 56), right: fromEdge('right', 10), border: 'none', color: 'inherit', font: 'inherit', padding: '6px 10px', pointerEvents: 'auto', cursor: 'pointer' }, 'level-open', () => {
     if (isOpen()) close();
     else show();
   });
@@ -479,10 +486,12 @@ export function attachLevelMenu(container: HTMLElement, wait: GameWait, levels: 
   open.setAttribute('aria-label', `Niveau ${here + 1} sur ${choices.length} : voir la liste`);
   open.setAttribute('aria-expanded', 'false');
 
-  const forward = button(doc, { ...PRIMARY, position: 'absolute', bottom: '16px', left: '50%', transform: 'translateX(-50%)', maxWidth: '50%', pointerEvents: 'auto', display: 'none' }, 'level-next', () => levels.next());
+  const forward = button(doc, { ...PRIMARY, position: 'absolute', bottom: fromEdge('bottom', 16), left: '50%', transform: 'translateX(-50%)', maxWidth: '50%', pointerEvents: 'auto', display: 'none' }, 'level-next', () => levels.next());
   root.append(open, forward, panel);
 
   container.append(root);
+  // Sur un écran étroit, au-dessus de la croix et du bouton d'action.
+  const unfit = onSize(container, () => void (forward.style.bottom = fromEdge('bottom', isNarrow(container) ? 28 + PAD_SIZE : 16)));
   return {
     update(state) {
       // Sur l'écran de fin, « Suivant » est déjà proposé avec « Rejouer ».
@@ -492,6 +501,7 @@ export function attachLevelMenu(container: HTMLElement, wait: GameWait, levels: 
     },
     show,
     detach() {
+      unfit();
       close();
       root.remove();
       uncover();
@@ -530,16 +540,15 @@ export function attachOpening(container: HTMLElement, options: OpeningOptions): 
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-label', options.where);
   asPanel(root, 'opening');
-  const look = panelStyle(container);
-  const box = element(doc, 'div', look.panel);
+  const box = element(doc, 'div', {});
   const text = (content: string, style: Style, testId: string) => {
     const el = element(doc, 'div', style, testId);
     el.textContent = content;
     return el;
   };
-  const go = button(doc, { ...(options.done ? SECONDARY : PRIMARY), ...look.button }, 'opening-continue', options.onContinue);
+  const go = button(doc, options.done ? SECONDARY : PRIMARY, 'opening-continue', options.onContinue);
   go.textContent = options.done ? '▶ Revenir où j’en étais' : '▶ Continuer';
-  const again = button(doc, { ...(options.done ? PRIMARY : SECONDARY), ...look.button }, 'opening-restart', options.onRestart);
+  const again = button(doc, options.done ? PRIMARY : SECONDARY, 'opening-restart', options.onRestart);
   again.textContent = '⏮ Recommencer du début';
   const first = options.done ? again : go;
   box.append(
@@ -548,12 +557,14 @@ export function attachOpening(container: HTMLElement, options: OpeningOptions): 
     ...(options.record ? [text(options.record, { fontWeight: '400' }, 'opening-record')] : []),
     first,
     options.done ? go : again,
-    eraseButton(doc, look.button, options.onErase),
+    eraseButton(doc, options.onErase),
   );
   root.append(box);
   container.append(root);
+  const unfit = fitPanel(container, box);
   first.focus({ preventScroll: true });
   return () => {
+    unfit();
     root.remove();
     uncover();
   };
@@ -603,14 +614,13 @@ export function attachPause(container: HTMLElement, options: PauseOptions): () =
   );
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-label', 'Le jeu est en pause');
-  const look = panelStyle(container);
-  const box = element(doc, 'div', look.panel);
+  const box = element(doc, 'div', {});
   const title = element(doc, 'div', { fontSize: '1.3em' }, 'pause-title');
   title.textContent = 'Pause';
   const why = element(doc, 'div', { fontWeight: '400', display: options.why ? '' : 'none' }, 'pause-why');
   why.textContent = options.why ?? '';
   const choice = (testId: string, text: string, onClick: () => void, style: Style = SECONDARY) => {
-    const el = button(doc, { ...style, ...look.button }, testId, onClick);
+    const el = button(doc, style, testId, onClick);
     el.textContent = text;
     return el;
   };
@@ -637,8 +647,10 @@ export function attachPause(container: HTMLElement, options: PauseOptions): () =
   root.append(box);
   asPanel(root, 'pause', resume);
   container.append(root);
+  const unfit = fitPanel(container, box);
   resume.focus({ preventScroll: true });
   return () => {
+    unfit();
     root.remove();
     uncover();
   };

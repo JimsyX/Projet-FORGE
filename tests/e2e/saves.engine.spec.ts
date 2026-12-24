@@ -197,9 +197,7 @@ test('14n-2 : l’application Android d’un jeu garde sa partie (les points de 
   expect(await databases(page)).toEqual([]);
 
   // Le même calcul que « game_point » dans tests/android/emulator.sh, qui ne voit pas la page.
-  const vw = Math.min(screen.width, (screen.height * 16) / 9);
-  const vh = (vw * 9) / 16;
-  const point = (fx: number, dx: number, fy: number, dy: number) => ({ x: Math.round((screen.width - vw) / 2 + fx * vw + dx), y: Math.round((screen.height - vh) / 2 + fy * vh + dy) });
+  const point = (fx: number, dx: number, fy: number, dy: number) => ({ x: Math.round(fx * screen.width + dx), y: Math.round(fy * screen.height + dy) });
   const cdp = await context.newCDPSession(page);
   const win = async (line: string) => {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point(0, 141.4, 1, -82)] });
