@@ -194,3 +194,7 @@ jobs:
       - name: Test de fumée (Linux)
         if: runner.os == 'Linux'
         run: xvfb-run -a pnpm --filter @eco/forge-desktop smoke
+      # 15-1e : sous Windows aussi, où le système donne le pont de l'application à tous les cadres.
+      - name: Test de fumée (Windows)
+        if: runner.os == 'Windows'
+        run: pnpm --filter @eco/forge-desktop smoke

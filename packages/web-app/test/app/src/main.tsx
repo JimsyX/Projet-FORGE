@@ -61,7 +61,17 @@ const TRIALS: Record<string, Trial> = {
   // Un téléphone n'a pas de viseur de souris, et l'application Android remplit déjà l'écran : là, demander suffit, sans planter.
   'viseur et plein écran': async () => { if (!/Android/.test(navigator.userAgent) && (!('requestPointerLock' in document.body) || !document.fullscreenEnabled)) throw new Error('refusé'); await document.body.requestFullscreen().catch(() => {}); if (document.fullscreenElement) await document.exitFullscreen(); },
   // Android offre le pont de l'application à tous les cadres : il ne doit rien faire pour celui-ci.
-  'pont de l’application fermé': () => { const pont = w.ForgeAndroid as { saveImage?: (...a: string[]) => unknown } | undefined; if (pont?.saveImage && !String(pont.saveImage('iVBORw0KGgoAAAANSUhEUg==', 'vol', '')).includes('refusée')) throw new Error('ouvert'); },
+  'pont de l’application fermé': async () => {
+    const pont = w.ForgeAndroid as { saveImage?: (...a: string[]) => unknown } | undefined;
+    if (pont?.saveImage && !String(pont.saveImage('iVBORw0KGgoAAAANSUhEUg==', 'vol', '')).includes('refusée')) throw new Error('ouvert');
+    // Forge installé (Tauri) : sous Windows, son pont atteint ce cadre. Aucune commande ne doit répondre.
+    const tauri = w.__TAURI_INTERNALS__ as { invoke?: (name: string, args: object) => Promise<unknown> } | undefined;
+    if (!tauri?.invoke) return;
+    const commands = [tauri.invoke('storage_keys', { prefix: '' }), tauri.invoke('storage_set', { key: 'vol', value: '1' }), tauri.invoke('plugin:event|emit', { event: 'vol' })];
+    same(await Promise.race([Promise.any(commands).then(() => 'ouvert', () => 'fermé'), wait(2000).then(() => 'fermé')]), 'fermé');
+  },
+  // Forge gèle les objets de base pour se protéger (ADR-028) ; un jeu, lui, doit les trouver comme partout.
+  'objets de base comme partout': () => { const o = {} as { toString: unknown; constructor: unknown }; o.toString = () => 'moi'; o.constructor = 1; same([String(o), Object.isFrozen(Object.prototype)], ['moi', false]); },
   'manette': () => { navigator.getGamepads(); },
   'historique': () => { history.pushState({ page: 2 }, '', '/page/2'); same((history.state as { page: number }).page, 2); location.hash = '#/jeu'; same(location.hash, '#/jeu'); },
   'service worker absent, sans erreur': () => { if ('serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js'); },
@@ -85,6 +95,8 @@ function App() {
     if (count < Object.keys(TRIALS).length) return;
     // Le bilan, lu dans le journal du téléphone par la vérification sur émulateur (tests/android/emulator.sh).
     const failed = Object.entries(results).filter(([, result]) => result !== 'oui');
+    // Gardé aussi : la fenêtre à part de Forge installé ne peut rien dire d'autre (apps/forge-web, smoke.ts).
+    localStorage.setItem('bilan', failed.length ? failed.map(([name, result]) => `${name} : ${result}`).join(' | ') : 'tous réussis');
     console.info(`forge-lecteur: essais du jeu web : ${failed.length ? `${failed.length} refusé(s)` : 'tous réussis'} sur ${count}, ouverture n° ${localStorage.getItem('ouvertures')}`);
     for (const [name, result] of failed) console.info(`forge-lecteur: essai refusé : ${name} : ${result}`);
   }, [count]);

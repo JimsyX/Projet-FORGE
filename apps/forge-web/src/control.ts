@@ -91,6 +91,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'secret.saved': 'Secret enregistré dans le coffre-fort',
   'secret.deleted': 'Secret supprimé',
   export: 'Fichier enregistré',
+  'webgame.opened': 'Jeu web ouvert dans sa fenêtre',
   'ai.cloud': 'Envoi à une IA distante',
   'ai.cloud.refused': 'Envoi à une IA distante bloqué',
   'ai.cloud.configured': 'IA distante configurée',

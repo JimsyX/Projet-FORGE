@@ -35,6 +35,7 @@ fn main() {
             "github_push",
             "github_status",
             "github_token_status",
+            "web_game_open",
             "app_ready",
         ]),
     ))

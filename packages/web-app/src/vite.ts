@@ -1,4 +1,5 @@
 import { build, type Plugin as BuildPlugin } from 'esbuild';
+import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
@@ -31,14 +32,15 @@ export const BOX_POLICY = [
 const box = join(dirname(fileURLToPath(import.meta.url)), 'box');
 
 async function program(entry: string, plugins: BuildPlugin[] = []): Promise<string> {
-  const { outputFiles } = await build({ entryPoints: [join(box, entry)], bundle: true, write: false, format: 'iife', minify: true, target: 'es2022', charset: 'utf8', legalComments: 'none', logLevel: 'silent', plugins });
-  return outputFiles[0]!.text.trim();
+  const { outputFiles } = await build({ entryPoints: [entry], bundle: true, write: false, format: 'iife', minify: true, target: 'es2022', charset: 'utf8', legalComments: 'none', logLevel: 'silent', plugins });
+  // Écrit dans une page : rien, dans le programme, ne doit y passer pour la fin du programme.
+  return outputFiles[0]!.text.trim().replace(/<\/(script)/gi, '<\\/$1').replaceAll('<!--', '<\\!--');
 }
 
 /** Le texte complet de la page de la boîte. */
 export async function boxPage(): Promise<string> {
-  const worker = await program('worker.ts');
-  const page = await program('page.ts', [
+  const worker = await program(join(box, 'worker.ts'));
+  const page = await program(join(box, 'page.ts'), [
     {
       name: 'eco-boite',
       setup(b) {
@@ -56,7 +58,47 @@ export async function boxPage(): Promise<string> {
     <title>Projet web</title>
   </head>
   <body>
-    <script>${page.replace(/<\/(script)/gi, '<\\/$1').replaceAll('<!--', '<\\!--')}</script>
+    <script>${page}</script>
+  </body>
+</html>
+`;
+}
+
+/**
+ * La page d'une fenêtre qui ne montre qu'un projet web (15-1e, voir window.ts), pour une application
+ * installée. Un seul fichier, qui n'exécute que son propre programme et n'ouvre qu'un cadre : la boîte.
+ */
+export const WINDOW_PAGE = 'jeu.html';
+
+/** `entry` : le programme de l'application, qui ouvre son armoire et appelle `playInWindow`. */
+export async function windowPage(entry: string): Promise<string> {
+  const code = await program(entry);
+  const policy = [
+    "default-src 'none'",
+    `script-src 'sha256-${createHash('sha256').update(code).digest('base64')}'`,
+    "style-src 'unsafe-inline'",
+    "frame-src 'self'",
+    "form-action 'none'",
+    "base-uri 'none'",
+  ].join('; ');
+  return `<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="${policy}" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Jeu</title>
+    <style>
+      html, body, main { height: 100%; margin: 0; background: #000; }
+      .dit { position: fixed; inset: auto 0 0; margin: 0 auto 12px; width: fit-content; max-width: min(90%, 640px); box-sizing: border-box; padding: 10px 40px 10px 14px; border-radius: 12px; background: #141a26ee; color: #f2f5fa; font: 15px/1.45 system-ui, sans-serif; white-space: pre-line; cursor: pointer; }
+      .dit::after { content: '✕'; position: absolute; top: 10px; right: 14px; }
+      .dit.seul { inset: 0; margin: auto; height: fit-content; padding: 14px 18px; text-align: center; cursor: default; }
+      .dit.seul::after { content: none; }
+      .dit[hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <script>${code}</script>
   </body>
 </html>
 `;
@@ -69,19 +111,23 @@ export async function boxPage(): Promise<string> {
  * pas de réseau, mais elle pourrait encore s'en aller vers une adresse (`location.href = …`), et y emporter
  * quelque chose ; seule la page qui la contient peut l'interdire. Le verrou s'ajoute à la politique de
  * sécurité de l'application, sans rien en retirer.
+ *
+ * `window` : le programme de la fenêtre à part, pour une application qui existe aussi installée.
  */
-export function webAppBox(): Plugin {
+export function webAppBox({ window }: { window?: string } = {}): Plugin {
+  const pages: Record<string, () => Promise<string>> = { [BOX_PAGE]: boxPage, ...(window && { [WINDOW_PAGE]: () => windowPage(window) }) };
   return {
     name: 'eco:boite-web',
     transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: "frame-src 'self'" }, injectTo: 'head-prepend' }],
     async generateBundle() {
-      this.emitFile({ type: 'asset', fileName: BOX_PAGE, source: await boxPage() });
+      for (const [fileName, page] of Object.entries(pages)) this.emitFile({ type: 'asset', fileName, source: await page() });
     },
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
-        if (request.url?.replace(/[?#].*$/, '') !== `${server.config.base}${BOX_PAGE}`) return next();
-        boxPage().then(
-          (page) => response.setHeader('content-type', 'text/html; charset=utf-8').end(page),
+        const page = Object.entries(pages).find(([name]) => request.url?.replace(/[?#].*$/, '') === `${server.config.base}${name}`)?.[1];
+        if (!page) return next();
+        page().then(
+          (text) => response.setHeader('content-type', 'text/html; charset=utf-8').end(text),
           (error: unknown) => next(error),
         );
       });

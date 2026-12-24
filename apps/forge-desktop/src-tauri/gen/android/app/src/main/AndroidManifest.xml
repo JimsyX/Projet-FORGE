@@ -24,6 +24,13 @@
             </intent-filter>
         </activity>
 
+        <!-- L'écran d'un jeu web (15-1e) : un navigateur sans pont vers Forge, que seul Forge peut ouvrir. -->
+        <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|navigation|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|colorMode|touchscreen"
+            android:name=".GameActivity"
+            android:resizeableActivity="true"
+            android:exported="false" />
+
         <provider
           android:name="androidx.core.content.FileProvider"
           android:authorities="${applicationId}.fileprovider"

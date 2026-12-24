@@ -183,6 +183,94 @@ test.describe('Forge joue un jeu web (15-1)', () => {
     expect(asked).toEqual([]);
   });
 
+  test('la fenêtre à part de Forge installé : même jeu, même progression, et rien d’autre (15-1e)', async ({ page, context }) => {
+    test.setTimeout(90_000);
+    const asked = outside(page);
+    await page.goto('/');
+    await page.getByLabel('Le .zip du jeu').setInputFiles(zipFile((await trialApp()).zip));
+    await page.getByRole('button', { name: 'Créer le projet' }).click();
+    await expect(page.getByTestId('project-play')).toBeVisible();
+    const id = /projet\/([\w-]+)/.exec(page.url())![1]!;
+
+    // La page que Forge installé ouvre dans sa seconde fenêtre (jeu.html), à côté de Forge resté ouvert.
+    const own = await context.newPage();
+    const askedByGame = outside(own);
+    await own.goto(`/jeu.html?projet=${id}`);
+    const box = own.frameLocator('main iframe');
+    expect(await trialResults(box)).toEqual([]);
+    await expect(own).toHaveTitle('Essai & compagnie');
+    // Ce qu'il y a à dire se referme d'un clic, et ne revient pas.
+    await expect(own.locator('.dit')).toContainText('Il a voulu aller sur Internet');
+    await own.locator('.dit').click();
+    await expect(own.locator('.dit')).toBeHidden();
+    await box.getByRole('button', { name: '0 clic(s)' }).click();
+    // Forge ferme la fenêtre : la partie est gardée avant.
+    await own.evaluate(() => window.ecoFermer!());
+    await expect(own.locator('html')).toHaveAttribute('data-ferme', 'oui');
+    await own.reload();
+    await box.getByRole('button', { name: '1 clic(s)' }).click();
+    // Sans un geste, ce qu'il y a à dire s'en va aussi : cela couvrait le bas du jeu.
+    await expect(own.locator('.dit')).toContainText('Il a voulu aller sur Internet');
+    await expect(own.locator('.dit')).toBeHidden({ timeout: 15_000 });
+
+    // Le projet supprimé pendant que son jeu tourne : rien ne revient derrière lui.
+    await page.reload();
+    await page.getByTestId('project-page-trash').click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Approuver' }).click();
+    await expect.poll(() => kept(page)).toEqual([0, 0]);
+    await box.getByRole('button', { name: '2 clic(s)' }).click();
+    await own.evaluate(() => window.ecoFermer!());
+    await expect(own.locator('html')).toHaveAttribute('data-ferme', 'oui');
+    expect(await kept(page)).toEqual([0, 0]);
+    await own.reload();
+    await expect(own.locator('.dit')).toContainText('ne sont pas sur cet appareil');
+    expect([...asked, ...askedByGame]).toEqual([]);
+  });
+
+  test('dans Forge installé, ▶ Jouer demande la fenêtre à part, une fois, et n’ouvre jamais la boîte ici (15-1e)', async ({ page }) => {
+    // Un faux backend, qui note ce qu'on lui demande ; le vrai est essayé par le test de fumée (forge-desktop).
+    await page.addInitScript(() => {
+      const asked: unknown[] = [];
+      const store = (key: string) => `base:${key}`;
+      const commands: Record<string, (args: any) => unknown> = {
+        storage_get: ({ key }) => localStorage.getItem(store(key)),
+        storage_set: ({ key, value }) => localStorage.setItem(store(key), value),
+        storage_delete: ({ key }) => localStorage.removeItem(store(key)),
+        storage_keys: ({ prefix }) => Object.keys(localStorage).filter((k) => k.startsWith(store(prefix))).map((k) => k.slice(5)),
+        control_authorize: () => null,
+        app_ready: () => null,
+        ai_cloud_list: () => [],
+        web_game_open: (args) => {
+          asked.push(args);
+          if (asked.length === 2) throw { code: 'internal', message: 'l’autre jeu ne se ferme pas' };
+        },
+      };
+      const invoke = async (command: string, args: unknown) => {
+        if (!commands[command]) throw { code: 'invalid', message: `commande inconnue : ${command}` };
+        return commands[command](args ?? {});
+      };
+      Object.assign(window, { askedToBackend: asked, __TAURI_INTERNALS__: { invoke } });
+    });
+    const asked = () => page.evaluate(() => (window as unknown as { askedToBackend: unknown[] }).askedToBackend);
+    await page.goto('/');
+    await page.getByLabel('Le .zip du jeu').setInputFiles(zipFile((await trialApp()).zip));
+    await page.getByRole('button', { name: 'Créer le projet' }).click();
+    await expect(page.getByTestId('project-play')).toBeVisible();
+    const project = /projet\/([\w-]+)/.exec(page.url())![1]!;
+    await page.getByTestId('project-play').click();
+    const again = page.getByTestId('web-window');
+    await expect(again).toHaveText('▶ Ouvrir ou montrer la fenêtre du jeu');
+    expect(await asked()).toEqual([{ project, name: 'Essai & compagnie' }]);
+    await expect(page.getByTestId('web-player')).toHaveCount(0);
+    await expect(page.locator('iframe')).toHaveCount(0);
+    // Un refus se dit, et on peut recommencer.
+    await again.click();
+    await expect(page.getByTestId('web-error')).toContainText('l’autre jeu ne se ferme pas');
+    await again.click();
+    await expect(page.getByTestId('web-error')).toHaveCount(0);
+    expect(await asked()).toHaveLength(3);
+  });
+
   test('un jeu ne peut pas s’en aller vers Internet, même depuis Forge', async ({ page }) => {
     const there = await neighbour();
     await page.goto('/');

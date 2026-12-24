@@ -1,10 +1,10 @@
 import { attachFill, type ScreenFill } from '@eco/engine';
 import type { Project } from '@eco/forge';
 import { openWebApp, problem, remarks, type WebApp, type WebAppState } from '@eco/web-app';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '../../components/ui.tsx';
 import { forge, useAsync } from '../../forge.ts';
-import { isDesktop } from '../../platform.ts';
+import { isDesktop, isMobileApp, loadDesktop } from '../../platform.ts';
 import { href } from '../../router.ts';
 import { ShapeButtons, SHAPES, shaped, type ScreenShape } from './shapes.tsx';
 import { webGames } from './shelf.ts';
@@ -12,14 +12,14 @@ import { webGames } from './shelf.ts';
 /**
  * ▶ Jouer un jeu web (15-1), dans sa boîte fermée : la même que dans Boreal. Ici, il garde sa progression.
  *
- * Dans Forge installé (ordinateur, Android), la boîte n'est pas utilisée : le système y donnerait au jeu un
- * accès au pont de Forge. Il lui faut une fenêtre à part (15-1e) ; d'ici là, la page le dit.
+ * Dans Forge installé (ordinateur, Android), le système donnerait au jeu un accès au pont de Forge : la boîte
+ * s'ouvre alors dans une fenêtre à part, qui n'a droit à rien (15-1e, window.ts).
  */
 export default function WebPlay({ project }: { project: string }) {
-  const { data } = useAsync(async () => ({ project: await forge.core().projects.get(project), app: isDesktop ? undefined : await webGames().get(project) }), [project]);
+  const { data } = useAsync(async () => ({ project: await forge.core().projects.get(project), app: await webGames().get(project) }), [project]);
   const back = href({ name: 'projet', id: project });
   if (!data) return <p className="empty">Chargement…</p>;
-  if (data.project && data.app) return <Box project={data.project} app={data.app} back={back} />;
+  if (data.project && data.app) return isDesktop ? <OwnWindow project={data.project} back={back} /> : <Box project={data.project} app={data.app} back={back} />;
   return (
     <div className="page player-page">
       <header className="page-head">
@@ -31,15 +31,60 @@ export default function WebPlay({ project }: { project: string }) {
         </div>
       </header>
       <div className="alert" role="alert" data-testid="player-blocked">
-        <p>
-          {isDesktop
-            ? 'Dans Forge installé, ce jeu aura sa propre fenêtre, séparée de Forge : c’est l’étape suivante. En attendant, joue-y dans Boreal (ajoute le même .zip), ou dans Forge ouvert dans ton navigateur.'
-            : 'Les fichiers de ce jeu ne sont pas sur cet appareil : donne son .zip depuis la page du projet.'}
-        </p>
+        <p>Les fichiers de ce jeu ne sont pas sur cet appareil : donne son .zip depuis la page du projet.</p>
         <a className="btn" href={back}>
           Ouvrir le projet
         </a>
       </div>
+    </div>
+  );
+}
+
+/** Forge installé : le jeu s'ouvre à côté de Forge, tout de suite, puis autant de fois qu'on veut. */
+function OwnWindow({ project, back }: { project: Project; back: string }) {
+  const [state, setState] = useState<'opening' | 'open' | { trouble: string }>('opening');
+  const { id, name } = project;
+  const open = useCallback(async () => {
+    setState('opening');
+    try {
+      await (await loadDesktop()).openWebGame(id, name);
+      setState('open');
+    } catch (e) {
+      setState({ trouble: e instanceof Error ? e.message : String(e) });
+    }
+  }, [id, name]);
+  // Une seule fois par visite : « ▶ Jouer » vient d'être choisi.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (asked.current) return;
+    asked.current = true;
+    void open();
+  }, [open]);
+  return (
+    <div className="page player-page">
+      <header className="page-head">
+        <div>
+          <a className="muted" href={back}>
+            ← Retour au projet
+          </a>
+          <h1>▶ {name}</h1>
+          <p className="lead">{isMobileApp ? 'Le jeu prend tout l’écran. « Retour » le ferme, et ramène ici.' : 'Le jeu s’ouvre dans sa propre fenêtre, à côté de Forge.'}</p>
+        </div>
+        <Badge tone="info">jeu web · v{project.version}</Badge>
+      </header>
+      {typeof state === 'object' && (
+        <div className="alert alert-danger" role="alert" data-testid="web-error">
+          <p>Le jeu ne s’est pas ouvert : {state.trouble}</p>
+        </div>
+      )}
+      <div className="row">
+        <button className="btn btn-primary" onClick={() => void open()} disabled={state === 'opening'} data-testid="web-window">
+          {state === 'opening' ? 'Le jeu s’ouvre…' : isMobileApp ? '▶ Jouer encore' : '▶ Ouvrir ou montrer la fenêtre du jeu'}
+        </button>
+      </div>
+      <p className="muted">
+        <small>Cette fenêtre n’a aucun accès à Forge, à tes autres projets ni à tes clés. Le jeu garde lui-même ta progression, sur cet appareil.</small>
+      </p>
     </div>
   );
 }

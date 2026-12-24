@@ -358,6 +358,65 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  # 15-1e : Forge lui-même sur l'émulateur, pour y jouer un jeu web dans son écran à part. L'émulateur a un
+  # processeur d'ordinateur (x86_64) : cette construction, d'essai, ne sert qu'à lui. À côté de l'APK des
+  # téléphones, pour ne pas allonger l'attente.
+  forge-emulateur:
+    name: Forge pour l'émulateur
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      NDK_VERSION: 28.2.13676358
+      BUILD_TOOLS_VERSION: 36.0.0
+      PLATFORM: android-37.0
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+          cache-dependency-path: |
+            apps/forge-desktop/src-tauri/gen/android/**/*.gradle*
+            apps/forge-desktop/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/forge-desktop/src-tauri
+          key: forge-emulateur
+      - name: Outils Android (NDK, build-tools, plateforme)
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" --install "ndk;$NDK_VERSION" "build-tools;$BUILD_TOOLS_VERSION" "platforms;$PLATFORM" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/engine
+      - name: Construction (interface web + Rust + Gradle)
+        working-directory: apps/forge-desktop
+        run: |
+          for attempt in 1 2 3; do
+            if pnpm tauri android build --debug --apk --target x86_64 --ci; then break; fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            echo "::warning::Essai $attempt échoué ; nouvel essai dans 60 s."
+            sleep 60
+          done
+          cp src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk "$RUNNER_TEMP/forge-emulateur.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forge-emulateur
+          path: ${{ runner.temp }}/forge-emulateur.apk
+          retention-days: 1
+          if-no-files-found: error
+
   # 14h · critère de sortie : « Un APK publié depuis Android s'installe et se lance ». Et 14i : le
   # jeu des trois pièces, publié en mise à jour, se gagne au doigt (même score, même fin). Sur un
   # émulateur Android (x86_64, accélération KVM du serveur de GitHub), le code de publication de
@@ -366,7 +425,7 @@ jobs:
   # Aucun secret ici : la clé de l'essai est jetable et ne quitte pas l'émulateur.
   emulateur:
     name: Émulateur Android (publier sur l'appareil, installer, lancer)
-    needs: apk
+    needs: [apk, forge-emulateur]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -413,6 +472,10 @@ jobs:
         with:
           name: boreal-android
           path: ${{ runner.temp }}/boreal
+      - uses: actions/download-artifact@v4
+        with:
+          name: forge-emulateur
+          path: ${{ runner.temp }}/forge
 
       - name: Accélération de l'émulateur (KVM)
         run: |
@@ -430,6 +493,7 @@ jobs:
           LECTEUR_GOOGLE: ${{ runner.temp }}/lecteur/lecteur-google.bin
           JEU_GOOGLE: ${{ runner.temp }}/lecteur/jeu-google.apk
           BOREAL_APK: ${{ runner.temp }}/boreal/boreal-android.apk
+          FORGE_APK: ${{ runner.temp }}/forge/forge-emulateur.apk
           OUT: ${{ runner.temp }}/emulateur
         with:
           api-level: 34
@@ -458,6 +522,9 @@ jobs:
             fi
             if grep -a -F "tous réussis" "$RUNNER_TEMP/emulateur/journal-web.txt" > /dev/null 2>&1; then
               echo "- 15-1 : un **jeu web** (React, comme ceux de Google AI Studio) s'ajoute à Boreal au doigt, se joue dans sa boîte fermée (tous ses essais de technologies réussis), et retrouve sa progression quand Boreal est rouvert."
+            fi
+            if grep -a -F "ouverture n° 2" "$RUNNER_TEMP/emulateur/journal-forge-web.txt" > /dev/null 2>&1; then
+              echo "- 15-1e : dans **Forge installé**, le même jeu web devient un projet, se joue dans son écran à part, sans accès à Forge, et retrouve sa progression quand Forge est rouvert."
             fi
             if grep -a -F "partie : Score=3 · fin : gagné (Gagné !)" "$RUNNER_TEMP/emulateur/journal-pieces.txt" > /dev/null 2>&1; then
               echo "- 14i : le jeu des trois pièces (des règles, sans code), publié en mise à jour, **se gagne au doigt** : « partie : Score=3 · fin : gagné (Gagné !) », comme dans le navigateur."

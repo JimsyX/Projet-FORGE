@@ -9,6 +9,7 @@ pub mod github;
 pub mod publication;
 pub mod secrets;
 pub mod storage;
+pub mod web_game;
 
 use control::{Actor, Approver, Control, Decision, Refusal, Request};
 #[cfg(not(target_os = "android"))]
@@ -693,18 +694,46 @@ async fn github_token_status(state: State<'_, Shared>) -> CmdResult<Value> {
     blocking(move || github::token_status(b.vault.as_ref(), b.http.as_ref())).await
 }
 
+// ---------------------------------------------------------------- Jeux web
+
+/// ▶ Jouer un jeu web (15-1e) : dans sa fenêtre à lui, qui n'a droit à aucune commande de Forge.
+#[tauri::command]
+async fn web_game_open(
+    app: AppHandle,
+    state: State<'_, Shared>,
+    project: String,
+    name: String,
+) -> CmdResult<()> {
+    web_game::check_project(&project)?;
+    let b = state.inner().clone();
+    blocking(move || {
+        web_game::open(&app, &project, &name)?;
+        b.control
+            .append("webgame.opened", "humain:local", None, Some(&project), None)?;
+        Ok(())
+    })
+    .await
+}
+
 // ---------------------------------------------------------------- Démarrage
 
+/// Ce que le test de fumée demande à l'interface, en plus de démarrer.
+#[derive(Serialize)]
+struct Smoke {
+    /// Le jeu web d'essai (`FORGE_SMOKE_JEU` : son `.zip`), à ouvrir dans sa fenêtre (15-1e).
+    game: Option<Vec<u8>>,
+}
+
 /// L'interface signale qu'elle a démarré. En mode vérification (FORGE_SMOKE=1), l'application
-/// demande en plus (réponse `true`) de charger le moteur graphique, affiche le rapport complet et se
-/// ferme : c'est le test de fumée du desktop. Le moteur ne se charge donc pas au démarrage normal.
+/// demande en plus de charger le moteur graphique et d'ouvrir un jeu web, affiche le rapport complet et se
+/// ferme : c'est le test de fumée du desktop. Rien de cela n'a lieu au démarrage normal.
 #[tauri::command]
-fn app_ready(app: AppHandle, report: Value) -> bool {
-    if std::env::var_os("FORGE_SMOKE").is_none() {
-        return false;
-    }
+fn app_ready(app: AppHandle, report: Value) -> Option<Smoke> {
+    std::env::var_os("FORGE_SMOKE")?;
     let Some(engine) = report.pointer("/engine").and_then(Value::as_str) else {
-        return true;
+        return Some(Smoke {
+            game: std::env::var_os("FORGE_SMOKE_JEU").and_then(|zip| std::fs::read(zip).ok()),
+        });
     };
     println!("FORGE_SMOKE {report}");
     let active = report
@@ -718,12 +747,19 @@ fn app_ready(app: AppHandle, report: Value) -> bool {
     let storage = report.pointer("/storage").and_then(Value::as_str) == Some("desktop");
     // « not-built » : Forge construit sans Rust pour le moteur ; la CI, elle, l'exige (smoke.mjs).
     let engine = engine == "ready" || engine == "not-built";
-    app.exit(if total > 0 && active == total && storage && engine {
-        0
-    } else {
-        3
-    });
-    false
+    let game = report
+        .pointer("/webGame")
+        .is_none_or(|g| g.as_str() == Some("ready"));
+    // La page de Forge reste protégée (`web_game::frozen_prototype`).
+    let frozen = report.pointer("/frozen") == Some(&Value::Bool(true));
+    app.exit(
+        if total > 0 && active == total && storage && engine && game && frozen {
+            0
+        } else {
+            3
+        },
+    );
+    None
 }
 
 /// Fenêtre d'approbation du système : la page ne peut ni l'ouvrir elle-même, ni y répondre.
@@ -845,12 +881,23 @@ pub fn run() {
             std::process::exit(2);
         });
     }
-    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    // Sous Linux, la fenêtre de Forge s'ouvre plus bas, avec de quoi servir aussi celle d'un jeu web.
+    #[cfg(target_os = "linux")]
+    {
+        context.config_mut().app.windows[0].create = false;
+    }
+    let builder = tauri::Builder::default()
+        .plugin(web_game::frozen_prototype())
+        .plugin(tauri_plugin_dialog::init());
     // Mobile : nécessaire pour écrire le fichier choisi (voir `write_chosen_file`).
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_fs::init());
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(android_vault_plugin());
+    let builder = builder
+        .plugin(android_vault_plugin())
+        .plugin(web_game::plugin());
     builder
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
@@ -870,6 +917,8 @@ pub fn run() {
                 engines: ai::LocalEngines::from_env(),
                 downloads: forge_source::Downloads::default(),
             }));
+            #[cfg(target_os = "linux")]
+            web_game::open_forge(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -905,9 +954,10 @@ pub fn run() {
             github_push,
             github_status,
             github_token_status,
+            web_game_open,
             app_ready
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("Forge n'a pas pu démarrer");
 }
 

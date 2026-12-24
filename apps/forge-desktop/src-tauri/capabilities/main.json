@@ -36,6 +36,7 @@
     "allow-github-push",
     "allow-github-status",
     "allow-github-token-status",
+    "allow-web-game-open",
     "allow-app-ready"
   ]
 }
