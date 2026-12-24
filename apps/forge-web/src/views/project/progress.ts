@@ -121,6 +121,12 @@ export function setDone(projectId: string, id: string, on: boolean): boolean {
   return write({ ...read(), [projectId]: [...current] });
 }
 
+/** Un projet supprimé emporte ses cases cochées. */
+export function dropDone(projectId: string): void {
+  const { [projectId]: gone, ...rest } = read();
+  if (gone) write(rest);
+}
+
 /** Oublie la mémoire en cache (tests, ou stockage modifié ailleurs). */
 export function resetProgressCache(): void {
   cache = null;

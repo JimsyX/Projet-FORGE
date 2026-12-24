@@ -21,10 +21,10 @@ import {
   type PlayerReport,
   type ScreenFill,
 } from '@eco/engine';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Badge } from '../components/ui.tsx';
 import { engineBuilt, loadEngine, mobileDevice as mobile } from '../engine.ts';
-import { forge } from '../forge.ts';
+import { forge, useAsync } from '../forge.ts';
 import { isMobileApp, saveBytes } from '../platform.ts';
 import { href } from '../router.ts';
 import { coverFromPhoto, exportLevels, levelProblem, rulesToFix } from './engine/game-export.ts';
@@ -32,27 +32,32 @@ import { levelShelf, MAIN_SCENE } from './engine/levels.ts';
 import { listingShelf, LISTING_PHOTOS, LISTING_SHAPES } from './engine/listing.ts';
 import { momentImages } from './engine/listing-images.ts';
 import { modelShelf } from './engine/models.ts';
+import { webGameOf } from './webgame/about.ts';
+import { ShapeButtons, SHAPES, shaped, type ScreenShape } from './webgame/shapes.tsx';
+
+/** Un jeu apporté tout fait (15-1) s'ouvre dans sa boîte, sans le moteur de Forge. */
+const WebPlay = lazy(() => import('./webgame/WebPlay.tsx'));
 
 /** La taille des photos du jeu (16:9, quelle que soit la forme d'écran essayée). */
 const PHOTO = { width: 960, height: 540 } as const;
-
-/** Les formes d'écran à essayer (14o), en largeur / hauteur. La première est celle de la page. */
-const SHAPES = [
-  { id: 'ordinateur', label: 'Ordinateur', ratio: 16 / 9 },
-  { id: 'telephone', label: 'Téléphone', ratio: 20 / 9 },
-  { id: 'telephone-debout', label: 'Téléphone debout', ratio: 9 / 20 },
-  { id: 'tablette', label: 'Tablette', ratio: 16 / 10 },
-  { id: 'tablette-debout', label: 'Tablette debout', ratio: 10 / 16 },
-  { id: 'pliable', label: 'Pliable ouvert', ratio: 1 },
-] as const;
-type ScreenShape = (typeof SHAPES)[number];
-const shapeStyle = (ratio: number) => ({ '--shape': ratio.toFixed(4) }) as CSSProperties;
 
 type Stage =
   | { kind: 'preparing' }
   | { kind: 'playing'; report?: PlayerReport }
   | { kind: 'blocked'; text: string; fix?: { href: string; label: string } }
   | { kind: 'failed'; error: EngineError | PlayError };
+
+/** ▶ Jouer : le jeu fait dans Forge, ou le jeu web du projet. */
+export default function Play({ project, level }: { project?: string; level?: string }) {
+  const { data } = useAsync(async () => ({ web: project ? webGameOf(await forge.core().projects.get(project)) !== undefined : false }), [project]);
+  if (!data) return <p className="empty">Chargement…</p>;
+  if (!data.web || !project) return <EnginePlay project={project} level={level} />;
+  return (
+    <Suspense fallback={<p className="empty">Chargement…</p>}>
+      <WebPlay project={project} />
+    </Suspense>
+  );
+}
 
 /**
  * ▶ Jouer (14g) : la scène devient un jeu `.forgejeu`, relu puis lancé par le lecteur universel,
@@ -65,7 +70,7 @@ type Stage =
  * 14n-2 : ici, on essaie. Le record se montre comme dans le jeu, mais rien n'est gardé : la page fermée,
  * tout repart du début (Boreal et l'application du jeu, eux, gardent la partie et le record).
  */
-export default function Play({ project, level: start }: { project?: string; level?: string }) {
+function EnginePlay({ project, level: start }: { project?: string; level?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<HTMLDivElement>(null);
   const player = useRef<Player>(undefined);
@@ -259,7 +264,7 @@ export default function Play({ project, level: start }: { project?: string; leve
           <div
             ref={view}
             className="player-view"
-            {...(shape === SHAPES[0] ? {} : { 'data-shape': shape.id, style: shapeStyle(shape.ratio) })}
+            {...shaped(shape)}
             data-testid="player"
             data-player-state={stage.kind === 'playing' ? (report ? 'ready' : 'loading') : stage.kind}
             data-player-models={report?.ready ?? ''}
@@ -284,14 +289,7 @@ export default function Play({ project, level: start }: { project?: string; leve
               </div>
             )}
           </div>
-          <div className="player-shapes" role="group" aria-label="Essayer une forme d’écran">
-            {SHAPES.map((s) => (
-              <button key={s.id} className={s === shape ? 'btn btn-small btn-primary' : 'btn btn-small'} aria-pressed={s === shape} onClick={(e) => (e.currentTarget.blur(), setShape(s))} data-testid={`shape-${s.id}`}>
-                <span className="shape" style={shapeStyle(s.ratio)} aria-hidden="true" />
-                {s.label}
-              </button>
-            ))}
-          </div>
+          <ShapeButtons shape={shape} onShape={setShape} />
           {stage.kind === 'failed' && (
             <div className="alert alert-danger" role="alert" data-testid="player-error">
               <p>{stage.error instanceof PlayError ? `Les règles de ce jeu sont refusées : ${stage.error.message}` : (ENGINE_MESSAGES[stage.error.code] ?? stage.error.message)}</p>

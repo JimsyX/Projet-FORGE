@@ -1,5 +1,6 @@
 import { compareVersions, containsSecret, createKernel, parseVersion, defaultStorage, namespaced, VersionedStore, type Best, type Kernel, type Saved, type SaveShelf, type StorageAdapter } from '@eco/core';
 import { deviceStore, GAME_LIMITS, GameFileError, hasPlay, readGame, type DeviceStore, type Game, type GameRecord, type RunProgress } from '@eco/engine';
+import { readWebApp, WebAppError, WebAppShelf, type KeepPlace, type Kept, type WebApp } from '@eco/web-app';
 import { gameSaves, type GameSave } from './saves.ts';
 
 /**
@@ -11,8 +12,15 @@ import { gameSaves, type GameSave } from './saves.ts';
  * 14g, le jeu lui-même (`.forgejeu`), que le lecteur universel lance. Les octets des jeux et leurs
  * images de couverture vont dans la base d'appareil de Boreal (`eco-boreal-games`), à part de Forge ;
  * les parties et les records (14n-2), dans la leur (voir `saves.ts`).
+ *
+ * Depuis 15-1, un jeu web fait ailleurs (un `.zip` construit, par exemple avec Google AI Studio) entre
+ * aussi. Il a ses propres bases, et ne s'ouvre que dans la boîte fermée de `@eco/web-app`.
  */
 export const GAMES_DB = 'eco-boreal-games';
+export const WEB_GAMES_DB = 'eco-boreal-web';
+export const WEB_SAVES_DB = 'eco-boreal-web-saves';
+
+export const webGames = () => new WebAppShelf(deviceStore<WebApp>(WEB_GAMES_DB), deviceStore<Kept>(WEB_SAVES_DB));
 
 /** Ce qui rend un jeu jouable : son fichier `.forgejeu`, gardé sur l'appareil. */
 export interface PlayableInfo {
@@ -26,6 +34,8 @@ export interface PlayableInfo {
   levels?: number;
   /** Ce que compte son record (14n-2) ; absent : il n'en a pas. */
   record?: GameRecord;
+  /** Un jeu web (15-1) : l'empreinte de ses fichiers. Absent : un jeu de Forge. */
+  web?: string;
 }
 
 /** Ce que Boreal a gardé d'un jeu, pour sa carte (14n-2). */
@@ -150,6 +160,9 @@ export function readGameFile(bytes: Uint8Array): { game: Game; play: PlayableInf
   return { game, play: { version: game.version, bytes: bytes.length, objects, ...(game.scenes.length > 1 ? { levels: game.scenes.length } : {}), ...(game.record ? { record: game.record } : {}), models: game.assets.filter((a) => a.kind === 'model').length, cover: Boolean(game.cover) } };
 }
 
+/** Un jeu de Forge et un jeu web ne se remplacent pas l'un l'autre : leurs parties n'ont rien de commun. */
+const sameName = (name: string) => `La ludothèque a déjà un autre jeu qui s’appelle « ${name} ». Retire-le d’abord, ou change le nom de celui-ci.`;
+
 const gameKey = (id: string) => `game:${id}`;
 const coverKey = (id: string) => `cover:${id}`;
 
@@ -157,13 +170,14 @@ export class BorealLibrary {
   readonly kernel: Kernel;
   private readonly state: VersionedStore<LibraryState>;
   /** Les fichiers et la partie d'un jeu retiré, le temps de pouvoir « Annuler ». */
-  private readonly trash = new Map<string, { game?: Uint8Array; cover?: Uint8Array; saved: Saved<RunProgress> }>();
+  private readonly trash = new Map<string, { game?: Uint8Array; web?: WebApp; kept?: Kept; cover?: Uint8Array; saved: Saved<RunProgress> }>();
 
   constructor(
     root: StorageAdapter = defaultStorage(),
     private readonly now: () => Date = () => new Date(),
     private readonly files: DeviceStore<Uint8Array> = deviceStore<Uint8Array>(GAMES_DB),
     private readonly saves: SaveShelf<RunProgress> = gameSaves(),
+    private readonly web: WebAppShelf = webGames(),
   ) {
     this.kernel = createKernel({ app: 'boreal', storage: root });
     this.state = new VersionedStore<LibraryState>(namespaced(this.kernel.storage, 'library'), 'games', { version: 1, defaults: () => ({ games: [] }) });
@@ -213,6 +227,7 @@ export class BorealLibrary {
     const at = this.now().toISOString();
     const id = `game_${slug(file.name)}`;
     const existing = (await this.state.load()).games.find((g) => g.id === id);
+    if (existing?.play?.web) throw new ImportRefusedError(sameName(existing.name));
     const order = existing ? compareVersions(file.version, existing.version) : 1;
     if (existing && order < 0) throw new ImportRefusedError(`La ludothèque a déjà « ${existing.name} » ${existing.version}, plus récent que ${file.version}.`);
     if (existing && order === 0 && existing.play?.version === file.version) return { game: existing, status: 'same' };
@@ -250,6 +265,53 @@ export class BorealLibrary {
     return result;
   }
 
+  /**
+   * Ajoute un jeu web (15-1), depuis un `.zip` construit. Un projet web n'a pas de numéro de version :
+   * les mêmes fichiers sont le même jeu, d'autres fichiers sous le même nom en sont une nouvelle version,
+   * qui garde la progression.
+   */
+  async importWebGame(zip: Blob, fileName: string): Promise<{ game: LibraryGame; status: 'added' | 'updated' | 'same'; notes: string[] }> {
+    let app: WebApp;
+    try {
+      app = await readWebApp(zip, fileName);
+    } catch (e) {
+      throw e instanceof WebAppError ? new ImportRefusedError(e.message) : e;
+    }
+    const notes = app.compatibility.notes.map((n) => n.text);
+    const at = this.now().toISOString();
+    const id = `game_${slug(app.name)}`;
+    const { games } = await this.state.load();
+    const existing = games.find((g) => g.id === id);
+    if (existing && !existing.play?.web) throw new ImportRefusedError(sameName(existing.name));
+    if (existing?.play?.web === app.print) return { game: existing, status: 'same', notes };
+    if (!existing && games.length >= MAX_GAMES) throw new ImportRefusedError('La ludothèque est pleine (500 jeux).');
+    const icon = app.files.find((f) => f.path === app.icon)?.blob;
+    const cover = icon && (await icon.arrayBuffer().then((b) => new Uint8Array(b)));
+    try {
+      await this.web.put(id, app);
+      if (cover) await this.files.put(coverKey(id), cover);
+      else await this.files.delete(coverKey(id));
+    } catch {
+      throw new ImportRefusedError('Il n’y a plus de place sur cet appareil pour garder ce jeu.');
+    }
+    const [major = 1, minor = 0] = existing?.version.split('.').map(Number) ?? [];
+    const version = existing ? `${major}.${minor + 1}.0` : '1.0.0';
+    const play: PlayableInfo = { version, bytes: app.bytes, objects: 0, models: 0, cover: Boolean(cover), web: app.print };
+    const info = { name: app.name, version, summary: containsSecret(app.description) ? '' : app.description, technologies: app.compatibility.technologies, play, updatedAt: at };
+    const game: LibraryGame = existing
+      ? { ...existing, ...info, previousVersions: [existing.version, ...existing.previousVersions].slice(0, 10) }
+      : { id, type: 'game', addedAt: at, previousVersions: [], favorite: false, ...info };
+    await this.state.update((s) => ({ games: s.games.some((g) => g.id === id) ? s.games.map((g) => (g.id === id ? game : g)) : [...s.games, game] }));
+    return { game, status: existing ? 'updated' : 'added', notes };
+  }
+
+  /** Le jeu web à ouvrir, et où il garde sa progression. */
+  async loadWebGame(id: string): Promise<{ app: WebApp; keep: KeepPlace }> {
+    const app = await this.web.get(id);
+    if (!app) throw new ImportRefusedError('Les fichiers de ce jeu ne sont plus sur cet appareil : ajoute-le de nouveau.');
+    return { app, keep: this.web.keep(id) };
+  }
+
   /** Le jeu à lancer (relu et revérifié : le fichier gardé a pu être abîmé). */
   async loadGame(id: string): Promise<Game> {
     const bytes = await this.files.get(gameKey(id));
@@ -273,9 +335,24 @@ export class BorealLibrary {
 
   /** Ce qui est gardé de ce jeu. Un record d'une version qui comptait autre chose ne se montre plus. */
   async trace(game: LibraryGame): Promise<GameTrace> {
+    if (game.play?.web) return { records: [], any: Boolean(await this.web.keep(game.id).read()) };
     const save = await this.save(game.id);
     const now = game.play?.record;
     return { records: now ? save.bests().filter((b) => b.name === now.counter && b.goal === now.best) : [], any: !save.empty };
+  }
+
+  /** Efface la partie et les records de ce jeu ; rend de quoi les remettre. */
+  async erase(game: LibraryGame): Promise<() => Promise<void>> {
+    if (game.play?.web) {
+      const keep = this.web.keep(game.id);
+      const before = (await keep.read()) ?? {};
+      await keep.write({});
+      return () => keep.write(before);
+    }
+    const save = await this.save(game.id);
+    const before = save.copy();
+    await save.erase();
+    return async () => void (await save.restore(before));
   }
 
   async setFavorite(id: string, favorite: boolean): Promise<void> {
@@ -291,8 +368,9 @@ export class BorealLibrary {
     if (removed?.play) {
       // Gardés en mémoire le temps d'« Annuler », puis retirés de l'appareil.
       const save = await this.save(id);
-      this.trash.set(id, { game: await this.files.get(gameKey(id)), cover: await this.cover(id), saved: save.copy() });
+      this.trash.set(id, { game: await this.files.get(gameKey(id)), web: await this.web.get(id), kept: await this.web.keep(id).read(), cover: await this.cover(id), saved: save.copy() });
       if (!save.empty) await save.erase();
+      await this.web.remove(id);
       await this.files.delete(gameKey(id));
       await this.files.delete(coverKey(id));
     }
@@ -304,10 +382,12 @@ export class BorealLibrary {
     const kept = this.trash.get(game.id);
     this.trash.delete(game.id);
     if (kept?.game) await this.files.put(gameKey(game.id), kept.game);
+    if (kept?.web) await this.web.put(game.id, kept.web);
+    if (kept?.kept) await this.web.keep(game.id).write(kept.kept);
     if (kept?.cover) await this.files.put(coverKey(game.id), kept.cover);
     if (kept && (kept.saved.progress || Object.keys(kept.saved.bests).length)) await (await this.save(game.id)).restore(kept.saved);
     // Sans son fichier (page rechargée entre-temps), le jeu revient, mais plus jouable.
-    const back: LibraryGame = kept?.game ? game : { ...game, play: undefined };
+    const back: LibraryGame = kept?.game || kept?.web ? game : { ...game, play: undefined };
     await this.state.update((s) => (s.games.some((g) => g.id === game.id) ? s : { games: [...s.games, back] }));
   }
 }

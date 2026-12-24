@@ -6,7 +6,7 @@ import { href } from '../../router.ts';
 import { slug } from './inputs.ts';
 
 /** Espace « Publier », l'essentiel : donner son jeu (14l), où publier, télécharger l'archive, enregistrer une version. */
-export function PublishSpace({ project, readme, hasGame }: { project: Project; readme: string; hasGame: boolean }) {
+export function PublishSpace({ project, readme, hasGame, web }: { project: Project; readme: string; hasGame: boolean; web: boolean }) {
   const network = forge.network();
   const plan = useMemo(() => network.publishPlan(project.blueprint), [network, project.blueprint]);
   const [note, setNote] = useState('');
@@ -35,7 +35,12 @@ export function PublishSpace({ project, readme, hasGame }: { project: Project; r
             <small className="muted">Dans la scène, « 🚀 Publier » en fait une page web ou une application Android.</small>
           </p>
         )}
-        {plan.length ? (
+        {web && (
+          <p data-testid="publish-web">
+            <strong>Dans Boreal, dès maintenant</strong> : ajoute à la ludothèque le même <strong>.zip</strong> que tu as donné à Forge. L’application Android et la version Windows de ce jeu sont l’étape suivante de Forge (15-2).
+          </p>
+        )}
+        {web ? null : plan.length ? (
           <ul className="list">
             {plan.map((p) => (
               <li key={p.target.id}>

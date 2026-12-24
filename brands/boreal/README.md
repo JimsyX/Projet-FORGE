@@ -5,4 +5,4 @@ identité visuelle restent isolées de Forge et de HOPE (voir `docs/ARCHITECTURE
 
 | Dossier | Contenu |
 |---|---|
-| `apps/boreal-home/` | Ludothèque : les jeux créés avec Forge |
+| `apps/boreal-home/` | Ludothèque : les jeux créés avec Forge, et les jeux web (.zip) |

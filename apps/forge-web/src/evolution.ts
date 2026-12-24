@@ -4,7 +4,7 @@ import { CodeWorkspace } from '@eco/code-studio';
 import { BLUEPRINT_FILE, blueprintChecks, Evolution, MemoryRepository } from '@eco/evolution';
 import { localUserGate } from './control.ts';
 import { appStorage } from './platform.ts';
-import { SPACES } from './project-spaces.ts';
+import { clearProjectSpaces, SPACES } from './project-spaces.ts';
 
 export const HUMAN_AUTHOR = 'humain:local';
 export const blueprintJson = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
@@ -53,4 +53,10 @@ export function workspaceFor(project: Project): Promise<CodeWorkspace> {
 export function forgetProject(projectId: string): void {
   evolutions.delete(projectId);
   workspaces.delete(projectId);
+}
+
+/** Un projet supprimé emporte son historique de versions et son brouillon de code. */
+export async function dropProject(projectId: string): Promise<void> {
+  forgetProject(projectId);
+  await clearProjectSpaces(appStorage(), projectId);
 }

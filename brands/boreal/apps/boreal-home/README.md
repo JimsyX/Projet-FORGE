@@ -1,9 +1,9 @@
 # Boreal — ludothèque
 
-Premier pas de Boreal : une **ludothèque** qui accueille les jeux créés avec Forge.
+Premier pas de Boreal : une **ludothèque** qui accueille les jeux créés avec Forge, et les jeux web.
 
 > **En clair** : dans Forge, vous construisez la scène d'un jeu puis « 🎮 Exporter le jeu » donne un
-> fichier `.forgejeu`. Dans Boreal, « Ajouter un jeu créé avec Forge » le range dans votre ludothèque,
+> fichier `.forgejeu`. Dans Boreal, « ＋ Ajouter un jeu » le range dans votre ludothèque,
 > avec son image, et **▶ Jouer** le lance avec le même lecteur que Forge (la même image, au pixel près).
 > Boreal ne lit jamais les données de Forge ni de Hope : un jeu n'y entre que si vous lui donnez le fichier.
 
@@ -23,6 +23,11 @@ pnpm dev:boreal    # http://localhost:3100
   scènes, modèles ; aucun code) ou refusé avec sa raison ; il est gardé sur l'appareil (base
   `eco-boreal-games`), avec sa couverture sur la carte du jeu. Même version : rien ne change ; plus
   récente : mise à jour ; plus ancienne : refusée.
+- **Ajouter un jeu web** `.zip` (phase 15-1), par exemple fait avec Google AI Studio et construit par « npm
+  run build » : Boreal dit ce qui marchera, retire une clé d'accès oubliée dans le code, et le joue dans une
+  **boîte fermée**, sans Internet et sans rien voir de la ludothèque ([@eco/web-app](../../../../packages/web-app/README.md)).
+  Sa progression est gardée à part (base `eco-boreal-web-saves`), d'une version à l'autre ; ses fichiers sont
+  dans `eco-boreal-web`. Pas de Gemini, de comptes ni de jeu en ligne : ils demandent Internet.
 - **▶ Jouer** : le jeu est relu, revérifié, puis lancé par le **lecteur universel** du moteur de Forge
   (`@eco/engine`, chargé seulement au premier lancement) : tourner autour, s'approcher, 📷 Photo,
   plein écran, « Réessayer en WebGL2 », « ← Ludothèque » pour revenir. Un jeu sans règles se **visite** ; un jeu
@@ -61,9 +66,10 @@ pnpm dev:boreal    # http://localhost:3100
 
 | Fichier | Rôle |
 |---|---|
-| `src/library.ts` | `BorealLibrary` : lecture des archives et des `.forgejeu` de Forge, ludothèque, favoris, retrait/annulation |
+| `src/library.ts` | `BorealLibrary` : lecture des archives et des `.forgejeu` de Forge, des jeux web, ludothèque, favoris, retrait/annulation |
 | `src/engine.ts` | Chargement à la demande du moteur (WebAssembly) |
 | `src/GamePlayer.tsx` | Le lecteur : lance un jeu avec `startPlayer` |
+| `src/WebGamePlayer.tsx` | Le lecteur d'un jeu web : ouvre sa boîte avec `openWebApp` |
 | `src/SingleGame.tsx` | Un seul jeu, sans ludothèque : application Android et page web |
 | `src/web-page.ts`, `src/web-page-main.tsx` | Le jeu rangé dans sa page web |
 | `src/App.tsx`, `src/styles.css` | Interface |

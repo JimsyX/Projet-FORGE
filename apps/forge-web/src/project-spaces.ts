@@ -1,3 +1,5 @@
+import { namespaced, type StorageAdapter } from '@eco/core';
+
 /**
  * Où l'application range chaque partie d'un projet dans son stockage. Une seule définition,
  * partagée par l'Evolution, le Code Studio, l'IA et la synchronisation : la synchronisation
@@ -25,3 +27,15 @@ export const KEYS = {
   evolutionRefs: 'evo.refs',
   evolutionCommit: 'evo.commit.',
 } as const;
+
+/**
+ * Vide les espaces propres à un projet supprimé : l'historique de ses versions et son brouillon de
+ * code. Son réglage de confidentialité reste exprès (un numéro et un niveau, rien d'autre) : si le
+ * projet revient d'un autre appareil, il ne doit pas devenir moins protégé qu'avant.
+ */
+export async function clearProjectSpaces(storage: StorageAdapter, projectId: string): Promise<void> {
+  for (const space of [SPACES.evolution(projectId), SPACES.code(projectId)]) {
+    const own = namespaced(storage, space);
+    for (const key of await own.keys()) await own.delete(key);
+  }
+}

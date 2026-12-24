@@ -9,6 +9,7 @@ import { isCurrent, PRIMARY, SECONDARY, type Destination } from './nav.ts';
 import { isDesktop, loadDesktop } from './platform.ts';
 import { href, useRoute, type Route } from './router.ts';
 import Create from './views/Create.tsx';
+import { dropDone } from './views/project/progress.ts';
 
 // Les vues secondaires sont chargées à la demande.
 const NewProject = lazy(() => import('./views/NewProject.tsx'));
@@ -60,12 +61,17 @@ export default function App() {
     );
   }, []);
 
-  // Un projet supprimé emporte ses niveaux (14n-1), sa fiche et ses photos (14l-3b).
+  // Un projet supprimé emporte ses niveaux (14n-1), sa fiche et ses photos (14l-3b), l'historique de
+  // ses versions, son brouillon de code et ses cases cochées. Chaque partie part à part : si l'une
+  // résiste, les autres partent quand même.
   useEffect(
     () =>
       forge.kernel.bus.on('forge:project:removed', ({ id }) => {
         void import('./views/engine/levels.ts').then(({ levelShelf }) => levelShelf().remove(id)).catch((e: unknown) => console.warn('Niveaux du projet pas retirés :', e));
         void import('./views/engine/listing.ts').then(({ listingShelf }) => listingShelf().remove(id)).catch((e: unknown) => console.warn('Fiche du projet pas retirée :', e));
+        void import('./views/webgame/shelf.ts').then(({ webGames }) => webGames().remove(id)).catch((e: unknown) => console.warn('Jeu web du projet pas retiré :', e));
+        void import('./evolution.ts').then(({ dropProject }) => dropProject(id)).catch((e: unknown) => console.warn('Historique du projet pas retiré :', e));
+        dropDone(id);
       }),
     [],
   );

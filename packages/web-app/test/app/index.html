@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Essai &amp; compagnie</title>
+    <meta name="description" content="Toutes les technologies d’un projet web, en une page." />
+    <link rel="icon" href="/image.png" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <img id="image-page" src="/image.png" alt="" />
+    <script>window.scriptClassique = document.readyState;</script>
+    <script type="module">
+      import { double } from '/src/partage.ts';
+      window.moduleEnLigne = double(4);
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

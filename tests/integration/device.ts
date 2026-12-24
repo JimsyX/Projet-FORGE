@@ -10,7 +10,7 @@ import { Control, LOCAL_USER } from '@eco/control';
 import { MemoryStorage, namespaced, type StorageAdapter } from '@eco/core';
 import { BLUEPRINT_FILE, blueprintChecks, Evolution, MemoryRepository } from '@eco/evolution';
 import { createForge, toBlueprintV1, type Project } from '@eco/forge';
-import { SPACES } from '@eco/forge-app/src/project-spaces.ts';
+import { clearProjectSpaces, SPACES } from '@eco/forge-app/src/project-spaces.ts';
 import { forgeSyncSources } from '@eco/forge-app/src/sync-sources.ts';
 import { inlineBackend, Runtime } from '@eco/runtime';
 import { executeIsolated } from '@eco/runtime/sandbox';
@@ -101,6 +101,11 @@ export async function device(name: string, options: DeviceOptions = {}) {
     evolutions.delete(projectId);
     workspaces.delete(projectId);
   };
+  // Comme apps/forge-web/src/evolution.ts (dropProject) : un projet supprimé emporte ses espaces.
+  const drop = async (projectId: string) => {
+    forget(projectId);
+    await clearProjectSpaces(storage, projectId);
+  };
 
   const policy = await PolicyStore.open(namespaced(storage, SPACES.ai), gate);
   const runtime = new Runtime({ gate, backend: inlineBackend(executeIsolated), journal: namespaced(storage, SPACES.runtime) });
@@ -112,7 +117,7 @@ export async function device(name: string, options: DeviceOptions = {}) {
     defaultDeviceName: name,
   });
 
-  return { name, storage, control, human, gate, forge, evolutionFor, workspaceFor, forget, policy, runtime, sync };
+  return { name, storage, control, human, gate, forge, evolutionFor, workspaceFor, forget, drop, policy, runtime, sync };
 }
 
 export type Device = Awaited<ReturnType<typeof device>>;

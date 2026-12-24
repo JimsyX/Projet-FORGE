@@ -13,7 +13,7 @@ export interface ForgeAndroidBridge {
   /** Un jeu est rangé dans l'application (`jeu.forgejeu`). */
   hasEmbeddedGame(): boolean;
   /** Range une photo PNG (en base64) dans les images de l'appareil ; rend une phrase pour l'utilisateur. */
-  saveImage(base64: string, name: string): string;
+  saveImage(base64: string, name: string, key: string): string;
   /**
    * Ce que l'appareil cache sur les bords du jeu (la caméra, une barre) : « haut droite bas gauche », en
    * pixels de la page (14o-2). Absent d'un lecteur plus ancien, qui plaçait la page à côté.
@@ -24,8 +24,12 @@ export interface ForgeAndroidBridge {
 declare global {
   interface Window {
     ForgeAndroid?: ForgeAndroidBridge;
+    /** Donné par le lecteur Android à cette seule page : le pont ne range une photo qu'avec lui (15-1). */
+    forgeBridgeKey?: string;
     /** Appelé par le bouton « retour » d'Android : `true` si la page l'a traité (sinon l'application se ferme). */
     forgeBack?: () => boolean;
+    /** Ferme le jeu web ouvert (15-1), après lui avoir laissé garder sa partie ; `true` s'il y en a un. */
+    forgeLeaveWebGame?: () => boolean;
     /** Appelé par le lecteur Android quand les bords du jeu changent (l'appareil se tourne, se plie). */
     forgeEdges?: () => void;
   }

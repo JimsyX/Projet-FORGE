@@ -1,7 +1,7 @@
 /**
- * L'appui long (14f) : maintenir le doigt (ou la souris) sur une création fait apparaître la
- * corbeille. Un doigt qui glisse (pour faire défiler la page) n'est pas un appui long, et un
- * appui long ne compte pas comme un simple toucher (la création ne s'ouvre pas).
+ * L'appui long (14f) : maintenir le doigt (ou la souris) sur une création ou un projet fait
+ * apparaître la corbeille. Un doigt qui glisse (pour faire défiler la page) n'est pas un appui
+ * long, et un appui long ne compte pas comme un simple toucher (rien ne s'ouvre).
  */
 export const LONG_PRESS_MS = 550;
 /** Au-delà de ce déplacement, en pixels CSS, le doigt fait défiler : ce n'est plus un appui. */

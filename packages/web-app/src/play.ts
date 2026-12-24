@@ -1,0 +1,245 @@
+import { isPage, isScript, isStyle, type Root } from './address.ts';
+import { KEEP_LIMIT, LEAVING, MARK, type BoxNote, type OpenMessage } from './box/protocol.ts';
+import { prepareModule, preparePage } from './modules.ts';
+import type { WebApp } from './web-app.ts';
+
+/**
+ * Ouvrir un projet web dans sa boîte.
+ *
+ * En clair : la boîte est un cadre fermé par le navigateur. Le projet y a son écran, ses sons, le clavier,
+ * la souris, les doigts et la manette, mais ni Internet, ni les données de Forge ou de Boreal, ni les
+ * autres projets. Ce qu'il garde (sa progression) passe par ici, et reste rangé avec lui.
+ */
+
+/**
+ * Les droits du cadre. `allow-same-origin` n'y est pas, et n'y sera jamais : c'est lui qui donnerait au
+ * projet les données de l'application. `allow-forms` laisse marcher les formulaires de la page ; les
+ * envoyer reste interdit (`form-action`).
+ */
+const SANDBOX = 'allow-scripts allow-forms allow-modals allow-pointer-lock allow-orientation-lock';
+// L'étoile désigne « ce qui s'ouvre dans ce cadre », et seule la boîte s'y ouvre. Sans elle, Firefox ne reconnaît
+// pas la boîte (un cadre isolé n'a pas d'origine) et lui refuse la manette et le plein écran.
+const ALLOW = ['autoplay', 'fullscreen', 'gamepad', 'screen-wake-lock', 'accelerometer', 'gyroscope', 'magnetometer'].map((name) => `${name} *`).join('; ');
+
+/** Sans signe de la boîte après ce temps, elle ne s'ouvrira pas. */
+const READY_MS = 15_000;
+/** Un jeu peut garder sa partie plusieurs fois par seconde : on écrit au plus tous les quarts de seconde. */
+const WRITE_MS = 250;
+/** Le temps laissé au projet pour garder sa partie quand on le ferme. */
+const LEAVE_MS = 400;
+/** Le projet a quitté sa page : sans nouveau signe de la boîte après ce temps, il est ailleurs, et on le ramène. */
+const ASTRAY_MS = 3_000;
+/** Ramené autant de fois de suite, il repartirait sans fin : on le dit. */
+const MAX_RETURNS = 3;
+/** Resté ouvert ce temps-là, il ne tourne pas en rond. */
+const SETTLED_MS = 10_000;
+
+/** Ce qu'un projet a gardé (`localStorage`), et où le ranger. */
+export type Kept = Record<string, string>;
+export interface KeepPlace {
+  read(): Promise<Kept | undefined>;
+  write(kept: Kept): Promise<void>;
+}
+
+export interface WebAppState {
+  /** `opening` : le projet se prépare. `open` : sa page est chargée. `failed` : la boîte ne s'ouvre pas. */
+  stage: 'opening' | 'open' | 'failed';
+  /** La première erreur du projet, telle que le navigateur la dit. */
+  error?: string;
+  /** Les fichiers demandés et absents du `.zip`. */
+  missing: string[];
+  /** Les adresses d'Internet demandées, et refusées. */
+  refused: string[];
+}
+
+export interface WebAppPlayer {
+  readonly frame: HTMLIFrameElement;
+  readonly state: WebAppState;
+  /** Ferme le projet ; terminé quand sa progression est rangée. */
+  stop(): Promise<void>;
+}
+
+export interface OpenOptions {
+  /** L'adresse de la page de la boîte (voir vite.ts). */
+  page?: string;
+  keep?: KeepPlace;
+  onState?: (state: WebAppState) => void;
+  /** Une progression n'a pas pu être rangée (l'appareil est plein…). */
+  onKeepFailed?: (error: unknown) => void;
+}
+
+/** Tout ce que la boîte reçoit, sauf ce que le projet a gardé. */
+async function pack(app: WebApp, root: Root): Promise<Omit<OpenMessage, 'kept' | 'entry'>> {
+  const paths = new Set(app.files.map((f) => f.path));
+  const has = (path: string) => paths.has(path);
+  const texts = await Promise.all(app.files.filter((f) => isScript(f.path) || isStyle(f.path) || isPage(f.path)).map(async (f) => [f.path, await f.blob.text()] as [string, string]));
+  return {
+    mark: MARK,
+    kind: 'open',
+    root,
+    files: app.files.map(({ path, blob }) => ({ path, blob })),
+    modules: texts.filter(([path]) => isScript(path)).map(([path, code]) => ({ path, ...prepareModule(code, path, root, has) })),
+    texts: texts.filter(([path]) => !isScript(path)).map(([path, text]) => ({ path, text: isPage(path) ? preparePage(text, path, root, has) : text })),
+  };
+}
+
+const sizeOf = (kept: ReadonlyMap<string, string>) => [...kept].reduce((n, [k, v]) => n + k.length + v.length, 0);
+
+/** Ouvre `app` dans `view` (son cadre le remplit). */
+export function openWebApp(view: HTMLElement, app: WebApp, options: OpenOptions = {}): WebAppPlayer {
+  const doc = view.ownerDocument;
+  const win = doc.defaultView!;
+  const page = new URL(options.page ?? './boite.html', doc.baseURI);
+  const here = decodeURIComponent(page.pathname.replace(/[^/]*$/, '').slice(1));
+  const root: Root = { origin: page.origin, folders: [here, app.folder ?? ''].filter(Boolean) };
+  let entry = app.entry;
+  let state: WebAppState = { stage: 'opening', missing: [], refused: [] };
+  const say = (change: Partial<WebAppState>) => {
+    state = { ...state, ...change };
+    options.onState?.(state);
+  };
+
+  // ---- Ce que le projet garde
+  const kept = new Map<string, string>();
+  let dirty = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let writing: Promise<void> = Promise.resolve();
+  const write = (): Promise<void> => {
+    clearTimeout(timer);
+    timer = undefined;
+    if (!dirty || !options.keep) return writing;
+    dirty = false;
+    const now = Object.fromEntries(kept);
+    const { keep } = options;
+    writing = writing.then(() => keep.write(now)).catch((e: unknown) => options.onKeepFailed?.(e));
+    return writing;
+  };
+  const changed = () => {
+    dirty = true;
+    timer ??= setTimeout(() => void write(), WRITE_MS);
+  };
+  // La page passe derrière, ou se ferme : on n'attend pas.
+  const hidden = () => void (doc.visibilityState === 'hidden' && write());
+  doc.addEventListener('visibilitychange', hidden);
+  win.addEventListener('pagehide', write);
+
+  const ready = Promise.all([pack(app, root), options.keep?.read()]).then(([message, before]) => {
+    for (const [k, v] of Object.entries(before ?? {})) kept.set(k, v);
+    return message;
+  });
+
+  const listen = (note: BoxNote) => {
+    switch (note?.kind) {
+      case 'loaded':
+        openedAt = Date.now();
+        frame.focus({ preventScroll: true });
+        return say({ stage: 'open' });
+      case 'left':
+        return left?.();
+      case 'gone':
+        clearTimeout(astray);
+        astray = setTimeout(bringBack, ASTRAY_MS);
+        return;
+      case 'error':
+        return state.error === undefined && say({ error: String(note.text).slice(0, 300) });
+      case 'missing':
+        return !state.missing.includes(note.path) && state.missing.length < 50 && say({ missing: [...state.missing, String(note.path).slice(0, 200)] });
+      case 'refused':
+        return !state.refused.includes(note.where) && state.refused.length < 50 && say({ refused: [...state.refused, String(note.where).slice(0, 200)] });
+      case 'clear':
+        kept.clear();
+        return changed();
+      case 'keep': {
+        if (typeof note.key !== 'string') return;
+        const before = kept.get(note.key);
+        if (typeof note.value !== 'string') kept.delete(note.key);
+        else {
+          kept.set(note.key, note.value);
+          // La boîte refuse déjà ce qui dépasse ; un projet qui parlerait directement au port n'a pas plus.
+          if (sizeOf(kept) > KEEP_LIMIT) {
+            if (before === undefined) kept.delete(note.key);
+            else kept.set(note.key, before);
+            return;
+          }
+        }
+        return changed();
+      }
+      case 'page': {
+        if (!app.files.some((f) => f.path === note.path && isPage(f.path))) return;
+        entry = note.path;
+        frame.src = page.href;
+        return;
+      }
+    }
+  };
+
+  // ---- Le cadre
+  const frame = doc.createElement('iframe');
+  frame.title = app.name;
+  frame.setAttribute('sandbox', SANDBOX);
+  frame.allow = ALLOW;
+  frame.referrerPolicy = 'no-referrer';
+  Object.assign(frame.style, { display: 'block', width: '100%', height: '100%', border: '0' });
+  let port: MessagePort | undefined;
+  let left: (() => void) | undefined;
+  let stopped = false;
+  let openedAt = 0;
+  let returns = 0;
+  let astray: ReturnType<typeof setTimeout> | undefined;
+  const bringBack = () => {
+    if (stopped) return;
+    returns = openedAt && Date.now() - openedAt > SETTLED_MS ? 1 : returns + 1;
+    if (returns <= MAX_RETURNS) return void (frame.src = page.href);
+    frame.src = 'about:blank';
+    say({ stage: 'failed', error: 'Il quitte sa page pour une autre adresse, qui ne peut pas s’ouvrir ici.' });
+  };
+  // L'adresse qu'il voulait : ce cadre ne s'ouvre que sur l'application elle-même (voir vite.ts).
+  const blocked = (e: SecurityPolicyViolationEvent) => {
+    const where = e.effectiveDirective === 'frame-src' && /^\w+:\/\/([^/?#]+)/.exec(e.blockedURI)?.[1];
+    if (where) listen({ kind: 'refused', where });
+  };
+  doc.addEventListener('securitypolicyviolation', blocked);
+  const receive = (e: MessageEvent) => {
+    if (e.source !== frame.contentWindow || (e.data as { mark?: unknown } | null)?.mark !== MARK) return;
+    clearTimeout(late);
+    clearTimeout(astray);
+    // À chaque ouverture (le projet peut se recharger lui-même), un port neuf et les dernières données.
+    port?.close();
+    const channel = new MessageChannel();
+    port = channel.port1;
+    port.onmessage = (m: MessageEvent<BoxNote>) => !stopped && listen(m.data);
+    void ready.then(
+      (message) => !stopped && frame.contentWindow?.postMessage({ ...message, entry, kept: [...kept] } satisfies OpenMessage, '*', [channel.port2]),
+      (error: unknown) => say({ stage: 'failed', error: error instanceof Error ? error.message : String(error) }),
+    );
+  };
+  win.addEventListener('message', receive);
+  const late = setTimeout(() => say({ stage: 'failed', error: 'La boîte des projets web ne répond pas.' }), READY_MS);
+  frame.src = page.href;
+  view.append(frame);
+
+  return {
+    frame,
+    get state() {
+      return state;
+    },
+    async stop() {
+      if (stopped) return writing;
+      if (port && frame.isConnected) {
+        const gone = new Promise<void>((done) => (left = done));
+        port.postMessage(LEAVING);
+        await Promise.race([gone, new Promise((done) => setTimeout(done, LEAVE_MS))]);
+      }
+      stopped = true;
+      clearTimeout(late);
+      clearTimeout(astray);
+      doc.removeEventListener('securitypolicyviolation', blocked);
+      win.removeEventListener('message', receive);
+      win.removeEventListener('pagehide', write);
+      doc.removeEventListener('visibilitychange', hidden);
+      port?.close();
+      frame.remove();
+      await write();
+    },
+  };
+}

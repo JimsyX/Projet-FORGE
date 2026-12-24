@@ -46,6 +46,7 @@ import java.io.OutputStream;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Le lecteur de Forge pour Android (14h) : une page web servie depuis l'APK, sans réseau.
@@ -88,6 +89,11 @@ public final class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> pendingPick;
     private boolean singleGame;
+    /**
+     * Un mot de passe neuf à chaque ouverture, donné à la seule page de l'application. Android offre le pont
+     * à tous les cadres, donc aussi à celui d'un jeu web (15-1) : sans ce mot, il ne range aucune photo.
+     */
+    private final String bridgeKey = UUID.randomUUID().toString();
     /** Ce que l'appareil cache sur les bords du jeu : haut, droite, bas, gauche, en pixels de la page. */
     private volatile String edges = "0 0 0 0";
 
@@ -330,6 +336,12 @@ public final class MainActivity extends Activity {
 
     /** Ne sert que les fichiers de l'APK ; tout le reste (Internet compris) est refusé. */
     private final class LocalOnly extends WebViewClient {
+        /** Appelé pour la page elle-même, jamais pour un cadre ; et le programme donné ne s'exécute que chez elle. */
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            if (url != null && url.startsWith(ORIGIN)) view.evaluateJavascript("window.forgeBridgeKey='" + bridgeKey + "'", null);
+        }
+
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             Uri url = request.getUrl();
@@ -410,7 +422,8 @@ public final class MainActivity extends Activity {
 
         /** Enregistre une photo du jeu (PNG en base64) dans les images du téléphone. */
         @JavascriptInterface
-        public String saveImage(String base64, String name) {
+        public String saveImage(String base64, String name, String key) {
+            if (!bridgeKey.equals(key)) return "La photo est refusée.";
             byte[] png;
             try {
                 png = Base64.decode(base64, Base64.DEFAULT);
