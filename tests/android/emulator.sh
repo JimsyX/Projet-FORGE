@@ -460,12 +460,14 @@ scroll_and_tap "Créer le projet"
 tap_text "▶ Jouer"
 wait_log "forge-lecteur: essais du jeu web : tous réussis sur"
 wait_log "ouverture n° 1"
-focused | tee /dev/stderr | grep -F GameActivity > /dev/null
+focused | grep -F GameActivity
 adb exec-out screencap -p > "$OUT/forge-web.png"
 # « Retour » garde la partie, ferme le jeu, et ramène à Forge.
 adb shell input keyevent KEYCODE_BACK
 wait_log "jeu web fermé, partie gardée"
-find_text "▶ Jouer encore" > /dev/null || { sleep 3; find_text "▶ Jouer encore" > /dev/null; }
+back=0
+for _ in $(seq 1 15); do if find_text "▶ Jouer encore" > /dev/null; then back=1; break; fi; sleep 1; done
+[ "$back" = 1 ]
 adb logcat -d -s ForgeJeu:V | tr -d '\r' | tee "$OUT/journal-forge-web.txt"
 # Forge arrêté puis rouvert : le projet est toujours là, et le jeu retrouve ce qu'il avait gardé.
 adb shell am force-stop app.ecosysteme.forge
