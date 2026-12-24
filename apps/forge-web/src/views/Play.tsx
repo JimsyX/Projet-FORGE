@@ -29,8 +29,8 @@ import { isMobileApp, saveBytes } from '../platform.ts';
 import { href } from '../router.ts';
 import { coverFromPhoto, exportLevels, levelProblem, rulesToFix } from './engine/game-export.ts';
 import { levelShelf, MAIN_SCENE } from './engine/levels.ts';
-import { listingShelf, LISTING_PHOTO, LISTING_PHOTOS } from './engine/listing.ts';
-import { photoJpeg } from './engine/listing-images.ts';
+import { listingShelf, LISTING_PHOTOS, LISTING_SHAPES } from './engine/listing.ts';
+import { momentImages } from './engine/listing-images.ts';
 import { modelShelf } from './engine/models.ts';
 
 /** La taille des photos du jeu (16:9, quelle que soit la forme d'écran essayée). */
@@ -190,15 +190,20 @@ export default function Play({ project, level: start }: { project?: string; leve
     }
   };
 
-  /** « 📸 Garder pour la fiche » (14l-3b) : la photo reste sur l'appareil, avec la fiche du projet. */
+  /**
+   * « 📸 Garder pour la fiche » (14l-3b) : l'instant reste sur l'appareil, avec la fiche du projet. Un seul
+   * toucher le prend dans toutes les formes d'écran que les magasins demandent (14o-3).
+   */
   const keepPhoto = async () => {
-    const engine = player.current?.engine;
-    if (!engine || !project) return;
+    const playing = player.current;
+    if (!playing || !project) return;
+    const shelf = listingShelf();
     setKeeping(true);
     try {
-      const jpeg = await photoJpeg(await engine.capture(LISTING_PHOTO.width, LISTING_PHOTO.height));
-      const count = await listingShelf().addPhoto(project, jpeg);
-      setNote(count === null ? `La fiche a déjà ${LISTING_PHOTOS.max} photos : retires-en une dans 🚀 Publier, « 📁 Fiche ».` : `Photo gardée pour la fiche (${count} sur ${LISTING_PHOTOS.max}). Tu la retrouves dans 🚀 Publier, « 📁 Fiche ».`);
+      // Déjà pleine : inutile de faire travailler la carte graphique.
+      const room = (await shelf.count(project)) < LISTING_PHOTOS.max;
+      const count = room ? await shelf.addMoment(project, await momentImages(await playing.photos(LISTING_SHAPES))) : null;
+      setNote(count === null ? `La fiche a déjà ${LISTING_PHOTOS.max} photos : retires-en une dans 🚀 Publier, « 📁 Fiche ».` : `Photo gardée pour la fiche, dans ${LISTING_SHAPES.length} formes d’écran (${count} sur ${LISTING_PHOTOS.max}). Tu la retrouves dans 🚀 Publier, « 📁 Fiche ».`);
     } catch (e) {
       setNote(`La photo n’a pas pu être gardée : ${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -324,7 +329,7 @@ export default function Play({ project, level: start }: { project?: string; leve
             </button>
             {project && (
               <button className="btn" onClick={() => void keepPhoto()} disabled={!report || keeping} data-testid="player-keep-photo">
-                📸 Garder pour la fiche
+                {keeping ? '📸 Un instant…' : '📸 Garder pour la fiche'}
               </button>
             )}
             <button className="btn" onClick={() => fill.current?.toggle()} data-testid="player-fill">

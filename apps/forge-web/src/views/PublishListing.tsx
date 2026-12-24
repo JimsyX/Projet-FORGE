@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Card } from '../components/ui.tsx';
 import { saveBytes } from '../platform.ts';
 import { href } from '../router.ts';
-import { AUDIENCES, draftListing, lengthOf, LISTING_LIMITS, LISTING_PHOTOS, listingNotes, listingShelf, listingZip, newListing, type Audience, type Listing } from './engine/listing.ts';
+import { AUDIENCES, draftListing, isComplete, lengthOf, LISTING_LIMITS, LISTING_PHOTOS, LISTING_SHAPES, listingNotes, listingShelf, listingZip, newListing, type Audience, type Listing, type Moment, type MomentImages } from './engine/listing.ts';
 import { openImage, photoJpeg, storeBanner, storeIcon } from './engine/listing-images.ts';
 
 interface Props {
@@ -15,9 +15,7 @@ interface Props {
   onClose: () => void;
 }
 
-interface Shown {
-  id: string;
-  bytes: Uint8Array;
+interface Shown extends Moment {
   url: string;
 }
 
@@ -29,6 +27,26 @@ const FIELDS = [
 
 const imageUrl = (bytes: Uint8Array, type = 'image/jpeg') => URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
 
+/** Un moment dans toutes ses formes (14o-3). Les images ne s'ouvrent que si on les regarde. */
+function Shapes({ images, name }: { images: MomentImages; name: string }) {
+  const [shown, setShown] = useState<{ label: string; url: string }[]>([]);
+  useEffect(() => {
+    const made = LISTING_SHAPES.flatMap(({ id, label }) => (images[id] ? [{ label, url: imageUrl(images[id]) }] : []));
+    setShown(made);
+    return () => made.forEach((m) => URL.revokeObjectURL(m.url));
+  }, [images]);
+  return (
+    <div className="listing-made" data-testid="listing-shapes">
+      {shown.map((s) => (
+        <figure key={s.label}>
+          <img src={s.url} alt={`${name}, ${s.label}`} />
+          <figcaption>{s.label}</figcaption>
+        </figure>
+      ))}
+    </div>
+  );
+}
+
 /**
  * « 📁 Fiche » (14l-3b) : tout ce qu'un magasin demande pour présenter le jeu, dans un dossier. Le même
  * sert à itch.io (gratuit) et à Google Play. La fiche se garde sur l'appareil à chaque frappe ; rien
@@ -37,6 +55,8 @@ const imageUrl = (bytes: Uint8Array, type = 'image/jpeg') => URL.createObjectURL
 export default function PublishListing({ name, projectId, makeGame, viewPhoto, onClose }: Props) {
   const [listing, setListing] = useState<Listing>();
   const [photos, setPhotos] = useState<Shown[]>([]);
+  /** Le moment dont on regarde toutes les formes. */
+  const [opened, setOpened] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string }>();
   const [made, setMade] = useState<{ label: string; url: string }[]>([]);
@@ -52,8 +72,8 @@ export default function PublishListing({ name, projectId, makeGame, viewPhoto, o
   };
   const fail = (e: unknown) => mounted.current && setNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
   const loadPhotos = async () => {
-    const kept = await shelf.photos(projectId);
-    if (mounted.current) setPhotos((before) => kept.map((p) => before.find((b) => b.id === p.id) ?? { ...p, url: show(p.bytes) }));
+    const kept = await shelf.moments(projectId);
+    if (mounted.current) setPhotos((before) => kept.map((p) => before.find((b) => b.id === p.id) ?? { ...p, url: show(p.images.ecran) }));
   };
   /** Le jeu, pour le brouillon ; s'il n'est pas prêt, le brouillon ne dit que ce qui est sûr. */
   const readyGame = (): Promise<Game | undefined> =>
@@ -92,15 +112,16 @@ export default function PublishListing({ name, projectId, makeGame, viewPhoto, o
   };
 
   const removePhoto = async (id: string) => {
-    if (!window.confirm('Retirer cette photo de la fiche ?')) return;
-    await shelf.removePhoto(id).catch(fail);
+    if (!window.confirm('Retirer cette photo de la fiche, dans toutes ses formes ?')) return;
+    await shelf.removeMoment(id).catch(fail);
     await loadPhotos();
   };
 
-  const notes = useMemo(() => (listing ? listingNotes(listing, photos.length) : []), [listing, photos.length]);
+  const notes = useMemo(() => (listing ? listingNotes(listing, { photos: photos.length, complete: photos.filter((p) => isComplete(p.images)).length }) : []), [listing, photos]);
   const missing = notes.filter((n) => n.kind === 'missing');
   const advice = notes.filter((n) => n.kind === 'advice');
   const main = photos.find((p) => p.id === listing?.main) ?? photos[0];
+  const looked = photos.findIndex((p) => p.id === opened);
 
   const prepare = async () => {
     if (!listing) return;
@@ -108,10 +129,12 @@ export default function PublishListing({ name, projectId, makeGame, viewPhoto, o
     setNote(undefined);
     try {
       const view = await openImage(await photoJpeg(await viewPhoto()));
-      const picture = main ? await openImage(main.bytes) : view;
+      const picture = main ? await openImage(main.images.ecran) : view;
       const title = listing.title.trim() || name;
       const [icon, banner, itch] = [await storeIcon(view), await storeBanner(picture, title, 1024, 500), await storeBanner(picture, title, 630, 500)];
-      const zip = listingZip(listing, { icon, banner, itch, photos: photos.map((p) => p.bytes) });
+      // La photo choisie passe en premier : c'est elle que le magasin montre d'abord.
+      const moments = main ? [main, ...photos.filter((p) => p !== main)].map((p) => p.images) : [];
+      const zip = listingZip(listing, { icon, banner, itch, moments });
       if (!mounted.current) return;
       setMade([
         { label: 'Icône', url: show(icon, 'image/png') },
@@ -143,13 +166,13 @@ export default function PublishListing({ name, projectId, makeGame, viewPhoto, o
           <>
             <h4>1. Les photos</h4>
             <p className="muted">
-              Lance ton jeu et touche « 📸 Garder pour la fiche » aux plus beaux moments ({LISTING_PHOTOS.max} photos au plus). La photo choisie ★ sert aussi à la bannière.
+              Lance ton jeu et touche « 📸 Garder pour la fiche » aux plus beaux moments ({LISTING_PHOTOS.max} photos au plus). Chaque toucher garde l’image dans les {LISTING_SHAPES.length} formes d’écran que les magasins demandent. La photo choisie ★ passe en premier, et sert aussi à la bannière.
             </p>
             {photos.length > 0 && (
               <ul className="listing-photos" data-testid="listing-photos">
                 {photos.map((p, i) => (
                   <li key={p.id}>
-                    <img src={p.url} alt={`Photo ${i + 1} du jeu`} width={192} height={108} />
+                    <img src={p.url} alt={`Photo ${i + 1} du jeu`} width={192} height={108} loading="lazy" />
                     <div className="row">
                       <button className="btn btn-small" aria-pressed={p.id === main?.id} onClick={() => change({ main: p.id })} data-testid="listing-main">
                         {p.id === main?.id ? '★ Choisie' : '☆ Choisir'}
@@ -157,11 +180,19 @@ export default function PublishListing({ name, projectId, makeGame, viewPhoto, o
                       <button className="btn btn-small btn-ghost" onClick={() => void removePhoto(p.id)} aria-label={`Retirer la photo ${i + 1}`}>
                         ✕
                       </button>
+                      {isComplete(p.images) ? (
+                        <button className="btn btn-small btn-ghost" aria-expanded={p.id === opened} onClick={() => setOpened(p.id === opened ? undefined : p.id)} aria-label={`Voir la photo ${i + 1} dans ses ${LISTING_SHAPES.length} formes`} data-testid="listing-open">
+                          {LISTING_SHAPES.length} formes
+                        </button>
+                      ) : (
+                        <small className="muted">Téléphone seulement</small>
+                      )}
                     </div>
                   </li>
                 ))}
               </ul>
             )}
+            {looked >= 0 && <Shapes images={photos[looked]!.images} name={`Photo ${looked + 1}`} />}
             <a className="btn btn-small" href={href({ name: 'jouer', project: projectId })}>
               ▶ Jouer et prendre des photos
             </a>
