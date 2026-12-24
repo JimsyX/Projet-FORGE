@@ -84,6 +84,7 @@ forge/                         (racine du monorepo)
 │  ├─ storage/                 Adaptateurs : mémoire, IndexedDB, SQLite
 │  ├─ ui/                      Système de design neutre, thèmes par marque
 │  ├─ engine/                  ✅ @eco/engine : façade TypeScript du moteur (chargement, boucle, erreurs)
+│  ├─ web-app/                 ✅ @eco/web-app : projets web (.zip construit) dans une boîte fermée, pour Forge et Boreal (15-1)
 │  └─ forge-domain/            ← packages/forge actuel : questionnaire, catalogues, planificateurs
 ├─ intelligence/               Intelligence Hub
 │  ├─ hub/                     Routeur, politique, classification de confidentialité
@@ -386,7 +387,7 @@ flowchart LR
 - **Données** : chaque application crée son noyau avec sa marque (`createKernel({ app: 'hope' })`) ; tout ce qu'elle enregistre est préfixé `eco:<marque>:`, et le noyau ne peut ni lister ni toucher une clé hors de ce préfixe (une clé « déguisée » reste dans l'espace de la marque). Forge, HOPE et BOREAL peuvent donc partager le même stockage (même navigateur, même application) sans se voir.
 - **Permissions** : Forge Control est instancié par marque et refuse toute portée d'une autre marque ; les secrets (`secret://marque/…`) sont refusés par le backend d'une autre marque.
 - **Synchronisation** : un paquet porte sa marque ; une autre marque le refuse.
-- **Passage entre marques** : seulement par un fichier donné par l'utilisateur (un jeu de Forge entre dans Boreal par son archive) ; aucune marque ne lit les données d'une autre.
+- **Passage entre marques** : seulement par un fichier donné par l'utilisateur (un jeu de Forge entre dans Boreal par son archive, un jeu web par son `.zip` ; donné aux deux, il a deux copies et deux progressions) ; aucune marque ne lit les données d'une autre.
 - **Identité visuelle** : chaque application a la sienne (Hope : vert et blanc, Plus Jakarta Sans ; Boreal : nuit polaire et aurores) ; `packages/ui` (système de design commun) n'existe pas encore.
 - **Vérifié par** `tests/brands/isolation.test.ts` (même stockage pour les trois marques) et `tests/e2e/brands.spec.ts` (navigateur réel).
 

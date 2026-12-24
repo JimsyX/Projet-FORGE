@@ -857,4 +857,9 @@ input[aria-invalid='true'] { border-color: var(--danger); }
 .player-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .player-wait { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: #cfcbe0; }
 .player-page .row { margin-top: 12px; }
+/* Un jeu web (15-1) dessine lui-même tout son écran. */
+.player-view.web { background: #000; }
+.player-view.web .player-wait { z-index: 1; pointer-events: none; }
+.web-notes { display: grid; gap: 0.5rem; margin: 0.8rem 0; padding: 0; list-style: none; font-size: 0.92rem; }
+.bring .card { max-width: 46rem; }
 .project-play { margin-top: 10px; }

@@ -92,3 +92,8 @@ img.cover { width: 100%; object-fit: cover; display: block; }
 .page-wait p { margin: 0; }
 .page-late { opacity: 0; animation: page-late 0.4s 12s forwards; }
 @keyframes page-late { to { opacity: 1; } }
+
+/* Un jeu web dans sa boîte (15-1) : il dessine lui-même tout son écran. */
+.player-view.web { background: #000; }
+.player-view.web .player-wait { z-index: 1; pointer-events: none; }
+.notes { margin: 0.4rem 0 0; padding-left: 1.1rem; color: var(--muted); font-size: 0.9rem; }

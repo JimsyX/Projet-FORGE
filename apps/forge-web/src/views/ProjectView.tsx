@@ -16,6 +16,8 @@ import { PublishSpace } from './project/PublishSpace.tsx';
 import { removeProject } from './project/remove.ts';
 import { isBeyond, locate, sectionsFor, spacesFor } from './project/spaces.ts';
 import { TestSpace } from './project/TestSpace.tsx';
+import { webGameOf } from './webgame/about.ts';
+import { WebGameSpace } from './webgame/WebGameSpace.tsx';
 
 // Chargé à la demande : la validation (Zod) n'alourdit pas l'ouverture d'un projet.
 const BlueprintTab = lazy(() => import('./BlueprintTab.tsx'));
@@ -44,6 +46,7 @@ function ProjectBody({ project, tab }: { project: Project; tab: string }) {
   const link = (section: string) => href({ name: 'projet', id: project.id, tab: section });
   // ▶ Jouer (14g) : dès qu'une scène du projet a des objets.
   const hasScene = useAsync(() => levelShelf().playable(project.id), [project.id]).data;
+  const web = webGameOf(project);
   const [problem, setProblem] = useState<string>();
   const trash = useRef<HTMLButtonElement>(null);
   const remove = async () => {
@@ -63,14 +66,16 @@ function ProjectBody({ project, tab }: { project: Project; tab: string }) {
           <p className="eyebrow">{type?.icon} {type?.name}</p>
           <h1>{project.name} <Badge tone="accent">v{project.version}</Badge></h1>
           <p className="lead">{dossier.vision.pitch}</p>
-          {hasScene && (
+          {(hasScene || web) && (
             <p className="row project-play">
               <a className="btn btn-primary" href={href({ name: 'jouer', project: project.id })} data-testid="project-play">
                 ▶ Jouer
               </a>
-              <a className="btn" href={href({ name: 'moteur', scene: 'editeur', project: project.id })}>
-                ✏️ Modifier la scène
-              </a>
+              {hasScene && (
+                <a className="btn" href={href({ name: 'moteur', scene: 'editeur', project: project.id })}>
+                  ✏️ Modifier la scène
+                </a>
+              )}
             </p>
           )}
         </div>
@@ -120,8 +125,9 @@ function ProjectBody({ project, tab }: { project: Project; tab: string }) {
       {/* Titre de niveau 2 pour les lecteurs d’écran : les cartes en dessous sont des h3. */}
       <h2 className="visually-hidden">{space.label} · {section.label}</h2>
 
-      {tab === 'etapes' && <CreateSpace project={project} vision={dossier.vision} />}
-      {tab === 'diffuser' && <PublishSpace project={project} readme={dossier.readme} hasGame={!!hasScene} />}
+      {tab === 'etapes' && web && <WebGameSpace project={project} web={web} />}
+      {tab === 'etapes' && !web && <CreateSpace project={project} vision={dossier.vision} />}
+      {tab === 'diffuser' && <PublishSpace project={project} readme={dossier.readme} hasGame={!!hasScene} web={!!web} />}
 
       {tab === 'plan' && (
         <div className="grid-2">

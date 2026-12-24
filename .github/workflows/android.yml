@@ -193,6 +193,7 @@ jobs:
           dir="$RUNNER_TEMP/lecteur"
           node --experimental-transform-types tests/android/make-game.ts "$dir/aurore.forgejeu"
           node --experimental-transform-types tests/android/make-icon.ts "$dir/icone.png"
+          node --experimental-transform-types tests/android/make-web-app.ts "$dir/essai-web.zip"
           FORGE_ICONE_IN="$dir/icone.png" FORGE_LECTEUR_IN="$dir/lecteur-modele.apk" FORGE_JEU_IN="$dir/aurore.forgejeu" FORGE_APK_OUT="$dir/jeu-essai.apk" \
             cargo test --locked --manifest-path apps/forge-desktop/src-tauri/Cargo.toml -p forge-apk --test publish -- --ignored --exact vrai_lecteur --nocapture \
             | tee "$dir/publication.txt"
@@ -353,6 +354,7 @@ jobs:
             ${{ runner.temp }}/lecteur/lecteur-google.bin
             ${{ runner.temp }}/lecteur/icone.png
             ${{ runner.temp }}/lecteur/aurore.forgejeu
+            ${{ runner.temp }}/lecteur/essai-web.zip
           retention-days: 7
           if-no-files-found: error
 
@@ -423,6 +425,7 @@ jobs:
         env:
           LECTEUR: ${{ runner.temp }}/lecteur/lecteur-modele.apk
           JEU: ${{ runner.temp }}/lecteur/aurore.forgejeu
+          JEU_WEB: ${{ runner.temp }}/lecteur/essai-web.zip
           ICONE: ${{ runner.temp }}/lecteur/icone.png
           LECTEUR_GOOGLE: ${{ runner.temp }}/lecteur/lecteur-google.bin
           JEU_GOOGLE: ${{ runner.temp }}/lecteur/jeu-google.apk
@@ -452,6 +455,9 @@ jobs:
               echo "- Boreal pour Android s'installe et ouvre sa ludothèque."
             else
               echo "- La vérification n'est pas allée au bout : voir le journal et l'artefact « emulateur-android »."
+            fi
+            if grep -a -F "tous réussis" "$RUNNER_TEMP/emulateur/journal-web.txt" > /dev/null 2>&1; then
+              echo "- 15-1 : un **jeu web** (React, comme ceux de Google AI Studio) s'ajoute à Boreal au doigt, se joue dans sa boîte fermée (tous ses essais de technologies réussis), et retrouve sa progression quand Boreal est rouvert."
             fi
             if grep -a -F "partie : Score=3 · fin : gagné (Gagné !)" "$RUNNER_TEMP/emulateur/journal-pieces.txt" > /dev/null 2>&1; then
               echo "- 14i : le jeu des trois pièces (des règles, sans code), publié en mise à jour, **se gagne au doigt** : « partie : Score=3 · fin : gagné (Gagné !) », comme dans le navigateur."

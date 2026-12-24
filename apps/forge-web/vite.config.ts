@@ -1,4 +1,5 @@
 import react from '@vitejs/plugin-react';
+import { webAppBox } from '@eco/web-app/vite';
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { defineConfig, type Plugin } from 'vite';
@@ -60,7 +61,7 @@ function buildCommit(): string {
 }
 
 export default defineConfig({
-  plugins: [react(), frozenPrototype()],
+  plugins: [react(), frozenPrototype(), webAppBox()],
   define: { __FORGE_COMMIT__: JSON.stringify(buildCommit()) },
   server: { port: 3001, host: '0.0.0.0' },
   optimizeDeps: {

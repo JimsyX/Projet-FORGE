@@ -69,6 +69,7 @@ export default function App() {
       forge.kernel.bus.on('forge:project:removed', ({ id }) => {
         void import('./views/engine/levels.ts').then(({ levelShelf }) => levelShelf().remove(id)).catch((e: unknown) => console.warn('Niveaux du projet pas retirés :', e));
         void import('./views/engine/listing.ts').then(({ listingShelf }) => listingShelf().remove(id)).catch((e: unknown) => console.warn('Fiche du projet pas retirée :', e));
+        void import('./views/webgame/shelf.ts').then(({ webGames }) => webGames().remove(id)).catch((e: unknown) => console.warn('Jeu web du projet pas retiré :', e));
         void import('./evolution.ts').then(({ dropProject }) => dropProject(id)).catch((e: unknown) => console.warn('Historique du projet pas retiré :', e));
         dropDone(id);
       }),

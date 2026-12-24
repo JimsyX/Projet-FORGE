@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { webAppBox } from '@eco/web-app/vite';
 
 /**
  * Politique de sécurité du contenu de la version construite : aucune ressource externe, aucun
@@ -17,7 +18,7 @@ function contentSecurityPolicy(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), contentSecurityPolicy()],
+  plugins: [react(), contentSecurityPolicy(), webAppBox()],
   server: { port: 3100 },
   preview: { port: 4175 },
 });

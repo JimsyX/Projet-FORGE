@@ -23,6 +23,9 @@ lecteur universel) dans une WebView. Elle sert deux fois :
 - Le pont `ForgeAndroid` ne propose que trois choses : savoir si un jeu est rangé dans l'APK, ranger
   une photo PNG (8 Mo au plus) dans « Images/<nom de l'application> », et lire ce que la caméra ou une barre
   cache sur les bords du jeu (quatre distances).
+- Android donne ce pont à **tous** les cadres de la page, donc aussi à celui où tourne un jeu web de Boreal
+  (15-1). Ranger une photo demande donc un mot de passe, neuf à chaque ouverture, que le lecteur ne donne
+  qu'à la page elle-même. Les deux autres demandes ne disent rien de personnel.
 - Seules les lignes de la page qui commencent par `forge-lecteur:` vont dans le journal du téléphone
   (et les erreurs). Le lecteur y ajoute deux lignes à lui : « écran : … dp, couché » (ou « libre ») quand
   l'écran change, et « activité recréée : page reprise » (ou « rouverte ») si Android le recrée.

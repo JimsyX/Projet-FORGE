@@ -46,6 +46,8 @@ _Statut : **approuvée** · Rien n'est installé tant que la phase concernée n'
 | **lewton** 0.10 | Sons Ogg Vorbis du moteur | ✅ Adopté (14d, ADR-121) | 14 | Lecteur Vorbis pur Rust, paquet par paquet. Licence MIT/Apache. |
 | **rsa** 0.10 | Créer la clé d'envoi Google Play (RSA 2048) | ✅ Adopté (14l-3, ADR-139) | 14 | Google refuse les clés ECDSA, et `ring` ne sait pas créer une clé RSA. `rsa` ne fait que cela ; `ring` signe et vérifie. Pas avant la 0.10 : les versions 0.9 ont une faille connue (RUSTSEC-2023-0071). Demande Rust 1.88. Pur Rust, licence MIT/Apache. |
 | **bundletool** 1.18 | Vérifier le fichier Google Play | ✅ Adopté (CI seulement, 14l-3) | 14 | L'outil officiel de Google, déjà contenu dans le greffon Android de Gradle. Il valide le fichier de Forge et en tire l'application jouée sur l'émulateur. Jamais livré avec Forge. |
+| **es-module-lexer** 2.3 | Trouver les `import` d'un jeu web | ✅ Adopté (15-1, ADR-145) | 15 | Petit lecteur (celui de Vite et de Node) qui dit où sont les `import` d'un programme, sans l'exécuter ni le comprendre : c'est ce qui permet de servir un projet depuis la mémoire. Sa version sans WebAssembly (`es-module-lexer/js`), car l'autre demande `eval`, que Forge refuse. Licence MIT. |
+| **esbuild** 0.25 | Fabriquer la page de la boîte | ✅ Adopté (construction seulement, 15-1) | 15 | Déjà présent, dans Vite. Il réunit le programme de la boîte en une seule page. Jamais livré. |
 
 ## Outils déjà présents, conservés
 

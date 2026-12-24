@@ -10,7 +10,7 @@
     "description": "Plateforme modulaire de création (Forge), de bien-être (Hope) et de divertissement (Boreal), sur un cerveau commun.",
     "license": "UNLICENSED"
   },
-  "version": "0.43.0",
+  "version": "0.44.0",
   "goals": [
     { "id": "g.create", "text": "Créer tout type de projet sans avoir besoin de coder" },
     { "id": "g.safe", "text": "Aucune action sensible sans approbation humaine, tout est journalisé" },
@@ -34,6 +34,7 @@
     { "id": "f.brands", "name": "Marques isolées : Forge, HOPE et BOREAL partagent le cerveau, jamais leurs données ni leurs permissions", "status": "done", "goals": ["g.safe"] },
     { "id": "f.hope-local", "name": "Hope sur le cerveau commun, sans aucune ressource externe (fonctionne hors ligne)", "status": "done", "goals": ["g.safe", "g.evolve"] },
     { "id": "f.boreal-library", "name": "Boreal : ludothèque des jeux créés avec Forge, qui lance les jeux .forgejeu avec le lecteur universel (visite, ou partie avec ses règles, sa physique et ses sons)", "status": "done", "goals": ["g.create"] },
+    { "id": "f.web-projects", "name": "Projets web : un jeu fait ailleurs (Google AI Studio…), donné en .zip construit, se joue dans Forge et dans Boreal, dans une boîte fermée sans Internet, avec un bilan de compatibilité et sa progression gardée", "status": "in-progress", "goals": ["g.create", "g.safe"] },
     { "id": "f.mobile", "name": "Forge sur Android (même interface et même backend que l'ordinateur, coffre-fort du téléphone dans le Keystore) ; Boreal pour Android ; iOS préparé", "status": "in-progress", "goals": ["g.create"] },
     { "id": "f.zones", "name": "Forge améliore Forge : noyau protégé (zones Core et Builder, contrôle dans Evolution, garde du noyau sur GitHub), Forge ouvre son propre code (Builder modifiable, Core en lecture seule), Forge Lab niveau 1 (six étapes, autorisation, .patch vérifiable) et niveau 2 (envoi sur GitHub, tests comparés, APK Forge Lab)", "status": "done", "goals": ["g.safe", "g.evolve"] },
     { "id": "f.builder", "name": "Builder complet : modules créés avec Forge (désactivés, activés avec ton accord, contexte restreint), agent Développeur (propose dans le brouillon), suivi jusqu'à la nouvelle version installée", "status": "done", "goals": ["g.create", "g.evolve", "g.safe"] },
@@ -44,7 +45,7 @@
     "style": "monorepo modulaire, noyau indépendant",
     "layers": [
       { "id": "l.apps", "name": "Applications", "components": ["c.forge-web", "c.forge-desktop", "c.hope-home", "c.boreal-home", "c.player-android", "c.player-desktop"] },
-      { "id": "l.services", "name": "Services", "components": ["c.forge-domain", "c.control", "c.blueprint", "c.evolution", "c.lab", "c.runtime", "c.sync", "c.desktop-app"] },
+      { "id": "l.services", "name": "Services", "components": ["c.forge-domain", "c.control", "c.blueprint", "c.evolution", "c.lab", "c.runtime", "c.sync", "c.desktop-app", "c.web-app"] },
       { "id": "l.studios", "name": "Studios", "components": ["c.code-studio", "c.visual-studio"] },
       { "id": "l.engine", "name": "Moteur graphique", "components": ["c.engine", "c.engine-ts", "c.forge-apk"] },
       { "id": "l.intelligence", "name": "Intelligence", "components": ["c.ai-hub", "c.ai-providers", "c.ai-agents"] },
@@ -74,6 +75,7 @@
       { "id": "c.player-android", "name": "Lecteur Android : lecteur modèle des jeux publiés en APK, et Boreal pour Android (sans permission ni code natif)", "paths": ["apps/player-android/app/src/**"] },
       { "id": "c.player-desktop", "name": "Lecteur Windows et Linux (wry et tao, Rust) : une fenêtre qui ne montre que la page d'un jeu publié", "paths": ["apps/player-desktop/src/**"] },
       { "id": "c.desktop-app", "name": "Application Windows ou Linux à partir d'une page web (@eco/desktop-app)", "paths": ["packages/desktop-app/src/**"] },
+      { "id": "c.web-app", "name": "Projets web dans leur boîte fermée (@eco/web-app)", "paths": ["packages/web-app/src/**"] },
       { "id": "c.forge-apk", "name": "Publication Android (forge-apk, Rust) : lecteur modèle + jeu + icône, en APK (signature v2) ou en fichier Google Play (AAB, signature JAR), clés de l'auteur et copie de secours", "paths": ["apps/forge-desktop/src-tauri/forge-apk/src/**"] }
     ]
   },
@@ -98,6 +100,8 @@
     { "name": "@jitl/quickjs-singlefile-mjs-release-sync", "kind": "npm", "version": "0.32.0", "purpose": "Runtime : QuickJS compilé en WebAssembly (fichier unique, rien à télécharger)", "manifest": "runtime/host/package.json" },
     { "name": "sucrase", "kind": "npm", "version": "3.35.1", "purpose": "Runtime : retire les types TypeScript avant exécution (transformation seulement)", "manifest": "runtime/host/package.json" },
     { "name": "@codemirror/view", "kind": "npm", "version": "6.44.3", "purpose": "éditeur de code léger (écrans tactiles), chargé à la demande", "manifest": "apps/forge-web/package.json" },
+    { "name": "es-module-lexer", "kind": "npm", "version": "^2.3.2", "purpose": "projets web : trouver les imports d'un programme, sans l'exécuter", "manifest": "packages/web-app/package.json" },
+    { "name": "esbuild", "kind": "npm", "version": "^0.25.12", "purpose": "projets web : fabriquer la page de la boîte (construction seulement)", "manifest": "packages/web-app/package.json" },
     { "name": "@tauri-apps/cli", "kind": "npm", "version": "^2.0.0", "purpose": "construction du desktop", "manifest": "apps/forge-desktop/package.json" },
     { "name": "tailwindcss", "kind": "npm", "version": "3.4.17", "purpose": "styles de Hope, construits localement", "manifest": "brands/hope/apps/hope-home/package.json" },
     { "name": "@dicebear/core", "kind": "npm", "version": "9.4.3", "purpose": "avatars de Hope dessinés sur l'appareil", "manifest": "brands/hope/apps/hope-home/package.json" },
@@ -166,7 +170,9 @@
     { "from": "c.forge-desktop", "to": "c.player-android", "kind": "uses" },
     { "from": "c.player-android", "to": "c.boreal-home", "kind": "uses" },
     { "from": "c.forge-web", "to": "c.desktop-app", "kind": "uses" },
-    { "from": "c.desktop-app", "to": "c.player-desktop", "kind": "uses" }
+    { "from": "c.desktop-app", "to": "c.player-desktop", "kind": "uses" },
+    { "from": "c.forge-web", "to": "c.web-app", "kind": "uses" },
+    { "from": "c.boreal-home", "to": "c.web-app", "kind": "uses" }
   ],
   "platforms": ["web", "linux", "windows", "macos", "android"],
   "configurations": {
@@ -197,11 +203,12 @@
       { "id": "t.boreal", "kind": "unit", "paths": ["brands/boreal/apps/boreal-home/test/**/*.test.ts"], "covers": ["f.boreal-library"] },
       { "id": "t.engine", "kind": "unit", "paths": ["packages/engine/test/**/*.test.ts"], "covers": ["f.engine"] },
       { "id": "t.engine-rust", "kind": "integration", "paths": ["engine/crates/engine-core/src/**/*.rs", "engine/crates/engine-render/src/**/*.rs", "engine/crates/engine-render/tests/**/*.rs", "engine/crates/engine-render/src/**/*.wgsl", "engine/crates/engine-scene/src/**/*.rs"], "covers": ["f.engine"] },
+      { "id": "t.web-app", "kind": "unit", "paths": ["packages/web-app/test/**/*.test.ts"], "covers": ["f.web-projects"] },
       { "id": "t.brands", "kind": "integration", "paths": ["tests/brands/**/*.test.ts"], "covers": ["f.brands"] },
       { "id": "t.integration", "kind": "integration", "paths": ["tests/integration/**/*.test.ts"], "covers": ["f.questionnaire", "f.updates", "f.control", "f.blueprint", "f.evolution", "f.ai-hub", "f.agents", "f.code-studio", "f.visual-studio", "f.runtime", "f.sync", "f.zones", "f.builder"] },
       { "id": "t.zones", "kind": "integration", "paths": ["tests/zones/**/*.test.ts", ".github/workflows/core-guard.yml", ".github/scripts/core-guard.ts"], "covers": ["f.zones"] },
       { "id": "t.android", "kind": "integration", "paths": [".github/workflows/android.yml", "apps/forge-desktop/scripts/sign-android.sh"], "covers": ["f.mobile"] },
-      { "id": "t.e2e", "kind": "e2e", "paths": ["tests/e2e/**/*.spec.ts"], "covers": ["f.questionnaire", "f.updates", "f.control", "f.blueprint", "f.evolution", "f.ai-hub", "f.agents", "f.code-studio", "f.visual-studio", "f.runtime", "f.sync", "f.brands", "f.hope-local", "f.boreal-library", "f.zones", "f.builder", "f.ui", "f.engine"] }
+      { "id": "t.e2e", "kind": "e2e", "paths": ["tests/e2e/**/*.spec.ts"], "covers": ["f.questionnaire", "f.updates", "f.control", "f.blueprint", "f.evolution", "f.ai-hub", "f.agents", "f.code-studio", "f.visual-studio", "f.runtime", "f.sync", "f.brands", "f.hope-local", "f.boreal-library", "f.web-projects", "f.zones", "f.builder", "f.ui", "f.engine"] }
     ]
   },
   "history": { "vcs": "git" },

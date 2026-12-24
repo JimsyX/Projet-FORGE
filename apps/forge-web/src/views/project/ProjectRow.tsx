@@ -5,6 +5,7 @@ import { ProgressRing } from '../../components/ProgressRing.tsx';
 import { useTrash } from '../../components/useTrash.ts';
 import { forge } from '../../forge.ts';
 import { href } from '../../router.ts';
+import { webGameOf } from '../webgame/about.ts';
 import { projectProgress } from './inputs.ts';
 import { stepView } from './next-action.ts';
 import { useDone } from './progress.ts';
@@ -44,7 +45,7 @@ export function ProjectRow({ project, after }: { project: Project; after?: React
         <span>
           <strong>{project.name}</strong>
           <small>
-            {type?.icon} {type?.name} · {progress.next ? `Prochaine étape : ${stepView(progress.next, project).title}` : progress.waiting.length ? 'Le reste attend de nouveaux outils' : 'Plan terminé'}
+            {type?.icon} {type?.name} · {webGameOf(project) ? 'Jeu web, prêt à jouer' : progress.next ? `Prochaine étape : ${stepView(progress.next, project).title}` : progress.waiting.length ? 'Le reste attend de nouveaux outils' : 'Plan terminé'}
           </small>
         </span>
         {after}

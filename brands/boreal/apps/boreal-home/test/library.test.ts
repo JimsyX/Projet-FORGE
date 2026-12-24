@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { MemoryStorage } from '@eco/core';
 import { GameRun, memoryStore, readGame, WHOLE_GAME, writeGame, type Game, type PlayerSave } from '@eco/engine';
+import { WebAppShelf, type Kept, type WebApp } from '@eco/web-app';
+import { packZip } from '../../../../../packages/web-app/test/zip.ts';
 import { BorealLibrary, ImportRefusedError, readForgeArchive, readGameFile } from '../src/library.ts';
 import { gameSaves } from '../src/saves.ts';
 
@@ -222,5 +224,74 @@ describe('parties et records (14n-2)', () => {
     const { game: card } = await lib.importGameFile(game('1.0.0', HIGH, []));
     await winFirst(game('1.0.0', HIGH, []), await lib.save(card.id), 4);
     expect((await lib.trace(card)).records).toEqual([{ name: 'Score', goal: 'high', value: 4, place: 'Niveau a' }]);
+  });
+});
+
+describe('jeux web (15-1)', () => {
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1]);
+  const web = (code = 'jouer()', name = 'Bastion Zéro') =>
+    new Blob([packZip({ 'index.html': `<title>${name}</title><meta name="description" content="Des zombies."><link rel="icon" href="/i.png"><script type="module" src="/a.js"></script>`, 'a.js': code, 'i.png': PNG }) as BlobPart]);
+  const boreal = () => {
+    const [root, files, saves, apps, kept] = [new MemoryStorage(), memoryStore<Uint8Array>(), memoryStore<string>(), memoryStore<WebApp>(), memoryStore<Kept>()];
+    return { apps, kept, files, open: () => new BorealLibrary(root, undefined, files, gameSaves(saves), new WebAppShelf(apps, kept)) };
+  };
+  const forge = (name: string) => writeGame({ name, version: '1.0.0', entry: 'a', scenes: [{ id: 'a', name: 'A', objects: [] }], assets: [] });
+
+  it('entre dans la ludothèque avec sa fiche et sa couverture, et se rouvre', async () => {
+    const device = boreal();
+    const { game, status } = await device.open().importWebGame(web(), 'x.zip');
+    expect(status).toBe('added');
+    expect(game).toMatchObject({ id: 'game_bastion-ze-ro', name: 'Bastion Zéro', version: '1.0.0', summary: 'Des zombies.', play: { cover: true, web: expect.stringMatching(/^[0-9a-f]{64}$/) as string } });
+    const lib = device.open();
+    expect(await lib.cover(game.id)).toEqual(PNG);
+    expect((await lib.loadWebGame(game.id)).app.files).toHaveLength(3);
+    expect(await lib.trace(game)).toEqual({ records: [], any: false });
+  });
+
+  it('une nouvelle version garde la progression ; les mêmes fichiers ne changent rien', async () => {
+    const device = boreal();
+    const lib = device.open();
+    const { game } = await lib.importWebGame(web(), 'x.zip');
+    await (await lib.loadWebGame(game.id)).keep.write({ niveau: '4' });
+    expect((await lib.importWebGame(web(), 'autre nom.zip')).status).toBe('same');
+    const up = await lib.importWebGame(web('jouer(2)'), 'x.zip');
+    expect([up.status, up.game.version, up.game.previousVersions]).toEqual(['updated', '1.1.0', ['1.0.0']]);
+    expect(await (await lib.loadWebGame(game.id)).keep.read()).toEqual({ niveau: '4' });
+    expect((await lib.trace(up.game)).any).toBe(true);
+  });
+
+  it('effacer la progression, ou retirer le jeu, s’annule ; sinon il n’en reste rien', async () => {
+    const device = boreal();
+    const lib = device.open();
+    const { game } = await lib.importWebGame(web(), 'x.zip');
+    const { keep } = await lib.loadWebGame(game.id);
+    await keep.write({ niveau: '4' });
+    const undo = await lib.erase(game);
+    expect((await lib.trace(game)).any).toBe(false);
+    await undo();
+    expect(await keep.read()).toEqual({ niveau: '4' });
+
+    const removed = await lib.remove(game.id);
+    expect([await device.apps.keys(), await device.kept.keys(), await device.files.keys()]).toEqual([[], [], []]);
+    await expect(lib.loadWebGame(game.id)).rejects.toThrow('ajoute-le de nouveau');
+    await lib.restore(removed!);
+    expect((await lib.list())[0]!.play!.web).toBeTruthy();
+    expect(await (await lib.loadWebGame(game.id)).keep.read()).toEqual({ niveau: '4' });
+  });
+
+  it('ne remplace pas un jeu de Forge du même nom, ni l’inverse', async () => {
+    const lib = boreal().open();
+    await lib.importGameFile(forge('Bastion Zéro'));
+    await expect(lib.importWebGame(web(), 'x.zip')).rejects.toThrow('déjà un autre jeu');
+    await lib.importWebGame(web('1', 'Autre'), 'x.zip');
+    await expect(lib.importGameFile(forge('Autre'))).rejects.toThrow('déjà un autre jeu');
+    expect(await lib.list()).toHaveLength(2);
+  });
+
+  it('un projet pas encore construit est refusé, avec la marche à suivre', async () => {
+    const source = new Blob([packZip({ 'index.html': '<script type="module" src="/index.tsx"></script>', 'index.tsx': 'x', 'package.json': '{}' }) as BlobPart]);
+    const lib = boreal().open();
+    await expect(lib.importWebGame(source, 'x.zip')).rejects.toThrow(/npm run build/);
+    expect(await lib.list()).toEqual([]);
   });
 });

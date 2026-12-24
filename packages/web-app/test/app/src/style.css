@@ -1,0 +1,3 @@
+@font-face { font-family: 'Essai'; src: url('/police.woff2') format('woff2'); }
+.fond { width: 8px; height: 8px; background-image: url('/image.png'); }
+.police { font-family: 'Essai'; }

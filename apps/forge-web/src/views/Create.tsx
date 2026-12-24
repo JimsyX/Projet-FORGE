@@ -19,6 +19,7 @@ import { QuestionStep } from '../components/QuestionStep.tsx';
 import { forge, useAsync, useForgeTick } from '../forge.ts';
 import { handOff } from '../handoff.ts';
 import { ProjectRow } from './project/ProjectRow.tsx';
+import { BringGame } from './webgame/BringGame.tsx';
 import { href, navigate } from '../router.ts';
 
 /**
@@ -237,6 +238,8 @@ function IdeaStage({ onIdea, onStarter }: { onIdea: (text: string) => void; onSt
           ))}
         </div>
       </section>
+
+      <BringGame />
 
       {recent.length > 0 && (
         <section aria-labelledby="titre-reprendre">

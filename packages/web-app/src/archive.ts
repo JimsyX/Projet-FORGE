@@ -1,0 +1,145 @@
+/**
+ * Lire un `.zip` fait ailleurs (l'ordinateur, le téléphone, GitHub), avec ses fichiers compressés.
+ *
+ * Le `.forgejeu` a son propre lecteur, plus strict (packages/engine/src/zip.ts) : c'est Forge qui l'écrit.
+ * Ici, le fichier vient de n'importe où : tout est vérifié (tailles, noms, contenu), et rien n'est pris
+ * si quelque chose cloche. Les fichiers sont lus un par un, sans garder tout le `.zip` en mémoire.
+ */
+export class ArchiveError extends Error {
+  override name = 'ArchiveError';
+}
+
+const CRC = Uint32Array.from({ length: 256 }, (_, n) => {
+  for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
+  return n;
+});
+
+/** La somme de contrôle des ZIP. Écrite ici : la boîte est protégée (Core), elle ne s'appuie sur rien que Forge puisse changer lui-même. */
+function crc32(bytes: Uint8Array): number {
+  let c = ~0;
+  for (let i = 0; i < bytes.length; i++) c = CRC[(c ^ bytes[i]!) & 0xff]! ^ (c >>> 8);
+  return ~c >>> 0;
+}
+
+export interface ArchiveLimits {
+  maxBytes: number;
+  maxFiles: number;
+  /** Le poids de tous les fichiers, une fois décompressés. */
+  maxUnpacked: number;
+}
+
+export interface ArchiveFile {
+  path: string;
+  /** Sa taille, une fois décompressé. */
+  size: number;
+  /** Lit et vérifie ce fichier. */
+  read(): Promise<Uint8Array>;
+}
+
+const LOCAL = 0x04034b50;
+const CENTRAL = 0x02014b50;
+const END = 0x06054b50;
+const MIB = 1024 * 1024;
+
+const megabytes = (bytes: number) => `${Math.round(bytes / MIB)} Mo`;
+
+/** Un nom sûr, avec des « / » ; refuse ce qui sortirait du dossier. */
+function safePath(raw: string): string {
+  const path = raw.replaceAll('\\', '/');
+  // eslint-disable-next-line no-control-regex
+  if (!path || path.length > 400 || path.startsWith('/') || /[\u0000-\u001f\u007f]/.test(path) || /^[A-Za-z]:/.test(path) || path.split('/').some((part) => part === '..' || part === '.')) {
+    throw new ArchiveError(`nom de fichier refusé : ${raw.slice(0, 80)}`);
+  }
+  return path;
+}
+
+async function inflate(packed: Blob, size: number, path: string): Promise<Uint8Array> {
+  if (typeof DecompressionStream === 'undefined') throw new ArchiveError('cet appareil ne sait pas décompresser un .zip : mets à jour son navigateur');
+  const out = new Uint8Array(size);
+  let at = 0;
+  const reader = packed.stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      // Un fichier qui grossit plus que prévu (« bombe ») est arrêté là.
+      if (at + value.length > size) throw new ArchiveError(`fichier plus gros qu’annoncé : ${path}`);
+      out.set(value, at);
+      at += value.length;
+    }
+  } catch (e) {
+    void reader.cancel().catch(() => undefined);
+    throw e instanceof ArchiveError ? e : new ArchiveError(`fichier abîmé : ${path}`);
+  }
+  if (at !== size) throw new ArchiveError(`fichier incomplet : ${path}`);
+  return out;
+}
+
+/** Le sommaire d'un `.zip` : ses fichiers (sans les dossiers), chacun prêt à être lu. */
+export async function openArchive(zip: Blob, limits: ArchiveLimits): Promise<ArchiveFile[]> {
+  if (zip.size > limits.maxBytes) throw new ArchiveError(`fichier trop lourd (${megabytes(limits.maxBytes)} au plus)`);
+  const bytesAt = async (start: number, end: number) => new DataView(await zip.slice(start, end).arrayBuffer());
+
+  // La fin du .zip dit où est son sommaire ; un commentaire peut la suivre (65 535 octets au plus).
+  const tailStart = Math.max(0, zip.size - 22 - 0xffff);
+  const tail = await bytesAt(tailStart, zip.size);
+  let end = -1;
+  for (let at = tail.byteLength - 22; at >= 0; at--) {
+    if (tail.getUint32(at, true) === END && at + 22 + tail.getUint16(at + 20, true) === tail.byteLength) {
+      end = at;
+      break;
+    }
+  }
+  if (end < 0) throw new ArchiveError('ce n’est pas un .zip');
+  const count = tail.getUint16(end + 10, true);
+  const size = tail.getUint32(end + 12, true);
+  const start = tail.getUint32(end + 16, true);
+  if (tail.getUint16(end + 4, true) !== 0 || tail.getUint16(end + 8, true) !== count) throw new ArchiveError('.zip en plusieurs morceaux');
+  if (count === 0xffff || size === 0xffffffff || start === 0xffffffff) throw new ArchiveError('.zip d’un format trop grand (ZIP64)');
+  if (count > limits.maxFiles) throw new ArchiveError(`trop de fichiers (${count}, ${limits.maxFiles} au plus)`);
+  if (start + size > tailStart + end) throw new ArchiveError('sommaire abîmé');
+
+  const list = await bytesAt(start, start + size);
+  const files: ArchiveFile[] = [];
+  const seen = new Set<string>();
+  let unpacked = 0;
+  let at = 0;
+  for (let i = 0; i < count; i++) {
+    if (at + 46 > list.byteLength || list.getUint32(at, true) !== CENTRAL) throw new ArchiveError('sommaire abîmé');
+    const flags = list.getUint16(at + 8, true);
+    const method = list.getUint16(at + 10, true);
+    const crc = list.getUint32(at + 16, true);
+    const packed = list.getUint32(at + 20, true);
+    const full = list.getUint32(at + 24, true);
+    const nameLength = list.getUint16(at + 28, true);
+    const offset = list.getUint32(at + 42, true);
+    const next = at + 46 + nameLength + list.getUint16(at + 30, true) + list.getUint16(at + 32, true);
+    if (next > list.byteLength) throw new ArchiveError('sommaire abîmé');
+    const name = new TextDecoder().decode(new Uint8Array(list.buffer, at + 46, nameLength));
+    at = next;
+    if (/[\\/]$/.test(name)) continue;
+    const path = safePath(name);
+    if (flags & 1) throw new ArchiveError(`fichier protégé par un mot de passe : ${path}`);
+    if (method !== 0 && method !== 8) throw new ArchiveError(`compression inconnue : ${path}`);
+    if (method === 0 && packed !== full) throw new ArchiveError(`fichier abîmé : ${path}`);
+    if (seen.has(path)) throw new ArchiveError(`fichier en double : ${path}`);
+    seen.add(path);
+    unpacked += full;
+    if (unpacked > limits.maxUnpacked) throw new ArchiveError(`trop lourd une fois ouvert (${megabytes(limits.maxUnpacked)} au plus)`);
+    files.push({
+      path,
+      size: full,
+      read: async () => {
+        const head = await bytesAt(offset, offset + 30);
+        if (head.byteLength < 30 || head.getUint32(0, true) !== LOCAL) throw new ArchiveError(`fichier abîmé : ${path}`);
+        const from = offset + 30 + head.getUint16(26, true) + head.getUint16(28, true);
+        const content = zip.slice(from, from + packed);
+        if (content.size !== packed) throw new ArchiveError(`fichier incomplet : ${path}`);
+        const bytes = method === 8 ? await inflate(content, full, path) : new Uint8Array(await content.arrayBuffer());
+        if (crc32(bytes) !== crc) throw new ArchiveError(`fichier abîmé : ${path}`);
+        return bytes;
+      },
+    });
+  }
+  return files;
+}

@@ -40,12 +40,12 @@
 #
 # Variables : FORGE_TEST_BIN (l'essai de publication compilé pour Android), LECTEUR (le lecteur
 # modèle), JEU (le jeu .forgejeu), ICONE (son icône), LECTEUR_GOOGLE (le complément Google Play du lecteur),
-# JEU_GOOGLE (l'application tirée du fichier Google Play), BOREAL_APK, OUT (dossier des captures et journaux),
+# JEU_GOOGLE (l'application tirée du fichier Google Play), JEU_WEB (un jeu web en .zip), BOREAL_APK, OUT (dossier des captures et journaux),
 # ANDROID_BUILD_TOOLS (apksigner, aapt2).
 set -Eeuo pipefail
 # Avec pipefail, « … | grep -q » peut échouer alors que grep a trouvé (le premier programme est
 # coupé) : ici, grep lit toujours tout (> /dev/null) au lieu de -q.
-: "${ICONE:?}" "${LECTEUR_GOOGLE:?}" "${JEU_GOOGLE:?}"
+: "${ICONE:?}" "${LECTEUR_GOOGLE:?}" "${JEU_GOOGLE:?}" "${JEU_WEB:?}"
 : "${FORGE_TEST_BIN:?}" "${LECTEUR:?}" "${JEU:?}" "${BOREAL_APK:?}" "${OUT:?}" "${ANDROID_BUILD_TOOLS:?}"
 mkdir -p "$OUT"
 dev=/data/local/tmp/forge
@@ -162,6 +162,34 @@ screen_xml() {
     sleep 1
   done
   echo "L'outil d'Android qui décrit l'écran (uiautomator) a échoué trois fois." >&2
+  return 1
+}
+
+# Un texte est-il à l'écran ? Rend son milieu, « x y » ($1 : une expression, cherchée dans les textes et les
+# descriptions ; la page d'une WebView y est aussi).
+find_text() {
+  local xml box
+  xml="$(screen_xml)" || return 1
+  box="$(grep -oE '<node [^>]*>' <<< "$xml" | grep -a -E "(text|content-desc)=\"[^\"]*($1)" | grep -oE 'bounds="[^"]*"' | head -1 | tr -c '0-9\n' ' ')" || return 1
+  # shellcheck disable=SC2086
+  set -- $box
+  [ $# = 4 ] || return 1
+  echo "$((($1 + $3) / 2)) $((($2 + $4) / 2))"
+}
+
+# Touche ce texte, en l'attendant ($2 essais, 15 par défaut).
+tap_text() {
+  local wanted=$1 at
+  for _ in $(seq 1 "${2:-15}"); do
+    if at="$(find_text "$wanted")"; then
+      echo "« $wanted » touché en $at"
+      # shellcheck disable=SC2086
+      adb shell input tap $at
+      return 0
+    fi
+    sleep 1
+  done
+  echo "« $wanted » n'est pas à l'écran."
   return 1
 }
 
@@ -361,6 +389,40 @@ launch app.ecosysteme.boreal
 wait_log "forge-lecteur: ludothèque prête"
 sleep 2
 adb exec-out screencap -p > "$OUT/boreal.png"
+
+echo "== 5 bis. 15-1 : un jeu web s'ajoute à Boreal au doigt, se joue dans sa boîte, et garde sa progression"
+adb push "$JEU_WEB" /sdcard/Download/essai-web.zip > /dev/null
+# Android ne montre un fichier dans « Téléchargements » qu'après l'avoir recensé.
+adb shell content call --uri content://media --method scan_file --arg /sdcard/Download/essai-web.zip > /dev/null 2>&1 || true
+tap_text "＋ Ajouter un jeu"
+# Le choix des fichiers d'Android : le fichier est parfois déjà là (« Récents »), sinon dans « Téléchargements »,
+# par le menu ; et Android demande parfois d'abord avec quelle application choisir.
+picked=0
+for _ in $(seq 1 12); do
+  if tap_text "essai-web[.]zip" 1; then picked=1; break; fi
+  tap_text "Downloads" 1 || tap_text "Show roots" 1 || tap_text "Files" 1 || true
+done
+[ "$picked" = 1 ]
+wait_log "forge-lecteur: jeu web ajouté"
+play_button="Jouer à «|▶ Jouer"
+tap_text "$play_button"
+wait_log "forge-lecteur: essais du jeu web : tous réussis sur"
+wait_log "ouverture n° 1"
+adb exec-out screencap -p > "$OUT/web.png"
+# « Retour » ferme le jeu, pas Boreal.
+adb shell input keyevent KEYCODE_BACK
+wait_log "forge-lecteur: jeu web fermé"
+focused | grep -F app.ecosysteme.boreal > /dev/null
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-web.txt"
+# Boreal arrêté puis rouvert : le jeu est toujours là, et retrouve ce qu'il avait gardé.
+adb shell am force-stop app.ecosysteme.boreal
+launch app.ecosysteme.boreal
+wait_log "forge-lecteur: ludothèque prête"
+tap_text "$play_button"
+wait_log "ouverture n° 2"
+# Il n'a rien pu ranger dans les images du téléphone.
+[ -z "$(adb shell "ls /sdcard/Pictures/Boreal 2> /dev/null" | tr -d '\r')" ]
+adb shell am force-stop app.ecosysteme.boreal
 
 echo "== 6. 14i : le jeu des trois pièces, mis à jour en 1.3.0, se gagne au doigt"
 publish 1.3.0 "$dev/pieces.forgejeu"

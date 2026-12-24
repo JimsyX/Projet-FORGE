@@ -1,12 +1,19 @@
 import { bytesToBase64, keepsSave, recordLabel } from '@eco/engine';
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { looksLikeWebApp } from '@eco/web-app';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { embeddedGameBytes, logForAndroid, singleGame } from './android.ts';
 import { BorealLibrary, ImportRefusedError, readGameFile, type GameTrace, type LibraryGame } from './library.ts';
 import { gameSaves, SINGLE_GAME_SAVE } from './saves.ts';
 import { GamePlayer, SingleGame, type Playing, type SingleGameSource } from './SingleGame.tsx';
+import type { WebGame } from './WebGamePlayer.tsx';
+
+/** La boîte des jeux web (15-1), chargée au premier qu'on ouvre. */
+const WebGamePlayer = lazy(() => import('./WebGamePlayer.tsx').then((m) => ({ default: m.WebGamePlayer })));
 
 /** Une image PNG → adresse `data:` (la politique de sécurité de Boreal n'autorise que celles-là). */
-const dataUrl = (png: Uint8Array) => `data:image/png;base64,${bytesToBase64(png)}`;
+const dataUrl = (image: Uint8Array) => `data:${imageType(image)};base64,${bytesToBase64(image)}`;
+/** Le genre d'une image, d'après ses premiers octets (celle d'un jeu web n'est pas toujours un PNG). */
+const imageType = (image: Uint8Array) => (image[0] === 0xff ? 'image/jpeg' : image[0] === 0x52 ? 'image/webp' : image[0] === 0x89 ? 'image/png' : 'image/svg+xml');
 
 /** Ludothèque de Boreal, dans l'espace de données de la marque BOREAL (pas utilisée pour un jeu seul). */
 const library = singleGame ? undefined : new BorealLibrary();
@@ -18,7 +25,7 @@ export function App() {
   return singleGame ? <SingleGame source={androidGame} /> : <Library lib={library!} />;
 }
 
-type Notice = { tone: 'ok' | 'error'; text: string; undo?: () => Promise<void> };
+type Notice = { tone: 'ok' | 'error'; text: string; notes?: string[]; undo?: () => Promise<void> };
 
 /** Les records d'un jeu, en une ligne : « 🏆 Record · Score : 12 », ou un par niveau. */
 function recordsText(records: GameTrace['records']): string {
@@ -34,6 +41,7 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
   const [covers, setCovers] = useState<Record<string, string>>({});
   const [traces, setTraces] = useState<Record<string, GameTrace>>({});
   const [playing, setPlaying] = useState<Playing>();
+  const [web, setWeb] = useState<WebGame>();
   const fileInput = useRef<HTMLInputElement>(null);
 
   const refresh = async () => {
@@ -45,7 +53,7 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
       const png = g.play?.cover ? await library.cover(g.id) : undefined;
       if (png) next[g.id] = dataUrl(png);
       // Un jeu à visiter, sans niveaux ni record, n'a rien à garder.
-      if (g.play && (g.play.levels || g.play.record)) kept[g.id] = await library.trace(g);
+      if (g.play && (g.play.levels || g.play.record || g.play.web)) kept[g.id] = await library.trace(g);
     }
     setCovers(next);
     setTraces(kept);
@@ -62,7 +70,18 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
     setBusy(true);
     setNotice(undefined);
     try {
-      // Un jeu (.forgejeu, une boîte ZIP) ou l'archive d'un projet (.forge.json).
+      // Un jeu web (.zip construit), un jeu de Forge (.forgejeu, un ZIP aussi) ou l'archive d'un projet (.forge.json).
+      if (!file.name.toLowerCase().endsWith('.forgejeu') && (await looksLikeWebApp(file))) {
+        const { game, status, notes } = await library.importWebGame(file, file.name);
+        const text =
+          status === 'added' ? `« ${game.name} » rejoint la ludothèque. Il est prêt à jouer.`
+          : status === 'updated' ? `« ${game.name} » passe en version ${game.version} et garde ta progression.`
+          : `« ${game.name} » est déjà dans la ludothèque.`;
+        setNotice({ tone: 'ok', text, notes });
+        logForAndroid(`jeu web ajouté (${game.version})`);
+        await refresh();
+        return;
+      }
       const bytes = new Uint8Array(await file.arrayBuffer());
       const isGame = file.name.toLowerCase().endsWith('.forgejeu') || (bytes[0] === 0x50 && bytes[1] === 0x4b);
       const { game, status } = isGame ? await library.importGameFile(bytes) : await library.importArchive(new TextDecoder().decode(bytes));
@@ -95,11 +114,9 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
 
   /** Efface la partie et les records d'un jeu (14n-2) ; le jeu reste. */
   async function erase(game: LibraryGame) {
-    const save = await library.save(game.id);
-    const before = save.copy();
-    await save.erase();
+    const putBack = await library.erase(game);
     const undo = async () => {
-      await save.restore(before);
+      await putBack();
       setNotice({ tone: 'ok', text: `La partie et les records de « ${game.name} » sont de retour.` });
       await refresh();
     };
@@ -115,6 +132,7 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
   async function play(game: LibraryGame) {
     setNotice(undefined);
     try {
+      if (game.play?.web) return setWeb({ version: game.version, ...(await library.loadWebGame(game.id)) });
       const loaded = await library.loadGame(game.id);
       setPlaying({ game: loaded, ...(keepsSave(loaded) ? { save: await library.save(game.id) } : {}) });
     } catch (e) {
@@ -123,6 +141,7 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
   }
   const stopPlaying = useCallback(() => {
     setPlaying(undefined);
+    setWeb(undefined);
     // La carte montre le record qu'on vient de faire.
     void refresh();
   }, []);
@@ -130,6 +149,8 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
   // Le bouton « retour » d'Android (Boreal pour Android) : d'abord fermer le jeu, puis l'application.
   useEffect(() => {
     window.forgeBack = () => {
+      // Un jeu web se ferme lui-même, une fois sa partie gardée (voir WebGamePlayer).
+      if (web) return window.forgeLeaveWebGame?.() ?? false;
       if (!playing) return false;
       stopPlaying();
       return true;
@@ -137,7 +158,7 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
     return () => {
       window.forgeBack = undefined;
     };
-  }, [playing]);
+  }, [playing, web]);
 
   return (
     <div className="shell">
@@ -151,14 +172,14 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
           </div>
         </div>
         <button className="btn primary" onClick={() => fileInput.current?.click()} disabled={busy}>
-          ＋ Ajouter un jeu créé avec Forge
+          ＋ Ajouter un jeu
         </button>
         <input
           ref={fileInput}
           type="file"
-          accept=".forgejeu,application/zip,.json,application/json"
+          accept=".forgejeu,.zip,application/zip,.json,application/json"
           hidden
-          aria-label="Jeu ou archive de Forge"
+          aria-label="Jeu web (.zip), jeu ou archive de Forge"
           onChange={(e) => {
             const f = e.target.files?.[0];
             if (f) void importFile(f);
@@ -172,9 +193,23 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
             <GamePlayer {...playing} onClose={stopPlaying} />
           </Suspense>
         )}
+        {web && (
+          <Suspense fallback={<p className="muted">Le jeu se charge…</p>}>
+            <WebGamePlayer {...web} onClose={stopPlaying} />
+          </Suspense>
+        )}
         {notice && (
           <div className={`notice ${notice.tone}`} role="status">
-            <span>{notice.text}</span>
+            <div>
+              <span>{notice.text}</span>
+              {notice.notes && notice.notes.length > 0 && (
+                <ul className="notes" data-testid="web-notes">
+                  {notice.notes.map((n) => (
+                    <li key={n}>{n}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
             {notice.undo && (
               <button className="btn small" onClick={() => void notice.undo!()}>
                 Annuler
@@ -183,7 +218,7 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
           </div>
         )}
 
-        <section aria-labelledby="ludo" hidden={Boolean(playing)}>
+        <section aria-labelledby="ludo" hidden={Boolean(playing || web)}>
           <h2 id="ludo">Ludothèque</h2>
           {!games ? (
             <p className="muted">Chargement…</p>
@@ -193,8 +228,11 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
               <ol>
                 <li>Dans Forge, créez un projet de type <strong>Jeu vidéo</strong> ou <strong>Moteur graphique</strong>, et placez des objets dans sa scène.</li>
                 <li>Dans la scène, choisissez <strong>« 🎮 Exporter le jeu »</strong> : un fichier <strong>.forgejeu</strong> est créé.</li>
-                <li>Ici, cliquez sur <strong>« Ajouter un jeu créé avec Forge »</strong> et choisissez ce fichier.</li>
+                <li>Ici, cliquez sur <strong>« Ajouter un jeu »</strong> et choisissez ce fichier.</li>
               </ol>
+              <p className="muted">
+                Un jeu web fait ailleurs (avec Google AI Studio, par exemple) entre aussi, avec le <strong>.zip</strong> de sa version construite.
+              </p>
             </div>
           ) : (
             <ul className="grid" aria-label="Jeux de la ludothèque">

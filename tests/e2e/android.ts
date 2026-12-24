@@ -8,10 +8,13 @@ export async function androidBridge(page: Page, embedded: boolean, edges = '0.0 
   await page.addInitScript(({ hasGame, first }) => {
     const w = window as unknown as Record<string, unknown>;
     w.__edges = first;
+    // Android donne le pont à tous les cadres, et ce mot de passe à la page seulement.
+    if (window === window.top) w.forgeBridgeKey = 'clé de la page';
     w.ForgeAndroid = {
       hasEmbeddedGame: () => hasGame,
       edges: () => w.__edges,
-      saveImage: (base64: string, name: string) => {
+      saveImage: (base64: string, name: string, key: string) => {
+        if (key !== 'clé de la page') return 'La photo est refusée.';
         w.__savedPhoto = { base64, name };
         return 'Photo rangée dans Images/Boreal.';
       },

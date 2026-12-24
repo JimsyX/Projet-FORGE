@@ -35,7 +35,8 @@ export interface ForgeCoreAPI {
   projects: {
     list(): Promise<Project[]>;
     get(id: string): Promise<Project | undefined>;
-    create(name: string, blueprint: Blueprint): Promise<Project>;
+    /** `content` : ce que le projet contient déjà (un jeu apporté tout fait, 15-1). */
+    create(name: string, blueprint: Blueprint, content?: Record<string, unknown>): Promise<Project>;
     /** Modifie un projet : nouvelle version + instantané de la précédente. */
     update(id: string, patch: ProjectPatch, options?: { bump?: BumpKind; note?: string }): Promise<Project>;
     remove(id: string): Promise<void>;
@@ -110,14 +111,14 @@ const definition: ModuleDefinition<ForgeCoreAPI> = {
       async get(id) {
         return (await projectsStore.load())[id];
       },
-      async create(name, blueprint) {
+      async create(name, blueprint, content = {}) {
         const now = new Date().toISOString();
         const project: Project = {
           id: createId('prj'),
           name: name.trim() || 'Projet sans nom',
           version: '0.1.0',
           blueprint,
-          content: {},
+          content,
           createdAt: now,
           updatedAt: now,
         };

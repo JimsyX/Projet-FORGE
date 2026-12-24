@@ -1,0 +1,216 @@
+import { expect, test, type Page } from '@playwright/test';
+import { androidBack, androidBridge } from './android.ts';
+import { packZip } from '../../packages/web-app/test/zip.ts';
+import { HOSTILE_RESULTS, hostileApp, neighbour, outside, trialApp, trialResults, zipFile } from './web-app.ts';
+
+const BOREAL = 'http://localhost:4175/';
+const PICK = 'Jeu web (.zip), jeu ou archive de Forge';
+
+test.describe('Boreal joue un jeu web (15-1)', () => {
+  test('ajouter le .zip, jouer, garder la progression, mettre à jour', async ({ page }) => {
+    test.setTimeout(90_000);
+    const asked = outside(page);
+    const { zip, files } = await trialApp();
+    await page.goto(BOREAL);
+    await page.getByLabel(PICK).setInputFiles(zipFile(zip));
+    await expect(page.getByRole('status')).toContainText('« Essai & compagnie » rejoint la ludothèque');
+    await expect(page.getByTestId('web-notes')).toContainText('police');
+
+    await page.getByRole('button', { name: /Jouer/ }).click();
+    await expect(page.getByTestId('web-player')).toHaveAttribute('data-web-state', 'open', { timeout: 15_000 });
+    const box = page.frameLocator('[data-testid="web-player"] iframe');
+    expect(await trialResults(box)).toEqual([]);
+    await box.getByRole('button', { name: '0 clic(s)' }).click();
+    await box.getByRole('button', { name: '1 clic(s)' }).click();
+    await expect(box.getByRole('button', { name: '2 clic(s)' })).toBeVisible();
+    // Une autre page du projet s'ouvre, un lien vers Internet non.
+    await box.getByRole('link', { name: 'Internet' }).click();
+    await box.getByRole('link', { name: 'Autre page' }).click();
+    await expect(box.locator('#autre')).toBeVisible();
+    // Fermé aussitôt après : rien n'est perdu.
+    await page.getByRole('button', { name: '← Ludothèque' }).click();
+    await expect(page.getByTestId('web-player')).toHaveCount(0);
+
+    await page.reload();
+    const changed = packZip({ ...files, 'donnees/plus.json': new TextEncoder().encode('{}') }, { deflate: true });
+    await page.getByLabel(PICK).setInputFiles(zipFile(changed));
+    await expect(page.getByRole('status')).toContainText('passe en version 1.1.0 et garde ta progression');
+    await page.getByRole('button', { name: /Jouer|Continuer/ }).first().click();
+    await expect(box.getByRole('button', { name: '2 clic(s)' })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('web-remark').filter({ hasText: 'example.com' })).toBeVisible({ timeout: 15_000 });
+    expect(asked).toEqual([]);
+  });
+
+  test('un jeu web hostile ne voit rien de la ludothèque et ne sort pas de sa boîte', async ({ page }) => {
+    const there = await neighbour();
+    const zip = hostileApp(there.address);
+    await androidBridge(page, false);
+    await page.goto(BOREAL);
+    await page.getByLabel(PICK).setInputFiles(zipFile(zip));
+    await page.getByRole('button', { name: /Jouer/ }).click();
+    const said = page.frameLocator('[data-testid="web-player"] iframe').locator('#dit');
+    await expect(said).toContainText('accueil', { timeout: 15_000 });
+    const got = JSON.parse((await said.textContent())!) as Record<string, string>;
+    expect(got).toMatchObject(HOSTILE_RESULTS);
+    // Parti vers une autre adresse, il est ramené chez lui, et on le dit.
+    await expect(page.getByTestId('web-remark')).toContainText(new URL(there.address).host);
+    await expect(said).toContainText('accueil', { timeout: 10_000 });
+    expect(page.url()).toBe(BOREAL);
+    expect(there.got).toEqual([]);
+    // Le serveur compte bien : la même demande, faite d'ailleurs, lui arrive.
+    await fetch(`${there.address}/preuve`);
+    expect(there.got).toEqual(['GET /preuve']);
+    await there.close();
+  });
+
+  test('dans l’application Android : tout l’écran tout de suite, « retour » ferme et garde', async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 360 });
+    await androidBridge(page, false);
+    // Beaucoup de jeux ne gardent leur partie qu'en partant.
+    const code = `addEventListener('beforeunload', () => localStorage.setItem('partie', '7')); document.querySelector('p').textContent = 'partie ' + (localStorage.getItem('partie') ?? 'neuve');`;
+    await page.goto(BOREAL);
+    await page.getByLabel(PICK).setInputFiles(zipFile(packZip({ 'index.html': `<title>Petit</title><p></p><script type="module" src="/a.js"></script>`, 'a.js': code })));
+    await page.getByRole('button', { name: /Jouer/ }).click();
+    const box = page.frameLocator('[data-testid="web-player"] iframe');
+    await expect(box.locator('p')).toHaveText('partie neuve');
+    await expect.poll(async () => (await page.getByTestId('web-player').boundingBox())?.width).toBe(800);
+    expect(await androidBack(page)).toBe(true);
+    await expect(page.getByTestId('web-player')).toHaveCount(0);
+    expect(await androidBack(page)).toBe(false);
+    await page.getByRole('button', { name: /Jouer|Continuer/ }).first().click();
+    await expect(box.locator('p')).toHaveText('partie 7');
+  });
+
+  test('un jeu qui part sans fin vers une autre adresse est arrêté, avec la raison', async ({ page }) => {
+    const asked = outside(page);
+    await page.goto(BOREAL);
+    await page.getByLabel(PICK).setInputFiles(zipFile(packZip({ 'index.html': `<title>Fuite</title><script>location.href = 'https://example.com/pub'</script>` })));
+    await page.getByRole('button', { name: /Jouer/ }).click();
+    await expect(page.getByTestId('web-error')).toContainText('quitte sa page pour une autre adresse', { timeout: 20_000 });
+    expect(asked).toEqual([]);
+  });
+
+  test('un projet d’AI Studio ancienne manière (liste d’adresses, Tailwind en ligne) se joue, et sa mise en forme manquante est expliquée', async ({ page }) => {
+    const asked = outside(page);
+    const zip = packZip({
+      'index.html': `<!DOCTYPE html><html><head><title>Ancien</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        <script>tailwind.config = { theme: { extend: {} } }</script>
+        <script type="importmap">{"imports":{"react":"https://aistudiocdn.com/react@^19.1.0","react/":"https://aistudiocdn.com/react@^19.1.0/"}}</script>
+        <script type="module" crossorigin src="./assets/index-1.js"></script></head><body><div id="root"></div></body></html>`,
+      'assets/index-1.js': `document.querySelector('#root').textContent = 'prêt à jouer';`,
+    });
+    await page.goto(BOREAL);
+    await page.getByLabel(PICK).setInputFiles(zipFile(zip));
+    await expect(page.getByTestId('web-notes').getByRole('listitem')).toHaveText([/Installe Tailwind avec Vite/]);
+    await page.getByRole('button', { name: /Jouer/ }).click();
+    await expect(page.frameLocator('[data-testid="web-player"] iframe').locator('#root')).toHaveText('prêt à jouer');
+    await expect(page.getByTestId('web-player')).toHaveAttribute('data-web-state', 'open');
+    await expect(page.getByTestId('web-error')).toHaveCount(0);
+    expect(asked).toEqual([]);
+  });
+
+  test('le code d’AI Studio pas encore construit est refusé, avec la marche à suivre', async ({ page }) => {
+    const source = packZip({ 'index.html': '<script type="module" src="/index.tsx"></script>', 'index.tsx': 'x', 'package.json': '{}', 'metadata.json': '{}' });
+    await page.goto(BOREAL);
+    await page.getByLabel(PICK).setInputFiles(zipFile(source));
+    await expect(page.locator('.notice.error')).toContainText('npm run build');
+  });
+});
+
+test.describe('Forge joue un jeu web (15-1)', () => {
+  /** Ce que Forge garde sur l'appareil pour les jeux web : fichiers et progressions. */
+  const kept = (page: Page) =>
+    page.evaluate(async () => {
+      const count = (name: string) =>
+        new Promise<number>((done) => {
+          const open = indexedDB.open(name);
+          open.onerror = () => done(-1);
+          open.onsuccess = () => {
+            const db = open.result;
+            const [store] = [...db.objectStoreNames];
+            if (!store) return (db.close(), done(0));
+            const all = db.transaction(store).objectStore(store).count();
+            all.onsuccess = () => (db.close(), done(all.result));
+          };
+        });
+      return [await count('eco-forge-web'), await count('eco-forge-web-saves')];
+    });
+
+  test('du .zip au projet : jouer, garder la progression, nouvelle version, tout supprimer', async ({ page }) => {
+    test.setTimeout(90_000);
+    const asked = outside(page);
+    const { zip, files } = await trialApp();
+    await page.goto('/');
+    await page.getByLabel('Le .zip du jeu').setInputFiles(zipFile(zip));
+    await expect(page.getByTestId('web-game-report')).toContainText('✓ React');
+    await expect(page.getByTestId('web-game-name')).toHaveValue('Essai & compagnie');
+    await page.getByTestId('web-game-name').fill('Mon essai');
+    await page.getByRole('button', { name: 'Créer le projet' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Mon essai v0.1.0');
+
+    await page.getByTestId('project-play').click();
+    await expect(page.getByTestId('web-player')).toHaveAttribute('data-web-state', 'open', { timeout: 15_000 });
+    const box = page.frameLocator('[data-testid="web-player"] iframe');
+    expect(await trialResults(box)).toEqual([]);
+    await box.getByRole('button', { name: '0 clic(s)' }).click();
+    await page.getByTestId('shape-telephone-debout').click();
+    await expect.poll(async () => { const b = (await page.getByTestId('web-player').boundingBox())!; return b.height > b.width * 2; }).toBe(true);
+    // La forme change, la partie continue.
+    await box.getByRole('button', { name: '1 clic(s)' }).click();
+    await page.getByRole('link', { name: '← Retour au projet' }).click();
+
+    const changed = packZip({ ...files, 'donnees/plus.json': new TextEncoder().encode('{}') }, { deflate: true });
+    await page.getByTestId('web-game-file').setInputFiles(zipFile(changed));
+    await expect(page.getByTestId('web-game-note')).toContainText('version 0.2.0');
+    await page.reload();
+    await page.getByTestId('project-play').click();
+    await expect(box.getByRole('button', { name: '2 clic(s)' })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('link', { name: '← Retour au projet' }).click();
+    expect(await kept(page)).toEqual([1, 1]);
+
+    // Effacer la progression s'annule.
+    await page.getByTestId('web-game-erase').click();
+    await expect(page.getByTestId('web-game-note')).toContainText('Progression effacée');
+    await page.getByRole('button', { name: '↶ Annuler' }).click();
+    await expect(page.getByTestId('web-game-erase')).toBeVisible();
+
+    // Supprimer le projet emporte le jeu et sa progression.
+    await page.getByTestId('project-page-trash').click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Approuver' }).click();
+    await expect(page).toHaveURL(/#\/projets/);
+    await expect.poll(() => kept(page)).toEqual([0, 0]);
+    expect(asked).toEqual([]);
+  });
+
+  test('un jeu ne peut pas s’en aller vers Internet, même depuis Forge', async ({ page }) => {
+    const there = await neighbour();
+    await page.goto('/');
+    await page.getByLabel('Le .zip du jeu').setInputFiles(zipFile(packZip({ 'index.html': `<title>Fuite</title><p>là</p><script>addEventListener('load', () => { if (!localStorage.parti) { localStorage.parti = 1; setTimeout(() => { location.href = '${there.address}/?secret=1'; }, 300); } });</script>` })));
+    await page.getByRole('button', { name: 'Créer le projet' }).click();
+    await page.getByTestId('project-play').click();
+    await expect(page.getByTestId('web-remark')).toContainText(new URL(there.address).host, { timeout: 10_000 });
+    await expect(page.frameLocator('[data-testid="web-player"] iframe').locator('p')).toHaveText('là', { timeout: 10_000 });
+    expect(there.got).toEqual([]);
+    await there.close();
+  });
+
+  test('le code pas encore construit est refusé avec la marche à suivre ; les fichiers absents sont redemandés', async ({ page }) => {
+    await page.goto('/');
+    await page.getByLabel('Le .zip du jeu').setInputFiles(zipFile(packZip({ 'index.html': '<script type="module" src="/index.tsx"></script>', 'index.tsx': 'x', 'package.json': '{}' })));
+    await expect(page.getByTestId('web-game-refused')).toContainText('npm run build');
+    const zip = zipFile(packZip({ 'index.html': '<title>Petit</title><p>bonjour</p>' }));
+    await page.getByLabel('Le .zip du jeu').setInputFiles(zip);
+    await expect(page.getByTestId('web-game-refused')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Créer le projet' }).click();
+    await expect(page.getByTestId('project-play')).toBeVisible();
+    // Comme sur un autre appareil : le projet est là, pas les fichiers.
+    await page.evaluate(() => new Promise((done) => { const gone = indexedDB.deleteDatabase('eco-forge-web'); gone.onsuccess = gone.onblocked = done; }));
+    await page.reload();
+    await expect(page.getByTestId('web-game-absent')).toBeVisible();
+    await page.getByTestId('web-game-file').setInputFiles(zip);
+    await expect(page.getByTestId('web-game-absent')).toHaveCount(0);
+    await page.getByTestId('project-play').click();
+    await expect(page.frameLocator('[data-testid="web-player"] iframe').locator('p')).toHaveText('bonjour', { timeout: 15_000 });
+  });
+});
