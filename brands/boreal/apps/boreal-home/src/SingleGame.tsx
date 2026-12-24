@@ -1,6 +1,6 @@
 import { keepsSave, WebPageError, type EngineModule, type Game } from '@eco/engine';
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { logForAndroid } from './android.ts';
+import { followEdges, logForAndroid } from './android.ts';
 import { ImportRefusedError, readGameFile } from './library.ts';
 import type { GameSave } from './saves.ts';
 
@@ -30,6 +30,7 @@ export interface SingleGameSource {
 export function SingleGame({ source }: { source: SingleGameSource }) {
   const [playing, setPlaying] = useState<Playing>();
   const [error, setError] = useState<string>();
+  useEffect(() => followEdges(), []);
   useEffect(() => {
     source
       .game()

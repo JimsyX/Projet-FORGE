@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { levelsGame } from '../android/levels-game.ts';
 import { TAP_GAME, tapGame } from '../android/tap-game.ts';
-import { androidBridge, withoutWebgpu } from './android.ts';
+import { androidBridge, androidEdges, withoutWebgpu } from './android.ts';
 import { decodePng } from './png.ts';
 import { openPublish, adventure } from './web-page.ts';
 
@@ -24,11 +24,11 @@ const at = (page: Page, level: string) => expect(player(page)).toHaveAttribute('
 const counter = (page: Page, id = 1) => page.locator(`[data-testid="play-counter"][data-counter="${id}"]`);
 
 /** Un jeu publié, seul dans son application. */
-async function published(browser: Browser, viewport: Size, game: Uint8Array) {
+async function published(browser: Browser, viewport: Size, game: Uint8Array, edges?: string) {
   const context = await browser.newContext({ viewport, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   const page = await context.newPage();
   await withoutWebgpu(page);
-  await androidBridge(page, true);
+  await androidBridge(page, true, edges);
   await page.route('**/jeu.forgejeu', (route) => route.fulfill({ status: 200, contentType: 'application/zip', body: Buffer.from(game) }));
   const errors: string[] = [];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
@@ -264,4 +264,42 @@ test('14o-1 : un jeu qui ne peut pas démarrer rend la page, et son message se l
   await error.scrollIntoViewIfNeeded();
   expect(await error.evaluate((el) => { const b = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); })).toBe(true);
   await context.close();
+});
+
+test('14o-2 : le jeu va jusque sous la caméra, et ses boutons s’en écartent, même quand l’appareil se tourne', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const size = SCREENS['téléphone couché'];
+  // La caméra à gauche, large de 48 px (un téléphone couché).
+  const { page, errors, close } = await published(browser, size, levelsGame('minijeux'), '0.0 0.0 0.0 48.5');
+  const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
+  const score = async () => (await counter(page).boundingBox())!;
+  // L'image, elle, va d'un bord à l'autre.
+  expect(await player(page).boundingBox()).toEqual({ x: 0, y: 0, ...size });
+  expect((await picture(page)).pixel(4, 4)[2]).toBeGreaterThan(15);
+  expect((await box('play-pad')).x).toBeCloseTo(48.5 + 16, 0);
+  expect((await score()).x).toBeCloseTo(48.5 + 10, 0);
+  const right = async (id: string) => { const b = await box(id); return size.width - b.x - b.width; };
+  expect(await right('play-pause')).toBeCloseTo(10, 0);
+
+  // Tourné d'un demi-tour : la caméra passe à droite, sans que la taille change.
+  await androidEdges(page, '0.0 48.5 0.0 0.0');
+  expect((await box('play-pad')).x).toBeCloseTo(16, 0);
+  expect(await right('play-pause')).toBeCloseTo(48.5 + 10, 0);
+  expect(await right('player-photo')).toBeCloseTo(48.5 + 9.6, 0);
+  // Le doigt trouve toujours la croix, et la partie se joue.
+  const pad = await box('play-pad');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pad.x + pad.width * 0.95, y: pad.y + pad.height / 2, id: 1 }] });
+  await expect(page.getByTestId('play-end')).toHaveAttribute('data-win', 'true', { timeout: 15_000 });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+
+  // Un pliable ouvert, tenu droit : la caméra est en haut, le score passe dessous.
+  await page.setViewportSize(SCREENS['pliable ouvert']);
+  await androidEdges(page, '32.0 0.0 24.0 0.0');
+  expect((await score()).y).toBeCloseTo(42, 0);
+  // Ce qui n'est pas une distance ne casse rien.
+  await androidEdges(page, 'NaN -4 rien');
+  expect((await score()).y).toBeCloseTo(10, 0);
+  expect(errors).toEqual([]);
+  await close();
 });

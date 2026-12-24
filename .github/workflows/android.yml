@@ -468,6 +468,9 @@ jobs:
             if [ -f "$RUNNER_TEMP/emulateur/journal-google.txt" ]; then
               echo "- 14l-3 : le jeu tiré du **fichier Google Play** (par l'outil officiel de Google) s'installe à côté de l'APK et se lance ; l'icône du jeu se voit dans les réglages du téléphone ; la clé Google Play est créée sur l'appareil même."
             fi
+            if grep -a -F "Score=2 Vies=3 · fin : gagné (Trouvé !)" "$RUNNER_TEMP/emulateur/journal-ecrans.txt" > /dev/null 2>&1; then
+              echo "- 14o-2 : en pleine partie, l'appareil **se déplie, se tourne, partage son écran, puis se replie** : c'est toujours la même partie, et elle se gagne au doigt."
+            fi
             echo "- Captures d'écran et journaux : artefact « emulateur-android »."
           } >> "$GITHUB_STEP_SUMMARY"
 

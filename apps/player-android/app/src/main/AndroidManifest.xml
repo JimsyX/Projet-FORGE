@@ -7,11 +7,14 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <!-- configChanges : ce qui change sans relancer la page. Plier un appareil change aussi la finesse
+             (density) et les couleurs (colorMode) de l'écran. -->
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|smallestScreenSize|uiMode"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|colorMode|touchscreen|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="true"
-            android:label="@string/app_name">
+            android:label="@string/app_name"
+            android:resizeableActivity="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

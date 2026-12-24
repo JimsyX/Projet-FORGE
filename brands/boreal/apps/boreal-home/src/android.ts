@@ -7,13 +7,18 @@ import { bytesToBase64 } from '@eco/engine';
  * - Boreal pour Android : pas de jeu rangé, la ludothèque habituelle ;
  * - un jeu publié par Forge (« 📦 Publier en APK ») : le jeu se lance tout de suite, en plein écran.
  *
- * Le pont ne fait que deux choses (voir MainActivity.java) ; rien d'autre de l'appareil n'est ouvert.
+ * Le pont ne fait que trois choses (voir MainActivity.java) ; rien d'autre de l'appareil n'est ouvert.
  */
 export interface ForgeAndroidBridge {
   /** Un jeu est rangé dans l'application (`jeu.forgejeu`). */
   hasEmbeddedGame(): boolean;
   /** Range une photo PNG (en base64) dans les images de l'appareil ; rend une phrase pour l'utilisateur. */
   saveImage(base64: string, name: string): string;
+  /**
+   * Ce que l'appareil cache sur les bords du jeu (la caméra, une barre) : « haut droite bas gauche », en
+   * pixels de la page (14o-2). Absent d'un lecteur plus ancien, qui plaçait la page à côté.
+   */
+  edges?(): string;
 }
 
 declare global {
@@ -21,6 +26,8 @@ declare global {
     ForgeAndroid?: ForgeAndroidBridge;
     /** Appelé par le bouton « retour » d'Android : `true` si la page l'a traité (sinon l'application se ferme). */
     forgeBack?: () => boolean;
+    /** Appelé par le lecteur Android quand les bords du jeu changent (l'appareil se tourne, se plie). */
+    forgeEdges?: () => void;
   }
 }
 
@@ -51,4 +58,30 @@ export const toBase64 = async (blob: Blob): Promise<string> => bytesToBase64(new
  */
 export function logForAndroid(text: string): void {
   if (android) console.info(`forge-lecteur: ${text}`);
+}
+
+const EDGES = ['top', 'right', 'bottom', 'left'] as const;
+
+/** Lit les bords donnés par le lecteur Android ; ce qui n'est pas une distance compte pour rien. */
+export function parseEdges(text: string | undefined): [number, number, number, number] {
+  const values = (text ?? '').split(' ').map(Number);
+  return EDGES.map((_, i) => (Number.isFinite(values[i]) && values[i]! > 0 ? values[i]! : 0)) as [number, number, number, number];
+}
+
+/**
+ * Écrit les bords cachés dans la page (`--edge-top`, `--edge-left`…) et les garde à jour : le jeu va jusque
+ * sous la caméra, et la feuille de style en écarte ses boutons.
+ */
+export function followEdges(root: HTMLElement = document.documentElement): () => void {
+  let known = '';
+  const read = () => {
+    const edges = parseEdges(android?.edges?.());
+    if (edges.join(' ') === known) return;
+    known = edges.join(' ');
+    EDGES.forEach((side, i) => root.style.setProperty(`--edge-${side}`, `${edges[i]}px`));
+    logForAndroid(`bords : ${known}`);
+  };
+  window.forgeEdges = read;
+  read();
+  return () => void (window.forgeEdges = undefined);
 }
