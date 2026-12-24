@@ -1,10 +1,11 @@
 import { answerLabel, FORGE_MODULES, type ChangeKind, type Project, type VersionsAPI } from '@eco/forge';
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import { Icon } from '../components/Icon.tsx';
 import { Markdown } from '../components/Markdown.tsx';
 import { ProgressRing } from '../components/ProgressRing.tsx';
 import { Badge, Card, Empty, maturityTone, Meter } from '../components/ui.tsx';
 import { download, forge, useAsync, useForgeTick } from '../forge.ts';
-import { href } from '../router.ts';
+import { href, navigate } from '../router.ts';
 import { levelShelf } from './engine/levels.ts';
 import { CreateSpace } from './project/CreateSpace.tsx';
 import { projectProgress, slug } from './project/inputs.ts';
@@ -12,6 +13,7 @@ import { setMode, useMode } from './project/mode.ts';
 import { ModeSwitch } from './project/ModeSwitch.tsx';
 import { useDone } from './project/progress.ts';
 import { PublishSpace } from './project/PublishSpace.tsx';
+import { removeProject } from './project/remove.ts';
 import { isBeyond, locate, sectionsFor, spacesFor } from './project/spaces.ts';
 import { TestSpace } from './project/TestSpace.tsx';
 
@@ -42,6 +44,17 @@ function ProjectBody({ project, tab }: { project: Project; tab: string }) {
   const link = (section: string) => href({ name: 'projet', id: project.id, tab: section });
   // ▶ Jouer (14g) : dès qu'une scène du projet a des objets.
   const hasScene = useAsync(() => levelShelf().playable(project.id), [project.id]).data;
+  const [problem, setProblem] = useState<string>();
+  const trash = useRef<HTMLButtonElement>(null);
+  const remove = async () => {
+    setProblem(undefined);
+    try {
+      if (await removeProject(project.id)) navigate({ name: 'projets' });
+      else trash.current?.focus();
+    } catch (e) {
+      setProblem(`Le projet n’a pas pu être supprimé : ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
 
   return (
     <div className="page">
@@ -64,8 +77,12 @@ function ProjectBody({ project, tab }: { project: Project; tab: string }) {
         <div className="project-head-side">
           <ProgressRing ratio={progress.ratio} size={64} label={`Avancement du projet : ${Math.round(progress.ratio * 100)} %`} />
           <ModeSwitch />
+          <button ref={trash} className="icon-btn project-trash" onClick={() => void remove()} aria-label={`Supprimer le projet « ${project.name} »`} title="Supprimer ce projet" data-testid="project-page-trash">
+            <Icon name="trash" size={20} />
+          </button>
         </div>
       </header>
+      {problem && <p className="alert alert-warn" role="alert">{problem}</p>}
 
       <nav className="spaces" aria-label="Espaces du projet">
         {spacesFor(mode).map((s) => (

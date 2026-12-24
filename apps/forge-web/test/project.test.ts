@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from '@eco/forge';
 import { canDoStep, REVIEW_STEP, stepView } from '../src/views/project/next-action.ts';
-import { AUTO_DONE, checkId, doneFor, progressOf, resetProgressCache, setDone, stepId } from '../src/views/project/progress.ts';
+import { AUTO_DONE, checkId, doneFor, dropDone, progressOf, resetProgressCache, setDone, stepId } from '../src/views/project/progress.ts';
 import { DEFAULT_SECTION, isBeyond, LEGACY_SECTIONS, locate, sectionsFor, SPACES, spacesFor } from '../src/views/project/spaces.ts';
 
 describe('espaces du projet (phase 13c)', () => {
@@ -89,6 +89,11 @@ describe('progression (phase 13c)', () => {
     expect(doneFor('inconnu').size).toBe(0);
     // Même objet tant que rien ne change (évite de redessiner pour rien).
     expect(doneFor('p1')).toBe(doneFor('p1'));
+    // Un projet supprimé emporte ses cases, pas celles des autres.
+    dropDone('p1');
+    dropDone('inconnu');
+    expect(doneFor('p1').size).toBe(0);
+    expect([...doneFor('p2')]).toEqual(['a']);
   });
 });
 

@@ -154,7 +154,7 @@ const definition: ModuleDefinition<ForgeCoreAPI> = {
         await gate.authorize({
           kind: 'fs.delete',
           target: id,
-          reason: `Supprimer le projet « ${project.name} » (v${project.version}) et son historique`,
+          reason: `Supprimer définitivement le projet « ${project.name} » (v${project.version}) et tout ce qu’il contient sur cet appareil : plan, scènes, photos, code et historique. Ce que tu as déjà exporté ou publié ne change pas.`,
         });
         await projectsStore.update((all) => {
           const { [id]: _removed, ...rest } = all;

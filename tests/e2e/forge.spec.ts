@@ -719,7 +719,8 @@ test('Code Studio : ouvrir, modifier, comparer, vérifier, proposer, intégrer',
   await click(page, 'Vérifier le brouillon');
   await expect(page.getByLabel('Contrôles du brouillon')).toContainText('À corriger');
   await expect(page.getByLabel('Contrôles du brouillon')).toContainText('ressemble à un secret');
-  await click(page, 'Supprimer');
+  // Le bouton du fichier, pas la corbeille du projet.
+  await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
   await click(page, 'Vérifier le brouillon');
   await expect(page.getByLabel('Contrôles du brouillon')).toContainText('Prêt à proposer');
 
@@ -780,6 +781,110 @@ async function desktopCspForRuntimeWorker(page: Page) {
     await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': csp } });
   });
 }
+
+test('Supprimer un projet : le doigt maintenu montre la corbeille, un refus garde tout, un accord ne laisse rien', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  const errors = watchErrors(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: { x: number; y: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+  const idOf = () => decodeURIComponent(/#\/projet\/([^/]+)/.exec(page.url())![1]!);
+  /** Les tiroirs de l'appareil qui portent le numéro du projet, ou qui gardent son code. */
+  const kept = (id: string) => page.evaluate((p) => Object.keys(localStorage).filter((k) => k.includes(p) || (k === 'forge.progress.v1' && localStorage[k].includes(p)) || localStorage[k].includes('Idées de')), id);
+
+  // Un projet qui a servi : un historique, un brouillon de code, une case cochée.
+  await createProject(page);
+  const id = idOf();
+  await openCode(page, 'codemirror');
+  await page.getByLabel('Nouveau fichier').fill('notes.md');
+  await page.getByRole('button', { name: 'Créer' }).click();
+  await page.locator('.cm-content').click();
+  await page.keyboard.insertText('# Idées de jeu\n');
+  await expect(page.getByRole('link', { name: 'Modifications (1)' })).toBeVisible();
+  await page.evaluate((p) => localStorage.setItem('forge.progress.v1', JSON.stringify({ [p]: ['vision'] })), id);
+  await page.reload();
+  await expect.poll(async () => (await kept(id)).length).toBeGreaterThanOrEqual(4);
+
+  await page.goto('/#/projets');
+  const row = page.locator('a.project');
+  const trash = page.getByTestId('project-trash');
+  const dialog = page.getByRole('alertdialog');
+  await expect(row).toHaveCount(1);
+  const name = await row.locator('strong').innerText();
+  const middle = async () => {
+    const b = (await row.boundingBox())!;
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+  // Faire défiler la liste n'est pas un appui long.
+  let at = await middle();
+  await touch('touchStart', [at]);
+  await touch('touchMove', [{ x: at.x, y: at.y - 40 }]);
+  await page.waitForTimeout(900);
+  await touch('touchEnd', []);
+  await expect(trash).toHaveCount(0);
+  // Maintenir le doigt montre la corbeille, sans ouvrir le projet.
+  const hold = async () => {
+    at = await middle();
+    await touch('touchStart', [at]);
+    await page.waitForTimeout(900);
+    await touch('touchEnd', []);
+    await expect(trash).toHaveAccessibleName(`Supprimer « ${name} »`);
+    expect(page.url()).toMatch(/#\/projets$/);
+  };
+  await hold();
+  // Toucher ailleurs la range.
+  await page.getByRole('heading', { name: 'Projets' }).tap();
+  await expect(trash).toHaveCount(0);
+
+  // Non : rien n'a changé, et le doigt retrouve le projet.
+  const before = (await kept(id)).sort();
+  await hold();
+  await trash.tap();
+  await expect(dialog).toContainText(`Supprimer définitivement le projet « ${name} »`);
+  await expect(dialog.getByRole('button', { name: 'Refuser' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Refuser' }).tap();
+  await expect(trash).toHaveCount(0);
+  await expect(row).toBeFocused();
+  expect((await kept(id)).sort()).toEqual(before);
+
+  // Oui : il quitte la liste, et ne laisse rien derrière lui, même après un rechargement.
+  await hold();
+  await trash.tap();
+  await dialog.getByRole('button', { name: 'Approuver' }).tap();
+  await expect(page.getByText('Aucun projet pour l’instant.')).toBeVisible();
+  await expect.poll(() => kept(id)).toEqual([]);
+  await page.reload();
+  await expect(page.getByText('Aucun projet pour l’instant.')).toBeVisible();
+
+  // Depuis l'accueil (« Reprendre »), au clavier : il quitte la liste sans recharger la page.
+  await createProject(page);
+  await page.goto('/#/');
+  await expect(row).toHaveCount(1);
+  await row.focus();
+  await page.keyboard.press('Delete');
+  await expect(trash).toBeFocused();
+  await page.keyboard.press('Enter');
+  await dialog.getByRole('button', { name: 'Approuver' }).tap();
+  await expect(row).toHaveCount(0);
+
+  // Sur la page d'un projet : une corbeille aussi, avec la même question.
+  await createProject(page);
+  const second = idOf();
+  const pageTrash = page.getByTestId('project-page-trash');
+  await expect(pageTrash).toHaveAccessibleName(`Supprimer le projet « ${name} »`);
+  await pageTrash.tap();
+  await dialog.getByRole('button', { name: 'Refuser' }).tap();
+  await expect(pageTrash).toBeFocused();
+  await pageTrash.tap();
+  await dialog.getByRole('button', { name: 'Approuver' }).tap();
+  await expect(page).toHaveURL(/#\/projets$/);
+  await expect(page.getByText('Aucun projet pour l’instant.')).toBeVisible();
+  await expect.poll(() => kept(second)).toEqual([]);
+  // Rien ne dépasse de l'écran du téléphone.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(412);
+  expect(errors).toEqual([]);
+  await context.close();
+});
 
 test('Runtime : tests exécutés hors de la page, avec approbation ; réseau absent, boucle infinie arrêtée', async ({ page }) => {
   test.setTimeout(120_000);

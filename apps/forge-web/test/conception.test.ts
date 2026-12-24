@@ -5,7 +5,7 @@ import { COLLECTION_KEY, countFamilyCreations, loadCollection, MAX_CREATIONS, pu
 import { checkFamily, conceptionLibrary, duplicateFamily, familyId, importLibrary, LIBRARY_KEY, libraryFile, loadMyFamilies, MAX_IMPORT_BYTES, mergeLibrary, saveMyFamilies, takenIds, tidyFamily, wordClashes } from '../src/views/conception/library.ts';
 import { EMPTY_MEMORY, forgetFamily, forgetWord, isFamilyDefault, keepPrefs, learnWord, loadMemory, MAX_LEARNED, MEMORY_KEY, prefsFromPlan, resetPrefs, saveMemory, usable } from '../src/views/conception/memory.ts';
 import { autoFrame, backgroundColor, clampFrame, mainColors, MIN_FRAME, planFromPhoto, readPhoto, roleZones, type Pixels } from '../src/views/conception/photo.ts';
-import { LongPress, LONG_PRESS_MS, PRESS_SLOP_PX, type Timer } from '../src/views/conception/press.ts';
+import { LongPress, LONG_PRESS_MS, PRESS_SLOP_PX, type Timer } from '../src/components/press.ts';
 import { ModelPreview, type PreviewEngine } from '../src/views/conception/preview.ts';
 import { glbFile, glbName, hasPlacement, MAX_SCENE_MODELS, PLACE_KEY, queuePlacement, rememberSceneModel, sceneModelPlan, takePlacement } from '../src/views/conception/scene-link.ts';
 

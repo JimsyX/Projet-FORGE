@@ -16,7 +16,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { Icon } from '../components/Icon.tsx';
 import { QuestionStep } from '../components/QuestionStep.tsx';
-import { forge, useAsync } from '../forge.ts';
+import { forge, useAsync, useForgeTick } from '../forge.ts';
 import { handOff } from '../handoff.ts';
 import { ProjectRow } from './project/ProjectRow.tsx';
 import { href, navigate } from '../router.ts';
@@ -185,7 +185,9 @@ export default function Create() {
 function IdeaStage({ onIdea, onStarter }: { onIdea: (text: string) => void; onStarter: (s: Starter) => void }) {
   const [text, setText] = useState('');
   const core = forge.core();
-  const { data: projects } = useAsync(() => core.projects.list(), []);
+  // Relu à chaque changement : un projet supprimé d'ici quitte la liste aussitôt.
+  const tick = useForgeTick();
+  const { data: projects } = useAsync(() => core.projects.list(), [tick]);
   const recent = useMemo(() => [...(projects ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 4), [projects]);
 
   const submit = (e: FormEvent) => {

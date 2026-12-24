@@ -18,6 +18,11 @@ export default function Projects() {
       </header>
       {loading && !projects && <Empty>Chargement…</Empty>}
       {projects && !projects.length && <Empty>Aucun projet pour l’instant. Commence par décrire ton idée : Forge choisira les outils pour toi.</Empty>}
+      {!!projects?.length && (
+        <p className="muted">
+          <small>Touche un projet pour l’ouvrir. Maintiens le doigt dessus (ou appuie sur Suppr) pour faire apparaître la corbeille.</small>
+        </p>
+      )}
       <div className="projects">
         {projects?.map((p) => (
           <ProjectRow key={p.id} project={p} after={<Badge tone="accent">v{p.version}</Badge>} />

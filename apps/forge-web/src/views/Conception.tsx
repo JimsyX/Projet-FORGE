@@ -1,15 +1,15 @@
 import { build, checkPlan, describeSize, design, materialById, MATERIALS, toGlb, type CheckedFamily, type Library, type Model, type ParamDef, type Plan } from '@eco/architect';
 import { EFFECTS, type AssetFile, type EffectId } from '@eco/engine';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/Icon.tsx';
 import { Badge } from '../components/ui.tsx';
+import { useTrash } from '../components/useTrash.ts';
 import { downloadFile } from './conception/download.ts';
 import { loadCollection, newCreationId, putCreation, removeCreation, restoreCreation, saveCollection, type Creation, type Removed } from './conception/collection.ts';
 import { conceptionLibrary } from './conception/library.ts';
 import { forgetWord, isFamilyDefault, keepPrefs, learnWord, loadMemory, resetPrefs, saveMemory, usable, type Memory } from './conception/memory.ts';
 import { photoPixels } from './conception/photo.ts';
 import { PhotoPanel, type Photo } from './conception/PhotoPanel.tsx';
-import { LongPress } from './conception/press.ts';
 import { glbName, queuePlacement } from './conception/scene-link.ts';
 import { Viewer } from './conception/Viewer.tsx';
 import { href, navigate } from '../router.ts';
@@ -145,7 +145,8 @@ export default function Conception({ id }: { id?: string }) {
   const [effect, setEffect] = useState<EffectId>('aucun');
   const [intensity, setIntensity] = useState(1);
   const [removed, setRemoved] = useState<Removed | null>(null);
-  const [armed, setArmed] = useState<string | null>(null);
+  // L'appui long sur une création fait apparaître sa corbeille.
+  const { armed, setArmed, hold } = useTrash();
 
   // La collection est gardée sur l'appareil à chaque changement.
   const firstSave = useRef(true);
@@ -304,7 +305,7 @@ export default function Conception({ id }: { id?: string }) {
     setArmed(null);
     if (!gone) return;
     // Au clavier, le focus passe à la création voisine (il ne se perd pas avec la corbeille).
-    const keyboard = document.activeElement instanceof HTMLElement && document.activeElement.classList.contains('creation-trash');
+    const keyboard = document.activeElement instanceof HTMLElement && document.activeElement.classList.contains('trash');
     setCreations(next);
     setRemoved(gone);
     if (current?.id === cid) close();
@@ -333,56 +334,6 @@ export default function Conception({ id }: { id?: string }) {
     if (!file) return;
     if (await downloadFile(file.name, file.bytes, 'model/gltf-binary')) setNote({ ok: true, text: `Objet exporté dans le fichier ${file.name}.` });
   };
-
-  // L'appui long sur une création fait apparaître sa corbeille.
-  const pressed = useRef<string | null>(null);
-  const press = useMemo(() => new LongPress(() => pressed.current && setArmed(pressed.current)), []);
-  const swallowClick = useRef(false);
-  useEffect(() => () => press.cancel(), [press]);
-  // Toucher ailleurs (ou Échap) range la corbeille.
-  useEffect(() => {
-    if (!armed) return;
-    const away = (e: PointerEvent) => {
-      if (!(e.target instanceof Element) || !e.target.closest(`[data-creation="${CSS.escape(armed)}"]`)) setArmed(null);
-    };
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && setArmed(null);
-    document.addEventListener('pointerdown', away);
-    window.addEventListener('keydown', key);
-    return () => {
-      document.removeEventListener('pointerdown', away);
-      window.removeEventListener('keydown', key);
-    };
-  }, [armed]);
-
-  const cardEvents = (c: Creation) => ({
-    onPointerDown: (e: ReactPointerEvent) => {
-      if (e.button !== 0) return;
-      pressed.current = c.id;
-      press.down(e.clientX, e.clientY);
-    },
-    onPointerMove: (e: ReactPointerEvent) => press.move(e.clientX, e.clientY),
-    onPointerUp: () => (swallowClick.current = press.up()),
-    onPointerCancel: () => press.cancel(),
-    onPointerLeave: () => press.cancel(),
-    onContextMenu: (e: ReactMouseEvent) => {
-      e.preventDefault();
-      setArmed(c.id);
-    },
-    onClick: (e: ReactMouseEvent) => {
-      e.preventDefault();
-      if (swallowClick.current) {
-        swallowClick.current = false;
-        return;
-      }
-      open(c);
-    },
-    onKeyDown: (e: ReactKeyboardEvent) => {
-      if (e.key === 'Delete' || e.key === 'Backspace') {
-        e.preventDefault();
-        setArmed(c.id);
-      }
-    },
-  });
 
   // Un objet qu'on vient d'ouvrir est amené à l'écran (sur téléphone, il commence sous le champ).
   const objectRef = useRef<HTMLElement>(null);
@@ -657,8 +608,8 @@ export default function Conception({ id }: { id?: string }) {
               {creations.map((c) => {
                 const f = library.family(c.plan.family);
                 return (
-                  <li key={c.id} className={`creation${armed === c.id ? ' armed' : ''}${current?.id === c.id ? ' current' : ''}`} data-creation={c.id}>
-                    <button type="button" className="creation-open" aria-current={current?.id === c.id ? 'true' : undefined} aria-describedby="conception-hint" {...cardEvents(c)} data-testid="creation">
+                  <li key={c.id} className={`creation${armed === c.id ? ' armed' : ''}${current?.id === c.id ? ' current' : ''}`} data-trash={c.id}>
+                    <button type="button" className="creation-open" aria-current={current?.id === c.id ? 'true' : undefined} aria-describedby="conception-hint" {...hold(c.id, () => open(c))} data-testid="creation">
                       <span className="creation-icon" aria-hidden="true">
                         {f?.def.icon ?? '📦'}
                       </span>
@@ -666,7 +617,7 @@ export default function Conception({ id }: { id?: string }) {
                       <small className="muted">{sizeOf(c.plan, library)}</small>
                     </button>
                     {armed === c.id && (
-                      <button className="creation-trash" onClick={() => remove(c.id)} aria-label={`Supprimer « ${c.plan.name} »`} autoFocus data-testid="creation-trash">
+                      <button className="trash" onClick={() => remove(c.id)} aria-label={`Supprimer « ${c.plan.name} »`} autoFocus data-testid="creation-trash">
                         <Icon name="trash" size={20} />
                       </button>
                     )}

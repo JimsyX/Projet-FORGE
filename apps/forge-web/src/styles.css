@@ -195,7 +195,8 @@ textarea { resize: vertical; }
 
 /* Projets */
 .projects { display: grid; gap: 0.5rem; }
-.project { display: flex; align-items: center; gap: 0.9rem; padding: 0.85rem 1rem; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); color: var(--text); }
+.project-item { position: relative; min-width: 0; }
+.project { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; display: flex; align-items: center; gap: 0.9rem; padding: 0.85rem 1rem; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); color: var(--text); }
 .project:hover { text-decoration: none; border-color: color-mix(in srgb, var(--accent-2) 50%, transparent); transform: translateY(-2px); }
 .project > span:nth-child(2) { flex: 1; }
 .project small { display: block; color: var(--muted); }
@@ -461,6 +462,7 @@ body:has(canvas.engine-canvas, canvas.player-canvas) .ambient > * { animation-pl
 .starter strong { font-family: var(--font-display); font-size: 1.25rem; font-weight: 600; }
 .starter-desc { color: var(--muted); font-size: 0.9rem; }
 .resume { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem; }
+.resume .project { height: 100%; }
 
 .create-idea { font-style: italic; overflow-wrap: anywhere; }
 .create h1:focus { outline: none; }
@@ -765,9 +767,12 @@ body:has(canvas.engine-canvas, canvas.player-canvas) .ambient > * { animation-pl
 .creation.current .creation-open { border-color: var(--accent); background: var(--accent-soft); }
 .creation .creation-icon { font-size: 1.5rem; }
 .creation.armed .creation-open { border-color: var(--danger); animation: creation-wiggle 0.5s var(--ease) 1; }
-.creation-trash { position: absolute; top: -0.55rem; right: -0.55rem; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--danger); color: #fff; cursor: pointer; box-shadow: 0 6px 18px rgb(0 0 0 / 0.35); animation: creation-pop 0.18s var(--ease) 1; }
-.creation-trash:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+/* Une ligne aussi large que l'écran glisse un peu : penchée, elle déborderait sur ses voisines. */
+.project-item.armed .project { border-color: var(--danger); animation: project-wiggle 0.5s var(--ease) 1; }
+.trash { position: absolute; top: -0.55rem; right: -0.55rem; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--danger); color: #fff; cursor: pointer; box-shadow: 0 6px 18px rgb(0 0 0 / 0.35); animation: creation-pop 0.18s var(--ease) 1; }
+.trash:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 @keyframes creation-pop { from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes project-wiggle { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
 @keyframes creation-wiggle { 25% { transform: rotate(-1.2deg); } 75% { transform: rotate(1.2deg); } }
 .chip-ghost { background: transparent; border-style: dashed; color: var(--muted); }
 .conception-defaults { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }

@@ -159,4 +159,37 @@ describe('cycle de vie d’un projet, de la création au retour en arrière', ()
     await expect(evolution.integrate(change)).rejects.toThrow();
     expect(Object.keys((await evolution.current()).tree)).toEqual([BLUEPRINT_FILE]);
   });
+
+  it('un projet supprimé part en entier, avec ton accord seulement, et ne touche pas à son voisin', async () => {
+    const d = await device('Ordinateur');
+    const project = await newGame(d, 'Luciole');
+    const neighbour = await newGame(d, 'Phare');
+    for (const p of [project, neighbour]) {
+      await (await d.workspaceFor(p)).create('notes.md', `secret de ${p.name}`);
+      await d.policy.set({ dataSensitivity: 'secret' }, p.id);
+    }
+    const kept = async (id: string) => (await d.storage.keys()).filter((k) => k.includes(id));
+    const before = (await kept(neighbour.id)).sort();
+    expect((await kept(project.id)).length).toBe(3); // une version, les références, le brouillon
+
+    // Non : rien ne bouge.
+    d.human.answer = () => 'reject';
+    const all = (await kept(project.id)).sort();
+    await expect(d.forge.core().projects.remove(project.id)).rejects.toBeInstanceOf(GateRefusedError);
+    expect((await kept(project.id)).sort()).toEqual(all);
+    expect(await d.forge.core().projects.get(project.id)).toBeDefined();
+
+    // Oui : la question dit le nom et ce qui part ; ensuite il ne reste rien, nulle part.
+    d.human.answer = () => 'approve';
+    await d.forge.core().projects.remove(project.id);
+    await d.drop(project.id);
+    expect(d.human.asked.at(-1)).toMatchObject({ kind: 'fs.delete', reason: expect.stringMatching(/définitivement .*« Luciole ».*historique/) });
+    expect(await d.forge.core().projects.get(project.id)).toBeUndefined();
+    expect(await kept(project.id)).toEqual([]);
+    for (const key of await d.storage.keys()) expect(await d.storage.get(key), key).not.toContain('secret de Luciole');
+
+    // Le voisin est intact, et le réglage de confidentialité reste si le projet revient d'ailleurs.
+    expect((await kept(neighbour.id)).sort()).toEqual(before);
+    expect(d.policy.get(project.id).dataSensitivity).toBe('secret');
+  });
 });
