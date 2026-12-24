@@ -21,7 +21,7 @@
 import { EditorGestures, type EditorObject, type GestureTarget, type NdcPoint, type PointerInput } from './editor.ts';
 import type { Game } from './game.ts';
 import { GameRun, type LevelChoice } from './flow.ts';
-import { EngineError, followPage, startEngine, type EditorApi, type EngineHandle, type PlayApi, type StartOptions } from './index.ts';
+import { EngineError, followPage, startEngine, type EditorApi, type EngineHandle, type EnginePhoto, type PlayApi, type StartOptions } from './index.ts';
 import { GameAudio, type GameAudioOptions } from './audio.ts';
 import { applyLook, type SceneLook } from './look.ts';
 import { attachControls, type PauseReason } from './controls.ts';
@@ -225,6 +225,11 @@ export interface Player {
   go(id: string): boolean;
   /** Reprend le jeu au départ, compteurs remis à zéro. */
   restartGame(): void;
+  /**
+   * Photos d'un même instant, une par taille (14o-3) : le jeu attend, image et son, le temps de les faire.
+   * Refusé si le jeu change de niveau ou s'arrête entre-temps : on n'en rend jamais la moitié.
+   */
+  photos(sizes: readonly { width: number; height: number }[]): Promise<EnginePhoto[]>;
   /** Arrête le jeu et libère le moteur. Sans effet la deuxième fois. */
   stop(): void;
 }
@@ -397,11 +402,14 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
       engine.releaseAsset(asset.id);
       models.delete(key);
     }
-    engine.resize(FRAME_VIEW.width, FRAME_VIEW.height);
-    frameScene(engine.editor, scene.objects);
-    // Sur un écran plus étroit, l'image s'ouvre en haut et en bas : aucun objet du départ n'est coupé.
-    engine.keepWidth(neededWidth(engine.editor, scene.objects));
-    engine.resize(canvas.clientWidth, canvas.clientHeight);
+    /** Sur un écran plus étroit, l'image s'ouvre en haut et en bas : aucun objet du départ n'est coupé. */
+    const keepObjects = (frame?: () => void) => {
+      engine.resize(FRAME_VIEW.width, FRAME_VIEW.height);
+      frame?.();
+      engine.keepWidth(neededWidth(engine.editor, scene.objects));
+      engine.resize(canvas.clientWidth, canvas.clientHeight);
+    };
+    keepObjects(() => void frameScene(engine.editor, scene.objects));
 
     const controls: LevelControls | undefined = run.several
       ? { list: () => run.levels().map((l) => ({ ...l, ...(run.recordPlace(l.id)?.place && bestOf(l.id) ? { best: bestOf(l.id)!.value.toLocaleString('fr-FR') } : {}) })), outcome: (state) => run.outcome(state), next: () => void move(() => run.next(engine.play.state())), go: (id) => void move(() => run.go(id, engine.play.state())), restartGame }
@@ -456,6 +464,8 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
         return;
       }
       engine.play.start(setup);
+      // La caméra vient d'aller sur le héros : ce qu'elle montre au départ se mesure de là.
+      if (setup.hero) keepObjects();
       let ended = false;
       const onState = (state: PlayState) => {
         menu?.update(state);
@@ -537,6 +547,22 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
     move(() => true);
   };
 
+  const photos = async (sizes: readonly { width: number; height: number }[]) => {
+    const at = level;
+    waiting.hold();
+    try {
+      const all: EnginePhoto[] = [];
+      // L'une après l'autre : une seule grande image à la fois dans la carte graphique d'un téléphone.
+      for (const { width, height } of sizes) {
+        all.push(await engine.capture(width, height));
+        if (level !== at) throw new Error('le jeu a changé de niveau pendant la photo');
+      }
+      return all;
+    } finally {
+      waiting.release();
+    }
+  };
+
   const eraseAll = () => {
     save?.erase();
     restartGame();
@@ -600,6 +626,7 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
     next: () => move(() => run.next(engine.play.state())),
     go: (id) => move(() => run.go(id, engine.play.state())),
     restartGame,
+    photos,
     stop,
   };
 }

@@ -3,10 +3,13 @@
  * bannière de Google Play, l'image de couverture d'itch.io. Aucune IA, aucun service.
  */
 import type { EnginePhoto } from '@eco/engine';
+import { LISTING_SHAPES, type MomentImages } from './listing.ts';
 
 /** Le poids que Google accepte pour l'icône. */
 export const ICON_MAX_BYTES = 1024 * 1024;
 const JPEG_QUALITY = 0.92;
+/** Le poids d'une photo : Google en accepte 8 Mo, mais tout le dossier doit tenir dans 64. */
+export const PHOTO_MAX_BYTES = 2 * 1024 * 1024;
 
 function canvasOf(width: number, height: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
   const canvas = document.createElement('canvas');
@@ -18,8 +21,8 @@ function canvasOf(width: number, height: number): { canvas: HTMLCanvasElement; c
   return { canvas, ctx };
 }
 
-async function bytesOf(canvas: HTMLCanvasElement, type: 'image/png' | 'image/jpeg'): Promise<Uint8Array> {
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, JPEG_QUALITY));
+async function bytesOf(canvas: HTMLCanvasElement, type: 'image/png' | 'image/jpeg', quality = JPEG_QUALITY): Promise<Uint8Array> {
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
   // Un navigateur qui ne connaît pas ce type rend un PNG sans prévenir : le magasin le refuserait.
   if (!blob || blob.type !== type) throw new Error('image impossible à faire sur cet appareil');
   return new Uint8Array(await blob.arrayBuffer());
@@ -29,7 +32,17 @@ async function bytesOf(canvas: HTMLCanvasElement, type: 'image/png' | 'image/jpe
 export async function photoJpeg(photo: EnginePhoto): Promise<Uint8Array> {
   const { canvas, ctx } = canvasOf(photo.width, photo.height);
   ctx.putImageData(new ImageData(new Uint8ClampedArray(photo.data), photo.width, photo.height), 0, 0);
-  return bytesOf(canvas, 'image/jpeg');
+  let bytes = await bytesOf(canvas, 'image/jpeg');
+  // Une image pleine de grain (le papier du crayonné…) pèse lourd : un peu moins de finesse la ramène.
+  for (const quality of [0.85, 0.75, 0.6]) if (bytes.length > PHOTO_MAX_BYTES) bytes = await bytesOf(canvas, 'image/jpeg', quality);
+  return bytes;
+}
+
+/** Les photos d'un instant, dans l'ordre de `LISTING_SHAPES` → les images à garder pour la fiche. */
+export async function momentImages(photos: readonly EnginePhoto[]): Promise<MomentImages> {
+  const images: Partial<MomentImages> = {};
+  for (const [i, { id }] of LISTING_SHAPES.entries()) images[id] = await photoJpeg(photos[i]!);
+  return images as MomentImages;
 }
 
 export const openImage = (bytes: Uint8Array): Promise<ImageBitmap> => createImageBitmap(new Blob([bytes as BlobPart], { type: 'image/jpeg' }));

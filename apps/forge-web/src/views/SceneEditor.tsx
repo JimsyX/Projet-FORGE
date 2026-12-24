@@ -63,7 +63,7 @@ import { conceptionLibrary } from './conception/library.ts';
 import { glbFile, rememberSceneModel, sceneModelPlan, takePlacement } from './conception/scene-link.ts';
 import { coverFromPhoto, exportGame, importGame, soundLabel, type OpenedGame } from './engine/game-export.ts';
 import type { LevelScene } from './engine/levels.ts';
-import { LISTING_PHOTO } from './engine/listing.ts';
+import { LISTING_SHAPES } from './engine/listing.ts';
 import Publish from './Publish.tsx';
 import { modelShelf } from './engine/models.ts';
 import { loadWithSource, sourceOf } from './engine/sources.ts';
@@ -1003,7 +1003,7 @@ export default function SceneEditor({
   /** La vue actuelle en grand, sans rien de choisi : pour l'icône et la bannière de la fiche (14l-3b). */
   const viewPhoto = () => {
     act(() => editor.select(null));
-    return engine.capture(LISTING_PHOTO.width, LISTING_PHOTO.height);
+    return engine.capture(LISTING_SHAPES[0].width, LISTING_SHAPES[0].height);
   };
 
   /** La scène devient un jeu `.forgejeu` : la scène, ses modèles et une image de couverture. */

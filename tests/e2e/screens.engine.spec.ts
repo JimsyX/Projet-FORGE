@@ -3,6 +3,7 @@ import { levelsGame } from '../android/levels-game.ts';
 import { TAP_GAME, tapGame } from '../android/tap-game.ts';
 import { androidBridge, androidEdges, withoutWebgpu } from './android.ts';
 import { decodePng } from './png.ts';
+import { raceGame } from './race-game.ts';
 import { openPublish, adventure } from './web-page.ts';
 
 // 14o-1 · Le jeu remplit l'écran, quelle que soit sa forme, sans couper ce qu'on voit au départ ; et la
@@ -88,6 +89,20 @@ test('14o-1 : le jeu remplit chaque forme d’écran, et aucun objet du départ 
     for (const b of [pad, photo, pause]) expect(b.x >= 0 && b.y >= 0 && b.x + b.width <= size.width && b.y + b.height <= size.height, name).toBe(true);
     expect(pad.x + pad.width).toBeLessThan(photo.x);
     expect(pause.y + pause.height).toBeLessThan(pad.y);
+  }
+  expect(errors).toEqual([]);
+  await close();
+});
+
+test('14o-3 : un héros qui part d’un côté : ce que l’écran 16:9 montre au départ se voit aussi sur un écran étroit', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const { page, errors, close } = await published(browser, { width: 704, height: 396 }, raceGame());
+  for (const [name, size] of Object.entries({ '16:9': { width: 704, height: 396 }, 'pliable ouvert': SCREENS['pliable ouvert'], 'tablette debout': SCREENS['tablette debout'] })) {
+    await page.setViewportSize(size);
+    await expect.poll(() => player(page).boundingBox(), name).toEqual({ x: 0, y: 0, ...size });
+    await expect.poll(async () => find(await picture(page), YELLOW).points, name).toBeGreaterThan(100);
+    // L'arrivée (jaune) est entière : elle ne touche pas le bord.
+    expect(find(await picture(page), YELLOW).right, name).toBeLessThan(size.width * 0.985);
   }
   expect(errors).toEqual([]);
   await close();
