@@ -2,10 +2,11 @@ import react from '@vitejs/plugin-react';
 import { webAppBox } from '@eco/web-app/vite';
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 
 /**
- * Sur ordinateur, Tauri gèle `Object.prototype` (freezePrototype, ADR-028). Quelques bibliothèques
+ * Sur ordinateur, Forge gèle `Object.prototype` (comme « freezePrototype » de Tauri, ADR-028 et ADR-146). Quelques bibliothèques
  * affectent alors une propriété que le prototype gelé interdit (`x.toString = …`,
  * `prototype.constructor = …`, `table["constructor"] = …`). On réécrit ces affectations en
  * `Object.defineProperty(…)`, strictement équivalent, plutôt que de retirer la protection (ADR-040).
@@ -61,7 +62,8 @@ function buildCommit(): string {
 }
 
 export default defineConfig({
-  plugins: [react(), frozenPrototype(), webAppBox()],
+  // La boîte des jeux web, et la page de leur fenêtre à part dans Forge installé (15-1).
+  plugins: [react(), frozenPrototype(), webAppBox({ window: fileURLToPath(new URL('./src/views/webgame/window.ts', import.meta.url)) })],
   define: { __FORGE_COMMIT__: JSON.stringify(buildCommit()) },
   server: { port: 3001, host: '0.0.0.0' },
   optimizeDeps: {

@@ -17,6 +17,11 @@ await player.stop(); // terminé quand la progression est rangée
 L'application qui s'en sert ajoute `webAppBox()` (`@eco/web-app/vite`) à sa configuration Vite : il fabrique
 la page de la boîte (`boite.html`) et pose le verrou `frame-src 'self'`.
 
+Une application **installée** (Tauri), dont le pont atteint tous les cadres, ouvre plutôt le jeu dans une fenêtre
+qui n'a droit à rien : `webAppBox({ window: … })` fabrique alors aussi `jeu.html`, une page qui ne contient que
+`playInWindow(armoire)` et prend le numéro du projet dans son adresse (`?projet=…`). Voir ADR-146 et
+`apps/forge-desktop/src-tauri/src/web_game.rs`.
+
 ## Ce qu'il faut donner
 
 Le `.zip` du projet **construit** (le dossier `dist` de « npm run build »). Le `.zip` qu'AI Studio donne à
@@ -25,7 +30,7 @@ Limites : 150 Mo, 5 000 fichiers, 250 Mo une fois déplié.
 
 ## Ce qui marche
 
-Vérifié par un projet d'essai fait comme ceux d'AI Studio (`test/app` : React 19, TypeScript, Vite ; 37 essais)
+Vérifié par un projet d'essai fait comme ceux d'AI Studio (`test/app` : React 19, TypeScript, Vite ; 38 essais)
 dans Chrome, Firefox et WebKit (le moteur de Safari), dans Chrome 113 (celui de l'émulateur Android), et par un
 vrai jeu d'AI Studio, Bastion Zéro, dans Chrome.
 
@@ -57,8 +62,9 @@ vers une autre page du projet ramène à l'accueil (un lien, lui, marche).
 | `src/compatibility.ts` | Le bilan : technologies reconnues, ce qui manquera |
 | `src/address.ts`, `src/modules.ts` | Les adresses du projet, et ses programmes préparés pour la mémoire |
 | `src/play.ts` | Le cadre fermé, la progression, les échecs dits en clair |
+| `src/window.ts` | La page d'une fenêtre qui ne montre qu'un projet (application installée) |
 | `src/box/` | Ce qui tourne **dans** la boîte : fichiers servis depuis la mémoire, `localStorage`, workers |
 | `src/shelf.ts` | L'armoire (IndexedDB) : une base par application, un tiroir par projet |
-| `src/vite.ts` | La page de la boîte et ses règles de sécurité |
+| `src/vite.ts` | Les pages (la boîte, la fenêtre du jeu) et leurs règles de sécurité |
 
-Sécurité : [SECURITY §15](../../docs/SECURITY.md). Décision : ADR-145.
+Sécurité : [SECURITY §15](../../docs/SECURITY.md). Décisions : ADR-145, ADR-146.

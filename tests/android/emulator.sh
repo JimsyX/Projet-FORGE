@@ -10,6 +10,8 @@
 # 4. Une nouvelle version, publiée avec la même clé (gardée dans un fichier, comme dans le
 #    coffre-fort), s'installe par-dessus la première.
 # 5. Boreal pour Android s'installe et ouvre sa ludothèque.
+#    5 bis. 15-1 : un jeu web, ajouté au doigt, s'y joue et garde sa progression.
+#    5 ter. 15-1e : dans Forge installé, le même jeu devient un projet et se joue dans son écran à part.
 # 6. 14i · critère de sortie : le jeu des trois pièces (des règles, sans code), publié en mise à
 #    jour 1.3.0, se gagne au doigt sur la croix : le journal dit le même score et la même fin que
 #    dans le navigateur (« partie : Score=3 · fin : gagné (Gagné !) »).
@@ -40,12 +42,13 @@
 #
 # Variables : FORGE_TEST_BIN (l'essai de publication compilé pour Android), LECTEUR (le lecteur
 # modèle), JEU (le jeu .forgejeu), ICONE (son icône), LECTEUR_GOOGLE (le complément Google Play du lecteur),
-# JEU_GOOGLE (l'application tirée du fichier Google Play), JEU_WEB (un jeu web en .zip), BOREAL_APK, OUT (dossier des captures et journaux),
+# JEU_GOOGLE (l'application tirée du fichier Google Play), JEU_WEB (un jeu web en .zip), BOREAL_APK,
+# FORGE_APK (Forge, construit pour l'émulateur), OUT (dossier des captures et journaux),
 # ANDROID_BUILD_TOOLS (apksigner, aapt2).
 set -Eeuo pipefail
 # Avec pipefail, « … | grep -q » peut échouer alors que grep a trouvé (le premier programme est
 # coupé) : ici, grep lit toujours tout (> /dev/null) au lieu de -q.
-: "${ICONE:?}" "${LECTEUR_GOOGLE:?}" "${JEU_GOOGLE:?}" "${JEU_WEB:?}"
+: "${ICONE:?}" "${LECTEUR_GOOGLE:?}" "${JEU_GOOGLE:?}" "${JEU_WEB:?}" "${FORGE_APK:?}"
 : "${FORGE_TEST_BIN:?}" "${LECTEUR:?}" "${JEU:?}" "${BOREAL_APK:?}" "${OUT:?}" "${ANDROID_BUILD_TOOLS:?}"
 mkdir -p "$OUT"
 dev=/data/local/tmp/forge
@@ -93,17 +96,17 @@ publish() {
   "$ANDROID_BUILD_TOOLS/zipalign" -c -P 16 4 "$OUT/jeu-$version.apk"
 }
 
-# Attend une ligne du journal du lecteur (étiquette ForgeLecteur), 90 secondes au plus.
+# Attend une ligne du journal du lecteur (étiquette ForgeLecteur ; ForgeJeu dans Forge installé), 90 secondes au plus.
 wait_log() {
   local text=$1
   local log
   for _ in $(seq 1 90); do
-    log="$(adb logcat -d -s ForgeLecteur:V | tr -d '\r')"
+    log="$(adb logcat -d -s ForgeLecteur:V ForgeJeu:V | tr -d '\r')"
     if grep -a -F "$text" <<< "$log" > /dev/null; then return 0; fi
     if grep -a -F "forge-lecteur: échec" <<< "$log" > /dev/null; then break; fi
     sleep 1
   done
-  adb logcat -d -s ForgeLecteur:V chromium:V | tail -50
+  adb logcat -d -s ForgeLecteur:V ForgeJeu:V chromium:V | tail -50
   echo "Ligne attendue absente du journal : $text"
   # Le jeu est-il encore là ? (Sinon, son processus est mort : la raison est plus bas, au diagnostic.)
   if [ -n "${package:-}" ] && ! adb shell pidof "$package" > /dev/null 2>&1; then
@@ -193,6 +196,35 @@ tap_text() {
   return 1
 }
 
+# Touche ce texte dans une page longue : on fait défiler avec le doigt jusqu'à le voir, loin des bords (le menu
+# de Forge est en bas).
+scroll_and_tap() {
+  local wanted=$1 at height
+  height="$(adb shell wm size | tr -d '\r' | grep -oE '[0-9]+$' | tail -1)"
+  for _ in $(seq 1 30); do
+    if at="$(find_text "$wanted")" && [ "${at#* }" -gt $((height / 10)) ] && [ "${at#* }" -lt $((height * 4 / 5)) ]; then
+      echo "« $wanted » touché en $at"
+      # shellcheck disable=SC2086
+      adb shell input tap $at
+      return 0
+    fi
+    adb shell input swipe 540 $((height * 7 / 10)) 540 $((height * 9 / 20)) 400
+    sleep 1
+  done
+  echo "« $wanted » n'est pas à l'écran, même en faisant défiler la page."
+  return 1
+}
+
+# Choisit le jeu web d'essai dans l'écran « choisir un fichier » d'Android : il est parfois déjà là (« Récents »),
+# sinon dans « Téléchargements », par le menu ; et Android demande parfois d'abord avec quelle application choisir.
+pick_web_game() {
+  for _ in $(seq 1 12); do
+    if tap_text "essai-web[.]zip" 1; then return 0; fi
+    tap_text "Downloads" 1 || tap_text "Show roots" 1 || tap_text "Files" 1 || true
+  done
+  return 1
+}
+
 # Le cadre de la page du jeu : « gauche haut droite bas », en pixels.
 webview_bounds() {
   local xml
@@ -211,7 +243,7 @@ diagnose() {
   fi
   # La forme de l'écran, et la place qu'y ont les fenêtres (étape 15).
   adb shell "wm size; wm density; dumpsys window windows" | tr -d '\r' | grep -a -E "^(Physical|Override)|Window #| frame=" | cut -c1-220 | sed -n 1,40p || true
-  adb logcat -d | tr -d '\r' | grep -a -E "ForgeLecteur|chromium|cr_Aw|AndroidRuntime|FATAL" | grep -a -v Cronet | tail -80 || true
+  adb logcat -d | tr -d '\r' | grep -a -E "ForgeLecteur|ForgeJeu|chromium|cr_Aw|AndroidRuntime|FATAL" | grep -a -v Cronet | tail -80 || true
   # Un processus mort : plantage natif (libc, crash_dump, DEBUG), mémoire (lmkd), ou ce qu'en dit
   # Android (ActivityManager). Le journal complet est rangé avec les captures.
   echo "== Diagnostic : processus arrêtés, plantages, mémoire"
@@ -395,14 +427,7 @@ adb push "$JEU_WEB" /sdcard/Download/essai-web.zip > /dev/null
 # Android ne montre un fichier dans « Téléchargements » qu'après l'avoir recensé.
 adb shell content call --uri content://media --method scan_file --arg /sdcard/Download/essai-web.zip > /dev/null 2>&1 || true
 tap_text "＋ Ajouter un jeu"
-# Le choix des fichiers d'Android : le fichier est parfois déjà là (« Récents »), sinon dans « Téléchargements »,
-# par le menu ; et Android demande parfois d'abord avec quelle application choisir.
-picked=0
-for _ in $(seq 1 12); do
-  if tap_text "essai-web[.]zip" 1; then picked=1; break; fi
-  tap_text "Downloads" 1 || tap_text "Show roots" 1 || tap_text "Files" 1 || true
-done
-[ "$picked" = 1 ]
+pick_web_game
 wait_log "forge-lecteur: jeu web ajouté"
 play_button="Jouer à «|▶ Jouer"
 tap_text "$play_button"
@@ -424,6 +449,33 @@ wait_log "ouverture n° 2"
 # téléphone doit avoir répondu.)
 [ "$(adb shell "ls /sdcard/Pictures/Boreal 2> /dev/null; echo fini" | tr -d '\r')" = fini ]
 adb shell am force-stop app.ecosysteme.boreal
+
+echo "== 5 ter. 15-1e : dans Forge installé, le même jeu web se joue dans son écran à part"
+adb install -r "$FORGE_APK" > /dev/null
+launch app.ecosysteme.forge
+for _ in $(seq 1 60); do if find_text "Forger" > /dev/null; then break; fi; sleep 1; done
+scroll_and_tap "Choisir le .zip du jeu"
+pick_web_game
+scroll_and_tap "Créer le projet"
+tap_text "▶ Jouer"
+wait_log "forge-lecteur: essais du jeu web : tous réussis sur"
+wait_log "ouverture n° 1"
+focused | tee /dev/stderr | grep -F GameActivity > /dev/null
+adb exec-out screencap -p > "$OUT/forge-web.png"
+# « Retour » garde la partie, ferme le jeu, et ramène à Forge.
+adb shell input keyevent KEYCODE_BACK
+wait_log "jeu web fermé, partie gardée"
+find_text "▶ Jouer encore" > /dev/null || { sleep 3; find_text "▶ Jouer encore" > /dev/null; }
+adb logcat -d -s ForgeJeu:V | tr -d '\r' | tee "$OUT/journal-forge-web.txt"
+# Forge arrêté puis rouvert : le projet est toujours là, et le jeu retrouve ce qu'il avait gardé.
+adb shell am force-stop app.ecosysteme.forge
+launch app.ecosysteme.forge
+tap_text "Projets" 60
+scroll_and_tap "Essai &amp; compagnie"
+tap_text "▶ Jouer"
+wait_log "ouverture n° 2"
+adb logcat -d -s ForgeJeu:V | tr -d '\r' | tee -a "$OUT/journal-forge-web.txt"
+adb shell am force-stop app.ecosysteme.forge
 
 echo "== 6. 14i : le jeu des trois pièces, mis à jour en 1.3.0, se gagne au doigt"
 publish 1.3.0 "$dev/pieces.forgejeu"

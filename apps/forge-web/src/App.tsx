@@ -54,7 +54,7 @@ export default function App() {
         setStatus('ready');
         if (isDesktop) {
           const modules = forge.kernel.registry.list((m) => m.apps?.includes('forge') ?? false);
-          void loadDesktop().then((d) => d.reportReady({ modules: { active: modules.filter((m) => m.status === 'active').length, total: modules.length } }, () => import('./engine.ts').then((e) => e.engineState())));
+          void loadDesktop().then((d) => d.reportReady({ modules: { active: modules.filter((m) => m.status === 'active').length, total: modules.length } }, { engine: () => import('./engine.ts').then((e) => e.engineState()), webGame: (zip) => import('./views/webgame/smoke.ts').then((s) => s.tryWebGame(zip)) }));
         }
       },
       (e: unknown) => setStatus(e instanceof Error ? e.message : String(e)),

@@ -16,12 +16,13 @@ La même interface que Forge web (`apps/forge-web`), dans une application pour W
 | Coffre-fort | `src-tauri/src/secrets.rs` | Trousseau du système (macOS, Windows, Secret Service sous Linux) ; sur **Android**, Keystore du téléphone (greffon Kotlin `gen/android/…/VaultPlugin.kt` : clé AES-256-GCM non exportable, fichiers chiffrés hors sauvegarde ; appelé seulement par le backend). Une valeur n'est jamais renvoyée à l'interface. Les secrets de Hope et de Boreal sont refusés. Pas de repli « en clair » si le coffre est indisponible. Remplacer ou supprimer un secret est demandé. |
 | Publication en APK (14h) | `src-tauri/src/publication.rs`, crate `src-tauri/forge-apk` | Clé de publication créée seulement à ta demande, gardée au coffre-fort, jamais renvoyée à la page (auteur, date, empreinte) ; copie de secours `.forgecle` chiffrée par ton mot de passe ; publier = lecteur modèle (rangé dans Forge) + jeu, signé v2 et revérifié. Permission `app.publish` (toi seulement, à chaque fois), tout est journalisé. |
 | IA | `src-tauri/src/ai.rs` | Moteurs locaux (Ollama `127.0.0.1:11434`, llama.cpp `127.0.0.1:8080`, réglables par `FORGE_OLLAMA_URL` / `FORGE_LLAMACPP_URL`, adresses locales uniquement) : seulement la liste des modèles et la conversation. IA distantes : HTTPS obligatoire, clé lue dans le trousseau et ajoutée par le backend, seuls les champs utiles transmis. Le contenu est reclassé en Rust : secret → refusé ; données personnelles → accord nécessaire (jeton à usage unique de Control, sinon fenêtre du système). Journal sans contenu. |
+| Jeux web (15-1e) | `src-tauri/src/web_game.rs`, `gen/android/…/GameActivity.kt` | Le code d'un jeu venu d'ailleurs s'ouvre dans une fenêtre à part (un écran à part sur Android), qui n'a droit à aucune commande et n'ouvre que deux pages. ADR-146, [SECURITY §15](../../docs/SECURITY.md). |
 | Fichiers | `export_file` (`src-tauri/src/lib.rs`) | Écriture uniquement à l'endroit choisi dans « Enregistrer sous » ; nom de fichier contrôlé ; journalisé. |
 
 Sécurité de la fenêtre :
 - CSP stricte : la page ne lit que les fichiers de l'application et le pont vers le backend (`connect-src 'self' ipc:`, 14l-1 : le moteur graphique est un de ces fichiers), aucune ressource externe, aucun script en ligne, `eval()` refusé. Seule exception : `'wasm-unsafe-eval'`, qui permet de compiler le moteur WebAssembly du Runtime (phase 9, ADR-050).
-- `freezePrototype` est activé.
-- Seules les 31 commandes de Forge sont permises (`capabilities/main.json`, liste fermée dans `build.rs`). Aucun accès direct au système, aux fichiers ou aux fenêtres de dialogue depuis la page.
+- `Object.prototype` est gelé, sauf dans la fenêtre d'un jeu web (`src-tauri/src/web_game.rs` ; c'est le réglage `freezePrototype` de Tauri, qui valait pour toutes les fenêtres).
+- Seules les 34 commandes de Forge sont permises (`capabilities/main.json`, liste fermée dans `build.rs`). Aucun accès direct au système, aux fichiers ou aux fenêtres de dialogue depuis la page.
 
 Côté interface, `apps/forge-web/src/platform.ts` détecte le desktop. Il charge alors `desktop.ts`, un fichier séparé jamais chargé dans un navigateur, qui branche quatre choses sur le backend : le stockage, la porte d'autorisation, l'export et l'IA (moteurs locaux et distants).
 
@@ -33,7 +34,7 @@ pnpm build:desktop        # installateurs (.deb/.AppImage, .msi/.exe, .dmg selon
 pnpm test:desktop         # tests Rust : stockage, Control, coffre-fort, IA (cargo test)
 FORGE_OLLAMA_TEST=1 pnpm test:desktop   # en plus : une vraie réponse d'Ollama, s'il est lancé
 pnpm --filter @eco/forge-desktop build:check   # construction rapide, sans installateur
-xvfb-run -a pnpm --filter @eco/forge-desktop smoke   # test de fumée (Linux sans écran) : démarrage, modules et moteur graphique
+xvfb-run -a pnpm --filter @eco/forge-desktop smoke   # test de fumée (Linux sans écran) : démarrage, modules, moteur graphique et jeu web dans sa fenêtre
 ```
 
 **Vérifier le Code Studio dans la vraie fenêtre** (Linux) : installer `webkit2gtk-driver` et `cargo install tauri-driver --locked`, lancer `tauri-driver`, puis piloter `src-tauri/target/debug/forge-desktop` en WebDriver (capacité `tauri:options.application`). Monaco, sa coloration, son analyse de syntaxe et les contrôles y ont été vérifiés (phase 7), ainsi que le graphe du Visual Studio et le glisser-déposer entre couches (phase 8), puis le Runtime (phase 9) : approbation dans la fenêtre native, moteur WebAssembly fonctionnel, aucune API réseau dans le moteur, boucle infinie arrêtée à 5 s, fenêtre toujours réactive. Phase 10 : un paquet chiffré créé dans le navigateur a été reçu dans la fenêtre (mot de passe, plan, approbation native, projet ajouté) ; un paquet chiffré a été créé et enregistré par la fenêtre « Enregistrer » du système, puis relu avec son mot de passe.

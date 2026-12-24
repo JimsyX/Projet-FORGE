@@ -4,3 +4,4 @@ export { openWebApp, type KeepPlace, type Kept, type OpenOptions, type WebAppPla
 export { WebAppShelf, type Drawer, type StoredApp } from './shelf.ts';
 export { looksLikeWebApp, readWebApp, REMOVED_KEY, WEB_APP_LIMITS, WebAppError, type WebApp, type WebFile } from './web-app.ts';
 export { problem, remarks } from './remarks.ts';
+export { playInWindow, PROJECT_PARAM } from './window.ts';
