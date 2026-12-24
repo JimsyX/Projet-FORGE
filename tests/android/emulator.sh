@@ -655,10 +655,16 @@ package=$apk_package
 adb shell am force-stop com.android.settings
 # L'étape 13 l'a laissé ouvert, sa partie finie : sans l'arrêter, Android ramènerait devant ce même écran.
 adb shell am force-stop "$package"
-# La rotation est donnée par l'essai, pas par le capteur.
-adb shell settings put system accelerometer_rotation 0
-adb shell settings put system user_rotation 0
-# Attend que la page du jeu couvre tout l'écran : $1 × $2 pixels.
+# Le sens de l'appareil est donné par l'essai, pas par le capteur : 0 debout, 1 couché. À redonner après
+# chaque mesure : quand la rotation est bloquée, uiautomator note le sens du moment et le réimpose en se
+# fermant (UiAutomationConnection, dans Android). Un jeu qui suit l'appareil resterait donc couché.
+hold() {
+  held=$1
+  adb shell "settings put system accelerometer_rotation 0; settings put system user_rotation $held"
+}
+hold 0
+# Attend que la page du jeu couvre tout l'écran : $1 × $2 pixels. Une mesure faite pendant que l'écran
+# tourne encore le figerait dans l'ancien sens : le bon est redonné avant la suivante.
 fills() {
   local bounds=""
   for _ in $(seq 1 15); do
@@ -668,10 +674,10 @@ fills() {
       echo "Le jeu remplit l'écran : $1 × $2 pixels ; bords cachés (haut droite bas gauche, px CSS) : $(edges)"
       return 0
     fi
+    hold "$held"
     sleep 2
   done
-  echo "Le jeu ne remplit pas l'écran ($1 × $2 attendus) : $bounds"
-  adb shell wm size
+  echo "Le jeu ne remplit pas l'écran ($1 × $2 attendus) : $bounds ; sens demandé : $(adb shell settings get system user_rotation)"
   adb logcat -d -s ForgeLecteur:V | tail -20
   return 1
 }
@@ -691,6 +697,7 @@ adb shell input tap "$x" "$y"
 wait_log "forge-lecteur: niveau 2/3 (Le parc)"
 
 echo "-- Déplié : un grand écran, d'une autre finesse, tenu droit"
+hold 0
 adb shell wm size 1768x2208
 adb shell wm density 420
 fills 1768 2208
@@ -698,7 +705,7 @@ adb exec-out screencap -p > "$OUT/deplie.png"
 win_level "Score=1 Vies=3"
 
 echo "-- Tourné"
-adb shell settings put system user_rotation 1
+hold 1
 fills 2208 1768
 read -r x y <<< "$(end_next_point)"
 adb shell input tap "$x" "$y"
