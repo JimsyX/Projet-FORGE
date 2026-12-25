@@ -48,7 +48,7 @@ export function PublishSpace({ project, readme, hasGame, web }: { project: Proje
               <small className="muted">Une application Android, un programme Windows ou Linux, ou le fichier pour Google Play.</small>
             </p>
             <p className="muted" data-testid="publish-web">
-              Pour y jouer toi-même, sans rien publier : ajoute à la ludothèque de <strong>Boreal</strong> le même .zip que tu as donné à Forge.
+              Pour y jouer toi-même, sans rien publier : ajoute à la ludothèque de <strong>Boreal</strong> le même fichier que tu as donné à Forge.
             </p>
           </>
         )}

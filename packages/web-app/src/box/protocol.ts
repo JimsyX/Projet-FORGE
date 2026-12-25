@@ -23,6 +23,23 @@ export interface OpenMessage {
   texts: { path: string; text: string }[];
   /** Ce que le projet avait gardé (`localStorage`). */
   kept: [key: string, value: string][];
+  /** Ses bases de données (`indexedDB`). */
+  bases: KeptBase[];
+}
+
+/** Une base de données du projet, telle qu'elle est gardée. Ses valeurs ne sont jamais lues ici : elles sont au projet. */
+export interface KeptBase {
+  name: string;
+  version: number;
+  stores: {
+    name: string;
+    keyPath: string | string[] | null;
+    autoIncrement: boolean;
+    /** Le dernier numéro donné, s'il les donne lui-même. */
+    next: number;
+    indexes: { name: string; keyPath: string | string[]; unique: boolean; multiEntry: boolean }[];
+    records: [key: IDBValidKey, value: unknown][];
+  }[];
 }
 
 /** boîte → application, par le port. */
@@ -30,6 +47,8 @@ export type BoxNote =
   | { kind: 'loaded' }
   | { kind: 'keep'; key: string; value: string | null }
   | { kind: 'clear' }
+  /** Une base du projet a changé ; `null` : elle est vide, ou n'existe plus. */
+  | { kind: 'base'; name: string; base: KeptBase | null }
   | { kind: 'missing'; path: string }
   | { kind: 'refused'; where: string }
   | { kind: 'error'; text: string }

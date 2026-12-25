@@ -1,6 +1,6 @@
 import { compareVersions, containsSecret, createKernel, parseVersion, defaultStorage, namespaced, VersionedStore, type Best, type Kernel, type Saved, type SaveShelf, type StorageAdapter } from '@eco/core';
 import { deviceStore, GAME_LIMITS, GameFileError, hasPlay, readGame, type DeviceStore, type Game, type GameRecord, type RunProgress } from '@eco/engine';
-import { readWebApp, WebAppError, WebAppShelf, type KeepPlace, type Kept, type WebApp } from '@eco/web-app';
+import { readWebApp, WebAppError, WebAppShelf, type KeepPlace, type Kept, type Saved as WebSaved, type WebApp } from '@eco/web-app';
 import { gameSaves, type GameSave } from './saves.ts';
 
 /**
@@ -170,7 +170,7 @@ export class BorealLibrary {
   readonly kernel: Kernel;
   private readonly state: VersionedStore<LibraryState>;
   /** Les fichiers et la partie d'un jeu retiré, le temps de pouvoir « Annuler ». */
-  private readonly trash = new Map<string, { game?: Uint8Array; web?: WebApp; kept?: Kept; cover?: Uint8Array; saved: Saved<RunProgress> }>();
+  private readonly trash = new Map<string, { game?: Uint8Array; web?: WebApp; kept?: WebSaved; cover?: Uint8Array; saved: Saved<RunProgress> }>();
 
   constructor(
     root: StorageAdapter = defaultStorage(),
@@ -335,7 +335,7 @@ export class BorealLibrary {
 
   /** Ce qui est gardé de ce jeu. Un record d'une version qui comptait autre chose ne se montre plus. */
   async trace(game: LibraryGame): Promise<GameTrace> {
-    if (game.play?.web) return { records: [], any: Boolean(await this.web.keep(game.id).read()) };
+    if (game.play?.web) return { records: [], any: await this.web.hasSaved(game.id) };
     const save = await this.save(game.id);
     const now = game.play?.record;
     return { records: now ? save.bests().filter((b) => b.name === now.counter && b.goal === now.best) : [], any: !save.empty };
@@ -344,10 +344,9 @@ export class BorealLibrary {
   /** Efface la partie et les records de ce jeu ; rend de quoi les remettre. */
   async erase(game: LibraryGame): Promise<() => Promise<void>> {
     if (game.play?.web) {
-      const keep = this.web.keep(game.id);
-      const before = (await keep.read()) ?? {};
-      await keep.write({});
-      return () => keep.write(before);
+      const before = await this.web.saved(game.id);
+      await this.web.erase(game.id);
+      return () => this.web.restore(game.id, before);
     }
     const save = await this.save(game.id);
     const before = save.copy();
@@ -368,7 +367,7 @@ export class BorealLibrary {
     if (removed?.play) {
       // Gardés en mémoire le temps d'« Annuler », puis retirés de l'appareil.
       const save = await this.save(id);
-      this.trash.set(id, { game: await this.files.get(gameKey(id)), web: await this.web.get(id), kept: await this.web.keep(id).read(), cover: await this.cover(id), saved: save.copy() });
+      this.trash.set(id, { game: await this.files.get(gameKey(id)), web: await this.web.get(id), kept: await this.web.saved(id), cover: await this.cover(id), saved: save.copy() });
       if (!save.empty) await save.erase();
       await this.web.remove(id);
       await this.files.delete(gameKey(id));
@@ -383,7 +382,7 @@ export class BorealLibrary {
     this.trash.delete(game.id);
     if (kept?.game) await this.files.put(gameKey(game.id), kept.game);
     if (kept?.web) await this.web.put(game.id, kept.web);
-    if (kept?.kept) await this.web.keep(game.id).write(kept.kept);
+    if (kept?.kept) await this.web.restore(game.id, kept.kept);
     if (kept?.cover) await this.files.put(coverKey(game.id), kept.cover);
     if (kept && (kept.saved.progress || Object.keys(kept.saved.bests).length)) await (await this.save(game.id)).restore(kept.saved);
     // Sans son fichier (page rechargée entre-temps), le jeu revient, mais plus jouable.

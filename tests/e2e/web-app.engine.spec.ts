@@ -1,10 +1,11 @@
+import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { androidBack, androidBridge } from './android.ts';
 import { packZip } from '../../packages/web-app/test/zip.ts';
 import { HOSTILE_RESULTS, hostileApp, neighbour, outside, trialApp, trialResults, zipFile } from './web-app.ts';
 
 const BOREAL = 'http://localhost:4175/';
-const PICK = 'Jeu web (.zip), jeu ou archive de Forge';
+const PICK = 'Jeu web (.zip, .html), jeu ou archive de Forge';
 
 test.describe('Boreal joue un jeu web (15-1)', () => {
   test('ajouter le .zip, jouer, garder la progression, mettre à jour', async ({ page }) => {
@@ -37,6 +38,8 @@ test.describe('Boreal joue un jeu web (15-1)', () => {
     await expect(page.getByRole('status')).toContainText('passe en version 1.1.0 et garde ta progression');
     await page.getByRole('button', { name: /Jouer|Continuer/ }).first().click();
     await expect(box.getByRole('button', { name: '2 clic(s)' })).toBeVisible({ timeout: 15_000 });
+    // Sa base de données aussi est revenue : l'essai compare ses deux compteurs.
+    expect(await trialResults(box)).toEqual([]);
     await expect(page.getByTestId('web-remark').filter({ hasText: 'example.com' })).toBeVisible({ timeout: 15_000 });
     expect(asked).toEqual([]);
   });
@@ -79,6 +82,63 @@ test.describe('Boreal joue un jeu web (15-1)', () => {
     expect(await androidBack(page)).toBe(false);
     await page.getByRole('button', { name: /Jouer|Continuer/ }).first().click();
     await expect(box.locator('p')).toHaveText('partie 7');
+  });
+
+  test('les autres façons de donner un jeu : une page seule, un accueil au nom libre, des fichiers Unity compressés (B1)', async ({ page }) => {
+    const asked = outside(page);
+    // Comme Twine ou PICO-8 : tout est dans la page. Sa partie est dans une base, écrite au moment de partir.
+    const story = `<!DOCTYPE html><html><head><title>La grotte</title></head><body><tw-storydata></tw-storydata><p></p><script>
+      const open = indexedDB.open('partie', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('p');
+      open.onsuccess = () => { const db = open.result; const get = db.transaction('p').objectStore('p').get('salle');
+        get.onsuccess = () => { document.querySelector('p').textContent = 'salle ' + (get.result ?? 1); };
+        addEventListener('pagehide', () => db.transaction('p', 'readwrite').objectStore('p').put((get.result ?? 1) + 1, 'salle')); };
+    </script></body></html>`;
+    const run = 'document.querySelector("p").textContent = "moteur prêt, " + new TextDecoder().decode(window.niveau);';
+    const unity = {
+      'jeu/Mon Jeu.html': `<title>Compressé</title><p></p><script src="Build/jeu.loader.js"></script><script>
+        fetch('Build/jeu.data.gz').then((r) => r.arrayBuffer()).then((b) => { window.niveau = b; const s = document.createElement('script'); s.src = 'Build/jeu.framework.js.br'; document.body.append(s); });</script>`,
+      'jeu/Build/jeu.loader.js': 'function createUnityInstance() {}',
+      'jeu/Build/jeu.framework.js.br': new Uint8Array(brotliCompressSync(run)),
+      'jeu/Build/jeu.data.gz': new Uint8Array(gzipSync('niveau 1')),
+    };
+    await page.goto(BOREAL);
+    const status = page.getByRole('status');
+    await page.getByLabel(PICK).setInputFiles({ name: 'grotte.html', mimeType: 'text/html', buffer: Buffer.from(story) });
+    await expect(status).toContainText('« La grotte » rejoint la ludothèque');
+    await page.getByLabel(PICK).setInputFiles(zipFile(packZip({ 'jeu-web.zip': packZip(unity), 'jeu-windows.zip': packZip({ 'jeu.exe': 'MZ' }) })));
+    await expect(status).toContainText('« Compressé » rejoint la ludothèque');
+
+    const box = page.frameLocator('[data-testid="web-player"] iframe');
+    const open = (name: string) => page.locator('.card', { hasText: name }).getByRole('button', { name: /Jouer|Continuer/ }).click();
+    const close = () => page.getByRole('button', { name: '← Ludothèque' }).click();
+    await open('Compressé');
+    await expect(box.locator('p')).toHaveText('moteur prêt, niveau 1');
+    await close();
+    for (const room of [1, 2, 3]) {
+      await open('La grotte');
+      await expect(box.locator('p')).toHaveText(`salle ${room}`);
+      await close();
+      await expect(page.getByTestId('web-player')).toHaveCount(0);
+      await page.reload();
+    }
+    expect(asked).toEqual([]);
+  });
+
+  test('un fichier d’un autre genre : Boreal dit ce que c’est, et pourquoi il ne s’ouvre pas (B1)', async ({ page }) => {
+    await page.goto(BOREAL);
+    const error = page.locator('.notice.error');
+    for (const [name, bytes, why] of [
+      ['Setup.exe', 'MZ\0\0', 'programme pour ordinateur'],
+      ['jeu.apk', packZip({ 'AndroidManifest.xml': 'x', 'classes.dex': 'x' }), 'application Android'],
+      ['jeu.swf', 'CWS\u0008', 'jeu Flash (.swf) : ce genre de jeu ne s’ouvre pas encore ici'],
+      ['jeu.rar', 'Rar!\u001a', 'refais un .zip'],
+      ['photo.png', '\u0089PNG', 'ni un .zip, ni une page .html'],
+    ] as const) {
+      await page.getByLabel(PICK).setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(bytes as string, 'latin1') });
+      await expect(error, name).toContainText(why);
+    }
+    await expect(page.locator('.card')).toHaveCount(0);
   });
 
   test('un jeu qui part sans fin vers une autre adresse est arrêté, avec la raison', async ({ page }) => {
@@ -167,13 +227,15 @@ test.describe('Forge joue un jeu web (15-1)', () => {
     await page.getByTestId('project-play').click();
     await expect(box.getByRole('button', { name: '2 clic(s)' })).toBeVisible({ timeout: 15_000 });
     await page.getByRole('link', { name: '← Retour au projet' }).click();
-    expect(await kept(page)).toEqual([1, 1]);
+    // Sa progression, et sa base de données.
+    expect(await kept(page)).toEqual([1, 2]);
 
     // Effacer la progression s'annule.
     await page.getByTestId('web-game-erase').click();
     await expect(page.getByTestId('web-game-note')).toContainText('Progression effacée');
     await page.getByRole('button', { name: '↶ Annuler' }).click();
     await expect(page.getByTestId('web-game-erase')).toBeVisible();
+    expect(await kept(page)).toEqual([1, 2]);
 
     // Supprimer le projet emporte le jeu et sa progression.
     await page.getByTestId('project-page-trash').click();

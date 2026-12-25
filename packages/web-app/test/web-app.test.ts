@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { looksLikeWebApp, packWebApp, readWebApp, screenOf, unpackWebApp, WebAppError } from '../src/index.ts';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { brotliCompressSync, gzipSync } from 'node:zlib';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { packWebApp, readWebApp, screenOf, unpackWebApp, WebAppError, whatIs } from '../src/index.ts';
 import { packZip } from './zip.ts';
 
 const PAGE = '<!DOCTYPE html><title>Mon  jeu &amp; moi</title><meta name="description" content="Un jeu."><script type="module" crossorigin src="./assets/index.js"></script>';
@@ -65,11 +68,107 @@ describe('lire un projet web', () => {
     expect(a.print).toBe(b.print);
     expect((await read({ ...APP, 'assets/index.js': 'autre' })).print).not.toBe(a.print);
   });
+});
 
-  it('distingue un projet web d’un jeu de Forge', async () => {
-    expect(await looksLikeWebApp(zip(APP))).toBe(true);
-    expect(await looksLikeWebApp(zip({ 'game.json': '{}', 'scenes/main.forge-scene.json': '{}' }))).toBe(false);
-    expect(await looksLikeWebApp(new Blob(['{"$forgeBundle":1}']))).toBe(false);
+describe('reconnaître un fichier de jeu', () => {
+  const blob = (content: string | Uint8Array) => new Blob([content as BlobPart]);
+  const signed = (...bytes: number[]) => blob(new Uint8Array([...bytes, ...new Uint8Array(200)]));
+
+  it('d’après ce qu’il contient, pas d’après son nom', async () => {
+    expect(await whatIs(zip(APP))).toBe('zip');
+    expect(await whatIs(zip({ 'game.json': '{}', 'scenes/main.forge-scene.json': '{}' }), 'jeu.zip')).toBe('forge');
+    // Une page web a le droit d'avoir un « game.json » ou un « project.json » à elle.
+    for (const own of ['game.json', 'project.json', 'main.lua']) expect(await whatIs(zip({ ...APP, [own]: '{}' }))).toBe('zip');
+    expect(await whatIs(blob('{"$forgeBundle":1}'))).toBe('json');
+    expect(await whatIs(blob('\ufeff\n<!-- enregistrée depuis un site -->\n<!DOCTYPE HTML><p>x'))).toBe('page');
+    expect(await whatIs(blob('un texte'), 'Mon jeu.HTML')).toBe('page');
+    expect(await whatIs(blob(''))).toBe('unknown');
+  });
+
+  it('dit pourquoi un autre genre de fichier ne s’ouvre pas', async () => {
+    const refused: [string, Blob, string][] = [
+      ['jeu.exe', signed(0x4d, 0x5a), 'programme pour ordinateur'],
+      ['windows.zip', zip({ 'Jeu/Jeu.exe': 'MZ', 'Jeu/lisez-moi.html': '<p>Merci' }), 'programme pour ordinateur'],
+      ['jeu.apk', zip({ 'AndroidManifest.xml': 'x', 'classes.dex': 'x' }), 'application Android'],
+      ['jeu.ipa', zip({ 'Payload/Jeu.app/Info.plist': 'x' }), 'iPhone'],
+      ['jeu.swf', blob('CWS\u0008'), 'Flash'],
+      ['jeu.love', zip({ 'main.lua': 'x' }), 'LÖVE'],
+      ['jeu.sb3', zip({ 'project.json': '{}' }), 'Scratch'],
+      ['jeu.7z', signed(0x37, 0x7a, 0xbc, 0xaf), 'refais un .zip'],
+      ['jeu.forgejeu', zip({ 'game.json': '{}' }), 'ajoute-le à Boreal'],
+      ['photo.png', signed(0x89, 0x50, 0x4e, 0x47), 'ni un .zip, ni une page .html'],
+    ];
+    for (const [name, file, why] of refused) await expect(readWebApp(file, name), name).rejects.toThrow(why);
+  });
+});
+
+describe('les autres façons de donner un jeu web', () => {
+  // Dans un navigateur, le décodeur se charge à son adresse ; ici, on répond à sa place.
+  beforeAll(() => void vi.stubGlobal('fetch', async () => new Response(readFileSync(createRequire(import.meta.url).resolve('brotli-dec-wasm/web/bg.wasm')))));
+  afterAll(() => void vi.unstubAllGlobals());
+
+  it('une seule page, qui contient tout', async () => {
+    const story = '<!DOCTYPE html><html><head><title>La grotte</title></head><body><tw-storydata name="La grotte"></tw-storydata><script>1</script></body></html>';
+    const app = await readWebApp(new Blob([story]), 'grotte.html');
+    expect(app).toMatchObject({ name: 'La grotte', entry: 'index.html', compatibility: { technologies: ['Twine'] } });
+    expect((await readWebApp(new Blob(['<html><script>1</script>']), 'mon-jeu.html')).name).toBe('mon jeu');
+    // Seule, une page qui a besoin d'un autre fichier ne ferait rien : on dit lequel.
+    await expect(readWebApp(new Blob([PAGE]), 'jeu.html')).rejects.toThrow('assets/index.js');
+  });
+
+  it('un accueil qui ne s’appelle pas index.html, comme ceux de Godot', async () => {
+    const page = '<title>Mon Jeu</title><script src="Mon%20Jeu.js"></script><script>const GODOT_CONFIG = {}; const GODOT_THREADS_ENABLED = false;</script>';
+    const godot = { 'Mon Jeu.html': page, 'Mon Jeu.js': '1', 'Mon Jeu.wasm': 'x', 'Mon Jeu.pck': 'x', 'licence.html': '<p>Merci' };
+    const app = await read(godot);
+    expect(app).toMatchObject({ entry: 'Mon Jeu.html', name: 'Mon Jeu', compatibility: { technologies: ['Godot', 'WebAssembly'], notes: [] } });
+    expect((await unpackWebApp(new Blob([(await packWebApp(app)) as BlobPart]))).entry).toBe('Mon Jeu.html');
+    const threads = await read({ ...godot, 'Mon Jeu.html': page.replace('= false', '= true') });
+    expect(threads.compatibility.notes).toEqual([{ level: 'missing', text: expect.stringContaining('Thread Support') as string }]);
+    // « index.html » passe toujours devant, même écrit en majuscules, et une page vide ne compte pas.
+    expect((await read({ 'credits.html': '<script>1</script>', 'www/Index.HTML': '<script>2</script>', 'index.html': '' })).entry).toBe('Index.HTML');
+  });
+
+  it('un programme absent n’empêche pas les autres', async () => {
+    const app = await read({ ...APP, 'index.html': `${PAGE}<script src="/_vercel/insights/script.js"></script>` });
+    expect(app.files).toHaveLength(2);
+  });
+
+  it('un .zip rangé dans un .zip, la version web d’abord', async () => {
+    const web = packZip(APP, { deflate: true });
+    expect((await read({ 'jeu-windows.zip': packZip({ 'jeu.exe': 'MZ' }), 'jeu-web.zip': web, 'lisez-moi.txt': 'x' })).name).toBe('Mon jeu & moi');
+    // Un seul étage : pas de poupées russes.
+    await expect(read({ 'a.zip': packZip({ 'b.zip': web }) })).rejects.toThrow('page d’accueil');
+    // Une application Android faite avec du web contient le jeu web.
+    expect((await read({ 'AndroidManifest.xml': 'x', 'assets/public/index.html': PAGE, 'assets/public/assets/index.js': '1' })).files).toHaveLength(2);
+  });
+
+  it('les fichiers que Unity compresse d’avance, rendus comme le ferait un hébergeur', async () => {
+    const code = 'var unityFramework=1;'.repeat(200);
+    const data = crypto.getRandomValues(new Uint8Array(3000));
+    const unity = {
+      'index.html': '<title>Jeu Unity</title><script>s.src="Build/jeu.loader.js"</script>',
+      'Build/jeu.loader.js': 'function createUnityInstance(){}',
+      'Build/jeu.framework.js.br': new Uint8Array(brotliCompressSync(code)),
+      'Build/jeu.data.gz': new Uint8Array(gzipSync(data)),
+      'niveaux/carte.json.gz': new Uint8Array(gzipSync('{}')),
+    };
+    const app = await read(unity);
+    const file = (path: string) => app.files.find((f) => f.path === path)!;
+    expect(app.compatibility.technologies).toEqual(['Unity']);
+    expect([file('Build/jeu.framework.js.br').type, await file('Build/jeu.framework.js.br').blob.text()]).toEqual(['text/javascript', code]);
+    expect(new Uint8Array(await file('Build/jeu.data.gz').blob.arrayBuffer())).toEqual(data);
+    // Ailleurs, un « .gz » est au jeu : c'est lui qui l'ouvre.
+    expect(new Uint8Array(await file('niveaux/carte.json.gz').blob.arrayBuffer())).toEqual(unity['niveaux/carte.json.gz']);
+    await expect(read({ ...unity, 'Build/jeu.framework.js.br': 'pas du brotli' })).rejects.toThrow('abîmé : Build/jeu.framework.js.br');
+  });
+
+  it('arrête un fichier compressé qui grossit sans fin', async () => {
+    const { unpackServed } = await import('../src/archive.ts');
+    const zeros = new Uint8Array(6 * 1024 * 1024);
+    for (const [path, bytes] of [['a.br', brotliCompressSync(zeros)], ['a.gz', gzipSync(zeros)]] as const) {
+      expect((await unpackServed(new Uint8Array(bytes), path, zeros.length)).length).toBe(zeros.length);
+      await expect(unpackServed(new Uint8Array(bytes), path, zeros.length - 1)).rejects.toThrow('trop lourd une fois ouvert');
+    }
   });
 });
 
@@ -94,8 +193,8 @@ describe('le bilan de compatibilité', () => {
     }
   });
   it('prévient de ce qui ne marchera pas', async () => {
-    const got = (await notes('new WebSocket(u);indexedDB.open("x");navigator.mediaDevices.getUserMedia({});navigator.geolocation.getCurrentPosition(f)')).notes;
-    expect(got.map((n) => n.level)).toEqual(['limited', 'limited', 'limited', 'limited']);
+    const got = (await notes('new WebSocket(u);navigator.mediaDevices.getUserMedia({});navigator.geolocation.getCurrentPosition(f)')).notes;
+    expect(got.map((n) => n.level)).toEqual(['limited', 'limited', 'limited']);
   });
 });
 

@@ -1,7 +1,7 @@
 # @eco/web-app — les projets web, dans leur boîte (depuis la phase 15-1)
 
-> **En clair** : un jeu fait avec Google AI Studio (ou un autre outil du web) est un petit site. Cette brique
-> le prend dans un `.zip`, dit ce qui marchera, et le lance dans une **boîte fermée** : il a son écran, ses
+> **En clair** : un jeu fait avec Google AI Studio, ou exporté « pour le web » par Unity, Godot ou Construct, est un
+> petit site. Cette brique le prend dans un `.zip` (ou une seule page `.html`), dit ce qui marchera, et le lance dans une **boîte fermée** : il a son écran, ses
 > sons, le clavier, la souris, les doigts et la manette, mais ni Internet, ni les données de Forge ou de
 > Boreal, ni les autres jeux. Forge et Boreal se servent de la même brique : un jeu qui marche dans l'un
 > marche dans l'autre. Aucune IA, aucun serveur.
@@ -42,15 +42,30 @@ que ce qui le touche ; les remarques sur le code sont pour l'auteur, dans Forge.
 
 ## Ce qu'il faut donner
 
-Le `.zip` du projet **construit** (le dossier `dist` de « npm run build »). Le `.zip` qu'AI Studio donne à
-télécharger contient le code **avant** construction : il est reconnu, et refusé avec la marche à suivre.
-Limites : 150 Mo, 5 000 fichiers, 250 Mo une fois déplié.
+Le `.zip` du projet **construit** : le dossier `dist` de « npm run build », ou ce qu'un outil de création exporte
+« pour le web ». Le `.zip` qu'AI Studio donne à télécharger contient le code **avant** construction : il est
+reconnu, et refusé avec la marche à suivre. Limites : 150 Mo, 5 000 fichiers, 250 Mo une fois déplié.
+
+Depuis B1 (ADR-148), sont aussi compris :
+
+- une **page `.html` seule**, si elle contient tout (Twine, PICO-8…) ;
+- un `.zip` dont la page d'accueil **ne s'appelle pas `index.html`** (Godot écrit « Mon Jeu.html ») ; une page
+  `index.html` passe toujours devant, puis la plus proche de la racine ;
+- un `.zip` **rangé dans un `.zip`** (un seul étage), et une application Android faite avec du web ;
+- les fichiers **compressés d'avance par Unity** (`.br`, `.gz`) : un hébergeur les annoncerait au navigateur, ici ils
+  sont décompressés à l'entrée.
+
+Tout autre fichier est refusé en disant **ce que c'est** (`src/recognize.ts`, d'après son contenu et pas son nom) :
+programme pour ordinateur, application Android ou iPhone, `.7z` ou `.rar`, et, « pas encore » : Flash, LÖVE, Scratch.
 
 ## Ce qui marche
 
-Vérifié par un projet d'essai fait comme ceux d'AI Studio (`test/app` : React 19, TypeScript, Vite ; 38 essais)
+Vérifié par un projet d'essai fait comme ceux d'AI Studio (`test/app` : React 19, TypeScript, Vite ; 39 essais)
 dans Chrome, Firefox et WebKit (le moteur de Safari), dans Chrome 113 (celui de l'émulateur Android), et par un
-vrai jeu d'AI Studio, Bastion Zéro, dans Chrome.
+vrai jeu d'AI Studio, Bastion Zéro, dans Chrome. Pour B1, des exports de vrais moteurs ont été ouverts dans Boreal
+(Chrome) : Unity 2022 (compressé en Brotli : il démarre et son code répond ; son décor d'essai est vide), Construct 3
+(affiché), et deux petits essais écrits par nous avec LÖVE 11.4 et Twine (joués, fermés, repris où ils en étaient). **Aucun vrai jeu Godot, GDevelop, RPG Maker,
+GameMaker ou PICO-8 n'a encore été essayé** : leurs formes de fichiers sont comprises, pas prouvées.
 
 | Famille | Détail |
 |---|---|
@@ -59,7 +74,7 @@ vrai jeu d'AI Studio, Bastion Zéro, dans Chrome.
 | Son | `<audio>`, Web Audio, AudioWorklet |
 | Jouer | clavier, souris (viseur compris), doigts, manette |
 | Fichiers du projet | `fetch`, `XMLHttpRequest`, images, `srcset`, textures, modèles 3D |
-| Garder | `localStorage` (5 Mo de texte), rangé par l'application, projet par projet |
+| Garder | `localStorage` (5 Mo de texte) et bases de données `IndexedDB` (50 Mo, 50 bases), rangés par l'application, projet par projet |
 | Pages | plusieurs pages, formulaires, historique, rechargement |
 
 ## Ce qui ne marche pas, et que le bilan annonce
@@ -68,7 +83,8 @@ Un projet un peu ancien d'AI Studio charge souvent **Tailwind en ligne** : il se
 mise en page. Le bilan donne la phrase à demander à AI Studio pour l'installer dans le projet.
 
 Internet (donc Gemini, Firebase, Supabase, le jeu en ligne à plusieurs, les programmes pris sur un « CDN »),
-la caméra, le micro, la position, `SharedArrayBuffer`. `IndexedDB` n'est pas encore gardé. `location.href`
+la caméra, le micro, la position, `SharedArrayBuffer` (un jeu Godot exporté avec « Thread Support » en a besoin : le
+bilan dit de l'exporter sans). Un programme d'arrière-plan (worker) n'a pas de base de données. `location.href`
 vers une autre page du projet ramène à l'accueil (un lien, lui, marche).
 
 ## Comment
@@ -76,6 +92,8 @@ vers une autre page du projet ramène à l'accueil (un lien, lui, marche).
 | Fichier | Rôle |
 |---|---|
 | `src/archive.ts` | Lit le `.zip` avec des bornes ; refuse un fichier abîmé, chiffré ou trop gros |
+| `src/brotli.ts` | Le décodeur des fichiers compressés de Unity, chargé à la première demande |
+| `src/recognize.ts` | Dit ce qu'est un fichier, et pourquoi il ne s'ouvre pas |
 | `src/web-app.ts` | Trouve l'accueil, le nom, l'image ; retire une clé d'accès oubliée dans le code |
 | `src/compatibility.ts` | Le bilan : technologies reconnues, ce qui manquera |
 | `src/address.ts`, `src/modules.ts` | Les adresses du projet, et ses programmes préparés pour la mémoire |
@@ -84,8 +102,8 @@ vers une autre page du projet ramène à l'accueil (un lien, lui, marche).
 | `src/window.ts` | … dans la fenêtre à part de Forge installé |
 | `src/alone.ts` | … seul dans son application publiée |
 | `src/pack.ts` | Tout le projet dans un seul fichier, pour l'y ranger |
-| `src/box/` | Ce qui tourne **dans** la boîte : fichiers servis depuis la mémoire, `localStorage`, workers |
+| `src/box/` | Ce qui tourne **dans** la boîte : fichiers servis depuis la mémoire, `localStorage`, bases de données (`bases.ts`), workers |
 | `src/shelf.ts` | L'armoire (IndexedDB) : une base par application, un tiroir par projet |
 | `src/vite.ts` | Les pages (la boîte, la fenêtre du jeu, le jeu publié) et leurs règles de sécurité |
 
-Sécurité : [SECURITY §15](../../docs/SECURITY.md). Décisions : ADR-145, ADR-146, ADR-147.
+Sécurité : [SECURITY §15](../../docs/SECURITY.md). Décisions : ADR-145, ADR-146, ADR-147, ADR-148.

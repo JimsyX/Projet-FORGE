@@ -457,7 +457,7 @@ echo "== 5 ter. 15-1e : dans Forge installé, le même jeu web se joue dans son 
 adb install -r "$FORGE_APK" > /dev/null
 launch app.ecosysteme.forge
 for _ in $(seq 1 60); do if find_text "Forger" > /dev/null; then break; fi; sleep 1; done
-scroll_and_tap "Choisir le .zip du jeu"
+scroll_and_tap "Choisir le .zip ou la page du jeu"
 pick_web_game
 scroll_and_tap "Créer le projet"
 tap_text "▶ Jouer"

@@ -32,7 +32,8 @@ export const BOX_POLICY = [
 const box = join(dirname(fileURLToPath(import.meta.url)), 'box');
 
 async function program(entry: string, plugins: BuildPlugin[] = []): Promise<string> {
-  const { outputFiles } = await build({ entryPoints: [entry], bundle: true, write: false, format: 'iife', minify: true, target: 'es2022', charset: 'utf8', legalComments: 'none', logLevel: 'silent', plugins });
+  // Ces pages ne reçoivent que des jeux déjà ouverts : le décodeur des fichiers compressés n'y va pas.
+  const { outputFiles } = await build({ entryPoints: [entry], bundle: true, write: false, format: 'iife', minify: true, target: 'es2022', charset: 'utf8', legalComments: 'none', logLevel: 'silent', plugins, external: ['brotli-dec-wasm/*'] });
   // Écrit dans une page : rien, dans le programme, ne doit y passer pour la fin du programme.
   return outputFiles[0]!.text.trim().replace(/<\/(script)/gi, '<\\/$1').replaceAll('<!--', '<\\!--');
 }
@@ -46,6 +47,8 @@ export async function boxPage(): Promise<string> {
       setup(b) {
         b.onResolve({ filter: /^eco-boite:worker$/ }, ({ path }) => ({ path, namespace: 'eco-boite' }));
         b.onLoad({ filter: /.*/, namespace: 'eco-boite' }, () => ({ contents: worker, loader: 'text' }));
+        // La file d'attente de la base de données : la nôtre (voir box/soon.ts).
+        b.onResolve({ filter: /\/scheduling\.js$/ }, ({ importer }) => (/[\\/]fake-indexeddb[\\/]/.test(importer) ? { path: join(box, 'soon.ts') } : undefined));
       },
     },
   ]);
@@ -130,6 +133,8 @@ export function webAppBox({ window, alone }: { window?: string; alone?: { page: 
   };
   return {
     name: 'eco:boite-web',
+    // Son WebAssembly est rangé à côté de lui : préparé à part (« vite dev »), il ne le trouverait plus.
+    config: () => ({ optimizeDeps: { exclude: ['brotli-dec-wasm'] } }),
     transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: "frame-src 'self'" }, injectTo: 'head-prepend' }],
     async generateBundle() {
       for (const [fileName, page] of Object.entries(pages)) this.emitFile({ type: 'asset', fileName, source: await page() });

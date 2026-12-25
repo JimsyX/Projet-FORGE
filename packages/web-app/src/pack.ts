@@ -1,6 +1,6 @@
-import { ArchiveError, openArchive, writeArchive } from './archive.ts';
+import { ArchiveError, openArchive, WEB_APP_LIMITS, writeArchive } from './archive.ts';
 import { typeOf } from './address.ts';
-import { WEB_APP_LIMITS, WebAppError, type WebApp } from './web-app.ts';
+import { WebAppError, type WebApp } from './web-app.ts';
 
 /**
  * Un projet web dans un seul fichier (`.forgeweb`), pour le ranger dans une application (15-2).

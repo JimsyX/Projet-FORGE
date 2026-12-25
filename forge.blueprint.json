@@ -10,7 +10,7 @@
     "description": "Plateforme modulaire de création (Forge), de bien-être (Hope) et de divertissement (Boreal), sur un cerveau commun.",
     "license": "UNLICENSED"
   },
-  "version": "0.46.0",
+  "version": "0.47.0",
   "goals": [
     { "id": "g.create", "text": "Créer tout type de projet sans avoir besoin de coder" },
     { "id": "g.safe", "text": "Aucune action sensible sans approbation humaine, tout est journalisé" },
@@ -34,7 +34,7 @@
     { "id": "f.brands", "name": "Marques isolées : Forge, HOPE et BOREAL partagent le cerveau, jamais leurs données ni leurs permissions", "status": "done", "goals": ["g.safe"] },
     { "id": "f.hope-local", "name": "Hope sur le cerveau commun, sans aucune ressource externe (fonctionne hors ligne)", "status": "done", "goals": ["g.safe", "g.evolve"] },
     { "id": "f.boreal-library", "name": "Boreal : ludothèque des jeux créés avec Forge, qui lance les jeux .forgejeu avec le lecteur universel (visite, ou partie avec ses règles, sa physique et ses sons)", "status": "done", "goals": ["g.create"] },
-    { "id": "f.web-projects", "name": "Projets web : un jeu fait ailleurs (Google AI Studio…), donné en .zip construit, se joue dans Forge et dans Boreal, dans une boîte fermée sans Internet, avec un bilan de compatibilité et sa progression gardée, puis se publie sur Android, Windows et Linux", "status": "in-progress", "goals": ["g.create", "g.safe"] },
+    { "id": "f.web-projects", "name": "Projets web : un jeu fait ailleurs (Google AI Studio, Unity, LÖVE, Construct, Twine…), donné en .zip construit ou en page .html seule, se joue dans Forge et dans Boreal, dans une boîte fermée sans Internet, avec un bilan de compatibilité et sa progression gardée (bases de données comprises), puis se publie sur Android, Windows et Linux", "status": "in-progress", "goals": ["g.create", "g.safe"] },
     { "id": "f.mobile", "name": "Forge sur Android (même interface et même backend que l'ordinateur, coffre-fort du téléphone dans le Keystore) ; Boreal pour Android ; iOS préparé", "status": "in-progress", "goals": ["g.create"] },
     { "id": "f.zones", "name": "Forge améliore Forge : noyau protégé (zones Core et Builder, contrôle dans Evolution, garde du noyau sur GitHub), Forge ouvre son propre code (Builder modifiable, Core en lecture seule), Forge Lab niveau 1 (six étapes, autorisation, .patch vérifiable) et niveau 2 (envoi sur GitHub, tests comparés, APK Forge Lab)", "status": "done", "goals": ["g.safe", "g.evolve"] },
     { "id": "f.builder", "name": "Builder complet : modules créés avec Forge (désactivés, activés avec ton accord, contexte restreint), agent Développeur (propose dans le brouillon), suivi jusqu'à la nouvelle version installée", "status": "done", "goals": ["g.create", "g.evolve", "g.safe"] },
@@ -101,6 +101,8 @@
     { "name": "sucrase", "kind": "npm", "version": "3.35.1", "purpose": "Runtime : retire les types TypeScript avant exécution (transformation seulement)", "manifest": "runtime/host/package.json" },
     { "name": "@codemirror/view", "kind": "npm", "version": "6.44.3", "purpose": "éditeur de code léger (écrans tactiles), chargé à la demande", "manifest": "apps/forge-web/package.json" },
     { "name": "es-module-lexer", "kind": "npm", "version": "^2.3.2", "purpose": "projets web : trouver les imports d'un programme, sans l'exécuter", "manifest": "packages/web-app/package.json" },
+    { "name": "fake-indexeddb", "kind": "npm", "version": "6.2.9", "purpose": "projets web : une base de données en mémoire dans la boîte, dont la partie est gardée", "manifest": "packages/web-app/package.json" },
+    { "name": "brotli-dec-wasm", "kind": "npm", "version": "^2.3.2", "purpose": "projets web : ouvrir les fichiers compressés d'avance par Unity", "manifest": "packages/web-app/package.json" },
     { "name": "esbuild", "kind": "npm", "version": "^0.25.12", "purpose": "projets web : fabriquer la page de la boîte (construction seulement)", "manifest": "packages/web-app/package.json" },
     { "name": "@tauri-apps/cli", "kind": "npm", "version": "^2.0.0", "purpose": "construction du desktop", "manifest": "apps/forge-desktop/package.json" },
     { "name": "tailwindcss", "kind": "npm", "version": "3.4.17", "purpose": "styles de Hope, construits localement", "manifest": "brands/hope/apps/hope-home/package.json" },

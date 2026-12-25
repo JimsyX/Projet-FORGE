@@ -1,4 +1,4 @@
-import { INDEX, isPage, isScript, isStyle, extensionOf } from './address.ts';
+import { isPage, isScript, isStyle, extensionOf } from './address.ts';
 
 /**
  * Le bilan d'un projet web : les technologies reconnues, et ce qui ne marchera pas dans la boîte.
@@ -18,8 +18,15 @@ export interface Compatibility {
   notes: CompatibilityNote[];
 }
 
-/** Les bibliothèques que Google AI Studio (et les autres outils du web) mettent le plus souvent dans un projet. */
+/** Les outils de création dont on reconnaît la version web, puis les bibliothèques qu'AI Studio et les autres emploient. */
 const LIBRARIES: [name: string, sign: RegExp][] = [
+  ['Unity', /createUnityInstance|UnityLoader\.instantiate/],
+  ['Godot', /GODOT_CONFIG/],
+  ['GameMaker', /GameMaker_Init/],
+  ['Construct', /C3_CreateRuntimeInterface|C3_RegisterSW|cr_createRuntime|cr\.plugins_/],
+  ['GDevelop', /gdjs\.RuntimeGame/],
+  ['RPG Maker', /rmmz_core|rpg_core/],
+  ['Twine', /<tw-storydata/],
   ['React', /react\.(?:transitional\.)?element/],
   ['Three.js', /__THREE__|THREE\.WebGLRenderer/],
   ['Phaser', /Phaser v\d|Phaser\.(?:Game|Scene)/],
@@ -42,7 +49,7 @@ const TAILWIND_ONLINE = /^(?:https?:)?\/\/(?:cdn\.tailwindcss\.com|[^/]+\/(?:npm
 
 const outside = (tag: string) => /\b(?:src|href)\s*=\s*["']?(?:https?:)?\/\/([^/"'\s>]+)/i.exec(tag)?.[1]?.toLowerCase();
 
-export function inspect(codes: ReadonlyMap<string, string>, paths: readonly string[], hadKey: boolean): Compatibility {
+export function inspect(codes: ReadonlyMap<string, string>, paths: readonly string[], entry: string, hadKey: boolean): Compatibility {
   const scripts = [...codes].filter(([p]) => isScript(p) && !/(?:^|\/)(?:sw|service-worker|workbox-[\w-]+|registerSW)\.js$/.test(p)).map(([, code]) => code);
   const pages = [...codes].filter(([p]) => isPage(p)).map(([, code]) => code.replace(/<!--[\s\S]*?-->/g, ''));
   const styles = [...codes].filter(([p]) => isStyle(p)).map(([, code]) => code);
@@ -58,7 +65,7 @@ export function inspect(codes: ReadonlyMap<string, string>, paths: readonly stri
   const add = (level: CompatibilityNote['level'], text: string) => notes.push({ level, text });
 
   // Des programmes appelés chez quelqu'un d'autre (« CDN ») : sans Internet, la page n'a pas son moteur.
-  const home = codes.get(INDEX)?.replace(/<!--[\s\S]*?-->/g, '') ?? '';
+  const home = codes.get(entry)?.replace(/<!--[\s\S]*?-->/g, '') ?? '';
   const far = new Set<string>();
   let unstyled = false;
   for (const tag of home.match(/<script\b[^>]*>/gi) ?? []) {
@@ -72,6 +79,7 @@ export function inspect(codes: ReadonlyMap<string, string>, paths: readonly stri
     const asked = new RegExp(`\\b(?:from|import)\\s*\\(?\\s*["'\`]${name!.replace(/[^\w/@-]/g, '\\$&')}${name!.endsWith('/') ? '' : '["\'`]'}`);
     if (some(asked)) far.add(host!.toLowerCase());
   }
+  if (/GODOT_THREADS_ENABLED\s*=\s*true/.test(home)) add('missing', 'Ce jeu Godot a été exporté avec les « threads », que la boîte ne peut pas donner. Dans Godot : « Projet > Exporter > Web », décoche « Thread Support », puis exporte-le à nouveau.');
   if (far.size) add('missing', `Ce projet va chercher des morceaux de son programme sur Internet (${[...far].join(', ')}), et la boîte n’a pas Internet. Demande à l’outil qui l’a fait : « Installe ces bibliothèques dans le projet, au lieu de les charger en ligne », puis construis-le à nouveau.`);
   if (unstyled) add('limited', 'Sa mise en forme vient d’Internet (Tailwind chargé en ligne) : il s’affichera sans ses couleurs ni sa mise en page. Demande à l’outil qui l’a fait : « Installe Tailwind avec Vite, au lieu de le charger en ligne », puis construis-le à nouveau.');
 
@@ -79,7 +87,6 @@ export function inspect(codes: ReadonlyMap<string, string>, paths: readonly stri
   if (some(/generativelanguage\.googleapis\.com|GoogleGenAI/)) add('limited', 'Les réponses de Gemini ne viendront pas : elles demandent Internet et une clé. Le reste du projet peut marcher.');
   if (some(/firebaseio\.com|firestore\.googleapis\.com|identitytoolkit\.googleapis\.com|\.supabase\.(?:co|in)/)) add('limited', 'Les comptes et les données gardés sur Internet (Firebase, Supabase) ne marcheront pas.');
   if (some(/new WebSocket\(|new RTCPeerConnection\(/)) add('limited', 'Jouer à plusieurs en ligne ne marchera pas : cela demande un serveur. Jouer seul reste possible si le jeu le propose.');
-  if (some(/indexedDB\.open\(/)) add('limited', 'Le projet peut garder des données dans la base du navigateur (IndexedDB) : dans la boîte, elles ne sont pas encore gardées. Celles de « localStorage » le sont.');
   if (some(/getUserMedia\(/)) add('limited', 'La caméra et le micro ne sont pas donnés au projet.');
   if (some(/geolocation\.(?:getCurrentPosition|watchPosition)\(/)) add('limited', 'La position de l’appareil n’est pas donnée au projet.');
   if (some(/new SharedArrayBuffer\(/)) add('limited', 'Une partie du projet demande un partage de mémoire (SharedArrayBuffer) que la boîte ne donne pas.');

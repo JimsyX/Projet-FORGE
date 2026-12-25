@@ -1,5 +1,6 @@
 import { isPage, isScript, isStyle, type Root } from './address.ts';
-import { KEEP_LIMIT, LEAVING, MARK, type BoxNote, type OpenMessage } from './box/protocol.ts';
+import { KEEP_LIMIT, LEAVING, MARK, type BoxNote, type KeptBase, type OpenMessage } from './box/protocol.ts';
+import { BASES_LIMIT, MAX_BASES, weigh } from './box/weight.ts';
 import { prepareModule, preparePage } from './modules.ts';
 import type { WebApp } from './web-app.ts';
 
@@ -27,6 +28,8 @@ const READY_MS = 15_000;
 const WRITE_MS = 250;
 /** Le temps laissé au projet pour garder sa partie quand on le ferme. */
 const LEAVE_MS = 400;
+/** Le même, pour un projet qui a une base de données : elle finit d'écrire, puis il faut la copier. */
+const LEAVE_BASES_MS = 1000;
 /** Le projet a quitté sa page : sans nouveau signe de la boîte après ce temps, il est ailleurs, et on le ramène. */
 const ASTRAY_MS = 3_000;
 /** Ramené autant de fois de suite, il repartirait sans fin : on le dit. */
@@ -39,6 +42,9 @@ export type Kept = Record<string, string>;
 export interface KeepPlace {
   read(): Promise<Kept | undefined>;
   write(kept: Kept): Promise<void>;
+  /** Ses bases de données (`indexedDB`), chacune rangée à part. */
+  readBases(): Promise<KeptBase[]>;
+  writeBase(name: string, base: KeptBase | undefined): Promise<void>;
 }
 
 export interface WebAppState {
@@ -69,7 +75,7 @@ export interface OpenOptions {
 }
 
 /** Tout ce que la boîte reçoit, sauf ce que le projet a gardé. */
-async function pack(app: WebApp, root: Root): Promise<Omit<OpenMessage, 'kept' | 'entry'>> {
+async function pack(app: WebApp, root: Root): Promise<Omit<OpenMessage, 'kept' | 'bases' | 'entry'>> {
   const paths = new Set(app.files.map((f) => f.path));
   const has = (path: string) => paths.has(path);
   const texts = await Promise.all(app.files.filter((f) => isScript(f.path) || isStyle(f.path) || isPage(f.path)).map(async (f) => [f.path, await f.blob.text()] as [string, string]));
@@ -83,6 +89,12 @@ async function pack(app: WebApp, root: Root): Promise<Omit<OpenMessage, 'kept' |
   };
 }
 
+/** Le poids d'une base gardée, compté une seule fois. */
+const weights = new WeakMap<KeptBase, number>();
+const weightOf = (base: KeptBase) => {
+  if (!weights.has(base)) weights.set(base, weigh(base));
+  return weights.get(base)!;
+};
 const sizeOf = (kept: ReadonlyMap<string, string>) => [...kept].reduce((n, [k, v]) => n + k.length + v.length, 0);
 
 /** Ouvre `app` dans `view` (son cadre le remplit). */
@@ -101,21 +113,34 @@ export function openWebApp(view: HTMLElement, app: WebApp, options: OpenOptions 
 
   // ---- Ce que le projet garde
   const kept = new Map<string, string>();
+  const bases = new Map<string, KeptBase>();
+  const changedBases = new Set<string>();
   let dirty = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let writing: Promise<void> = Promise.resolve();
   const write = (): Promise<void> => {
     clearTimeout(timer);
     timer = undefined;
-    if (!dirty || !options.keep) return writing;
-    dirty = false;
-    const now = Object.fromEntries(kept);
     const { keep } = options;
-    writing = writing.then(() => keep.write(now)).catch((e: unknown) => options.onKeepFailed?.(e));
+    if (!keep) return writing;
+    const put = (work: () => Promise<void>) => void (writing = writing.then(work).catch((e: unknown) => options.onKeepFailed?.(e)));
+    if (dirty) {
+      const now = Object.fromEntries(kept);
+      put(() => keep.write(now));
+    }
+    dirty = false;
+    for (const name of changedBases) {
+      const base = bases.get(name);
+      put(() => keep.writeBase(name, base));
+    }
+    changedBases.clear();
     return writing;
   };
-  const changed = () => {
-    dirty = true;
+  const changed = (base?: string) => {
+    if (base === undefined) dirty = true;
+    else changedBases.add(base);
+    // La page est déjà derrière (la boîte vient d'envoyer ses dernières copies) : elle peut s'arrêter à tout moment.
+    if (doc.visibilityState === 'hidden') return void write();
     timer ??= setTimeout(() => void write(), WRITE_MS);
   };
   // La page passe derrière, ou se ferme : on n'attend pas.
@@ -123,8 +148,9 @@ export function openWebApp(view: HTMLElement, app: WebApp, options: OpenOptions 
   doc.addEventListener('visibilitychange', hidden);
   win.addEventListener('pagehide', write);
 
-  const ready = Promise.all([pack(app, root), options.keep?.read()]).then(([message, before]) => {
+  const ready = Promise.all([pack(app, root), options.keep?.read(), options.keep?.readBases()]).then(([message, before, basesBefore]) => {
     for (const [k, v] of Object.entries(before ?? {})) kept.set(k, v);
+    for (const base of basesBefore ?? []) bases.set(base.name, base);
     return message;
   });
 
@@ -165,6 +191,18 @@ export function openWebApp(view: HTMLElement, app: WebApp, options: OpenOptions 
           }
         }
         return changed();
+      }
+      case 'base': {
+        const { name, base } = note;
+        if (typeof name !== 'string') return;
+        if (!base) bases.delete(name);
+        else {
+          // Même garde que plus haut : la boîte refuse déjà ce qui dépasse.
+          const others = [...bases.values()].filter((b) => b.name !== name);
+          if (base.name !== name || others.length >= MAX_BASES || others.reduce((n, b) => n + weightOf(b), weightOf(base)) > BASES_LIMIT) return;
+          bases.set(name, base);
+        }
+        return changed(name);
       }
       case 'page': {
         if (!app.files.some((f) => f.path === note.path && isPage(f.path))) return;
@@ -211,7 +249,7 @@ export function openWebApp(view: HTMLElement, app: WebApp, options: OpenOptions 
     port = channel.port1;
     port.onmessage = (m: MessageEvent<BoxNote>) => !stopped && listen(m.data);
     void ready.then(
-      (message) => !stopped && frame.contentWindow?.postMessage({ ...message, entry, kept: [...kept] } satisfies OpenMessage, '*', [channel.port2]),
+      (message) => !stopped && frame.contentWindow?.postMessage({ ...message, entry, kept: [...kept], bases: [...bases.values()] } satisfies OpenMessage, '*', [channel.port2]),
       (error: unknown) => say({ stage: 'failed', error: error instanceof Error ? error.message : String(error) }),
     );
   };
@@ -230,7 +268,7 @@ export function openWebApp(view: HTMLElement, app: WebApp, options: OpenOptions 
       if (port && frame.isConnected) {
         const gone = new Promise<void>((done) => (left = done));
         port.postMessage(LEAVING);
-        await Promise.race([gone, new Promise((done) => setTimeout(done, LEAVE_MS))]);
+        await Promise.race([gone, new Promise((done) => setTimeout(done, bases.size ? LEAVE_BASES_MS : LEAVE_MS))]);
       }
       stopped = true;
       clearTimeout(late);

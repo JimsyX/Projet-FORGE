@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { MemoryStorage } from '@eco/core';
 import { GameRun, memoryStore, readGame, WHOLE_GAME, writeGame, type Game, type PlayerSave } from '@eco/engine';
-import { WebAppShelf, type Kept, type WebApp } from '@eco/web-app';
+import { WebAppShelf, type KeptBase, type Kept, type WebApp } from '@eco/web-app';
 import { packZip } from '../../../../../packages/web-app/test/zip.ts';
 import { BorealLibrary, ImportRefusedError, readForgeArchive, readGameFile } from '../src/library.ts';
 import { gameSaves } from '../src/saves.ts';
@@ -232,7 +232,7 @@ describe('jeux web (15-1)', () => {
   const web = (code = 'jouer()', name = 'Bastion Zéro') =>
     new Blob([packZip({ 'index.html': `<title>${name}</title><meta name="description" content="Des zombies."><link rel="icon" href="/i.png"><script type="module" src="/a.js"></script>`, 'a.js': code, 'i.png': PNG }) as BlobPart]);
   const boreal = () => {
-    const [root, files, saves, apps, kept] = [new MemoryStorage(), memoryStore<Uint8Array>(), memoryStore<string>(), memoryStore<WebApp>(), memoryStore<Kept>()];
+    const [root, files, saves, apps, kept] = [new MemoryStorage(), memoryStore<Uint8Array>(), memoryStore<string>(), memoryStore<WebApp>(), memoryStore<Kept | KeptBase>()];
     return { apps, kept, files, open: () => new BorealLibrary(root, undefined, files, gameSaves(saves), new WebAppShelf(apps, kept)) };
   };
   const forge = (name: string) => writeGame({ name, version: '1.0.0', entry: 'a', scenes: [{ id: 'a', name: 'A', objects: [] }], assets: [] });
@@ -265,18 +265,22 @@ describe('jeux web (15-1)', () => {
     const lib = device.open();
     const { game } = await lib.importWebGame(web(), 'x.zip');
     const { keep } = await lib.loadWebGame(game.id);
+    const base: KeptBase = { name: '/save', version: 1, stores: [{ name: 'fichiers', keyPath: null, autoIncrement: false, next: 0, indexes: [], records: [['a', new Uint8Array([1])]] }] };
+    await keep.writeBase(base.name, base);
+    expect((await lib.trace(game)).any).toBe(true);
     await keep.write({ niveau: '4' });
     const undo = await lib.erase(game);
     expect((await lib.trace(game)).any).toBe(false);
     await undo();
-    expect(await keep.read()).toEqual({ niveau: '4' });
+    expect([await keep.read(), await keep.readBases()]).toEqual([{ niveau: '4' }, [base]]);
 
     const removed = await lib.remove(game.id);
     expect([await device.apps.keys(), await device.kept.keys(), await device.files.keys()]).toEqual([[], [], []]);
     await expect(lib.loadWebGame(game.id)).rejects.toThrow('ajoute-le de nouveau');
     await lib.restore(removed!);
     expect((await lib.list())[0]!.play!.web).toBeTruthy();
-    expect(await (await lib.loadWebGame(game.id)).keep.read()).toEqual({ niveau: '4' });
+    const back = await lib.loadWebGame(game.id);
+    expect([await back.keep.read(), await back.keep.readBases()]).toEqual([{ niveau: '4' }, [base]]);
   });
 
   it('ne remplace pas un jeu de Forge du même nom, ni l’inverse', async () => {
@@ -292,6 +296,8 @@ describe('jeux web (15-1)', () => {
     const source = new Blob([packZip({ 'index.html': '<script type="module" src="/index.tsx"></script>', 'index.tsx': 'x', 'package.json': '{}' }) as BlobPart]);
     const lib = boreal().open();
     await expect(lib.importWebGame(source, 'x.zip')).rejects.toThrow(/npm run build/);
+    // Et un fichier d'un autre genre, en disant ce qu'il est.
+    await expect(lib.importWebGame(new Blob(['MZ\0\0']), 'jeu.exe')).rejects.toThrow('programme pour ordinateur');
     expect(await lib.list()).toEqual([]);
   });
 });

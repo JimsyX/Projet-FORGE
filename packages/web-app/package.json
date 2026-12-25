@@ -9,7 +9,9 @@
     "./vite": "./src/vite.ts"
   },
   "dependencies": {
-    "es-module-lexer": "^2.3.2"
+    "brotli-dec-wasm": "^2.3.2",
+    "es-module-lexer": "^2.3.2",
+    "fake-indexeddb": "6.2.9"
   },
   "devDependencies": {
     "@types/react": "^19.1.0",

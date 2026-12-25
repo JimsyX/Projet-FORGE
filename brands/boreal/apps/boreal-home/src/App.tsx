@@ -1,5 +1,5 @@
 import { bytesToBase64, keepsSave, recordLabel } from '@eco/engine';
-import { looksLikeWebApp } from '@eco/web-app';
+import { whatIs } from '@eco/web-app';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { embeddedGameBytes, logForAndroid, singleGame } from './android.ts';
 import { BorealLibrary, ImportRefusedError, readGameFile, type GameTrace, type LibraryGame } from './library.ts';
@@ -70,8 +70,12 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
     setBusy(true);
     setNotice(undefined);
     try {
-      // Un jeu web (.zip construit), un jeu de Forge (.forgejeu, un ZIP aussi) ou l'archive d'un projet (.forge.json).
-      if (!file.name.toLowerCase().endsWith('.forgejeu') && (await looksLikeWebApp(file))) {
+      // Un jeu de Forge (.forgejeu), l'archive d'un projet (.forge.json), ou un jeu web. Tout autre fichier est
+      // donné au lecteur de jeux web : il sait dire ce que c'est, et pourquoi il ne s'ouvre pas.
+      const kind = await whatIs(file, file.name);
+      const isGame = kind === 'forge' || /\.forgejeu$/i.test(file.name);
+      const isArchive = kind === 'json' || /\.json$/i.test(file.name);
+      if (!isGame && !isArchive) {
         const { game, status, notes } = await library.importWebGame(file, file.name);
         const text =
           status === 'added' ? `« ${game.name} » rejoint la ludothèque. Il est prêt à jouer.`
@@ -83,7 +87,6 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
         return;
       }
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const isGame = file.name.toLowerCase().endsWith('.forgejeu') || (bytes[0] === 0x50 && bytes[1] === 0x4b);
       const { game, status } = isGame ? await library.importGameFile(bytes) : await library.importArchive(new TextDecoder().decode(bytes));
       const text =
         status === 'added' ? `« ${game.name} » ${game.version} rejoint la ludothèque.${game.play ? ' Il est prêt à jouer.' : ''}`
@@ -177,9 +180,8 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
         <input
           ref={fileInput}
           type="file"
-          accept=".forgejeu,.zip,application/zip,.json,application/json"
           hidden
-          aria-label="Jeu web (.zip), jeu ou archive de Forge"
+          aria-label="Jeu web (.zip, .html), jeu ou archive de Forge"
           onChange={(e) => {
             const f = e.target.files?.[0];
             if (f) void importFile(f);
@@ -231,7 +233,7 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
                 <li>Ici, cliquez sur <strong>« Ajouter un jeu »</strong> et choisissez ce fichier.</li>
               </ol>
               <p className="muted">
-                Un jeu web fait ailleurs (avec Google AI Studio, par exemple) entre aussi, avec le <strong>.zip</strong> de sa version construite.
+                Un jeu fait ailleurs entre aussi, s’il a une <strong>version web</strong> : le <strong>.zip</strong> exporté pour le web (Google AI Studio, Unity, Godot, Construct, GDevelop, RPG Maker…) ou sa page <strong>.html</strong> (Twine, PICO-8…). Un programme pour ordinateur ou une application de téléphone ne s’ouvre pas ici.
               </p>
             </div>
           ) : (

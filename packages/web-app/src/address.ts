@@ -104,8 +104,8 @@ const TYPES: Record<string, string> = {
 
 export const extensionOf = (path: string): string => /\.([A-Za-z0-9]+)$/.exec(path)?.[1]?.toLowerCase() ?? '';
 
-/** Le type d'un fichier, d'après la fin de son nom (comme un hébergeur). */
-export const typeOf = (path: string): string => TYPES[extensionOf(path)] ?? 'application/octet-stream';
+/** Le type d'un fichier, d'après la fin de son nom (comme un hébergeur) : « jeu.wasm.br » est un « .wasm ». */
+export const typeOf = (path: string): string => TYPES[extensionOf(path.replace(/\.(?:br|gz)$/i, ''))] ?? 'application/octet-stream';
 
 export const isScript = (path: string): boolean => typeOf(path) === 'text/javascript';
 export const isStyle = (path: string): boolean => typeOf(path) === 'text/css';
