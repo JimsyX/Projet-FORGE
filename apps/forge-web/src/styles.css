@@ -923,7 +923,8 @@ input[aria-invalid='true'] { border-color: var(--danger); }
   .site-work { position: static; }
 }
 @media (max-width: 860px) {
-  .site-stage { height: 58vh; min-height: 20rem; border-radius: 10px; }
+  /* La page entière tient au-dessus des onglets : son bas ne passe jamais dessous. */
+  .site-stage { height: calc(100dvh - 25rem); min-height: 19rem; border-radius: 10px; }
   .toast { bottom: calc(80px + env(safe-area-inset-bottom)); }
 }
 @media (max-width: 560px) {
@@ -932,6 +933,8 @@ input[aria-invalid='true'] { border-color: var(--danger); }
   .site-tools .word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .site-tools p { width: 100%; }
   .site-tools p:empty { display: none; }
+  .site-head { margin-bottom: 0.5rem; }
   .site-bar { gap: 0.3rem; }
-  .site-bar .btn { padding: 0.3rem 0.5rem; }
+  .site-bar strong { width: 100%; }
+  .site-bar .btn { padding: 0.3rem 0.45rem; }
 }

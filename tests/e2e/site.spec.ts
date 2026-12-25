@@ -273,7 +273,9 @@ test('15-3a · sur un téléphone : écrire du doigt, voir ses réglages, rien n
   const bar = (await page.getByTestId('site-bar').boundingBox())!;
   const stage = (await page.getByTestId('site-stage').boundingBox())!;
   expect(bar.y + bar.height).toBeLessThanOrEqual(stage.y);
-  expect(tabs.y - stage.y).toBeGreaterThan(300);
+  expect(stage.height).toBeGreaterThan(300);
+  // Rien de la page ne passe sous les onglets : un toucher en bas ne change pas d'écran.
+  expect(stage.y + stage.height).toBeLessThanOrEqual(tabs.y);
   // Glisser un bloc du doigt.
   const list = page.locator('.site-blocks');
   await list.scrollIntoViewIfNeeded();
