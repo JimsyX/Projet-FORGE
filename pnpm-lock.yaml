@@ -104,6 +104,9 @@ importers:
       '@eco/runtime':
         specifier: workspace:^
         version: link:../../runtime/host
+      '@eco/site':
+        specifier: workspace:^
+        version: link:../../packages/site
       '@eco/sync':
         specifier: workspace:^
         version: link:../../sync
@@ -373,6 +376,8 @@ importers:
       '@eco/evolution':
         specifier: workspace:^
         version: link:../evolution
+
+  packages/site: {}
 
   packages/web-app:
     dependencies:

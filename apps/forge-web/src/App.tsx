@@ -24,6 +24,7 @@ const SyncView = lazy(() => import('./views/Sync.tsx'));
 const SelfForge = lazy(() => import('./views/SelfForge.tsx'));
 const EngineLab = lazy(() => import('./views/EngineLab.tsx'));
 const Play = lazy(() => import('./views/Play.tsx'));
+const SiteStudio = lazy(() => import('./views/SiteStudio.tsx'));
 const Conception = lazy(() => import('./views/Conception.tsx'));
 const ShapeLibrary = lazy(() => import('./views/ShapeLibrary.tsx'));
 
@@ -33,7 +34,7 @@ const SHEET = [...PRIMARY.slice(4), ...SECONDARY];
 
 /** Clé d'une page : change quand on change de page (pas d'onglet), pour rejouer l'entrée en douceur. */
 // Chaque projet a sa page, et sa scène dans le Laboratoire moteur (14g) : changer de projet relance la page.
-const pageKey = (r: Route) => (r.name === 'projet' ? `projet:${r.id}` : r.name === 'moteur' && r.project ? `moteur:${r.project}` : r.name === 'jouer' && r.project ? `jouer:${r.project}:${r.level ?? ''}` : r.name);
+const pageKey = (r: Route) => (r.name === 'projet' ? `projet:${r.id}` : r.name === 'moteur' && r.project ? `moteur:${r.project}` : r.name === 'jouer' && r.project ? `jouer:${r.project}:${r.level ?? ''}` : r.name === 'site' ? `site:${r.project}` : r.name);
 
 export default function App() {
   const route = useRoute();
@@ -54,22 +55,23 @@ export default function App() {
         setStatus('ready');
         if (isDesktop) {
           const modules = forge.kernel.registry.list((m) => m.apps?.includes('forge') ?? false);
-          void loadDesktop().then((d) => d.reportReady({ modules: { active: modules.filter((m) => m.status === 'active').length, total: modules.length } }, { engine: () => import('./engine.ts').then((e) => e.engineState()), webGame: (zip) => import('./views/webgame/smoke.ts').then((s) => s.tryWebGame(zip)) }));
+          void loadDesktop().then((d) => d.reportReady({ modules: { active: modules.filter((m) => m.status === 'active').length, total: modules.length } }, { engine: () => import('./engine.ts').then((e) => e.engineState()), site: () => import('./views/site/smoke.tsx').then((s) => s.trySite()), webGame: (zip) => import('./views/webgame/smoke.ts').then((s) => s.tryWebGame(zip)) }));
         }
       },
       (e: unknown) => setStatus(e instanceof Error ? e.message : String(e)),
     );
   }, []);
 
-  // Un projet supprimé emporte ses niveaux (14n-1), sa fiche et ses photos (14l-3b), l'historique de
-  // ses versions, son brouillon de code et ses cases cochées. Chaque partie part à part : si l'une
-  // résiste, les autres partent quand même.
+  // Un projet supprimé emporte ses niveaux (14n-1), sa fiche et ses photos (14l-3b), le brouillon et les
+  // photos de son site (15-3a), l'historique de ses versions, son brouillon de code et ses cases cochées.
+  // Chaque partie part à part : si l'une résiste, les autres partent quand même.
   useEffect(
     () =>
       forge.kernel.bus.on('forge:project:removed', ({ id }) => {
         void import('./views/engine/levels.ts').then(({ levelShelf }) => levelShelf().remove(id)).catch((e: unknown) => console.warn('Niveaux du projet pas retirés :', e));
         void import('./views/engine/listing.ts').then(({ listingShelf }) => listingShelf().remove(id)).catch((e: unknown) => console.warn('Fiche du projet pas retirée :', e));
         void import('./views/webgame/shelf.ts').then(({ webGames }) => webGames().remove(id)).catch((e: unknown) => console.warn('Jeu web du projet pas retiré :', e));
+        void import('./views/site/store.ts').then(({ removeSite }) => removeSite(id)).catch((e: unknown) => console.warn('Site du projet pas retiré :', e));
         void import('./evolution.ts').then(({ dropProject }) => dropProject(id)).catch((e: unknown) => console.warn('Historique du projet pas retiré :', e));
         dropDone(id);
       }),
@@ -170,6 +172,7 @@ export default function App() {
               {route.name === 'forge' && <SelfForge />}
               {route.name === 'moteur' && <EngineLab scene={route.scene} project={route.project} level={route.level} />}
               {route.name === 'jouer' && <Play project={route.project} level={route.level} />}
+              {route.name === 'site' && <SiteStudio id={route.project} />}
               {route.name === 'conception' && <Conception id={route.id} />}
               {route.name === 'formes' && <ShapeLibrary family={route.family} />}
             </Suspense>

@@ -1,0 +1,11 @@
+{
+  "name": "@eco/site",
+  "version": "0.1.0",
+  "description": "Un site web fait sans coder : ses blocs, ses thèmes, ce qui manque avant de publier, et la page produite. Aucune dépendance, aucun programme dans la page, aucune demande à Internet.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "license": "UNLICENSED"
+}

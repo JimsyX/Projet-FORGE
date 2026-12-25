@@ -246,13 +246,13 @@ export const githubTokenStatus = () => call<{ configured: boolean; canPush: bool
 
 /**
  * Signale au backend que l'interface a démarré. Pendant le test de fumée seulement, le backend demande
- * aussi l'état du moteur graphique (`engine` le charge, sous la vraie politique de sécurité de l'application)
- * et l'essai d'un jeu web dans sa fenêtre (`webGame`, 15-1e).
+ * aussi l'état du moteur graphique (`engine` le charge, sous la vraie politique de sécurité de l'application),
+ * l'essai de l'éditeur de site (`site`, 15-3a) et celui d'un jeu web dans sa fenêtre (`webGame`, 15-1e).
  */
-export async function reportReady(report: Record<string, unknown>, tries: { engine: () => Promise<string>; webGame: (zip: Uint8Array) => Promise<string> }): Promise<void> {
+export async function reportReady(report: Record<string, unknown>, tries: { engine: () => Promise<string>; site: () => Promise<string>; webGame: (zip: Uint8Array) => Promise<string> }): Promise<void> {
   const full = { ...report, storage: 'desktop', frozen: Object.isFrozen(Object.prototype) };
   const smoke = await call<{ game: number[] | null } | null>('app_ready', { report: full });
   if (!smoke) return;
-  const done = { ...full, engine: await tries.engine(), ...(smoke.game && { webGame: await tries.webGame(new Uint8Array(smoke.game)) }) };
+  const done = { ...full, engine: await tries.engine(), site: await tries.site(), ...(smoke.game && { webGame: await tries.webGame(new Uint8Array(smoke.game)) }) };
   await call<null>('app_ready', { report: done });
 }

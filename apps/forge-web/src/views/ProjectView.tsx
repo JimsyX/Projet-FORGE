@@ -16,6 +16,7 @@ import { PublishSpace } from './project/PublishSpace.tsx';
 import { removeProject } from './project/remove.ts';
 import { isBeyond, locate, sectionsFor, spacesFor } from './project/spaces.ts';
 import { TestSpace } from './project/TestSpace.tsx';
+import { currentSite, isSiteProject } from './site/store.ts';
 import { webGameOf } from './webgame/about.ts';
 import { WebGameSpace } from './webgame/WebGameSpace.tsx';
 
@@ -47,6 +48,7 @@ function ProjectBody({ project, tab }: { project: Project; tab: string }) {
   // ▶ Jouer (14g) : dès qu'une scène du projet a des objets.
   const hasScene = useAsync(() => levelShelf().playable(project.id), [project.id]).data;
   const web = webGameOf(project);
+  const isSite = !web && isSiteProject(project);
   const [problem, setProblem] = useState<string>();
   const trash = useRef<HTMLButtonElement>(null);
   const remove = async () => {
@@ -66,6 +68,13 @@ function ProjectBody({ project, tab }: { project: Project; tab: string }) {
           <p className="eyebrow">{type?.icon} {type?.name}</p>
           <h1>{project.name} <Badge tone="accent">v{project.version}</Badge></h1>
           <p className="lead">{dossier.vision.pitch}</p>
+          {isSite && (
+            <p className="row project-play">
+              <a className="btn btn-primary" href={href({ name: 'site', project: project.id })} data-testid="project-site">
+                ✏️ {currentSite(project) ? 'Modifier le site' : 'Faire le site'}
+              </a>
+            </p>
+          )}
           {(hasScene || web) && (
             <p className="row project-play">
               <a className="btn btn-primary" href={href({ name: 'jouer', project: project.id })} data-testid="project-play">

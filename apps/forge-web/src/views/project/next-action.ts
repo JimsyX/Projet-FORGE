@@ -34,6 +34,8 @@ const TOOL_PAGES: Record<string, { route: (p: Project) => Route; label: string }
   // L'éditeur de scène est dans le Laboratoire moteur depuis 14e ; chaque projet y a sa scène (14g).
   'tool.scene-editor': { route: (p) => ({ name: 'moteur', scene: 'editeur', project: p.id }), label: 'Ouvrir la scène du projet' },
   'tool.architect': { route: () => ({ name: 'conception' }), label: 'Ouvrir la Conception 3D' },
+  // 15-3a : une page faite sans coder, écrite directement dedans.
+  'tool.site-builder': { route: (p) => ({ name: 'site', project: p.id }), label: 'Ouvrir ton site' },
   'tool.data-studio': { route: (p) => ({ name: 'projet', id: p.id, tab: 'donnees' }), label: 'Ouvrir les données' },
   'tool.blueprint': { route: (p) => ({ name: 'projet', id: p.id, tab: 'plan' }), label: 'Ouvrir le plan détaillé' },
   'tool.publisher': { route: (p) => ({ name: 'projet', id: p.id, tab: 'diffuser' }), label: 'Ouvrir Publier' },
@@ -61,7 +63,7 @@ const SECTION_OF: Record<string, { tab: string; label: string }> = {
 
 /** Les outils prévus et la phase de la feuille de route qui les apporte (docs/ROADMAP.md). */
 export const PLANNED_PHASE: Readonly<Record<string, string>> = {
-  'tool.site-builder': '15',
+  'tool.ui-builder': '15',
 };
 
 /** Titre court, détail et geste d'une étape du plan d'un projet. */
