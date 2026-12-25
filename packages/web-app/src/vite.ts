@@ -32,7 +32,8 @@ export const BOX_POLICY = [
 const box = join(dirname(fileURLToPath(import.meta.url)), 'box');
 
 async function program(entry: string, plugins: BuildPlugin[] = []): Promise<string> {
-  const { outputFiles } = await build({ entryPoints: [entry], bundle: true, write: false, format: 'iife', minify: true, target: 'es2022', charset: 'utf8', legalComments: 'none', logLevel: 'silent', plugins });
+  // Ces pages ne reçoivent que des jeux déjà ouverts : le décodeur des fichiers compressés n'y va pas.
+  const { outputFiles } = await build({ entryPoints: [entry], bundle: true, write: false, format: 'iife', minify: true, target: 'es2022', charset: 'utf8', legalComments: 'none', logLevel: 'silent', plugins, external: ['brotli-dec-wasm/*'] });
   // Écrit dans une page : rien, dans le programme, ne doit y passer pour la fin du programme.
   return outputFiles[0]!.text.trim().replace(/<\/(script)/gi, '<\\/$1').replaceAll('<!--', '<\\!--');
 }

@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
-import openBrotli from 'brotli-dec-wasm/web';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { packWebApp, readWebApp, screenOf, unpackWebApp, WebAppError, whatIs } from '../src/index.ts';
 import { packZip } from './zip.ts';
 
@@ -104,8 +103,9 @@ describe('reconnaître un fichier de jeu', () => {
 });
 
 describe('les autres façons de donner un jeu web', () => {
-  // Dans un navigateur, il se charge à son adresse ; ici, on le lui donne.
-  beforeAll(async () => void (await openBrotli({ module_or_path: readFileSync(createRequire(import.meta.url).resolve('brotli-dec-wasm/web/bg.wasm')) })));
+  // Dans un navigateur, le décodeur se charge à son adresse ; ici, on répond à sa place.
+  beforeAll(() => void vi.stubGlobal('fetch', async () => new Response(readFileSync(createRequire(import.meta.url).resolve('brotli-dec-wasm/web/bg.wasm')))));
+  afterAll(() => void vi.unstubAllGlobals());
 
   it('une seule page, qui contient tout', async () => {
     const story = '<!DOCTYPE html><html><head><title>La grotte</title></head><body><tw-storydata name="La grotte"></tw-storydata><script>1</script></body></html>';

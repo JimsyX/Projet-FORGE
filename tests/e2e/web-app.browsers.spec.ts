@@ -22,10 +22,19 @@ for (const engine of ENGINES) {
       ...(engine === 'firefox' ? { firefoxUserPrefs: { 'webgl.force-enabled': true } } : {}),
     });
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+    // Firefox et WebKit ne se lancent pas toujours là où l'on écrit : en cas d'échec, l'essai dit ce que la page a vu.
+    const seen: string[] = [];
+    page.on('pageerror', (e) => seen.push(`erreur : ${e}`));
+    page.on('console', (m) => m.type() === 'error' && seen.push(`console : ${m.text()}`));
+    page.on('request', (r) => !r.url().startsWith('blob:') && seen.push(`demande : ${r.url()}`));
+    page.on('requestfinished', (r) => !r.url().startsWith('blob:') && seen.push(`reçu : ${r.url()}`));
+    page.on('requestfailed', (r) => !r.url().startsWith('blob:') && seen.push(`refusé : ${r.url()} (${r.failure()?.errorText})`));
     const add = async (zip: Uint8Array, name: string) => {
       await page.goto('http://localhost:4175/');
       await page.getByLabel('Jeu web (.zip, .html), jeu ou archive de Forge').setInputFiles(zipFile(zip));
-      await expect(page.getByRole('status')).toContainText(`« ${name} » rejoint la ludothèque`);
+      await expect(page.getByRole('status')).toContainText(`« ${name} » rejoint la ludothèque`).catch((e: Error) => {
+        throw new Error([e.message, 'La page a vu :', ...seen.slice(-25)].join('\n'));
+      });
       await page.getByRole('button', { name: `Jouer à « ${name} »` }).click();
     };
     const box = page.frameLocator('[data-testid="web-player"] iframe');

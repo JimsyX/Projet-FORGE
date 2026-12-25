@@ -92,6 +92,7 @@ vers une autre page du projet ramène à l'accueil (un lien, lui, marche).
 | Fichier | Rôle |
 |---|---|
 | `src/archive.ts` | Lit le `.zip` avec des bornes ; refuse un fichier abîmé, chiffré ou trop gros |
+| `src/brotli.ts` | Le décodeur des fichiers compressés de Unity, chargé à la première demande |
 | `src/recognize.ts` | Dit ce qu'est un fichier, et pourquoi il ne s'ouvre pas |
 | `src/web-app.ts` | Trouve l'accueil, le nom, l'image ; retire une clé d'accès oubliée dans le code |
 | `src/compatibility.ts` | Le bilan : technologies reconnues, ce qui manquera |

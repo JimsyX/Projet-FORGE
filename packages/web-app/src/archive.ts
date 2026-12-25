@@ -1,3 +1,5 @@
+import { openBrotli } from './brotli.ts';
+
 /**
  * Lire un `.zip` fait ailleurs (l'ordinateur, le téléphone, GitHub), avec ses fichiers compressés.
  *
@@ -90,8 +92,7 @@ export async function unpackServed(bytes: Uint8Array, path: string, max: number)
     if (size > max) throw tooBig();
     return inflate(new Blob([bytes as BlobPart]), size, path, 'gzip');
   }
-  const { default: ready, DecompressStream, BrotliStreamResultCode: Code } = await import('brotli-dec-wasm/web');
-  await ready();
+  const { DecompressStream, BrotliStreamResultCode: Code } = await openBrotli();
   // Un « .br » ne dit pas sa taille : on l'ouvre morceau par morceau, et on s'arrête s'il grossit sans fin.
   const broken = () => new ArchiveError(`fichier abîmé : ${path}`);
   const stream = new DecompressStream();
