@@ -1,5 +1,5 @@
 // PROVISOIRE (B1), retiré ensuite : dans la page de Boreal, le WebKit de GitHub ne répond jamais à
-// `WebAssembly.compile`. Sa politique de sécurité n'y est pour rien : c'est son programme. Quelle partie ?
+// `WebAssembly.compile`. Sa politique de sécurité n'y est pour rien : c'est ce qu'il dessine. L'aurore animée ?
 import { existsSync } from 'node:fs';
 import { chromium, webkit } from '@playwright/test';
 
@@ -7,31 +7,23 @@ const name = existsSync(webkit.executablePath()) ? 'webkit' : 'chromium';
 const browser = await (name === 'webkit' ? webkit.launch({ headless: false }) : chromium.launch());
 const home = await (await fetch('http://localhost:4175/')).text();
 const free = home.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/g, '');
-const app = /<script[^>]*><\/script>/.exec(home)[0];
-const page = (head, body = '<p>vide</p>') => `<!doctype html><html><head>${head}</head><body>${body}</body></html>`;
-const first = (code) => ({ html: free.replace('<head>', `<head><script>${code}</script>`) });
-const module = (code) => ({ html: page(`<script type="module">${code}</script>`) });
+const style = (rule) => ({ html: free.replace('</head>', `<style>${rule}</style></head>`) });
+const big = 'position:fixed;inset:-20% -10% auto;height:70vh;background:linear-gradient(red,blue)';
+const alone = (rule) => ({ html: `<!doctype html><html><head><style>.a{${big};${rule}} @keyframes d{from{transform:translateX(-4%)}to{transform:translateX(4%)}}</style></head><body><div class="a"></div></body></html>` });
 const tries = {
   'Boreal': { html: home },
-  'Boreal, après 3 s': { html: home, wait: 3_000 },
-  'Boreal, sans politique': { html: free },
-  'Boreal, sans feuille de style': { html: free.replace(/<link[^>]*>/g, '') },
-  'Boreal, sans indexedDB': first("Object.defineProperty(window, 'indexedDB', { value: undefined })"),
-  'Boreal, sans MessageChannel': first('delete window.MessageChannel'),
-  'Boreal, sans FinalizationRegistry ni WeakRef': first('delete window.FinalizationRegistry; delete window.WeakRef'),
-  'Boreal, sans place où dessiner (React s’arrête)': { html: free.replace('<div id="root"></div>', '') },
-  'Boreal, demandé avant son programme': first("window.avant = 'RIEN'; WebAssembly.compile(new Uint8Array([0,97,115,109,1,0,0,0])).then(() => (window.avant = 'oui'))"),
-  'programme vide, module à part avec crossorigin': { html: page('<script type="module" crossorigin src="/vide.js"></script>') },
-  'programme vide, module à part': { html: page('<script type="module" src="/vide.js"></script>') },
-  'programme vide, script simple': { html: page('<script src="/vide.js"></script>') },
-  'programme vide, module dans la page': module('window.a = 1'),
-  'module à part de Boreal, déjà nommé, sans l’exécuter': { html: page('<link rel="modulepreload" href="' + /src="([^"]+)"/.exec(app)[1] + '">') },
-  'module : ouvre une base': module("const o = indexedDB.open('sonde', 1); o.onupgradeneeded = () => o.result.createObjectStore('a'); o.onsuccess = () => o.result.transaction('a').objectStore('a').getAllKeys()"),
-  'module : MessageChannel': module('const c = new MessageChannel(); c.port1.onmessage = () => (window.recu = 1); c.port2.postMessage(1)'),
-  'module : import() d’un autre': module("await import('/vide.js')"),
+  'Boreal, en attendant 20 s': { html: home, patience: 20_000 },
+  'Boreal, aurore arrêtée': style('.aurora{animation:none !important}'),
+  'Boreal, aurore en pause': style('.aurora{animation-play-state:paused !important}'),
+  'Boreal, aurore sans flou': style('.aurora{filter:none !important}'),
+  'Boreal, « moins d’animations »': { html: home, reducedMotion: 'reduce' },
+  'Boreal, un jeu ouvert (.player-view)': { html: home, playing: true },
+  'page vide, animée avec flou': alone('filter:blur(60px);animation:d 18s infinite alternate'),
+  'page vide, animée sans flou': alone('animation:d 18s infinite alternate'),
+  'page vide, flou sans animation': alone('filter:blur(60px)'),
 };
-for (const [what, { html, wait = 0 }] of Object.entries(tries)) {
-  const tab = await browser.newPage();
+for (const [what, { html, patience = 2_000, reducedMotion = null, playing = false }] of Object.entries(tries)) {
+  const tab = await browser.newPage({ reducedMotion });
   const seen = [];
   tab.on('pageerror', (e) => seen.push(String(e).slice(0, 80)));
   tab.on('console', (m) => m.type() === 'error' && seen.push(m.text().slice(0, 120)));
@@ -39,17 +31,18 @@ for (const [what, { html, wait = 0 }] of Object.entries(tries)) {
     await tab.route('http://localhost:4175/', (route) => route.fulfill({ contentType: 'text/html', body: html }));
     await tab.route('**/vide.js', (route) => route.fulfill({ contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: 'window.vide = 1;' }));
     await tab.goto('http://localhost:4175/');
-    if (wait) await tab.waitForTimeout(wait);
-    return tab.evaluate(async () => {
+    if (playing) await tab.evaluate(() => document.querySelector('.shell').insertAdjacentHTML('beforeend', '<div class="player-view"></div>'));
+    await tab.waitForTimeout(500);
+    return tab.evaluate(async (patience) => {
+      const images = await new Promise((done) => { let n = 0; const end = performance.now() + 1_000; const tick = () => (n++, performance.now() < end ? requestAnimationFrame(tick) : done(n)); requestAnimationFrame(tick); });
       const bytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
       const start = performance.now();
-      const within = (work) => Promise.race([work.then(() => 'oui', (e) => `erreur ${e}`), new Promise((done) => setTimeout(() => done('RIEN'), 2_000))]);
+      const within = (work) => Promise.race([work.then(() => 'oui', (e) => `erreur ${e}`), new Promise((done) => setTimeout(() => done('RIEN'), patience))]);
       const compile = await within(WebAssembly.compile(bytes));
-      const instantiate = await within(WebAssembly.instantiate(bytes, {}));
-      return `compile ${compile}, instantiate ${instantiate} (${Math.round(performance.now() - start)} ms)${window.avant ? `, avant le programme : ${window.avant}` : ''}, à l'écran : ${document.body.innerText.trim().slice(0, 20).replace(/\s+/g, ' ')}`;
-    });
+      return `compile ${compile} (${Math.round(performance.now() - start)} ms), ${images} images par seconde`;
+    }, patience);
   };
-  const said = await Promise.race([work().catch((e) => `ERREUR ${String(e).replace(/\s+/g, ' ').slice(0, 160)}`), new Promise((done) => setTimeout(() => done('PAGE FIGÉE'), 8_000))]);
+  const said = await Promise.race([work().catch((e) => `ERREUR ${String(e).replace(/\s+/g, ' ').slice(0, 160)}`), new Promise((done) => setTimeout(() => done('PAGE FIGÉE'), 25_000))]);
   console.log(`SONDE ${name} · ${what} : ${said} ${seen.join(' | ')}`);
   await Promise.race([tab.close(), new Promise((done) => setTimeout(done, 2_000))]);
 }
