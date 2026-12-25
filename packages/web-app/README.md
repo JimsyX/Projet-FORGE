@@ -84,6 +84,9 @@ sont refusés avec une phrase qui envoie vers Boreal.
 - elle ne fait qu'une chose à la fois : `love.thread` est imité, un pas par image ;
 - les couleurs des jeux d'avant LÖVE 11 (de 0 à 255) sont converties.
 
+**Ruffle et les cartes graphiques** : quand l'une d'elles refuse sa façon habituelle de dessiner, il s'arrête net, sur un
+écran noir (vu sur l'émulateur Android). La page se recharge alors avec une façon plus simple (`webgl`, puis `canvas`).
+
 Quand un jeu LÖVE s'arrête quand même, la page le dit, avec ses derniers mots et « Rejouer ».
 
 **Limites, dites à l'ajout quand on peut les voir** : Flash d'après 2006 (ActionScript 3) n'est repris qu'en partie par

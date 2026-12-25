@@ -2,7 +2,7 @@ import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { androidBack, androidBridge } from './android.ts';
 import { packZip } from '../../packages/web-app/test/zip.ts';
-import { flashProgram, loveGame, loveTrials } from '../../packages/web-app/test/played.ts';
+import { flashGame, flashProgram, loveGame, loveTrials } from '../../packages/web-app/test/played.ts';
 import { HOSTILE_RESULTS, hostileApp, neighbour, outside, playSquares, trialApp, trialResults, zipFile } from './web-app.ts';
 
 const BOREAL = 'http://localhost:4175/';
@@ -163,6 +163,35 @@ test.describe('Boreal joue un jeu web (15-1)', () => {
       }
     }
     expect(asked).toEqual([]);
+  });
+
+  test('Flash : une carte graphique qui refuse la première façon de dessiner en reçoit une plus simple (B2)', async ({ page }) => {
+    // Comme l'émulateur Android de la CI : il compte les grands tableaux dans une limite de 256, et refuse le programme.
+    await page.addInitScript(() => {
+      const gl = WebGL2RenderingContext.prototype;
+      const { shaderSource, attachShader, getProgramParameter } = gl;
+      const large = new WeakSet<WebGLShader>();
+      const refused = new WeakSet<WebGLProgram>();
+      gl.shaderSource = function (shader, text) {
+        if (/uniform\s+\w+\s*\{[^}]*\[\d{3,}\]/.test(text)) large.add(shader);
+        shaderSource.call(this, shader, text);
+      };
+      gl.attachShader = function (program, shader) {
+        if (large.has(shader)) refused.add(program);
+        attachShader.call(this, program, shader);
+      };
+      gl.getProgramParameter = function (program, what) {
+        return what === this.LINK_STATUS && refused.has(program) ? false : getProgramParameter.call(this, program, what);
+      };
+    });
+    const renderers: string[] = [];
+    page.on('console', (m) => renderers.push(.../Used renderer: ([\w-]+)/.exec(m.text())?.slice(1) ?? []));
+    await page.goto(BOREAL);
+    await page.getByLabel(PICK).setInputFiles(zipFile(flashGame(), 'carres.swf'));
+    await page.getByRole('button', { name: 'Jouer à « carres »' }).click();
+    await playSquares(page, 1);
+    expect(renderers).toEqual(['webgl']);
+    await expect(page.getByTestId('web-error')).toHaveCount(0);
   });
 
   test('LÖVE : ce qui manque à son lecteur est comblé, et un jeu qui s’arrête le dit (B2)', async ({ page }) => {

@@ -169,7 +169,8 @@ export function openWebApp(view: HTMLElement, app: WebApp, options: OpenOptions 
       case 'gone':
         clearTimeout(astray);
         astray = setTimeout(bringBack, ASTRAY_MS);
-        return;
+        // Son erreur s'en va avec elle.
+        return state.stage === 'open' && state.error !== undefined && say({ error: undefined });
       case 'error':
         return state.error === undefined && say({ error: String(note.text).slice(0, 300) });
       case 'missing':

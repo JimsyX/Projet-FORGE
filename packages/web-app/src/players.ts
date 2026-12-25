@@ -63,7 +63,19 @@ const player = RufflePlayer.newest().createPlayer();
 // Son avis sur la carte graphique cacherait le jeu, et son lien n'irait nulle part.
 player.shadowRoot.getElementById('hardware-acceleration-modal')?.remove();
 document.body.append(player);
-player.ruffle().load({ url: ${json(encodeURIComponent(file))} }).then(() => player.focus());
+// Une carte graphique qui refuse sa façon de dessiner l'arrête net, et pour de bon. Il en a deux autres, plus
+// simples : la page se recharge pour essayer la suivante (« name » est la seule chose qu'elle retrouve ensuite).
+const next = { '': 'webgl', webgl: 'canvas' }[name];
+let drawn = false;
+addEventListener('error', () => {
+  if (drawn || !next) return;
+  name = next;
+  location.reload();
+});
+player.ruffle().load({ url: ${json(encodeURIComponent(file))}, preferredRenderer: name || null }).then(() => {
+  drawn = true;
+  player.focus();
+});
 </script>`,
   );
 
