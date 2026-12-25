@@ -1,11 +1,11 @@
 // PROVISOIRE (15-3a), retiré ensuite : ce que Firefox et WebKit voient quand on écrit dans l'éditeur de site.
-import { firefox, webkit } from '@playwright/test';
+import { firefox } from '@playwright/test';
 import { createSite, field } from './site.ts';
 
-for (const [name, kind] of [['firefox', firefox], ['webkit', webkit]] as const) {
+for (const [name, kind] of [['firefox', firefox]] as const) {
   const browser = await kind.launch({ headless: false });
   console.log(`\n=== ${name} ${browser.version()}`);
-  for (const variant of ['comme l’essai', 'sans clic avant', 'attente après Entrée', 'clic direct', 'ordinateur'] as const) {
+  for (const variant of ['deux clics', 'bouton lâché', 'ordinateur, bouton appuyé'] as const) {
     const context = await browser.newContext({ baseURL: 'http://localhost:4173/', viewport: { width: 1360, height: 900 } });
     const page = await context.newPage();
     try {
@@ -25,24 +25,16 @@ for (const [name, kind] of [['firefox', firefox], ['webkit', webkit]] as const) 
           const log = (window as any).journal.splice(0);
           return JSON.stringify([t, document.activeElement?.nodeName, d.activeElement?.getAttribute('data-f') ?? d.activeElement?.nodeName, d.hasFocus(), g.rangeCount, g.anchorNode?.nodeName, d.querySelector('[data-f="b1.title"]')!.innerHTML, d.querySelector('[data-f="b1.subtitle"]')!.innerHTML, log.slice(0, 12)]);
         }, t).then((r) => console.log(`${name} · ${variant} ·`, r));
-      if (variant === 'comme l’essai') {
-        const spot = await page.getByTestId('site-frame').evaluate((frame: HTMLIFrameElement) => {
-          const [f, t] = [frame.getBoundingClientRect(), frame.contentDocument!.querySelector('[data-f="b1.subtitle"]')!.getBoundingClientRect()];
-          const scale = f.width / frame.offsetWidth;
-          return { x: f.x + (t.x + 20) * scale, y: f.y + (t.y + t.height / 2) * scale };
-        });
-        await page.mouse.click(spot.x, spot.y);
-        await state('souris');
-      }
-      if (variant !== 'ordinateur') await page.getByRole('button', { name: 'Téléphone' }).click();
+      await page.getByRole('button', { name: variant.startsWith('ordi') ? 'Ordinateur' : 'Téléphone' }).click();
+      if (variant === 'bouton lâché') await page.evaluate(() => (document.activeElement as HTMLElement).blur());
       await state('taille');
-      if (variant === 'clic direct') await field(page, 'b1.subtitle').click();
-      else {
+      await field(page, 'b1.title').click();
+      await state('titre');
+      if (variant === 'deux clics') {
         await field(page, 'b1.title').click();
-        await state('titre');
-        await page.keyboard.press('Enter');
-        if (variant === 'attente après Entrée') await page.waitForTimeout(500);
+        await state('titre, encore');
       }
+      await page.keyboard.press('Enter');
       await state('entrée');
       await page.keyboard.type('Coif à');
       await state('écrit');

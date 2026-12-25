@@ -1,5 +1,5 @@
 # PROVISOIRE (15-3a), retiré ensuite : voir tests/e2e/sonde.mts.
-name: Sonde site
+name: Sonde site # 2e essai
 on:
   push:
     branches: ['claude/**']
@@ -20,9 +20,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: cd apps/forge-web && pnpm exec vite build
-      - run: pnpm exec playwright install --with-deps firefox webkit
+      - run: pnpm exec playwright install --with-deps firefox
       - run: |
           (cd apps/forge-web && exec pnpm exec vite preview --port 4173 --strictPort) &
           sleep 4
           xvfb-run -a node --experimental-transform-types --no-warnings tests/e2e/sonde.mts
-          CI= E2E_BROWSERS=1 LC_ALL=C.UTF-8 xvfb-run -a pnpm exec playwright test --trace off --project browsers --no-deps --reporter list site.browsers || true
+          CI= E2E_BROWSERS=1 LC_ALL=C.UTF-8 xvfb-run -a pnpm exec playwright test --trace off --project browsers --no-deps --reporter list -g firefox site.browsers || true

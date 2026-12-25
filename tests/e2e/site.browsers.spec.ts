@@ -35,12 +35,20 @@ for (const engine of ENGINES) {
     await expect(field(page, 'b1.subtitle')).toBeFocused();
     await page.getByRole('button', { name: 'Téléphone' }).click();
 
+    // Le Firefox de Playwright (155, modifié pour être piloté) donne la main au cadre, pas au texte, quand un bouton
+    // de Forge l'avait : il lui faut un second clic. Le vrai Firefox (155 et 162, souris et clavier du système)
+    // écrit dès le premier, comme les deux autres doivent le faire ici.
+    const openText = async (path: string) => {
+      await field(page, path).click();
+      if (engine === 'firefox' && !(await field(page, path).evaluate((el) => el === el.ownerDocument.activeElement))) await field(page, path).click();
+      await expect(field(page, path)).toBeFocused();
+    };
     // Une ligne : Entrée passe au texte suivant. Plusieurs lignes : Entrée va à la ligne.
-    await field(page, 'b1.title').click();
+    await openText('b1.title');
     await page.keyboard.press('Enter');
     await page.keyboard.type('Coiffure à Lyon');
     await expect(field(page, 'b1.subtitle')).toHaveText('Coiffure à Lyon');
-    await field(page, 'b2.body').click();
+    await openText('b2.body');
     await page.keyboard.type('Bonjour.');
     await page.keyboard.press('Enter');
     await page.keyboard.press('Enter');
