@@ -132,6 +132,8 @@ export function openWebApp(view: HTMLElement, app: WebApp, options: OpenOptions 
     switch (note?.kind) {
       case 'loaded':
         openedAt = Date.now();
+        // Comme dans un navigateur : une page qui ne choisit pas son fond l'a blanc. Pas avant, pour ne pas éblouir.
+        frame.style.background = '#fff';
         frame.focus({ preventScroll: true });
         return say({ stage: 'open' });
       case 'left':

@@ -21,11 +21,15 @@
 //! `FORGE_GOOGLE_IN` (le complément du lecteur). La CI le donne ensuite à l'outil officiel de Google
 //! (`bundletool`) et à celui de Java (`jarsigner`). `FORGE_ICONE_IN` : une icône PNG, si on veut.
 //!
+//! 15-2 : `FORGE_ECRAN` (`couche`, `debout` ou `libre`) publie un jeu web ; `FORGE_JEU_IN` est alors le
+//! fichier `.forgeweb` fait par `tests/android/make-web-app.ts`. `FORGE_PROJET` : un autre projet, donc
+//! une autre application, à côté de la première.
+//!
 //! Les clés sont **jetables** : créées pour l'essai, jamais utilisées ailleurs.
 
 use forge_apk::{
     app_id_for, google_app_id_for, publish_game, publish_google, verify_apk, version_code, GameApp,
-    SigningKey, StoredKey, UploadKey,
+    Screen, SigningKey, StoredKey, UploadKey,
 };
 
 const NOW: i64 = 1_797_770_096; // 20/12/2026
@@ -53,6 +57,17 @@ fn path(name: &str, what: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} : {what}"))
 }
 
+/// Un jeu web (15-2), et comment il veut l'écran ; sans ce réglage, un jeu de Forge.
+fn screen() -> Option<Screen> {
+    let word = std::env::var("FORGE_ECRAN").ok()?;
+    Some(Screen::from_word(&word).expect("FORGE_ECRAN : couche, debout ou libre"))
+}
+
+/// Le numéro du projet publié : il fait, avec la clé, l'identifiant de l'application.
+fn project() -> String {
+    std::env::var("FORGE_PROJET").unwrap_or_else(|_| "proj_aurore_boreale".into())
+}
+
 fn icon() -> Option<Vec<u8>> {
     let path = std::env::var("FORGE_ICONE_IN").ok()?;
     Some(std::fs::read(path).unwrap())
@@ -70,13 +85,14 @@ fn vrai_google() {
     let start = std::time::Instant::now();
     let upload = UploadKey::create(OWNER, NOW).unwrap();
     println!("Clé d'envoi créée en {} ms", start.elapsed().as_millis());
-    let app_id = google_app_id_for(&test_key().certificate_sha256(), "proj_aurore_boreale");
+    let app_id = google_app_id_for(&test_key().certificate_sha256(), &project());
     let icon = icon();
     let app = GameApp {
         app_id: &app_id,
         name: "Aurore boréale",
         version: &version,
         game: &game,
+        web: screen(),
         icon: icon.as_deref(),
     };
     let start = std::time::Instant::now();
@@ -100,12 +116,13 @@ fn vrai_lecteur() {
     let version = std::env::var("FORGE_VERSION").unwrap_or_else(|_| "1.2.3".into());
     let code = version_code(&version).unwrap();
     let key = test_key();
-    let app_id = app_id_for(&key.certificate_sha256(), "proj_aurore_boreale");
+    let app_id = app_id_for(&key.certificate_sha256(), &project());
     let app = GameApp {
         app_id: &app_id,
         name: "Aurore boréale",
         version: &version,
         game: &game,
+        web: screen(),
         icon: icon.as_deref(),
     };
     let apk = publish_game(&template, &app, &key).unwrap();

@@ -1,8 +1,10 @@
-import type { EnginePhoto } from '@eco/engine';
+import { readGame, type EnginePhoto } from '@eco/engine';
 import { useState } from 'react';
+import { desktopAppOf } from './engine/desktop-publish.ts';
 import PublishApk from './PublishApk.tsx';
 import PublishDesktop from './PublishDesktop.tsx';
 import PublishGoogle from './PublishGoogle.tsx';
+import { androidIcon } from './PublishKey.tsx';
 import PublishListing from './PublishListing.tsx';
 import PublishWeb from './PublishWeb.tsx';
 
@@ -21,6 +23,10 @@ const PLACES = [
 /** « 🚀 Publier » (14l) : un seul endroit pour toutes les façons de donner son jeu. */
 export default function Publish({ name, version, projectId, makeGame, viewPhoto, onClose }: { name: string; version: string; projectId: string; makeGame: (version?: string) => Promise<Uint8Array>; viewPhoto: () => Promise<EnginePhoto>; onClose: () => void }) {
   const [place, setPlace] = useState<(typeof PLACES)[number]['id']>('page');
+  const makeAndroid = async (wanted: string) => {
+    const game = await makeGame(wanted);
+    return { game, icon: await androidIcon(readGame(game).cover) };
+  };
   return (
     <section className="publish-panel" aria-label="Publier le jeu">
       <div className="row" role="tablist" aria-label="Où publier">
@@ -31,9 +37,9 @@ export default function Publish({ name, version, projectId, makeGame, viewPhoto,
         ))}
       </div>
       {place === 'page' && <PublishWeb name={name} projectId={projectId} makeGame={() => makeGame()} onClose={onClose} />}
-      {place === 'desktop' && <PublishDesktop projectId={projectId} makeGame={() => makeGame()} onClose={onClose} />}
-      {place === 'apk' && <PublishApk name={name} version={version} projectId={projectId} makeGame={makeGame} onClose={onClose} />}
-      {place === 'google' && <PublishGoogle name={name} version={version} projectId={projectId} makeGame={makeGame} onClose={onClose} />}
+      {place === 'desktop' && <PublishDesktop makeApp={async (system) => desktopAppOf(await makeGame(), projectId, system)} onClose={onClose} />}
+      {place === 'apk' && <PublishApk name={name} version={version} projectId={projectId} makeGame={makeAndroid} onClose={onClose} />}
+      {place === 'google' && <PublishGoogle name={name} version={version} projectId={projectId} makeGame={makeAndroid} onClose={onClose} />}
       {place === 'listing' && <PublishListing name={name} projectId={projectId} makeGame={() => makeGame()} viewPhoto={viewPhoto} onClose={onClose} />}
     </section>
   );

@@ -12,7 +12,7 @@
 
 use crate::proto::{replace, set_version_code};
 use crate::publish::{
-    app_id_with, check_game, inflate, GameApp, GAME_PATH, MAX_RES_BYTES, TEMPLATE_ID,
+    app_id_with, check_game, inflate, is_game_file, GameApp, MAX_RES_BYTES, TEMPLATE_ID,
     TEMPLATE_LABEL, TEMPLATE_VERSION,
 };
 use crate::zip::{self, stored, Item};
@@ -110,8 +110,11 @@ pub fn publish_google(
     let items = template(apk, part)?;
     let not_template =
         |why: &str| ApkError::bad(format!("ce n'est pas un lecteur modèle de Forge ({why})"));
-    let game_path = format!("base/{GAME_PATH}");
-    if items.iter().any(|i| i.entry.name == game_path) {
+    if items
+        .iter()
+        .filter_map(|i| i.entry.name.strip_prefix("base/"))
+        .any(is_game_file)
+    {
         return Err(not_template("il contient déjà un jeu"));
     }
     if !items
@@ -137,7 +140,7 @@ pub fn publish_google(
     if items.iter().filter(|i| is_icon(&i.entry.name)).count() != 1 {
         return Err(not_template("icône à remplacer absente"));
     }
-    let mut out: Vec<Item<'_>> = Vec::with_capacity(items.len() + 1);
+    let mut out: Vec<Item<'_>> = Vec::with_capacity(items.len() + 2);
     for item in &items {
         let name = item.entry.name.as_str();
         let data = match name {
@@ -156,10 +159,12 @@ pub fn publish_google(
             data,
         });
     }
-    out.push(Item {
-        entry: stored(&game_path, app.game)?,
-        data: app.game,
-    });
+    for (path, data) in app.files() {
+        out.push(Item {
+            entry: stored(&format!("base/{path}"), data)?,
+            data,
+        });
+    }
     jar::sign(&out, key)
 }
 
@@ -168,6 +173,7 @@ mod tests {
     use super::*;
     use crate::icon::sample;
     use crate::proto::tests::{manifest, message, text};
+    use crate::publish::Screen;
     use crate::upload_key::tests::key;
 
     const GAME: &[u8] = b"PK\x03\x04 un jeu de Forge";
@@ -215,6 +221,7 @@ mod tests {
             name: "Aurore boréale",
             version: "1.2.3",
             game: GAME,
+            web: None,
             icon,
         }
     }
@@ -262,6 +269,29 @@ mod tests {
         assert_eq!(read("base/assets/web/jeu.forgejeu"), GAME);
         assert_eq!(read("base/dex/classes.dex"), b"programme");
         assert_eq!(items.len(), 3 + 6 + 1, "signature, lecteur, jeu");
+
+        // Un jeu web : son fichier et son écran, à la place du jeu de Forge.
+        let web = [b"PK\x03\x04".as_slice(), &[0; 26], b"forge-web.json{}"].concat();
+        let web = GameApp {
+            game: &web,
+            web: Some(Screen::Any),
+            ..app(&id, None)
+        };
+        let file = publish_google(&apk, &part, &web, key()).unwrap();
+        let names: Vec<String> = read_apk(&file)
+            .unwrap()
+            .iter()
+            .map(|i| i.entry.name.clone())
+            .filter(|n| n.starts_with("base/assets/"))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "base/assets/web/index.html",
+                "base/assets/web/jeu.forgeweb",
+                "base/assets/web/ecran.txt"
+            ]
+        );
 
         // Sans photo, l'étoile reste.
         let plain = publish_google(&apk, &part, &app(&id, None), key()).unwrap();

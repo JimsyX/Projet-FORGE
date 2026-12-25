@@ -62,8 +62,17 @@ function buildCommit(): string {
 }
 
 export default defineConfig({
-  // La boîte des jeux web, et la page de leur fenêtre à part dans Forge installé (15-1).
-  plugins: [react(), frozenPrototype(), webAppBox({ window: fileURLToPath(new URL('./src/views/webgame/window.ts', import.meta.url)) })],
+  plugins: [
+    react(),
+    frozenPrototype(),
+    webAppBox({
+      // La fenêtre à part des jeux web, dans Forge installé (15-1).
+      window: fileURLToPath(new URL('./src/views/webgame/window.ts', import.meta.url)),
+      // Les pages que Forge range dans un jeu web publié (15-2). En « .txt » : Forge installé récrit les
+      // « .html » de son interface, et celles-ci doivent rester telles quelles.
+      alone: { page: 'lecteur/jeu-web.txt', box: 'lecteur/boite.txt' },
+    }),
+  ],
   define: { __FORGE_COMMIT__: JSON.stringify(buildCommit()) },
   server: { port: 3001, host: '0.0.0.0' },
   optimizeDeps: {

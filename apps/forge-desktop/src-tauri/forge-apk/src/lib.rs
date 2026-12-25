@@ -29,7 +29,7 @@ pub mod zip;
 pub use backup::{AuthorKey, StoredKey};
 pub use google::{google_app_id_for, publish_google};
 pub use key::{SigningKey, MAX_OWNER_CHARS, VALIDITY_YEARS};
-pub use publish::{app_id_for, publish_game, version_code, GameApp};
+pub use publish::{app_id_for, publish_game, version_code, GameApp, Screen};
 pub use upload_key::{UploadKey, UPLOAD_KEY_BITS};
 pub use v2::Signer;
 pub use zip::{Entry, Item, MAX_APK_BYTES};

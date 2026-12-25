@@ -8,6 +8,9 @@
 //! 4. aligne et signe le tout avec la clé de publication de l'auteur, puis vérifie la signature.
 //!
 //! Aucun code n'est ajouté : le jeu est une donnée, lue par le lecteur universel (14g).
+//!
+//! Un jeu web (15-2), fait ailleurs, est rangé de la même façon, dans son propre fichier
+//! (`assets/web/jeu.forgeweb`) : le lecteur l'ouvre dans une boîte fermée, sans Internet ni pont.
 
 use crate::icon::{check_icon, template_icon};
 pub(crate) use crate::res::MAX_RES_BYTES;
@@ -25,10 +28,40 @@ pub const TEMPLATE_LABEL: &str =
 
 /// Où le jeu est rangé dans l'APK (le lecteur le cherche là).
 pub const GAME_PATH: &str = "assets/web/jeu.forgejeu";
+/// Où est rangé un jeu web, et comment il veut l'écran (un mot, voir [`Screen`]).
+pub const WEB_GAME_PATH: &str = "assets/web/jeu.forgeweb";
+pub const SCREEN_PATH: &str = "assets/web/ecran.txt";
+/// Le premier fichier d'un jeu web rangé par Forge (`packages/web-app/src/pack.ts`).
+const WEB_CARD: &[u8] = b"forge-web.json";
 /// La même limite que les jeux (`GAME_LIMITS.maxBytes`, @eco/engine).
 pub const MAX_GAME_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_NAME_CHARS: usize = 80;
 pub const MAX_VERSION_CHARS: usize = 40;
+
+/// Comment un jeu web se tient sur un téléphone. Sur une tablette ou un pliable ouvert, le joueur choisit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Screen {
+    Landscape,
+    Portrait,
+    Any,
+}
+
+impl Screen {
+    /// Le même mot dans l'appel de Forge, dans l'application et dans son lecteur (`MainActivity.java`).
+    pub fn from_word(word: &str) -> Option<Self> {
+        [Self::Landscape, Self::Portrait, Self::Any]
+            .into_iter()
+            .find(|s| s.word() == word.as_bytes())
+    }
+
+    fn word(self) -> &'static [u8] {
+        match self {
+            Self::Landscape => b"couche",
+            Self::Portrait => b"debout",
+            Self::Any => b"libre",
+        }
+    }
+}
 
 /// Ce qui fait l'application d'un jeu.
 #[derive(Clone, Debug)]
@@ -39,10 +72,27 @@ pub struct GameApp<'a> {
     pub name: &'a str,
     /// La version du jeu (`1.2.3`) ; le numéro de version d'Android en est tiré ([`version_code`]).
     pub version: &'a str,
-    /// Le fichier `.forgejeu`.
+    /// Le fichier `.forgejeu`, ou celui d'un jeu web (`.forgeweb`).
     pub game: &'a [u8],
+    /// Un jeu web, et comment il veut l'écran ; `None` : un jeu de Forge.
+    pub web: Option<Screen>,
     /// Son icône (PNG carré) ; sans elle, l'étoile du lecteur.
     pub icon: Option<&'a [u8]>,
+}
+
+impl<'a> GameApp<'a> {
+    /// Les fichiers à ajouter au lecteur.
+    pub(crate) fn files(&self) -> Vec<(&'static str, &'a [u8])> {
+        match self.web {
+            None => vec![(GAME_PATH, self.game)],
+            Some(screen) => vec![(WEB_GAME_PATH, self.game), (SCREEN_PATH, screen.word())],
+        }
+    }
+}
+
+/// Un lecteur qui a déjà un de ces fichiers n'est plus un modèle.
+pub(crate) fn is_game_file(name: &str) -> bool {
+    [GAME_PATH, WEB_GAME_PATH, SCREEN_PATH].contains(&name)
 }
 
 /// L'identifiant d'un jeu publié : le même pour le même auteur (sa clé) et le même projet, pour que
@@ -159,6 +209,11 @@ pub(crate) fn check_game(app: &GameApp<'_>) -> Result<u32, ApkError> {
             "ce fichier n'est pas un jeu de Forge (.forgejeu)",
         ));
     }
+    if app.web.is_some() && !app.game[30.min(app.game.len())..].starts_with(WEB_CARD) {
+        return Err(ApkError::bad(
+            "ce fichier n'est pas un jeu web rangé par Forge",
+        ));
+    }
     app.icon.map_or(Ok(()), check_icon)?;
     Ok(code)
 }
@@ -177,7 +232,7 @@ pub fn publish_game(
     if find("assets/web/index.html").is_none() {
         return Err(not_template("page du lecteur absente"));
     }
-    if find(GAME_PATH).is_some() {
+    if items.iter().any(|i| is_game_file(&i.entry.name)) {
         return Err(not_template("il contient déjà un jeu"));
     }
     let manifest =
@@ -201,7 +256,7 @@ pub fn publish_game(
 
     // Le manifeste et la table, réécrits, sont rangés tels quels (la table doit l'être, alignée) ;
     // le jeu est ajouté à la fin.
-    let mut out: Vec<Item<'_>> = Vec::with_capacity(items.len() + 1);
+    let mut out: Vec<Item<'_>> = Vec::with_capacity(items.len() + 2);
     for item in &items {
         out.push(match item.entry.name.as_str() {
             "AndroidManifest.xml" => Item {
@@ -221,10 +276,12 @@ pub fn publish_game(
             },
         });
     }
-    out.push(Item {
-        entry: stored(GAME_PATH, app.game)?,
-        data: app.game,
-    });
+    for (path, data) in app.files() {
+        out.push(Item {
+            entry: stored(path, data)?,
+            data,
+        });
+    }
     sign_items(&out, key)
 }
 
@@ -382,6 +439,7 @@ mod tests {
             name: "Aurore boréale ✦",
             version: "1.2.3",
             game: GAME,
+            web: None,
             icon: Some(&icon),
         };
         let apk = publish_game(&template(), &app, &key).unwrap();
@@ -468,6 +526,56 @@ mod tests {
     }
 
     #[test]
+    fn publie_un_jeu_web_avec_son_ecran() {
+        let key = key();
+        let web = [b"PK\x03\x04".as_slice(), &[0; 26], WEB_CARD, b"{}"].concat();
+        let app = GameApp {
+            app_id: "app.forge.jeu.p0123456789abcdef",
+            name: "Bastion",
+            version: "0.1.0",
+            game: &web,
+            web: Some(Screen::Landscape),
+            icon: None,
+        };
+        for (screen, word) in [
+            (Screen::Landscape, "couche"),
+            (Screen::Portrait, "debout"),
+            (Screen::Any, "libre"),
+        ] {
+            assert_eq!(Screen::from_word(word), Some(screen));
+            let app = GameApp {
+                web: Some(screen),
+                ..app.clone()
+            };
+            let apk = publish_game(&template(), &app, &key).unwrap();
+            let items = read_apk(&apk).unwrap();
+            let added: Vec<_> = items[4..]
+                .iter()
+                .map(|i| (i.entry.name.as_str(), i.data))
+                .collect();
+            assert_eq!(
+                added,
+                [
+                    (WEB_GAME_PATH, web.as_slice()),
+                    (SCREEN_PATH, word.as_bytes())
+                ]
+            );
+            let again = publish_game(&apk, &app, &key).unwrap_err().to_string();
+            assert!(again.contains("contient déjà un jeu"));
+        }
+        assert_eq!(Screen::from_word("de travers"), None);
+        // Un jeu de Forge n'est pas un jeu web : le lecteur ne saurait pas l'ouvrir dans la boîte.
+        for game in [GAME, b"PK\x03\x04"] {
+            let wrong = GameApp {
+                game,
+                ..app.clone()
+            };
+            let refused = publish_game(&template(), &wrong, &key).unwrap_err();
+            assert!(refused.to_string().contains("jeu web rangé par Forge"));
+        }
+    }
+
+    #[test]
     fn refuse_ce_qui_n_est_pas_un_lecteur_ou_un_jeu() {
         let key = key();
         let tpl = template();
@@ -476,6 +584,7 @@ mod tests {
             name: "Aurore",
             version: "0.1.0",
             game: GAME,
+            web: None,
             icon: None,
         };
         let err =

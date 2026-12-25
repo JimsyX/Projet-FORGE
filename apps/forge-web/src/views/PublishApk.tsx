@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Card } from '../components/ui.tsx';
 import { isDesktop, isMobileApp, loadDesktop } from '../platform.ts';
 import type { PublishedGame } from '../desktop.ts';
-import { androidIcon, apkVersionProblem, FirstKey, groups, KeyLine, mb, PublishActions, PublishCard, usePublishing } from './PublishKey.tsx';
+import { apkVersionProblem, FirstKey, groups, KeyLine, mb, PublishActions, PublishCard, usePublishing, type AndroidProps } from './PublishKey.tsx';
 
 /**
  * « 🚀 Publier » → « 📦 Application Android » (14h) : la scène devient une application Android à part entière, qui
@@ -46,7 +46,7 @@ function AndroidRule({ fingerprint }: { fingerprint?: string | null }) {
       </p>
       <p className="muted">
         <small>
-          La page web n’est pas concernée. Règles lues le 23/12/2026 :{' '}
+          Les pages web et les programmes d’ordinateur ne sont pas concernés. Règles lues le 23/12/2026 :{' '}
           <a href="https://developer.android.com/developer-verification" target="_blank" rel="noreferrer noopener">
             developer.android.com/developer-verification
           </a>
@@ -57,15 +57,7 @@ function AndroidRule({ fingerprint }: { fingerprint?: string | null }) {
   );
 }
 
-interface Props {
-  name: string;
-  version: string;
-  projectId: string;
-  makeGame: (version: string) => Promise<Uint8Array>;
-  onClose: () => void;
-}
-
-export default function PublishApk(props: Props) {
+export default function PublishApk(props: AndroidProps) {
   if (isDesktop) return <PublishInApp {...props} />;
   return (
     <Card title="Publier en APK" icon="📦" className="publish-apk" actions={<button className="btn btn-small btn-ghost" onClick={props.onClose}>Fermer</button>}>
@@ -74,14 +66,16 @@ export default function PublishApk(props: Props) {
         pourrait pas la protéger.
       </p>
       <p className="muted">
-        <small>Ici, tu peux publier ton jeu en page web, ou l’exporter en fichier .forgejeu (« 🎮 Exporter le jeu ») pour y jouer dans Boreal.</small>
+        <small>
+          {props.web ? 'Ici, tu peux déjà l’enregistrer pour Windows et Linux, ou y jouer sur ton téléphone dans Boreal, avec son .zip.' : 'Ici, tu peux publier ton jeu en page web, ou l’exporter en fichier .forgejeu (« 🎮 Exporter le jeu ») pour y jouer dans Boreal.'}
+        </small>
       </p>
       <AndroidRule />
     </Card>
   );
 }
 
-function PublishInApp({ name, version: projectVersion, projectId, makeGame, onClose }: Props) {
+function PublishInApp({ name, version: projectVersion, projectId, makeGame, onClose }: AndroidProps) {
   const publishing = usePublishing();
   const { status, busy, step } = publishing;
   const [version, setVersion] = useState(projectVersion);
@@ -93,7 +87,7 @@ function PublishInApp({ name, version: projectVersion, projectId, makeGame, onCl
       if (bad) return { ok: false, text: bad };
       const game = await makeGame(version.trim());
       const d = await loadDesktop();
-      const out = await d.publishGame('apk', { game, icon: await androidIcon(game) }, { projectId, name, version: version.trim() });
+      const out = await d.publishGame('apk', game, { projectId, name, version: version.trim() });
       setDone(out);
       if (!out.saved) return { ok: false, text: 'L’application a été faite, mais pas enregistrée (tu as annulé).' };
       return {

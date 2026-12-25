@@ -84,7 +84,7 @@ forge/                         (racine du monorepo)
 │  ├─ storage/                 Adaptateurs : mémoire, IndexedDB, SQLite
 │  ├─ ui/                      Système de design neutre, thèmes par marque
 │  ├─ engine/                  ✅ @eco/engine : façade TypeScript du moteur (chargement, boucle, erreurs)
-│  ├─ web-app/                 ✅ @eco/web-app : projets web (.zip construit) dans une boîte fermée, pour Forge et Boreal (15-1)
+│  ├─ web-app/                 ✅ @eco/web-app : projets web (.zip construit) dans une boîte fermée, pour Forge et Boreal (15-1), et publiés en applications (15-2)
 │  └─ forge-domain/            ← packages/forge actuel : questionnaire, catalogues, planificateurs
 ├─ intelligence/               Intelligence Hub
 │  ├─ hub/                     Routeur, politique, classification de confidentialité

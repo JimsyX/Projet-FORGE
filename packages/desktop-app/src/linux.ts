@@ -72,7 +72,7 @@ Il faut WebKitGTK 4.1, déjà présent sur beaucoup d'ordinateurs. S'il manque :
     Arch, Manjaro :         sudo pacman -S webkit2gtk-4.1
 
 Ta partie est gardée dans ton dossier personnel (.local/share/jeux-forge).
-Ce jeu n'a pas besoin d'Internet. Il a été fait avec Forge.
+Ce jeu n'a pas besoin d'Internet. Il a été publié avec Forge.
 `;
 
 export async function makeLinuxApp(model: Uint8Array, parts: LinuxParts): Promise<Uint8Array> {

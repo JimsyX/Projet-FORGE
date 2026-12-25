@@ -87,7 +87,7 @@ const MANIFEST = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 export function makeWindowsApp(model: Uint8Array, parts: WindowsParts): Uint8Array {
   return withResources(model, [
     ...iconResources(parts.icons ?? [], parts.bigIcon),
-    { type: RESOURCE.data, id: 1, bytes: writePack({ name: parts.name, id: parts.id, page: parts.page }) },
+    { type: RESOURCE.data, id: 1, bytes: writePack({ name: parts.name, id: parts.id, page: parts.page, web: parts.web }) },
     { type: RESOURCE.version, id: 1, bytes: versionInfo(parts) },
     { type: RESOURCE.manifest, id: 1, bytes: utf8(MANIFEST) },
   ]);

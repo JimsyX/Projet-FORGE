@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Card } from '../components/ui.tsx';
 import { isMobileApp, saveBytes } from '../platform.ts';
-import { desktopAppOf, type DesktopSystem } from './engine/desktop-publish.ts';
+import type { AppFile, DesktopSystem } from './engine/desktop-publish.ts';
 
 const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} Mo`;
 
@@ -48,7 +48,7 @@ function WindowsRule() {
  * « 🖥️ Windows et Linux » (14l-2) : le jeu devient une application, avec son nom, son icône et sa
  * fenêtre. Sans clé, sans compte et sans outil : le même dans un navigateur, sur ordinateur et sur téléphone.
  */
-export default function PublishDesktop({ projectId, makeGame, onClose }: { projectId: string; makeGame: () => Promise<Uint8Array>; onClose: () => void }) {
+export default function PublishDesktop({ makeApp, onClose }: { makeApp: (system: DesktopSystem) => Promise<AppFile>; onClose: () => void }) {
   const [busy, setBusy] = useState<DesktopSystem>();
   const [note, setNote] = useState<{ ok: boolean; text: string }>();
   const mounted = useRef(true);
@@ -61,7 +61,7 @@ export default function PublishDesktop({ projectId, makeGame, onClose }: { proje
     setBusy(system);
     setNote(undefined);
     try {
-      const app = await desktopAppOf(await makeGame(), projectId, system);
+      const app = await makeApp(system);
       const saved = await saveBytes(app.name, app.bytes);
       if (!mounted.current) return;
       const where = isMobileApp ? 'Envoie-le sur l’ordinateur, puis ' : 'Sur l’ordinateur, ';
@@ -95,7 +95,7 @@ export default function PublishDesktop({ projectId, makeGame, onClose }: { proje
         </div>
         {busy && (
           <p className="muted" role="status">
-            Le jeu, son moteur et son lecteur sont mis dans une application…
+            Le jeu et son lecteur sont mis dans une application…
           </p>
         )}
         {note && (

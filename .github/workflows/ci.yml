@@ -97,6 +97,7 @@ jobs:
         run: |
           mv lecteur/lecteur-windows.bin lecteur/lecteur.exe
           node --experimental-transform-types tests/desktop/play.ts jeu-publie captures lecteur/lecteur.exe
+          node --experimental-transform-types tests/desktop/play-web.ts jeu-publie/web captures/web
       - uses: ./.github/actions/paquets-ubuntu
         if: runner.os == 'Linux'
         with:
@@ -109,7 +110,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 webkit2gtk-driver xvfb openbox xdotool imagemagick
-          xvfb-run -a -s "-screen 0 1600x900x24" bash -c 'openbox & sleep 1; node --experimental-transform-types tests/desktop/play.ts jeu-publie captures'
+          xvfb-run -a -s "-screen 0 1600x900x24" bash -c 'openbox & sleep 1; node --experimental-transform-types tests/desktop/play.ts jeu-publie captures && node --experimental-transform-types tests/desktop/play-web.ts jeu-publie/web captures/web'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

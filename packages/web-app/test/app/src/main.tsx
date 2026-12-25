@@ -90,6 +90,18 @@ function App() {
       );
     }
   }, []);
+  // Beaucoup de jeux ne gardent leur partie qu'en partant : ici, le nombre d'appuis sur la flèche droite.
+  useEffect(() => {
+    let presses = 0;
+    const press = (e: KeyboardEvent) => void (e.key === 'ArrowRight' && !e.repeat && presses++);
+    const leave = () => localStorage.setItem('depart', `${presses} touche(s)`);
+    addEventListener('keydown', press);
+    addEventListener('beforeunload', leave);
+    return () => {
+      removeEventListener('keydown', press);
+      removeEventListener('beforeunload', leave);
+    };
+  }, []);
   const count = Object.keys(results).length;
   useEffect(() => {
     if (count < Object.keys(TRIALS).length) return;
@@ -97,7 +109,7 @@ function App() {
     const failed = Object.entries(results).filter(([, result]) => result !== 'oui');
     // Gardé aussi : la fenêtre à part de Forge installé ne peut rien dire d'autre (apps/forge-web, smoke.ts).
     localStorage.setItem('bilan', failed.length ? failed.map(([name, result]) => `${name} : ${result}`).join(' | ') : 'tous réussis');
-    console.info(`forge-lecteur: essais du jeu web : ${failed.length ? `${failed.length} refusé(s)` : 'tous réussis'} sur ${count}, ouverture n° ${localStorage.getItem('ouvertures')}`);
+    console.info(`forge-lecteur: essais du jeu web : ${failed.length ? `${failed.length} refusé(s)` : 'tous réussis'} sur ${count}, ouverture n° ${localStorage.getItem('ouvertures')}, dernier départ : ${localStorage.getItem('depart') ?? 'aucun'}`);
     for (const [name, result] of failed) console.info(`forge-lecteur: essai refusé : ${name} : ${result}`);
   }, [count]);
   return (

@@ -3,6 +3,7 @@ import { GateRefusedError, type Gate, type GateRequest, type StorageAdapter } fr
 import type { Actor, AuditEntry, Decision, PermissionKind } from '@eco/contracts';
 import type { HttpResponse, HttpTransport } from '@eco/ai-providers';
 import type { LabGitHubStatus, PushRequest, PushResult } from '@eco/lab';
+import type { WebScreen } from '@eco/web-app';
 
 /** Entrée du journal tenu par le backend (il ajoute quelques événements : secrets, exports). */
 export type DesktopAuditEntry = Omit<AuditEntry, 'type'> & { type: string };
@@ -189,8 +190,16 @@ export const publishKeyBackup = (password: string, actor: Actor = LOCAL_USER) =>
 export const publishKeyRestore = (file: Uint8Array, password: string, actor: Actor = LOCAL_USER) =>
   call<PublishKeyStatus>('publish_key_restore', { actor, file: Array.from(file), password });
 
-/** Publie le jeu (`.forgejeu`), signé par ta clé : l'icône puis le jeu partent tels quels (corps brut). */
-export async function publishGame(place: AndroidPlace, { game, icon }: { game: Uint8Array; icon?: Uint8Array | undefined }, info: { projectId: string; name: string; version: string }, actor: Actor = LOCAL_USER): Promise<PublishedGame> {
+/** Le jeu à publier : un `.forgejeu`, ou un jeu web rangé (15-2) avec la façon dont il se tient à l'écran. */
+export interface GameToPublish {
+  game: Uint8Array;
+  icon?: Uint8Array | undefined;
+  screen?: WebScreen | undefined;
+}
+const SCREENS: Record<WebScreen, string> = { landscape: 'couche', portrait: 'debout', any: 'libre' };
+
+/** Publie le jeu, signé par ta clé : l'icône puis le jeu partent tels quels (corps brut). */
+export async function publishGame(place: AndroidPlace, { game, icon, screen }: GameToPublish, info: { projectId: string; name: string; version: string }, actor: Actor = LOCAL_USER): Promise<PublishedGame> {
   const iconBytes = icon?.length ?? 0;
   const body = new Uint8Array(iconBytes + game.length);
   if (icon) body.set(icon);
@@ -203,6 +212,7 @@ export async function publishGame(place: AndroidPlace, { game, icon }: { game: U
         'x-forge-name': encodeURIComponent(info.name),
         'x-forge-version': encodeURIComponent(info.version),
         'x-forge-icon-bytes': String(iconBytes),
+        ...(screen ? { 'x-forge-screen': SCREENS[screen] } : {}),
       },
     });
   } catch (e) {

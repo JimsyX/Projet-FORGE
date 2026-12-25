@@ -12,6 +12,8 @@
 # 5. Boreal pour Android s'installe et ouvre sa ludothèque.
 #    5 bis. 15-1 : un jeu web, ajouté au doigt, s'y joue et garde sa progression.
 #    5 ter. 15-1e : dans Forge installé, le même jeu devient un projet et se joue dans son écran à part.
+#    5 quater. 15-2 · critère de sortie : le même jeu, publié sur l'appareil, est une application à part
+#    entière. Elle garde sa partie quand on la ferme, et une nouvelle version la reprend.
 # 6. 14i · critère de sortie : le jeu des trois pièces (des règles, sans code), publié en mise à
 #    jour 1.3.0, se gagne au doigt sur la croix : le journal dit le même score et la même fin que
 #    dans le navigateur (« partie : Score=3 · fin : gagné (Gagné !) »).
@@ -42,13 +44,14 @@
 #
 # Variables : FORGE_TEST_BIN (l'essai de publication compilé pour Android), LECTEUR (le lecteur
 # modèle), JEU (le jeu .forgejeu), ICONE (son icône), LECTEUR_GOOGLE (le complément Google Play du lecteur),
-# JEU_GOOGLE (l'application tirée du fichier Google Play), JEU_WEB (un jeu web en .zip), BOREAL_APK,
-# FORGE_APK (Forge, construit pour l'émulateur), OUT (dossier des captures et journaux),
+# JEU_GOOGLE (l'application tirée du fichier Google Play), JEU_WEB (un jeu web en .zip),
+# JEU_WEB_RANGE (le même, rangé par Forge pour être publié), BOREAL_APK, FORGE_APK (Forge, construit pour
+# l'émulateur), OUT (dossier des captures et journaux),
 # ANDROID_BUILD_TOOLS (apksigner, aapt2).
 set -Eeuo pipefail
 # Avec pipefail, « … | grep -q » peut échouer alors que grep a trouvé (le premier programme est
 # coupé) : ici, grep lit toujours tout (> /dev/null) au lieu de -q.
-: "${ICONE:?}" "${LECTEUR_GOOGLE:?}" "${JEU_GOOGLE:?}" "${JEU_WEB:?}" "${FORGE_APK:?}"
+: "${ICONE:?}" "${LECTEUR_GOOGLE:?}" "${JEU_GOOGLE:?}" "${JEU_WEB:?}" "${JEU_WEB_RANGE:?}" "${FORGE_APK:?}"
 : "${FORGE_TEST_BIN:?}" "${LECTEUR:?}" "${JEU:?}" "${BOREAL_APK:?}" "${OUT:?}" "${ANDROID_BUILD_TOOLS:?}"
 mkdir -p "$OUT"
 dev=/data/local/tmp/forge
@@ -83,11 +86,11 @@ adb logcat -g | tr -d '\r' | head -3 || true
 # applications (2 minutes au plus), sinon l'écran d'accueil lui-même peut ne plus répondre.
 timeout 120 adb shell am wait-for-broadcast-idle > /dev/null 2>&1 || echo "(Android est encore occupé : on continue.)"
 
-# Publie le jeu sur l'appareil (version $1, jeu $2, par défaut celui des formes) ; l'APK reste
-# dans $dev/jeu-$1.apk.
+# Publie le jeu sur l'appareil (version $1, jeu $2, par défaut celui des formes, autres réglages $3) ; l'APK
+# reste dans $dev/jeu-$1.apk.
 publish() {
   local version=$1 game=${2:-$dev/jeu.forgejeu} log="$OUT/publication-$1.txt"
-  adb shell "cd $dev && FORGE_CLE=$dev/cle-essai FORGE_VERSION=$version FORGE_LECTEUR_IN=$dev/lecteur-modele.apk FORGE_JEU_IN=$game FORGE_ICONE_IN=$dev/icone.png FORGE_APK_OUT=$dev/jeu-$version.apk ./publier --ignored --exact vrai_lecteur --nocapture" | tr -d '\r' | tee "$log"
+  adb shell "cd $dev && FORGE_CLE=$dev/cle-essai FORGE_VERSION=$version FORGE_LECTEUR_IN=$dev/lecteur-modele.apk FORGE_JEU_IN=$game FORGE_ICONE_IN=$dev/icone.png FORGE_APK_OUT=$dev/jeu-$version.apk ${3:-} ./publier --ignored --exact vrai_lecteur --nocapture" | tr -d '\r' | tee "$log"
   grep "test result: ok. 1 passed" "$log" > /dev/null
   adb pull "$dev/jeu-$version.apk" "$OUT/jeu-$version.apk" > /dev/null
   # Les outils officiels d'Android vérifient l'APK fait sur le téléphone.
@@ -478,6 +481,42 @@ tap_text "▶ Jouer"
 wait_log "ouverture n° 2"
 adb logcat -d -s ForgeJeu:V | tr -d '\r' | tee -a "$OUT/journal-forge-web.txt"
 adb shell am force-stop app.ecosysteme.forge
+
+echo "== 5 quater. 15-2 : le même jeu web, publié sur l'appareil, est une application à part entière"
+adb push "$JEU_WEB_RANGE" "$dev/essai.forgeweb" > /dev/null
+forge_game=$package
+publish 0.1.0 "$dev/essai.forgeweb" "FORGE_ECRAN=couche FORGE_PROJET=proj_essai_web"
+package="$(sed -n 's/^forge-apk: package=\([^ ]*\) .*/\1/p' "$OUT/publication-0.1.0.txt")"
+test -n "$package" && [ "$package" != "$forge_game" ]
+adb shell pm install "$dev/jeu-0.1.0.apk"
+play_until "forge-lecteur: essais du jeu web : tous réussis sur"
+wait_log "ouverture n° 1, dernier départ : aucun"
+wait_log "dp, couché"
+focused | grep -F "$package"
+adb exec-out screencap -p > "$OUT/web-publie.png"
+# Un clavier ou une manette lui parle tout de suite, sans toucher l'écran.
+adb shell input keyevent KEYCODE_DPAD_RIGHT
+sleep 1
+# « Retour » : le jeu garde ce qu'il ne garde qu'en partant, puis l'application se ferme.
+adb shell input keyevent KEYCODE_BACK
+wait_log "jeu web fermé, partie gardée"
+sleep 1
+if focused | grep -F "$package" > /dev/null; then echo "Le jeu est resté ouvert après « retour »."; focused; exit 1; fi
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-web-publie.txt"
+# Arrêtée de force, elle repart de la partie gardée.
+adb shell am force-stop "$package"
+play_until "ouverture n° 2, dernier départ : 1 touche(s)"
+adb shell am force-stop "$package"
+# Une nouvelle version, que son auteur veut maintenant debout, s'installe par-dessus et reprend la partie.
+publish 0.2.0 "$dev/essai.forgeweb" "FORGE_ECRAN=debout FORGE_PROJET=proj_essai_web"
+grep -F "package=$package " "$OUT/publication-0.2.0.txt" > /dev/null
+adb shell pm install -r "$dev/jeu-0.2.0.apk"
+play_until "ouverture n° 3"
+wait_log "dp, debout"
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee -a "$OUT/journal-web-publie.txt"
+adb exec-out screencap -p > "$OUT/web-publie-debout.png"
+adb shell pm uninstall "$package" > /dev/null
+package=$forge_game
 
 echo "== 6. 14i : le jeu des trois pièces, mis à jour en 1.3.0, se gagne au doigt"
 publish 1.3.0 "$dev/pieces.forgejeu"

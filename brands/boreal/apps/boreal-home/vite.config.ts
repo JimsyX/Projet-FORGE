@@ -1,6 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { webAppBox } from '@eco/web-app/vite';
+import { ALONE_PAGE, webAppBox } from '@eco/web-app/vite';
 
 /**
  * Politique de sécurité du contenu de la version construite : aucune ressource externe, aucun
@@ -18,7 +18,8 @@ function contentSecurityPolicy(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), contentSecurityPolicy(), webAppBox()],
+  // La boîte des jeux web (15-1), et la page d'un jeu web publié seul dans une application Android (15-2).
+  plugins: [react(), contentSecurityPolicy(), webAppBox({ alone: { page: ALONE_PAGE } })],
   server: { port: 3100 },
   preview: { port: 4175 },
 });

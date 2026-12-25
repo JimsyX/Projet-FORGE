@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Card } from '../components/ui.tsx';
 import { isDesktop, isMobileApp, loadDesktop } from '../platform.ts';
 import type { PublishedGame } from '../desktop.ts';
-import { androidIcon, apkVersionProblem, CreateOrRestore, FirstKey, groups, KeyLine, mb, PublishActions, PublishCard, usePublishing, type Publishing } from './PublishKey.tsx';
+import { apkVersionProblem, CreateOrRestore, FirstKey, groups, KeyLine, mb, PublishActions, PublishCard, usePublishing, type AndroidProps, type Publishing } from './PublishKey.tsx';
 
 /**
  * « 🚀 Publier » → « ▶️ Google Play » (14l-3) : le fichier (AAB) que Google demande pour son magasin.
@@ -12,14 +12,6 @@ import { androidIcon, apkVersionProblem, CreateOrRestore, FirstKey, groups, KeyL
  * - Forge fait et vérifie le fichier sur l'appareil. Il n'envoie jamais rien à Google : c'est toi qui le
  *   déposes, avec ton compte.
  */
-
-interface Props {
-  name: string;
-  version: string;
-  projectId: string;
-  makeGame: (version: string) => Promise<Uint8Array>;
-  onClose: () => void;
-}
 
 const Link = ({ href, children }: { href: string; children: string }) => (
   <a href={href} target="_blank" rel="noreferrer noopener">
@@ -33,7 +25,7 @@ const Link = ({ href, children }: { href: string; children: string }) => (
  * https://support.google.com/googleplay/android-developer/answer/6112435 (compte et prix), …/14151465
  * (testeurs : comptes personnels créés après le 13/11/2023) et …/9842756 (clé d'envoi).
  */
-function GoogleRule({ fingerprint }: { fingerprint?: string | undefined }) {
+function GoogleRule({ fingerprint, web }: { fingerprint?: string | undefined; web?: boolean | undefined }) {
   return (
     <details className="publish-rule" data-testid="publish-google-rule">
       <summary>💳 Ce que Google demande : un compte à 25 $, une seule fois</summary>
@@ -49,7 +41,7 @@ function GoogleRule({ fingerprint }: { fingerprint?: string | undefined }) {
         </li>
       </ul>
       <p>
-        <strong>Sans rien payer</strong>, tu peux donner ton jeu en page web (sur ton site ou sur itch.io), pour Windows et Linux, ou en application Android : ce sont les autres choix, juste au-dessus.
+        <strong>Sans rien payer</strong>, tu peux donner ton jeu {web ? '' : 'en page web (sur ton site ou sur itch.io), '}pour Windows et Linux, ou en application Android : ce sont les autres choix, juste au-dessus.
       </p>
       {fingerprint && (
         <p>
@@ -66,14 +58,14 @@ function GoogleRule({ fingerprint }: { fingerprint?: string | undefined }) {
   );
 }
 
-export default function PublishGoogle(props: Props) {
+export default function PublishGoogle(props: AndroidProps) {
   if (isDesktop) return <PublishInApp {...props} />;
   return (
     <Card title="Publier sur Google Play" icon="▶️" className="publish-apk" actions={<button className="btn btn-small btn-ghost" onClick={props.onClose}>Fermer</button>}>
       <p data-testid="publish-google-web">
         Le fichier pour Google Play se fait dans l’<strong>application Forge</strong> (ordinateur ou téléphone Android) : tes clés d’auteur y sont gardées dans le coffre-fort de l’appareil. Une page web ne pourrait pas les protéger.
       </p>
-      <GoogleRule />
+      <GoogleRule web={props.web} />
     </Card>
   );
 }
@@ -101,7 +93,7 @@ function GoogleKey({ publishing }: { publishing: Publishing }) {
   );
 }
 
-function PublishInApp({ name, version: projectVersion, projectId, makeGame, onClose }: Props) {
+function PublishInApp({ name, version: projectVersion, projectId, makeGame, onClose, web }: AndroidProps) {
   const publishing = usePublishing();
   const { status, busy, step } = publishing;
   const [version, setVersion] = useState(projectVersion);
@@ -113,7 +105,7 @@ function PublishInApp({ name, version: projectVersion, projectId, makeGame, onCl
       if (bad) return { ok: false, text: bad };
       const game = await makeGame(version.trim());
       const d = await loadDesktop();
-      const out = await d.publishGame('google', { game, icon: await androidIcon(game) }, { projectId, name, version: version.trim() });
+      const out = await d.publishGame('google', game, { projectId, name, version: version.trim() });
       setDone(out);
       if (!out.saved) return { ok: false, text: 'Le fichier a été fait, mais pas enregistré (tu as annulé).' };
       const where = isMobileApp ? 'Envoie-le sur un ordinateur, plus pratique pour la Play Console de Google.' : 'Dépose-le dans la Play Console de Google, avec ton compte.';
@@ -151,7 +143,7 @@ function PublishInApp({ name, version: projectVersion, projectId, makeGame, onCl
           </p>
         </>
       )}
-      <GoogleRule fingerprint={status?.google?.fingerprint} />
+      <GoogleRule fingerprint={status?.google?.fingerprint} web={web} />
     </PublishCard>
   );
 }

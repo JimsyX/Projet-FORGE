@@ -193,7 +193,7 @@ jobs:
           dir="$RUNNER_TEMP/lecteur"
           node --experimental-transform-types tests/android/make-game.ts "$dir/aurore.forgejeu"
           node --experimental-transform-types tests/android/make-icon.ts "$dir/icone.png"
-          node --experimental-transform-types tests/android/make-web-app.ts "$dir/essai-web.zip"
+          node --experimental-transform-types tests/android/make-web-app.ts "$dir/essai-web.zip" "$dir/essai.forgeweb"
           FORGE_ICONE_IN="$dir/icone.png" FORGE_LECTEUR_IN="$dir/lecteur-modele.apk" FORGE_JEU_IN="$dir/aurore.forgejeu" FORGE_APK_OUT="$dir/jeu-essai.apk" \
             cargo test --locked --manifest-path apps/forge-desktop/src-tauri/Cargo.toml -p forge-apk --test publish -- --ignored --exact vrai_lecteur --nocapture \
             | tee "$dir/publication.txt"
@@ -209,6 +209,31 @@ jobs:
           unzip -l "$apk" | grep -F "assets/web/jeu.forgejeu"
           # 14l-3 : son icône est celle du jeu, seule image de l'APK.
           unzip -p "$apk" 'res/*.png' | cmp - "$dir/icone.png"
+
+      # 15-2 : un jeu web apporté à Forge, publié de la même façon, vérifié par les mêmes outils. Il est rangé
+      # à la place d'un jeu de Forge, avec le sens de l'écran, et ne demande rien de plus au téléphone.
+      - name: Publication d'un jeu web par Forge, vérifiée par les mêmes outils
+        run: |
+          set -o pipefail
+          dir="$RUNNER_TEMP/lecteur"
+          export FORGE_ICONE_IN="$dir/icone.png" FORGE_LECTEUR_IN="$dir/lecteur-modele.apk" FORGE_GOOGLE_IN="$dir/lecteur-google.bin"
+          export FORGE_JEU_IN="$dir/essai.forgeweb" FORGE_ECRAN=libre FORGE_PROJET=proj_essai_web
+          export FORGE_APK_OUT="$dir/web-essai.apk" FORGE_AAB_OUT="$dir/web-essai.aab"
+          cargo test --locked --manifest-path apps/forge-desktop/src-tauri/Cargo.toml -p forge-apk --test publish -- --ignored
+          "$ANDROID_BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 24 "$FORGE_APK_OUT" | grep "Verified using v2 scheme (APK Signature Scheme v2): true"
+          "$ANDROID_BUILD_TOOLS/zipalign" -c -P 16 4 "$FORGE_APK_OUT"
+          badging="$("$ANDROID_BUILD_TOOLS/aapt2" dump badging "$FORGE_APK_OUT")"
+          if echo "$badging" | grep -E '^(uses-permission|native-code):'; then echo "Le jeu ne doit rien demander."; exit 1; fi
+          jarsigner -verify "$FORGE_AAB_OUT" | grep "jar verified"
+          (cd apps/player-android && ./gradlew --no-daemon -q :app:bundletool --args="validate --bundle=$FORGE_AAB_OUT") > "$dir/bundletool-web.txt"
+          for file in "$FORGE_APK_OUT" "$FORGE_AAB_OUT"; do
+            unzip -l "$file" > "$dir/contenu.txt"
+            grep "assets/web/jeu.forgeweb" "$dir/contenu.txt"
+            grep "assets/web/ecran.txt" "$dir/contenu.txt"
+            if grep "jeu.forgejeu" "$dir/contenu.txt"; then exit 1; fi
+          done
+          unzip -p "$FORGE_APK_OUT" assets/web/jeu.forgeweb | cmp - "$FORGE_JEU_IN"
+          rm -f "$FORGE_APK_OUT" "$FORGE_AAB_OUT"
 
       # 14l-3 : le même jeu pour Google Play (AAB). L'outil de Java vérifie la signature, l'outil officiel de
       # Google (bundletool) vérifie le fichier, puis en fait l'application comme Google le fera. Elle est
@@ -355,6 +380,7 @@ jobs:
             ${{ runner.temp }}/lecteur/icone.png
             ${{ runner.temp }}/lecteur/aurore.forgejeu
             ${{ runner.temp }}/lecteur/essai-web.zip
+            ${{ runner.temp }}/lecteur/essai.forgeweb
           retention-days: 7
           if-no-files-found: error
 
@@ -489,6 +515,7 @@ jobs:
           LECTEUR: ${{ runner.temp }}/lecteur/lecteur-modele.apk
           JEU: ${{ runner.temp }}/lecteur/aurore.forgejeu
           JEU_WEB: ${{ runner.temp }}/lecteur/essai-web.zip
+          JEU_WEB_RANGE: ${{ runner.temp }}/lecteur/essai.forgeweb
           ICONE: ${{ runner.temp }}/lecteur/icone.png
           LECTEUR_GOOGLE: ${{ runner.temp }}/lecteur/lecteur-google.bin
           JEU_GOOGLE: ${{ runner.temp }}/lecteur/jeu-google.apk
@@ -525,6 +552,9 @@ jobs:
             fi
             if grep -a -F "ouverture n° 2" "$RUNNER_TEMP/emulateur/journal-forge-web.txt" > /dev/null 2>&1; then
               echo "- 15-1e : dans **Forge installé**, le même jeu web devient un projet, se joue dans son écran à part, sans accès à Forge, et retrouve sa progression quand Forge est rouvert."
+            fi
+            if grep -a -F "ouverture n° 3" "$RUNNER_TEMP/emulateur/journal-web-publie.txt" > /dev/null 2>&1; then
+              echo "- 15-2 : le même jeu web, **publié en application** sur l'appareil, s'installe, répond au clavier, garde sa partie en se fermant, et la reprend après une mise à jour."
             fi
             if grep -a -F "partie : Score=3 · fin : gagné (Gagné !)" "$RUNNER_TEMP/emulateur/journal-pieces.txt" > /dev/null 2>&1; then
               echo "- 14i : le jeu des trois pièces (des règles, sans code), publié en mise à jour, **se gagne au doigt** : « partie : Score=3 · fin : gagné (Gagné !) », comme dans le navigateur."
