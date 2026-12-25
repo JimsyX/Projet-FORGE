@@ -165,7 +165,7 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
 
   return (
     <div className="shell">
-      <div className="aurora" aria-hidden="true" />
+      <div className={busy ? 'aurora still' : 'aurora'} aria-hidden="true" />
       <header className="top">
         <div className="brand">
           <span className="logo" aria-hidden="true">✦</span>
