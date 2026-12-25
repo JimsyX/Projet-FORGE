@@ -7,7 +7,7 @@ import { navigate } from '../../router.ts';
 import { aboutOf } from './about.ts';
 import { WebGameReport } from './WebGameReport.tsx';
 
-/** Le choix d'un `.zip`, lu et vérifié sur l'appareil (rien ne part ailleurs). */
+/** Le choix d'un jeu web (`.zip`, ou page `.html` seule), lu et vérifié sur l'appareil (rien ne part ailleurs). */
 export function PickZip({ label, primary = false, onApp, onError }: { label: string; primary?: boolean; onApp: (app: WebApp) => void | Promise<void>; onError: (text: string | undefined) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -30,7 +30,7 @@ export function PickZip({ label, primary = false, onApp, onError }: { label: str
       <button className={primary ? 'btn btn-primary' : 'btn'} onClick={() => input.current?.click()} disabled={busy}>
         {busy ? 'Lecture du jeu…' : label}
       </button>
-      <input ref={input} type="file" accept=".zip,application/zip" hidden aria-label="Le .zip du jeu" onChange={(e) => void read(e.target.files?.[0])} data-testid="web-game-file" />
+      <input ref={input} type="file" accept=".zip,.html,.htm,application/zip,text/html" hidden aria-label="Le .zip du jeu, ou sa page .html" onChange={(e) => void read(e.target.files?.[0])} data-testid="web-game-file" />
     </>
   );
 }
@@ -68,8 +68,8 @@ export function BringGame() {
       <h2 id="titre-apporter">Apporter un jeu déjà fait</h2>
       {!app && (
         <>
-          <p className="muted">Un jeu web, fait avec Google AI Studio par exemple : donne le .zip de sa version construite. Il reste sur ton appareil.</p>
-          <PickZip label="🎮 Choisir le .zip du jeu" onApp={(read) => (setApp(read), setName(read.name))} onError={setProblem} />
+          <p className="muted">Un jeu web, fait avec Google AI Studio, Unity, Godot, Construct… : donne le .zip de sa version construite, ou sa page .html si elle contient tout. Il reste sur ton appareil.</p>
+          <PickZip label="🎮 Choisir le .zip ou la page du jeu" onApp={(read) => (setApp(read), setName(read.name))} onError={setProblem} />
         </>
       )}
       {app && (

@@ -36,10 +36,13 @@ export interface ArchiveFile {
   read(): Promise<Uint8Array>;
 }
 
+const MIB = 1024 * 1024;
+/** Ce qu'un projet web peut peser. */
+export const WEB_APP_LIMITS: ArchiveLimits = { maxBytes: 150 * MIB, maxFiles: 5000, maxUnpacked: 250 * MIB };
+
 const LOCAL = 0x04034b50;
 const CENTRAL = 0x02014b50;
 const END = 0x06054b50;
-const MIB = 1024 * 1024;
 
 const megabytes = (bytes: number) => `${Math.round(bytes / MIB)} Mo`;
 
@@ -53,11 +56,11 @@ function safePath(raw: string): string {
   return path;
 }
 
-async function inflate(packed: Blob, size: number, path: string): Promise<Uint8Array> {
+async function inflate(packed: Blob, size: number, path: string, format: CompressionFormat = 'deflate-raw'): Promise<Uint8Array> {
   if (typeof DecompressionStream === 'undefined') throw new ArchiveError('cet appareil ne sait pas décompresser un .zip : mets à jour son navigateur');
   const out = new Uint8Array(size);
   let at = 0;
-  const reader = packed.stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const reader = packed.stream().pipeThrough(new DecompressionStream(format)).getReader();
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -72,6 +75,52 @@ async function inflate(packed: Blob, size: number, path: string): Promise<Uint8A
     throw e instanceof ArchiveError ? e : new ArchiveError(`fichier abîmé : ${path}`);
   }
   if (at !== size) throw new ArchiveError(`fichier incomplet : ${path}`);
+  return out;
+}
+
+/**
+ * Un fichier déjà compressé pour l'hébergeur (« jeu.wasm.br », « jeu.data.gz »), rendu tel que le navigateur le
+ * recevrait : l'hébergeur annonce la compression, et le navigateur la défait. Ici, personne n'est là pour l'annoncer.
+ */
+export async function unpackServed(bytes: Uint8Array, path: string, max: number): Promise<Uint8Array> {
+  const tooBig = () => new ArchiveError(`trop lourd une fois ouvert (${megabytes(WEB_APP_LIMITS.maxUnpacked)} au plus)`);
+  if (/\.gz$/i.test(path)) {
+    // Les quatre derniers octets d'un « .gz » disent sa taille.
+    const size = bytes.length < 18 ? 0 : new DataView(bytes.buffer, bytes.byteOffset).getUint32(bytes.length - 4, true);
+    if (size > max) throw tooBig();
+    return inflate(new Blob([bytes as BlobPart]), size, path, 'gzip');
+  }
+  const { default: ready, DecompressStream, BrotliStreamResultCode: Code } = await import('brotli-dec-wasm/web');
+  await ready();
+  // Un « .br » ne dit pas sa taille : on l'ouvre morceau par morceau, et on s'arrête s'il grossit sans fin.
+  const broken = () => new ArchiveError(`fichier abîmé : ${path}`);
+  const stream = new DecompressStream();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  let at = 0;
+  try {
+    for (;;) {
+      const step = stream.decompress(bytes.subarray(at, at + MIB), MIB);
+      const { buf, code } = step;
+      at += step.input_offset;
+      step.free();
+      size += buf.length;
+      if (size > max) throw tooBig();
+      parts.push(buf);
+      if (code === Code.ResultSuccess) break;
+      if (code === Code.NeedsMoreInput && at >= bytes.length) throw broken();
+    }
+  } catch (e) {
+    throw e instanceof ArchiveError ? e : broken();
+  } finally {
+    stream.free();
+  }
+  const out = new Uint8Array(size);
+  let to = 0;
+  for (const part of parts) {
+    out.set(part, to);
+    to += part.length;
+  }
   return out;
 }
 

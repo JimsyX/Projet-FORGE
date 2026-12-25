@@ -22,7 +22,12 @@ export function playInWindow(shelf: WebAppShelf, doc: Document = document): Prom
       if (!app) throw new Error('Les fichiers de ce jeu ne sont pas sur cet appareil : donne son .zip depuis la page du projet, dans Forge.');
       // Le projet peut être supprimé dans Forge pendant que sa fenêtre est ouverte : il ne garde alors plus rien.
       const place = shelf.keep(id);
-      const keep: KeepPlace = { read: () => place.read(), write: async (kept) => void ((await shelf.ids()).includes(id) && (await place.write(kept))) };
+      const still = async () => (await shelf.ids()).includes(id);
+      const keep: KeepPlace = {
+        ...place,
+        write: async (kept) => void ((await still()) && (await place.write(kept))),
+        writeBase: async (name, base) => void ((await still()) && (await place.writeBase(name, base))),
+      };
       return { app, keep };
     },
   });

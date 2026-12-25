@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeStorage } from '../src/box/keep.ts';
-import { readWebApp, WebAppShelf, type Drawer, type Kept, type StoredApp, type WebApp } from '../src/index.ts';
+import { readWebApp, WebAppShelf, type Drawer, type Kept, type KeptBase, type StoredApp, type WebApp } from '../src/index.ts';
 import { packZip } from './zip.ts';
 
 describe('le localStorage d’un projet', () => {
@@ -53,6 +53,28 @@ describe('ranger un projet web', () => {
     // Ne plus rien garder, c'est ne plus rien ranger.
     await shelf.keep('p2').write({});
     expect(await saves.keys()).toEqual([]);
+  });
+  it('garde ses bases de données à côté, les efface et les remet avec le reste', async () => {
+    const saves = memoryStore<Kept | KeptBase>();
+    const shelf = new WebAppShelf(memoryStore<WebApp>(), saves);
+    const base = (name: string): KeptBase => ({ name, version: 1, stores: [{ name: 's', keyPath: null, autoIncrement: false, next: 0, indexes: [], records: [['k', name]] }] });
+    expect(await shelf.hasSaved('p1')).toBe(false);
+    const place = shelf.keep('p1');
+    await place.writeBase('parties', base('parties'));
+    await place.writeBase('réglages/son', base('réglages/son'));
+    await shelf.keep('p10').writeBase('parties', base('autre jeu'));
+    expect(await shelf.hasSaved('p1')).toBe(true);
+    expect((await place.readBases()).map((b) => b.name).sort()).toEqual(['parties', 'réglages/son']);
+    await place.write({ niveau: '3' });
+    const before = await shelf.saved('p1');
+    await shelf.erase('p1');
+    expect([await shelf.hasSaved('p1'), await place.read(), await place.readBases()]).toEqual([false, undefined, []]);
+    await shelf.restore('p1', before);
+    expect(await shelf.saved('p1')).toEqual(before);
+    await place.writeBase('parties', undefined);
+    expect((await place.readBases()).map((b) => b.name)).toEqual(['réglages/son']);
+    await shelf.remove('p1');
+    expect((await shelf.keep('p10').readBases())[0]!.stores[0]!.records).toEqual([['k', 'autre jeu']]);
   });
   it('range les octets là où les « Blob » sont refusés (Safari en navigation privée), et rend le même projet', async () => {
     const apps = memoryStore<StoredApp>();

@@ -28,6 +28,9 @@ pnpm dev:boreal    # http://localhost:3100
   **boîte fermée**, sans Internet et sans rien voir de la ludothèque ([@eco/web-app](../../../../packages/web-app/README.md)).
   Sa progression est gardée à part (base `eco-boreal-web-saves`), d'une version à l'autre ; ses fichiers sont
   dans `eco-boreal-web`. Pas de Gemini, de comptes ni de jeu en ligne : ils demandent Internet.
+- **Plus de sortes de jeux** (B1) : une page `.html` seule (Twine, PICO-8…), un `.zip` exporté pour le web par Unity,
+  Godot, Construct ou LÖVE, même rangé dans un autre `.zip`, avec leurs parties. On peut choisir **n'importe quel
+  fichier** : s'il ne s'ouvre pas (`.exe`, `.apk`, jeu d'iPhone, `.rar`…), Boreal dit ce que c'est et quoi demander.
 - **▶ Jouer** : le jeu est relu, revérifié, puis lancé par le **lecteur universel** du moteur de Forge
   (`@eco/engine`, chargé seulement au premier lancement) : tourner autour, s'approcher, 📷 Photo,
   plein écran, « Réessayer en WebGL2 », « ← Ludothèque » pour revenir. Un jeu sans règles se **visite** ; un jeu

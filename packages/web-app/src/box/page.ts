@@ -4,13 +4,14 @@
  * En clair : la page vit dans un cadre isolé. Elle n'a pas de réseau, pas d'accès à l'application qui
  * l'ouvre, ni à ses données. Elle reçoit les fichiers du projet, se fait passer pour un hébergeur (toute
  * demande d'un fichier du projet est servie depuis la mémoire) et rend au projet ce que l'isolement lui
- * retire (`localStorage`, les cookies). Le projet s'ouvre ensuite comme une page normale.
+ * retire (`localStorage`, `indexedDB`, les cookies). Le projet s'ouvre ensuite comme une page normale.
  *
  * L'isolement ne dépend pas de ce programme : c'est le navigateur qui le tient (`sandbox` et la politique
  * de sécurité écrite dans la page). Un projet qui contournerait ce qui suit se retrouverait sans fichiers,
  * jamais avec plus de droits.
  */
 import { addressOf, isAddress, isPage, isScript, isStyle, pathOf } from '../address.ts';
+import { makeBases } from './bases.ts';
 import { makeStorage } from './keep.ts';
 import { rememberBlobs, serveRequests, serveWorkers } from './network.ts';
 import { MARK, type BoxNote, type OpenMessage, type WorkerSetup } from './protocol.ts';
@@ -23,8 +24,9 @@ function open(message: OpenMessage, port: MessagePort): void {
   port.onmessage = () => {
     window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
     window.dispatchEvent(new Event('pagehide'));
-    tell({ kind: 'left' });
+    void bases.settle().then(() => tell({ kind: 'left' }));
   };
+  const bases = makeBases(tell);
   const files = new Map(message.files.map((f) => [f.path, f.blob]));
   const modules = new Map(message.modules.map((m) => [m.path, m]));
   const texts = new Map(message.texts.map((t) => [t.path, t.text]));
@@ -125,6 +127,8 @@ function open(message: OpenMessage, port: MessagePort): void {
   const give = (target: object, name: string, value: unknown) => Object.defineProperty(target, name, { value, configurable: true });
   give(window, 'localStorage', makeStorage(message.kept, (key, value) => tell(key === null ? { kind: 'clear' } : { kind: 'keep', key, value })));
   give(window, 'sessionStorage', makeStorage([]));
+  // « window.IDBTransaction = window.IDBTransaction || … », écrivent des jeux plus anciens : le navigateur le permet.
+  for (const [name, value] of Object.entries(bases.globals)) Object.defineProperty(window, name, { value, configurable: true, writable: true });
   const cookies = new Map<string, string>();
   Object.defineProperty(document, 'cookie', {
     configurable: true,
@@ -139,7 +143,7 @@ function open(message: OpenMessage, port: MessagePort): void {
   });
   // Absents plutôt que refusés : « si le navigateur sait faire… » donne alors la bonne réponse.
   delete (Navigator.prototype as { serviceWorker?: unknown }).serviceWorker;
-  for (const name of ['indexedDB', 'caches', 'cookieStore', 'RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport']) give(window, name, undefined);
+  for (const name of ['caches', 'cookieStore', 'RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport']) give(window, name, undefined);
   for (const name of ['pushState', 'replaceState'] as const) {
     const native = history[name];
     history[name] = function (this: History, state: unknown, unused: string, address?: string | URL | null) {
@@ -346,16 +350,23 @@ function open(message: OpenMessage, port: MessagePort): void {
   page.head.prepend(policy, map);
   const text = `<!DOCTYPE html>${page.documentElement.outerHTML}`;
 
-  document.open();
-  watch.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset', 'poster', 'href', 'style'] });
-  listen();
-  document.write(text);
-  document.close();
+  void bases.restore(message.bases).then(() => {
+    document.open();
+    watch.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset', 'poster', 'href', 'style'] });
+    listen();
+    document.write(text);
+    document.close();
+  });
 
   function listen(): void {
     window.addEventListener('load', () => tell({ kind: 'loaded' }), { once: true });
     // Le projet s'en va : rechargé, il redemandera ses fichiers ; ailleurs, il faudra le ramener.
-    window.addEventListener('pagehide', (e) => e.isTrusted && tell({ kind: 'gone' }));
+    window.addEventListener('pagehide', (e) => {
+      if (!e.isTrusted) return;
+      bases.flush();
+      tell({ kind: 'gone' });
+    });
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && bases.flush());
     window.addEventListener('error', (e) => {
       if (e.message) tell({ kind: 'error', text: String(e.message).slice(0, 300) });
     });

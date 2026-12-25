@@ -4,7 +4,7 @@
  *   node --experimental-transform-types tests/desktop/play-web.ts <dossier publié> <dossier des captures>
  *
  * Le jeu est le projet d'essai (packages/web-app/test/app), publié par les vrais boutons de Forge
- * (tests/e2e/web-publish.engine.spec.ts). Il essaie ses 38 technologies dans son cadre fermé, reçoit le
+ * (tests/e2e/web-publish.engine.spec.ts). Il essaie ses 39 technologies dans son cadre fermé, reçoit le
  * clavier, prend tout l'écran, est fermé comme par un joueur, puis rouvert : sa partie est là, y compris ce
  * qu'il n'a gardé qu'en partant. Un cadre fermé ne se lit pas de l'extérieur : son bilan se lit dans ce que
  * l'application a rangé.

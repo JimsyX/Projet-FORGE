@@ -26,6 +26,9 @@ declare const __SETUP__: WorkerSetup;
   const blobOf = rememberBlobs(scope);
   const metas = new Map<string, { url: string }>();
 
+  // Absentes plutôt que refusées, comme dans la page : un programme sait alors faire sans. (Les bases gardées de la
+  // boîte sont à la page : un worker n'en a pas.)
+  for (const name of ['indexedDB', 'caches']) Object.defineProperty(scope, name, { configurable: true, value: undefined });
   serveRequests(scope, look, () => undefined);
   serveWorkers(scope, { look: program, blobOf, prelude: () => prelude, url: (blob) => NativeURL.createObjectURL(blob) });
   const load = (scope as unknown as { importScripts: (...urls: string[]) => void }).importScripts;

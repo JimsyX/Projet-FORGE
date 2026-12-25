@@ -1,3 +1,4 @@
+import type { KeptBase } from './box/protocol.ts';
 import { PACKED_APP, unpackWebApp } from './pack.ts';
 import type { KeepPlace, Kept } from './play.ts';
 import { fillScreen } from './screen.ts';
@@ -14,8 +15,10 @@ import { fillScreen } from './screen.ts';
 const DATABASE = 'eco-jeu-web';
 const DRAWER = 'partie';
 const ONLY = 'seule';
+/** Les bases du jeu (`indexedDB`), chacune à côté de sa partie. */
+const BASES = 'base/';
 
-/** L'armoire de l'application : une seule partie, sous un seul nom. */
+/** L'armoire de l'application : une seule partie. */
 function gameSave(): KeepPlace {
   const ask = async <T>(mode: IDBTransactionMode, what: (drawer: IDBObjectStore) => IDBRequest<T>): Promise<T> => {
     const opening = indexedDB.open(DATABASE, 1);
@@ -39,6 +42,11 @@ function gameSave(): KeepPlace {
   return {
     read: () => ask<Kept | undefined>('readonly', (drawer) => drawer.get(ONLY)),
     write: async (kept) => void (await ask('readwrite', (drawer) => drawer.put(kept, ONLY))),
+    readBases: () => ask<KeptBase[]>('readonly', (drawer) => drawer.getAll(IDBKeyRange.bound(BASES, `${BASES}\uffff`))),
+    writeBase: async (name, base) => {
+      if (base) await ask('readwrite', (drawer) => drawer.put(base, BASES + name));
+      else await ask('readwrite', (drawer) => drawer.delete(BASES + name));
+    },
   };
 }
 

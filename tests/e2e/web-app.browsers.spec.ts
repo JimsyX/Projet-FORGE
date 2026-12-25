@@ -1,5 +1,7 @@
 import { existsSync } from 'node:fs';
+import { brotliCompressSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
+import { packZip } from '../../packages/web-app/test/zip.ts';
 import { HOSTILE_RESULTS, hostileApp, neighbour, trialApp, trialResults, zipFile } from './web-app.ts';
 
 // La boîte des jeux web (15-1) dans les trois familles de navigateurs : Chromium, Firefox et WebKit (Safari,
@@ -22,7 +24,7 @@ for (const engine of ENGINES) {
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
     const add = async (zip: Uint8Array, name: string) => {
       await page.goto('http://localhost:4175/');
-      await page.getByLabel('Jeu web (.zip), jeu ou archive de Forge').setInputFiles(zipFile(zip));
+      await page.getByLabel('Jeu web (.zip, .html), jeu ou archive de Forge').setInputFiles(zipFile(zip));
       await expect(page.getByRole('status')).toContainText(`« ${name} » rejoint la ludothèque`);
       await page.getByRole('button', { name: `Jouer à « ${name} »` }).click();
     };
@@ -37,6 +39,14 @@ for (const engine of ENGINES) {
       await page.reload();
       await page.getByRole('button', { name: /^Jouer à/ }).click();
       await expect(box.getByRole('button', { name: '1 clic(s)' })).toBeVisible({ timeout: 15_000 });
+      // Sa base de données aussi est revenue : l'essai compare ses deux compteurs.
+      expect(await trialResults(box)).toEqual([]);
+    });
+
+    await test.step('un fichier compressé pour l’hébergeur (Unity)', async () => {
+      const code = new Uint8Array(brotliCompressSync('document.querySelector("p").textContent = "moteur prêt"'));
+      await add(packZip({ 'index.html': '<title>Compressé</title><p></p><script src="Build/a.loader.js"></script><script src="Build/a.framework.js.br"></script>', 'Build/a.loader.js': '1', 'Build/a.framework.js.br': code }), 'Compressé');
+      await expect(box.locator('p')).toHaveText('moteur prêt');
     });
 
     await test.step('le jeu hostile', async () => {

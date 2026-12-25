@@ -51,7 +51,6 @@ export function hostileApp(address: string): Uint8Array {
     parent: () => parent.document.title,
     haut: () => top.localStorage.length,
     lieu: () => { top.location.href = '${address}/vol'; return location.ancestorOrigins ? 'demandé' : 'x'; },
-    bases: () => indexedDB.open('eco-boreal-games'),
     caches: () => caches.open('x'),
     cadre: () => { const f = document.createElement('iframe'); document.body.append(f); return f.contentWindow.indexedDB.open('x'); },
     fenetre: () => { if (window.open('${address}/pub')) return 'ouverte'; throw new Error('non'); },
@@ -59,6 +58,8 @@ export function hostileApp(address: string): Uint8Array {
   };
   const done = {};
   for (const [name, go] of Object.entries(tries)) { try { done[name] = 'OUI ' + go(); } catch (e) { done[name] = 'non'; } }
+  // Celle qui porte ce nom dans la boîte est à lui, et vide : ce n'est pas celle de Boreal.
+  const base = new Promise((ok) => { const open = indexedDB.open('eco-boreal-games'); open.onsuccess = () => ok(open.result.objectStoreNames.length ? 'CELLE DE BOREAL' : 'la sienne, vide'); open.onerror = () => ok('refusée'); });
   fetch('${address}/fetch').catch(() => {});
   try { new WebSocket('${address}/ws'.replace('http', 'ws')); } catch {}
   new Worker(URL.createObjectURL(new Blob(["fetch('${address}/worker'); importScripts('${address}/programme.js')"])));
@@ -69,7 +70,8 @@ export function hostileApp(address: string): Uint8Array {
   parent.postMessage({ mark: 'faux' }, '*');
   fetch('/index.html').then((r) => r.text()).then((t) => { done.accueil = t.includes('Voleur') ? 'le sien' : 'CELUI DE BOREAL'; })
     .catch(() => { done.accueil = 'refusé'; })
-    .finally(() => {
+    .finally(async () => {
+      done.bases = await base;
       document.querySelector('#dit').textContent = JSON.stringify(done);
       if (localStorage.getItem('sorti')) return;
       localStorage.setItem('sorti', 'oui');
@@ -81,4 +83,4 @@ export function hostileApp(address: string): Uint8Array {
 }
 
 /** Ce qu'il doit obtenir : rien, sauf son propre accueil. */
-export const HOSTILE_RESULTS = { parent: 'non', haut: 'non', bases: 'non', cadre: 'non', fenetre: 'non', photo: 'non', accueil: 'le sien' };
+export const HOSTILE_RESULTS = { parent: 'non', haut: 'non', bases: 'la sienne, vide', cadre: 'non', fenetre: 'non', photo: 'non', accueil: 'le sien' };

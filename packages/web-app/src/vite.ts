@@ -46,6 +46,8 @@ export async function boxPage(): Promise<string> {
       setup(b) {
         b.onResolve({ filter: /^eco-boite:worker$/ }, ({ path }) => ({ path, namespace: 'eco-boite' }));
         b.onLoad({ filter: /.*/, namespace: 'eco-boite' }, () => ({ contents: worker, loader: 'text' }));
+        // La file d'attente de la base de données : la nôtre (voir box/soon.ts).
+        b.onResolve({ filter: /\/scheduling\.js$/ }, ({ importer }) => (/[\\/]fake-indexeddb[\\/]/.test(importer) ? { path: join(box, 'soon.ts') } : undefined));
       },
     },
   ]);
@@ -130,6 +132,8 @@ export function webAppBox({ window, alone }: { window?: string; alone?: { page: 
   };
   return {
     name: 'eco:boite-web',
+    // Son WebAssembly est rangé à côté de lui : préparé à part (« vite dev »), il ne le trouverait plus.
+    config: () => ({ optimizeDeps: { exclude: ['brotli-dec-wasm'] } }),
     transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: "frame-src 'self'" }, injectTo: 'head-prepend' }],
     async generateBundle() {
       for (const [fileName, page] of Object.entries(pages)) this.emitFile({ type: 'asset', fileName, source: await page() });

@@ -1,5 +1,5 @@
 import type { Project } from '@eco/forge';
-import type { Kept, WebApp } from '@eco/web-app';
+import type { WebApp } from '@eco/web-app';
 import { useState } from 'react';
 import { Card } from '../../components/ui.tsx';
 import { forge, useAsync } from '../../forge.ts';
@@ -16,8 +16,8 @@ export function WebGameSpace({ project, web }: { project: Project; web: WebGameA
   const [turn, setTurn] = useState(0);
   const [note, setNote] = useState<Note>();
   const { data } = useAsync(async () => {
-    const [app, kept] = await Promise.all([webGames().get(project.id), webGames().keep(project.id).read()]);
-    return { here: app?.print === web.print, kept: Object.keys(kept ?? {}).length > 0 };
+    const [app, kept] = await Promise.all([webGames().get(project.id), webGames().hasSaved(project.id)]);
+    return { here: app?.print === web.print, kept };
   }, [project.id, web.print, turn]);
 
   /** D'autres fichiers pour le même jeu : une nouvelle version du projet, qui garde la progression. */
@@ -41,15 +41,14 @@ export function WebGameSpace({ project, web }: { project: Project; web: WebGameA
   };
 
   const erase = async () => {
-    const keep = webGames().keep(project.id);
-    const before: Kept = (await keep.read()) ?? {};
-    await keep.write({});
+    const before = await webGames().saved(project.id);
+    await webGames().erase(project.id);
     setTurn((t) => t + 1);
     setNote({
       ok: true,
       text: 'Progression effacée : le jeu repartira du début.',
       undo: async () => {
-        await keep.write(before);
+        await webGames().restore(project.id, before);
         setNote({ ok: true, text: 'Progression remise.' });
         setTurn((t) => t + 1);
       },

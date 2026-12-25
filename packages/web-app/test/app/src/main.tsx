@@ -11,6 +11,7 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const loaded = (el: HTMLElement) => new Promise((done, fail) => { el.addEventListener('load', done, { once: true }); el.addEventListener('error', () => fail(new Error('pas chargé')), { once: true }); });
 const answer = <T,>(worker: Worker, message: unknown) => new Promise<T>((done, fail) => { worker.onmessage = (e) => done(e.data as T); worker.onerror = (e) => fail(new Error(e.message || 'worker en panne')); worker.postMessage(message); });
 const same = (got: unknown, wanted: unknown) => { if (JSON.stringify(got) !== JSON.stringify(wanted)) throw new Error(`${JSON.stringify(got)} au lieu de ${JSON.stringify(wanted)}`); };
+const done = <T,>(asked: IDBRequest<T>) => new Promise<T>((yes, no) => { asked.onsuccess = () => yes(asked.result); asked.onerror = () => no(asked.error); });
 const w = window as unknown as Record<string, unknown>;
 
 const TRIALS: Record<string, Trial> = {
@@ -36,7 +37,7 @@ const TRIALS: Record<string, Trial> = {
   'son (Audio)': () => new Promise((done, fail) => { const son = new Audio('/son.wav'); son.oncanplaythrough = done; son.onerror = () => fail(new Error('pas lu')); son.load(); }),
   'son décodé (Web Audio)': async () => { const ctx = new AudioContext(); const buffer = await ctx.decodeAudioData(await (await fetch('/son.wav')).arrayBuffer()); if (buffer.duration < 0.05) throw new Error(String(buffer.duration)); },
   'son calculé (AudioWorklet)': () => new AudioContext().audioWorklet.addModule('/processeur.js'),
-  'worker en module': async () => same(await answer(new Worker(new URL('./travail.worker.ts', import.meta.url), { type: 'module' }), 21), { calcul: 42, cases: 64, absent: 404, tardif: 7, origine: '/x' }),
+  'worker en module': async () => same(await answer(new Worker(new URL('./travail.worker.ts', import.meta.url), { type: 'module' }), 21), { calcul: 42, cases: 64, absent: 404, tardif: 7, origine: '/x', base: 'undefined' }),
   'worker classique': async () => same(await answer(new Worker('/classique.js'), 5), { somme: 15, cases: 64 }),
   'worker fabriqué sur place': async () => {
     const url = URL.createObjectURL(new Blob([`onmessage = async (e) => postMessage((await (await fetch(e.data)).json()).cases)`], { type: 'text/javascript' }));
@@ -56,6 +57,17 @@ const TRIALS: Record<string, Trial> = {
   'localStorage': () => { const n = Number(localStorage.getItem('ouvertures') ?? 0) + 1; localStorage.setItem('ouvertures', String(n)); localStorage.score = 12; same([localStorage.score, 'score' in localStorage, Object.keys(localStorage).includes('score'), localStorage.getItem('absent')], ['12', true, true, null]); delete localStorage.score; same(localStorage.getItem('score'), null); },
   'sessionStorage et cookies': () => { sessionStorage.setItem('a', '1'); document.cookie = 'langue=fr; path=/'; same([sessionStorage.length, document.cookie], [1, 'langue=fr']); },
   'plus de place : une erreur connue': () => { try { localStorage.setItem('gros', 'x'.repeat(6 * 1024 * 1024)); } catch (e) { return same((e as Error).name, 'QuotaExceededError'); } throw new Error('accepté'); },
+  // Unity, Godot, Construct, LÖVE… y rangent la partie : elle doit être là à l'ouverture suivante.
+  'base de données (IndexedDB), gardée elle aussi': async () => {
+    w.IDBTransaction = w.IDBTransaction || w.webkitIDBTransaction;
+    const opening = indexedDB.open('essai', 1);
+    opening.onupgradeneeded = () => opening.result.createObjectStore('parties', { keyPath: 'nom' }).createIndex('fois', 'fois');
+    const parties = (await done(opening)).transaction('parties', 'readwrite').objectStore('parties');
+    const before = await done(parties.get('moi')) as { fois: number; carte: Uint8Array } | undefined;
+    same([(before?.fois ?? 0) + 1, before?.carte[1] ?? 7], [Number(localStorage.getItem('ouvertures')), 7]);
+    await done(parties.put({ nom: 'moi', fois: (before?.fois ?? 0) + 1, carte: new Uint8Array([1, 7]) }));
+    same(await done(parties.index('fois').count(IDBKeyRange.lowerBound(1))), 1);
+  },
   'formulaire': async () => { const form = document.createElement('form'); const button = document.createElement('button'); form.append(button); document.body.append(form); let sent = 0; form.addEventListener('submit', (e) => { e.preventDefault(); sent++; }); button.click(); form.remove(); same(sent, 1); },
   'identifiants et chiffrement (crypto)': async () => { same(crypto.randomUUID().length, 36); await crypto.subtle.digest('SHA-256', new Uint8Array(1)); },
   // Un téléphone n'a pas de viseur de souris, et l'application Android remplit déjà l'écran : là, demander suffit, sans planter.
