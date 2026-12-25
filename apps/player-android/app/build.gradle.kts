@@ -55,7 +55,7 @@ abstract class CopyWeb : DefaultTask() {
 
 val copyWeb = tasks.register<CopyWeb>("copyWeb") {
     source.set(file(web))
-    players.set(hasProperty("lecteur.id"))
+    players.set(prop("lecteur.id", modelId) != modelId)
     output.set(layout.buildDirectory.dir("lecteur-assets"))
 }
 
