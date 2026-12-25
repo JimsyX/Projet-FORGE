@@ -1,0 +1,28 @@
+# PROVISOIRE (B1), retiré au commit suivant : voir tests/e2e/sonde.mjs.
+name: Sonde WebKit
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/sonde.yml']
+permissions:
+  contents: read
+jobs:
+  sonde:
+    name: Sonde WebKit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/engine
+      - run: pnpm --filter @eco/boreal build
+      - run: pnpm exec playwright install --with-deps webkit
+      - run: |
+          (cd brands/boreal/apps/boreal-home && exec pnpm exec vite preview --port 4175 --strictPort) &
+          sleep 4
+          xvfb-run -a node tests/e2e/sonde.mjs
