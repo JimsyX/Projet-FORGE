@@ -9,6 +9,10 @@ interface (`lecteur/lecteur-windows.bin`, `lecteur/lecteur-linux.bin`, moins de 
 publies, Forge y range le jeu sur ton appareil ([`packages/desktop-app`](../../packages/desktop-app)),
 même depuis un téléphone.
 
+Un **jeu web** apporté à Forge (15-2) y entre aussi, avec trois morceaux de plus : la page de sa boîte (`BOIT`),
+ses fichiers (`JEUW`) et la forme de sa fenêtre (`ECRA`). La page demande alors deux fichiers à ce programme,
+`boite.html` et `jeu.forgeweb`, et c'est tout ([`packages/web-app`](../../packages/web-app/README.md)).
+
 | Fichier | Rôle |
 |---|---|
 | `src/main.rs` | La fenêtre, la page et ce qu'elle a le droit de faire |
@@ -23,7 +27,9 @@ construit. Rien d'autre : pas de Tauri entier, car il n'y a ni commande ni régl
 
 - **Une seule page**, celle du jeu, à une adresse que seul ce programme connaît (`jeu://localhost/`).
   Toute autre adresse est refusée, comme les nouvelles fenêtres. La page garde sa propre règle, qui lui
-  ferme le réseau (`connect-src 'none'`).
+  ferme le réseau (`connect-src 'none'`). Pour un jeu web, une page de plus : sa boîte fermée.
+- En se fermant, il laisse à un jeu web le temps de garder sa partie (une seconde et demie au plus). La
+  fenêtre, elle, disparaît tout de suite.
 - **Aucun pont** vers l'ordinateur : la page ne peut ni lire un fichier, ni lancer un programme. Seule
   sortie : une photo du jeu (📷), faite par la page elle-même, qui va dans « Téléchargements ».
 - **Une armoire par jeu** pour la partie du joueur : `%LOCALAPPDATA%\Jeux Forge\<numéro>` ou
@@ -50,4 +56,5 @@ bibliothèque C de Microsoft (`.cargo/config.toml`) : le joueur n'a rien à inst
 ## Vérifier un jeu publié
 
 `tests/desktop/play.ts` lance l'application publiée comme un joueur : gagnée au clavier, plein écran,
-photo, fermeture, reprise. La CI le fait sur un vrai Windows et un vrai Linux.
+photo, fermeture, reprise. `tests/desktop/play-web.ts` fait de même pour un jeu web : ses essais de
+technologies, le clavier, le plein écran, et la partie gardée en partant. La CI le fait sur un vrai Windows et un vrai Linux.

@@ -22,7 +22,8 @@
 //! (`bundletool`) et à celui de Java (`jarsigner`). `FORGE_ICONE_IN` : une icône PNG, si on veut.
 //!
 //! 15-2 : `FORGE_ECRAN` (`couche`, `debout` ou `libre`) publie un jeu web ; `FORGE_JEU_IN` est alors le
-//! fichier `.forgeweb` fait par `tests/android/make-web-app.ts`.
+//! fichier `.forgeweb` fait par `tests/android/make-web-app.ts`. `FORGE_PROJET` : un autre projet, donc
+//! une autre application, à côté de la première.
 //!
 //! Les clés sont **jetables** : créées pour l'essai, jamais utilisées ailleurs.
 
@@ -62,6 +63,11 @@ fn screen() -> Option<Screen> {
     Some(Screen::from_word(&word).expect("FORGE_ECRAN : couche, debout ou libre"))
 }
 
+/// Le numéro du projet publié : il fait, avec la clé, l'identifiant de l'application.
+fn project() -> String {
+    std::env::var("FORGE_PROJET").unwrap_or_else(|_| "proj_aurore_boreale".into())
+}
+
 fn icon() -> Option<Vec<u8>> {
     let path = std::env::var("FORGE_ICONE_IN").ok()?;
     Some(std::fs::read(path).unwrap())
@@ -79,7 +85,7 @@ fn vrai_google() {
     let start = std::time::Instant::now();
     let upload = UploadKey::create(OWNER, NOW).unwrap();
     println!("Clé d'envoi créée en {} ms", start.elapsed().as_millis());
-    let app_id = google_app_id_for(&test_key().certificate_sha256(), "proj_aurore_boreale");
+    let app_id = google_app_id_for(&test_key().certificate_sha256(), &project());
     let icon = icon();
     let app = GameApp {
         app_id: &app_id,
@@ -110,7 +116,7 @@ fn vrai_lecteur() {
     let version = std::env::var("FORGE_VERSION").unwrap_or_else(|_| "1.2.3".into());
     let code = version_code(&version).unwrap();
     let key = test_key();
-    let app_id = app_id_for(&key.certificate_sha256(), "proj_aurore_boreale");
+    let app_id = app_id_for(&key.certificate_sha256(), &project());
     let app = GameApp {
         app_id: &app_id,
         name: "Aurore boréale",

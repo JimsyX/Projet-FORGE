@@ -93,7 +93,7 @@ function App() {
   // Beaucoup de jeux ne gardent leur partie qu'en partant : ici, le nombre d'appuis sur la flèche droite.
   useEffect(() => {
     let presses = 0;
-    const press = (e: KeyboardEvent) => void (e.code === 'ArrowRight' && !e.repeat && presses++);
+    const press = (e: KeyboardEvent) => void (e.key === 'ArrowRight' && !e.repeat && presses++);
     const leave = () => localStorage.setItem('depart', `${presses} touche(s)`);
     addEventListener('keydown', press);
     addEventListener('beforeunload', leave);

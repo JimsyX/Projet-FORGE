@@ -15,8 +15,10 @@ const archive = await makeLinuxApp(lecteur, { name, id, page, fileName: 'Mon jeu
   qu'aucun droit d'administrateur n'est demandé. Le programme lui-même n'est pas touché.
 - **Linux** (`linux.ts`) : la page est ajoutée à la fin du programme, le tout dans une archive `.tar.gz`,
   la seule forme simple qui garde le droit de lancer un programme.
+- **Un projet web** (15-2) ajoute `web: { frame, files, screen }` : la page de sa boîte, ses fichiers rangés par
+  [`@eco/web-app`](../web-app/README.md), et la forme de sa fenêtre.
 - **Rien de propre aux jeux** ici : une page, un nom, une icône. Un autre type de création pourra s'en
-  servir (phase 15), avec son propre test.
+  servir (15-4), avec son propre test.
 - Les mêmes entrées donnent les mêmes octets sous Windows.
 
 Forge Core : ce code fabrique un programme donné à d'autres personnes. Forge ne peut pas le modifier.
