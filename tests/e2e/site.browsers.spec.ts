@@ -17,7 +17,7 @@ for (const engine of ENGINES) {
   test(`15-3a · ${engine} : écrire dans la page, donner des photos, publier, ouvrir le site`, async ({ playwright }, info) => {
     test.setTimeout(120_000);
     test.skip(!process.env.CI && !existsSync(playwright[engine].executablePath()), `${engine} n’est pas installé ici`);
-    const browser = await playwright[engine].launch({ headless: engine === 'chromium' });
+    const browser = await playwright[engine].launch({ headless: engine === 'chromium', args: [] });
     const context = await browser.newContext({ baseURL: 'http://localhost:4173/', viewport: { width: 1360, height: 900 }, acceptDownloads: true });
     const page = await context.newPage();
     const errors: string[] = [];
