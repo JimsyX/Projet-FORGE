@@ -62,9 +62,9 @@ programme pour ordinateur, application Android ou iPhone, `.7z` ou `.rar`, et, �
 
 Vérifié par un projet d'essai fait comme ceux d'AI Studio (`test/app` : React 19, TypeScript, Vite ; 39 essais)
 dans Chrome, Firefox et WebKit (le moteur de Safari), dans Chrome 113 (celui de l'émulateur Android), et par un
-vrai jeu d'AI Studio, Bastion Zéro, dans Chrome. Pour B1, de vrais exports ont été ouverts dans Boreal (Chrome) :
-Unity 2022 (compressé en Brotli : il démarre et son code répond ; son décor d'essai est vide), LÖVE 11.4 et Twine
-(joués, fermés, repris où ils en étaient), Construct 3 (affiché). **Aucun vrai jeu Godot, GDevelop, RPG Maker,
+vrai jeu d'AI Studio, Bastion Zéro, dans Chrome. Pour B1, des exports de vrais moteurs ont été ouverts dans Boreal
+(Chrome) : Unity 2022 (compressé en Brotli : il démarre et son code répond ; son décor d'essai est vide), Construct 3
+(affiché), et deux petits essais écrits par nous avec LÖVE 11.4 et Twine (joués, fermés, repris où ils en étaient). **Aucun vrai jeu Godot, GDevelop, RPG Maker,
 GameMaker ou PICO-8 n'a encore été essayé** : leurs formes de fichiers sont comprises, pas prouvées.
 
 | Famille | Détail |
