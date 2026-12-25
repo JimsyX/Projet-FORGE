@@ -1,4 +1,4 @@
-# PROVISOIRE (B1), retiré au commit suivant : voir tests/e2e/sonde.mjs.
+# PROVISOIRE (B1), retiré ensuite : voir tests/e2e/sonde.mjs.
 name: Sonde WebKit
 on:
   push:
@@ -19,7 +19,6 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: ./.github/actions/engine
       - run: pnpm --filter @eco/boreal build
       - run: pnpm exec playwright install --with-deps webkit
       - run: |
