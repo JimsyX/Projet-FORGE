@@ -125,22 +125,34 @@ export async function unpackServed(bytes: Uint8Array, path: string, max: number)
   return out;
 }
 
+/** La fin d'un `.zip`, qui dit où est son sommaire ; un commentaire peut la suivre (65 535 octets au plus). */
+async function findEnd(zip: Blob): Promise<{ tail: DataView; end: number; tailStart: number } | undefined> {
+  const tailStart = Math.max(0, zip.size - 22 - 0xffff);
+  const tail = new DataView(await zip.slice(tailStart).arrayBuffer());
+  for (let end = tail.byteLength - 22; end >= 0; end--) {
+    if (tail.getUint32(end, true) === END && end + 22 + tail.getUint16(end + 20, true) === tail.byteLength) return { tail, end, tailStart };
+  }
+  return undefined;
+}
+
+/** Le `.zip` collé à la fin d'un programme : c'est ainsi que LÖVE fait un `.exe` d'un jeu. */
+export async function zipInProgram(program: Blob): Promise<Blob | undefined> {
+  const found = await findEnd(program);
+  if (!found) return undefined;
+  const { tail, end, tailStart } = found;
+  // Ses adresses comptent depuis son début à lui, sauf si un outil les a corrigées.
+  const before = tailStart + end - tail.getUint32(end + 12, true) - tail.getUint32(end + 16, true);
+  return before < 0 ? undefined : program.slice(before);
+}
+
 /** Le sommaire d'un `.zip` : ses fichiers (sans les dossiers), chacun prêt à être lu. */
 export async function openArchive(zip: Blob, limits: ArchiveLimits): Promise<ArchiveFile[]> {
   if (zip.size > limits.maxBytes) throw new ArchiveError(`fichier trop lourd (${megabytes(limits.maxBytes)} au plus)`);
   const bytesAt = async (start: number, end: number) => new DataView(await zip.slice(start, end).arrayBuffer());
 
-  // La fin du .zip dit où est son sommaire ; un commentaire peut la suivre (65 535 octets au plus).
-  const tailStart = Math.max(0, zip.size - 22 - 0xffff);
-  const tail = await bytesAt(tailStart, zip.size);
-  let end = -1;
-  for (let at = tail.byteLength - 22; at >= 0; at--) {
-    if (tail.getUint32(at, true) === END && at + 22 + tail.getUint16(at + 20, true) === tail.byteLength) {
-      end = at;
-      break;
-    }
-  }
-  if (end < 0) throw new ArchiveError('ce n’est pas un .zip');
+  const found = await findEnd(zip);
+  if (!found) throw new ArchiveError('ce n’est pas un .zip');
+  const { tail, end, tailStart } = found;
   const count = tail.getUint16(end + 10, true);
   const size = tail.getUint32(end + 12, true);
   const start = tail.getUint32(end + 16, true);
@@ -204,6 +216,35 @@ async function deflate(bytes: Uint8Array): Promise<Uint8Array | undefined> {
     // Un navigateur qui connaît la compression, mais pas cette forme-là.
     return undefined;
   }
+}
+
+/**
+ * Glisse un fichier dans un `.zip` sans relire ni recopier les autres. S'il y en avait déjà un de ce nom, il prend
+ * le nom `aside`, aussi long : seul le sommaire change.
+ */
+export async function slipInto(zip: Blob, path: string, aside: string, bytes: Uint8Array): Promise<Blob> {
+  const found = await findEnd(zip);
+  if (!found || aside.length !== path.length) throw new ArchiveError('ce n’est pas un .zip');
+  const { tail, end } = found;
+  const size = tail.getUint32(end + 12, true);
+  const start = tail.getUint32(end + 16, true);
+  const list = new Uint8Array(await zip.slice(start, start + size).arrayBuffer());
+  const view = new DataView(list.buffer);
+  for (let at = 0; at + 46 <= size; at += 46 + view.getUint16(at + 28, true) + view.getUint16(at + 30, true) + view.getUint16(at + 32, true)) {
+    const name = list.subarray(at + 46, at + 46 + view.getUint16(at + 28, true));
+    if (new TextDecoder().decode(name) === path) name.set(new TextEncoder().encode(aside));
+  }
+  const added = await writeArchive([{ path, bytes }]);
+  const near = new DataView(added.buffer);
+  const its = added.length - 22;
+  const [itsSize, itsStart] = [near.getUint32(its + 12, true), near.getUint32(its + 16, true)];
+  near.setUint32(itsStart + 42, start, true);
+  const count = tail.getUint16(end + 10, true) + 1;
+  near.setUint16(its + 8, count, true);
+  near.setUint16(its + 10, count, true);
+  near.setUint32(its + 12, size + itsSize, true);
+  near.setUint32(its + 16, start + itsStart, true);
+  return new Blob([zip.slice(0, start), added.subarray(0, itsStart), list, added.subarray(itsStart)] as BlobPart[]);
 }
 
 /** Écrit un `.zip`, dans l'ordre donné. Sans date : les mêmes fichiers donnent les mêmes octets. */

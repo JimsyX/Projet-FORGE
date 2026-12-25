@@ -2,6 +2,7 @@ import { isPage, isScript, isStyle, type Root } from './address.ts';
 import { KEEP_LIMIT, LEAVING, MARK, type BoxNote, type KeptBase, type OpenMessage } from './box/protocol.ts';
 import { BASES_LIMIT, MAX_BASES, weigh } from './box/weight.ts';
 import { prepareModule, preparePage } from './modules.ts';
+import { withPlayer } from './players.ts';
 import type { WebApp } from './web-app.ts';
 
 /**
@@ -75,15 +76,16 @@ export interface OpenOptions {
 }
 
 /** Tout ce que la boîte reçoit, sauf ce que le projet a gardé. */
-async function pack(app: WebApp, root: Root): Promise<Omit<OpenMessage, 'kept' | 'bases' | 'entry'>> {
-  const paths = new Set(app.files.map((f) => f.path));
+async function pack(app: WebApp, root: Root, page: URL): Promise<Omit<OpenMessage, 'kept' | 'bases' | 'entry'>> {
+  const all = app.player ? await withPlayer(app.files, app.player, page) : app.files;
+  const paths = new Set(all.map((f) => f.path));
   const has = (path: string) => paths.has(path);
-  const texts = await Promise.all(app.files.filter((f) => isScript(f.path) || isStyle(f.path) || isPage(f.path)).map(async (f) => [f.path, await f.blob.text()] as [string, string]));
+  const texts = await Promise.all(all.filter((f) => isScript(f.path) || isStyle(f.path) || isPage(f.path)).map(async (f) => [f.path, await f.blob.text()] as [string, string]));
   return {
     mark: MARK,
     kind: 'open',
     root,
-    files: app.files.map(({ path, blob }) => ({ path, blob })),
+    files: all.map(({ path, blob }) => ({ path, blob })),
     modules: texts.filter(([path]) => isScript(path)).map(([path, code]) => ({ path, ...prepareModule(code, path, root, has) })),
     texts: texts.filter(([path]) => !isScript(path)).map(([path, text]) => ({ path, text: isPage(path) ? preparePage(text, path, root, has) : text })),
   };
@@ -148,7 +150,7 @@ export function openWebApp(view: HTMLElement, app: WebApp, options: OpenOptions 
   doc.addEventListener('visibilitychange', hidden);
   win.addEventListener('pagehide', write);
 
-  const ready = Promise.all([pack(app, root), options.keep?.read(), options.keep?.readBases()]).then(([message, before, basesBefore]) => {
+  const ready = Promise.all([pack(app, root, page), options.keep?.read(), options.keep?.readBases()]).then(([message, before, basesBefore]) => {
     for (const [k, v] of Object.entries(before ?? {})) kept.set(k, v);
     for (const base of basesBefore ?? []) bases.set(base.name, base);
     return message;

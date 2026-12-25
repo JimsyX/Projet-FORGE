@@ -2,7 +2,9 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, type FrameLocator, type Page, type Request } from '@playwright/test';
 import { buildApp } from '../../packages/web-app/test/build-app.ts';
+import { TRIAL } from '../../packages/web-app/test/played.ts';
 import { packZip } from '../../packages/web-app/test/zip.ts';
+import { decodePng } from './png.ts';
 
 /** Le projet d'essai (packages/web-app/test/app) : construit une fois pour tout le fichier de tests. */
 let built: ReturnType<typeof buildApp> | undefined;
@@ -16,6 +18,31 @@ export async function trialResults(box: FrameLocator): Promise<string[]> {
   const all = await box.locator('[data-essai]').evaluateAll((list) => list.map((el) => [(el as HTMLElement).dataset.essai!, (el as HTMLElement).dataset.resultat!]));
   expect(all.length).toBeGreaterThan(30);
   return all.filter(([, result]) => result !== 'oui').map(([name, result]) => `${name} : ${result}`);
+}
+
+/**
+ * Joue au petit jeu Flash ou LÖVE d'essai, qui vient d'être ouvert pour la n-ième fois : son carré est là (sa partie
+ * est donc gardée), une touche en ajoute un (sans avoir cliqué dedans), un clic un autre, là où il a été fait.
+ */
+export async function playSquares(page: Page, times: number): Promise<void> {
+  const view = page.getByTestId('web-player');
+  await expect(view).toHaveAttribute('data-web-state', 'open', { timeout: 20_000 });
+  const place = (await view.boundingBox())!;
+  // L'image du jeu est agrandie sans être déformée, au milieu.
+  const scale = Math.min(place.width / TRIAL.width, place.height / TRIAL.height);
+  const at = ([x, y]: readonly [number, number]) => [place.width / 2 + (x - TRIAL.width / 2) * scale, place.height / 2 + (y - TRIAL.height / 2) * scale] as const;
+  const squares = async () => {
+    const image = decodePng(await view.screenshot());
+    const is = (point: readonly [number, number], color: readonly number[]) => image.pixel(...(at(point).map(Math.round) as [number, number])).every((v, i) => Math.abs(v - color[i]!) < 8);
+    const points = [TRIAL.started(times), TRIAL.key(times), TRIAL.click(times)];
+    return points.map((point) => (is(point, TRIAL.square) ? 'carré' : is(point, TRIAL.background) ? 'fond' : '?')).join(' ');
+  };
+  await expect.poll(squares, { timeout: 30_000, message: 'le jeu s’ouvre' }).toBe('carré fond fond');
+  await page.keyboard.press('Space', { delay: 200 });
+  await expect.poll(squares, { message: 'une touche' }).toBe('carré carré fond');
+  const [x, y] = at([100, 250]);
+  await page.mouse.click(place.x + x, place.y + y, { delay: 200 });
+  await expect.poll(squares, { message: 'un clic' }).toBe('carré carré carré');
 }
 
 /**

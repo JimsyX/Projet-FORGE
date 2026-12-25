@@ -1,5 +1,6 @@
 import { isPage } from './address.ts';
 import { openArchive, WEB_APP_LIMITS } from './archive.ts';
+import { loveFolder } from './love.ts';
 
 /**
  * Reconnaître un fichier de jeu, d'après ce qu'il contient : son nom peut mentir (« jeu.zip » pour un
@@ -42,7 +43,6 @@ const INSIDE: [kind: FileKind, sign: RegExp][] = [
   ['android', /(?:^|\/)AndroidManifest\.xml$/],
   ['iphone', /^Payload\/[^/]+\.app\//],
   ['forge', /^game\.json$/],
-  ['love', /^main\.lua$/],
   ['scratch', /^project\.json$/],
   ['programs', /\.(?:exe|msi|dll|x86_64|AppImage)$|\.app\/Contents\//i],
 ];
@@ -57,15 +57,15 @@ export async function whatIs(file: Blob, name = ''): Promise<FileKind> {
     // Abîmé ou trop lourd : sa lecture dira pourquoi.
     return 'zip';
   }
+  if (loveFolder(paths, isPage) === '') return 'love';
   const kind = INSIDE.find(([, sign]) => paths.some((path) => sign.test(path)))?.[0] ?? 'zip';
-  // « game.json », « main.lua » et « project.json » sont aussi des noms ordinaires, à côté d'une page.
-  return (kind === 'forge' || kind === 'love' || kind === 'scratch') && paths.some(isPage) ? 'zip' : kind;
+  // « game.json » et « project.json » sont aussi des noms ordinaires, à côté d'une page.
+  return (kind === 'forge' || kind === 'scratch') && paths.some(isPage) ? 'zip' : kind;
 }
 
 const WEB_VERSION = 'Demande à son auteur sa version web (un .zip avec une page .html), ou exporte-le « pour le web » si c’est ton jeu.';
-const LATER = 'ce genre de jeu ne s’ouvre pas encore ici';
 
-/** Pourquoi ce fichier ne s'ouvre pas ; `undefined` si son genre n'est pas en cause. */
+/** Pourquoi ce fichier ne s'ouvre pas ; `undefined` si son genre n'est pas en cause. Flash et LÖVE : pour qui n'a pas leurs lecteurs. */
 export function refusalOf(kind: FileKind): string | undefined {
   switch (kind) {
     case 'android':
@@ -76,11 +76,11 @@ export function refusalOf(kind: FileKind): string | undefined {
     case 'programs':
       return `C’est un programme pour ordinateur (Windows, Mac ou Linux) : il ne s’ouvre pas ici. ${WEB_VERSION}`;
     case 'flash':
-      return `C’est un jeu Flash (.swf) : ${LATER}.`;
+      return 'C’est un jeu Flash (.swf), pas un projet web : ajoute-le à Boreal pour y jouer.';
     case 'love':
-      return `C’est un jeu LÖVE (.love) : ${LATER}.`;
+      return 'C’est un jeu LÖVE (.love), pas un projet web : ajoute-le à Boreal pour y jouer.';
     case 'scratch':
-      return `C’est un projet Scratch (.sb3) : ${LATER}.`;
+      return 'C’est un projet Scratch (.sb3) : ce genre de jeu ne s’ouvre pas encore ici.';
     case 'packed':
       return 'Ce fichier est compressé autrement qu’en .zip (.7z, .rar ou .gz). Décompresse-le, puis refais un .zip avec ce qu’il contient.';
     case 'forge':

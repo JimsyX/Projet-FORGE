@@ -3,6 +3,9 @@ import { openWebApp, problem, remarks, type KeepPlace, type WebApp, type WebAppP
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { android, logForAndroid } from './android.ts';
 
+/** Les lecteurs libres qui font marcher les jeux qui ne sont pas des pages (B2). */
+const PLAYERS = { flash: 'Flash n’existe plus : c’est Ruffle, un lecteur libre, qui fait revivre ce jeu.', love: 'C’est love.js, un lecteur libre, qui fait marcher ce jeu LÖVE.' };
+
 /** Un jeu web à ouvrir (15-1), et où il garde sa progression. */
 export interface WebGame {
   app: WebApp;
@@ -98,6 +101,12 @@ export function WebGamePlayer({ app, keep, version, onClose }: WebGame & { onClo
         </button>
       </div>
       <p className="muted">Ce jeu vient d’ailleurs : il tourne dans une boîte fermée, sans Internet ni accès à tes autres jeux. Il garde lui-même ta progression, sur cet appareil.</p>
+      {app.player && (
+        <p className="muted">
+          {PLAYERS[app.player.kind]}
+          {matchMedia('(hover: none)').matches && ' Il a été fait pour l’ordinateur : s’il ne répond pas au doigt, branche un clavier ou une manette.'}
+        </p>
+      )}
       {notes.map((n) => (
         <p key={n} className="muted" data-testid="web-remark">
           ⚠ {n}

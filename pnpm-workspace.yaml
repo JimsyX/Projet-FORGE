@@ -21,6 +21,15 @@ ignoredBuiltDependencies:
   - '@google/genai'
   - protobufjs
 
+# love.js (B2, ADR-150) : seuls ses fichiers « src/compat » servent (le lecteur LÖVE déjà compilé). Ce que
+# demande son outil en ligne de commande, jamais lancé, n'est pas installé.
+overrides:
+  love.js>commander: '-'
+  love.js>fs-extra: '-'
+  love.js>klaw-sync: '-'
+  love.js>mustache: '-'
+  love.js>uuid: '-'
+
 # Exceptions d'audit examinées (ADR-044) : DOMPurify, dépendance de monaco-editor 0.58.0.
 # Monaco embarque sa propre copie (esm/vs/base/browser/dompurify) et n'importe jamais ce paquet ;
 # les deux failles exigent l'option SAFE_FOR_TEMPLATES, que Monaco n'utilise nulle part.

@@ -10,7 +10,7 @@
 # 4. Une nouvelle version, publiée avec la même clé (gardée dans un fichier, comme dans le
 #    coffre-fort), s'installe par-dessus la première.
 # 5. Boreal pour Android s'installe et ouvre sa ludothèque.
-#    5 bis. 15-1 : un jeu web, ajouté au doigt, s'y joue et garde sa progression.
+#    5 bis. 15-1 : un jeu web, ajouté au doigt, s'y joue et garde sa progression ; puis, B2, un jeu Flash et un jeu LÖVE.
 #    5 ter. 15-1e : dans Forge installé, le même jeu devient un projet et se joue dans son écran à part.
 #    5 quater. 15-2 · critère de sortie : le même jeu, publié sur l'appareil, est une application à part
 #    entière. Elle garde sa partie quand on la ferme, et une nouvelle version la reprend.
@@ -218,11 +218,11 @@ scroll_and_tap() {
   return 1
 }
 
-# Choisit le jeu web d'essai dans l'écran « choisir un fichier » d'Android : il est parfois déjà là (« Récents »),
+# Choisit le jeu web d'essai (ou $1) dans l'écran « choisir un fichier » d'Android : il est parfois déjà là (« Récents »),
 # sinon dans « Téléchargements », par le menu ; et Android demande parfois d'abord avec quelle application choisir.
 pick_web_game() {
   for _ in $(seq 1 12); do
-    if tap_text "essai-web[.]zip" 1; then return 0; fi
+    if tap_text "${1:-essai-web[.]zip}" 1; then return 0; fi
     tap_text "Downloads" 1 || tap_text "Show roots" 1 || tap_text "Files" 1 || true
   done
   return 1
@@ -451,6 +451,46 @@ wait_log "ouverture n° 2"
 # Il n'a rien pu ranger dans les images du téléphone. (« fini » : le dossier, souvent, n'existe pas, et le
 # téléphone doit avoir répondu.)
 [ "$(adb shell "ls /sdcard/Pictures/Boreal 2> /dev/null; echo fini" | tr -d '\r')" = fini ]
+adb shell am force-stop app.ecosysteme.boreal
+
+echo "== 5 bis (suite). B2 : un jeu Flash et un jeu LÖVE se jouent dans Boreal, au doigt et au clavier, et gardent leur partie"
+played() { node --experimental-transform-types tests/android/played-games.ts "$@"; }
+# Attend les carrés dits ; « spot » : où toucher le jeu.
+wait_squares() {
+  for _ in $(seq 1 30); do
+    adb exec-out screencap -p > "$OUT/$1.png"
+    if spot="$(played voir "$OUT/$1.png" "${@:2}" 2> "$OUT/carres.txt")"; then return 0; fi
+    sleep 1
+  done
+  cat "$OUT/carres.txt"
+  adb logcat -d -s ForgeLecteur:V chromium:V | tail -30
+  return 1
+}
+played ecrire "$OUT"
+for game in carres.swf carres.love; do
+  adb push "$OUT/$game" "/sdcard/Download/$game" > /dev/null
+  adb shell content call --uri content://media --method scan_file --arg "/sdcard/Download/$game" > /dev/null 2>&1 || true
+  # Une ludothèque vide : un seul bouton « Jouer ».
+  adb shell pm clear app.ecosysteme.boreal > /dev/null
+  launch app.ecosysteme.boreal
+  wait_log "forge-lecteur: ludothèque prête"
+  tap_text "＋ Ajouter un jeu"
+  pick_web_game "${game/./[.]}"
+  wait_log "forge-lecteur: jeu web ajouté"
+  tap_text "$play_button"
+  wait_squares "$game" 1
+  # Un doigt posé un court instant, comme un vrai ; puis une touche.
+  # shellcheck disable=SC2086
+  adb shell input swipe $spot $spot 250
+  wait_squares "$game" 1 clic
+  adb shell input keyevent KEYCODE_SPACE
+  wait_squares "$game" 1 clic touche
+  adb shell input keyevent KEYCODE_BACK
+  wait_log "forge-lecteur: jeu web fermé"
+  tap_text "$play_button"
+  wait_squares "$game" 2
+  echo "$game : joué au doigt et au clavier, partie gardée." | tee -a "$OUT/journal-lecteurs.txt"
+done
 adb shell am force-stop app.ecosysteme.boreal
 
 echo "== 5 ter. 15-1e : dans Forge installé, le même jeu web se joue dans son écran à part"
