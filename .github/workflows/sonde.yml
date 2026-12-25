@@ -1,4 +1,4 @@
-# PROVISOIRE (B1), retiré ensuite : voir tests/e2e/sonde.mjs.
+# PROVISOIRE (B1), retiré ensuite : voir tests/e2e/sonde.mjs (3e essai).
 name: Sonde WebKit
 on:
   push:
