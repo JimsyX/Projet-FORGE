@@ -2,7 +2,6 @@ import { existsSync } from 'node:fs';
 import { brotliCompressSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 import { packZip } from '../../packages/web-app/test/zip.ts';
-import { probe } from './web-app-probe.ts';
 import { HOSTILE_RESULTS, hostileApp, neighbour, trialApp, trialResults, zipFile } from './web-app.ts';
 
 // La boîte des jeux web (15-1) dans les trois familles de navigateurs : Chromium, Firefox et WebKit (Safari,
@@ -33,12 +32,8 @@ for (const engine of ENGINES) {
     const add = async (zip: Uint8Array, name: string) => {
       await page.goto('http://localhost:4175/');
       await page.getByLabel('Jeu web (.zip, .html), jeu ou archive de Forge').setInputFiles(zipFile(zip));
-      await expect(page.getByRole('status')).toContainText(`« ${name} » rejoint la ludothèque`).catch(async (e: Error) => {
-        const said = await probe(browser, page, async (p) => {
-          await p.getByLabel('Jeu web (.zip, .html), jeu ou archive de Forge').setInputFiles(zipFile(zip));
-          return p.getByRole('status').innerText({ timeout: 4_000 });
-        });
-        throw new Error([e.message, 'La page a vu :', ...seen.slice(-12), 'La sonde dit :', ...said].join('\n'));
+      await expect(page.getByRole('status')).toContainText(`« ${name} » rejoint la ludothèque`).catch((e: Error) => {
+        throw new Error([e.message, 'La page a vu :', ...seen.slice(-25)].join('\n'));
       });
       await page.getByRole('button', { name: `Jouer à « ${name} »` }).click();
     };
