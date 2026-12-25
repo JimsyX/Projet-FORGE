@@ -35,6 +35,8 @@ export async function until<T>(what: string, read: () => Promise<T | false | und
 
 // ---------------------------------------------------------------- Le clavier et l'écran
 
+/** Un texte dans une commande PowerShell. Il prend aussi les apostrophes courbes (« d’ailleurs ») pour la fin du texte : chacune est doublée. */
+const quoted = (text: string) => `'${text.replace(/['‘’‚‛]/g, '$&$&')}'`;
 /** Windows : une commande PowerShell, avec les quelques fonctions du système utiles ici. */
 export const powershell = (script: string) =>
   execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Drawing,System.Windows.Forms; Add-Type 'using System; using System.Text; using System.Runtime.InteropServices; public static class U { [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e); [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint k, uint t); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder t, int n); }'; ${script}`], { encoding: 'utf8' }).trim();
@@ -57,10 +59,10 @@ export async function screen(file: string): Promise<number> {
   // Le temps que l'image arrive à l'écran.
   await wait(1000);
   const path = join(shots, `${file}.png`);
-  if (WINDOWS) powershell(`$b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save('${path}')`);
+  if (WINDOWS) powershell(`$b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save(${quoted(path)})`);
   else execFileSync('import', ['-window', 'root', path]);
   const colours = WINDOWS
-    ? powershell(`$i = New-Object Drawing.Bitmap '${path}'; $s = @{}; foreach ($x in 0..39) { foreach ($y in 0..21) { $s[$i.GetPixel([int](($x + 0.5) * $i.Width / 40), [int](($y + 0.5) * $i.Height / 22)).ToArgb()] = 1 } }; $s.Count`)
+    ? powershell(`$i = New-Object Drawing.Bitmap ${quoted(path)}; $s = @{}; foreach ($x in 0..39) { foreach ($y in 0..21) { $s[$i.GetPixel([int](($x + 0.5) * $i.Width / 40), [int](($y + 0.5) * $i.Height / 22)).ToArgb()] = 1 } }; $s.Count`)
     : execFileSync('convert', [path, '-sample', '40x22!', '-format', '%k', 'info:'], { encoding: 'utf8' });
   console.log(`écran « ${file} » : ${colours} couleurs`);
   return Number(colours);
@@ -96,14 +98,14 @@ const ELEVATED = WINDOWS && powershell('([Security.Principal.WindowsPrincipal][S
  */
 export function tune(program: string, setting: 'AdditionalBrowserArguments' | 'BrowserExecutableFolder', value: string | null) {
   if (!ELEVATED) return;
-  const [key, name] = [`${POLICY}\\${setting}`, basename(program).replaceAll("'", "''")];
-  powershell(value === null ? `Remove-ItemProperty -LiteralPath '${key}' -Name '${name}' -ErrorAction SilentlyContinue` : `if (-not (Test-Path '${key}')) { [void](New-Item '${key}' -Force) }; [void](New-ItemProperty -LiteralPath '${key}' -Name '${name}' -Value '${value}' -Force)`);
+  const [key, name] = [`'${POLICY}\\${setting}'`, quoted(basename(program))];
+  powershell(value === null ? `Remove-ItemProperty -LiteralPath ${key} -Name ${name} -ErrorAction SilentlyContinue` : `if (-not (Test-Path ${key})) { [void](New-Item ${key} -Force) }; [void](New-ItemProperty -LiteralPath ${key} -Name ${name} -Value ${quoted(value)} -Force)`);
 }
 
 /** Ce que montre Windows quand le jeu ne répond pas : la fenêtre de devant, et le navigateur lancé. */
 export async function explain(program: string) {
   console.log('fenêtre de devant :', activeWindow());
-  console.log(powershell(`Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' or Name='${basename(program)}'" | ForEach-Object { $_.Name + ' ' + $_.ProcessId + ' ' + $_.CommandLine }`).slice(0, 6000));
+  console.log(powershell(`Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' or Name='${basename(program).replaceAll("'", "\\'")}'" | ForEach-Object { $_.Name + ' ' + $_.ProcessId + ' ' + $_.CommandLine }`).slice(0, 6000));
   await screen('probleme');
 }
 
@@ -177,10 +179,10 @@ export function receivedProgram(): string {
   let program: string;
   if (WINDOWS) {
     program = join(published, files.find((f) => f.endsWith('.exe'))!);
-    const info = JSON.parse(powershell(`(Get-Item -LiteralPath '${program.replaceAll("'", "''")}').VersionInfo | Select-Object ProductName,FileDescription,ProductVersion,FileVersionRaw,OriginalFilename | ConvertTo-Json`)) as Record<string, unknown>;
+    const info = JSON.parse(powershell(`(Get-Item -LiteralPath ${quoted(program)}).VersionInfo | Select-Object ProductName,FileDescription,ProductVersion,FileVersionRaw,OriginalFilename | ConvertTo-Json`)) as Record<string, unknown>;
     console.log('Propriétés lues par Windows :', JSON.stringify(info));
     assert.deepEqual([info.ProductName, info.FileDescription, info.ProductVersion, info.OriginalFilename], [name, name, version, `${name}.exe`]);
-    powershell(`[Drawing.Icon]::ExtractAssociatedIcon('${program.replaceAll("'", "''")}').ToBitmap().Save('${join(shots, 'icone.png')}')`);
+    powershell(`[Drawing.Icon]::ExtractAssociatedIcon(${quoted(program)}).ToBitmap().Save(${quoted(join(shots, 'icone.png'))})`);
   } else {
     const box = mkdtempSync(join(tmpdir(), 'forge-archive-'));
     execFileSync('tar', ['-xzf', join(published, files.find((f) => f.endsWith('.tar.gz'))!), '-C', box]);
