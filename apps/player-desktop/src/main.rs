@@ -82,15 +82,24 @@ addEventListener('keydown', (e) => {
 ";
 
 /// Pour un jeu web, ces touches arrivent à son cadre : c'est lui qui prend tout l'écran. La page autour ne
-/// fait que le rendre, sinon le cadre ne pourrait plus en sortir.
+/// fait que le rendre, sinon le cadre ne pourrait plus en sortir. Pour montrer le jeu, le cadre réécrit sa
+/// page, et WebView2 oublie alors ce qui écoutait les touches : elles sont reposées à chaque nouvelle page.
 const WEB_SCRIPT: &str = r"
-addEventListener('contextmenu', (e) => e.preventDefault());
-addEventListener('keydown', (e) => {
-  if (e.key !== 'F11') return;
-  e.preventDefault();
-  if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
-  else if (window !== top) document.documentElement.requestFullscreen().catch(() => undefined);
-});
+(() => {
+  const menu = (e) => e.preventDefault();
+  const key = (e) => {
+    if (e.key !== 'F11' || e.defaultPrevented) return;
+    e.preventDefault();
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
+    else if (window !== top) document.documentElement.requestFullscreen().catch(() => undefined);
+  };
+  const listen = () => {
+    addEventListener('contextmenu', menu);
+    addEventListener('keydown', key);
+  };
+  listen();
+  new MutationObserver(listen).observe(document, { childList: true });
+})();
 ";
 
 fn main() {

@@ -77,6 +77,12 @@ async function player(parts: Record<string, Buffer>) {
   return { address: `http://localhost:${(server.address() as AddressInfo).port}/`, close: () => new Promise<void>((done) => (server.closeAllConnections(), server.close(() => done()))) };
 }
 
+/** Les touches du lecteur (F11, clic droit), prises dans son code : posées dans chaque cadre, comme le fait WebView2. */
+async function playerKeys(): Promise<string> {
+  const source = await readFile(join(import.meta.dirname, '../../apps/player-desktop/src/main.rs'), 'utf8');
+  return /const WEB_SCRIPT: &str = r"([^"]+)";/.exec(source)![1]!;
+}
+
 test('15-2 · un jeu web devient une application Windows et une application Linux, qui se joue et garde sa partie', async ({ page, context }, info) => {
   test.setTimeout(90_000);
   needReaders();
@@ -106,12 +112,19 @@ test('15-2 · un jeu web devient une application Windows et une application Linu
   const there = await player(parts);
   const game = await context.newPage();
   const askedByGame = outside(game);
+  await game.addInitScript(await playerKeys());
   await game.goto(there.address);
   const box = game.frameLocator('main iframe');
   expect(await trialResults(box)).toEqual([]);
   await expect(game).toHaveTitle(name);
   // L'auteur a déjà tout su : le joueur, lui, n'a rien à lire par-dessus son jeu.
   await expect(game.locator('.dit')).toBeHidden();
+  // F11 va au jeu sans avoir cliqué ; il prend tout l'écran, puis le rend.
+  const filled = () => game.evaluate(() => document.fullscreenElement?.tagName);
+  await game.keyboard.press('F11');
+  await expect.poll(filled).toBe('IFRAME');
+  await game.keyboard.press('F11');
+  await expect.poll(filled).toBe(undefined);
   await box.getByRole('button', { name: '0 clic(s)' }).click();
   await game.evaluate(() => window.ecoFermer!());
   await expect(game.locator('html')).toHaveAttribute('data-ferme', 'oui');
