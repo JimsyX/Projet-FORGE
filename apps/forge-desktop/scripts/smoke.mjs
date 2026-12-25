@@ -1,7 +1,8 @@
 // Test de fumée du desktop : lance l'application construite (`pnpm build:check`) en mode
 // vérification. L'interface démarre, charge ses modules via la base locale, puis le moteur graphique
-// (14l-1 : dans la vraie application, sous sa politique de sécurité), puis un jeu web d'essai dans sa
-// fenêtre à part (15-1e), et l'application se ferme d'elle-même : code 0 si tout est en ordre. Sans moteur compilé, le test passe sauf en CI.
+// (14l-1 : dans la vraie application, sous sa politique de sécurité), l'éditeur de site (15-3a), puis un
+// jeu web d'essai dans sa fenêtre à part (15-1e), et l'application se ferme d'elle-même : code 0 si tout
+// est en ordre. Sans moteur compilé, le test passe sauf en CI.
 // Sous Linux sans écran : xvfb-run -a pnpm --filter @eco/forge-desktop smoke
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -30,8 +31,10 @@ child.on('error', (e) => {
 child.on('exit', (code) => {
   rmSync(data, { recursive: true, force: true });
   const engine = report.includes('"engine":"ready"');
+  const site = report.includes('"site":"ready"');
   const webGame = report.includes('"webGame":"ready"');
-  const ok = code === 0 && report.includes('FORGE_SMOKE') && webGame && (engine || !process.env.CI);
+  const ok = code === 0 && report.includes('FORGE_SMOKE') && site && webGame && (engine || !process.env.CI);
+  if (!site) console.log('⚠️ L’éditeur de site ne marche pas dans l’application (voir « site » dans le rapport).');
   if (!webGame) console.log('⚠️ Le jeu web d’essai ne s’est pas bien ouvert (voir « webGame » dans le rapport).');
   if (!engine) console.log('⚠️ Le moteur graphique ne s’est pas chargé (voir « engine » dans le rapport).');
   console.log(ok ? '✅ Forge desktop démarre correctement.' : `❌ Échec du test de fumée (code ${code}).`);

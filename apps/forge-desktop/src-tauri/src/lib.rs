@@ -735,8 +735,8 @@ struct Smoke {
 }
 
 /// L'interface signale qu'elle a démarré. En mode vérification (FORGE_SMOKE=1), l'application
-/// demande en plus de charger le moteur graphique et d'ouvrir un jeu web, affiche le rapport complet et se
-/// ferme : c'est le test de fumée du desktop. Rien de cela n'a lieu au démarrage normal.
+/// demande en plus de charger le moteur graphique, d'essayer l'éditeur de site et d'ouvrir un jeu web, affiche
+/// le rapport complet et se ferme : c'est le test de fumée du desktop. Rien de cela n'a lieu au démarrage normal.
 #[tauri::command]
 fn app_ready(app: AppHandle, report: Value) -> Option<Smoke> {
     std::env::var_os("FORGE_SMOKE")?;
@@ -757,13 +757,16 @@ fn app_ready(app: AppHandle, report: Value) -> Option<Smoke> {
     let storage = report.pointer("/storage").and_then(Value::as_str) == Some("desktop");
     // « not-built » : Forge construit sans Rust pour le moteur ; la CI, elle, l'exige (smoke.mjs).
     let engine = engine == "ready" || engine == "not-built";
-    let game = report
-        .pointer("/webGame")
-        .is_none_or(|g| g.as_str() == Some("ready"));
+    let ready = |what: &str| {
+        report
+            .pointer(what)
+            .is_none_or(|state| state.as_str() == Some("ready"))
+    };
+    let (site, game) = (ready("/site"), ready("/webGame"));
     // La page de Forge reste protégée (`web_game::frozen_prototype`).
     let frozen = report.pointer("/frozen") == Some(&Value::Bool(true));
     app.exit(
-        if total > 0 && active == total && storage && engine && game && frozen {
+        if total > 0 && active == total && storage && engine && site && game && frozen {
             0
         } else {
             3

@@ -105,6 +105,8 @@ const definition: ModuleDefinition<ForgeBuilderAPI> = {
           { path: 'CHANGELOG.md', content: `# Journal des versions — ${project.name}\n\n## ${project.version}\n\n- Création du projet\n` },
         ];
         for (const c of model.collections) files.push({ path: `donnees/${c.id}.schema.json`, content: JSON.stringify(data.toJSONSchema(c), null, 2) });
+        // Le site fait sans coder (15-3a), tel qu'il est dans le projet : l'archive le contient aussi. Ses photos restent sur l'appareil.
+        if (project.content.site) files.push({ path: 'pages/site.json', content: JSON.stringify(project.content.site, null, 2) });
         for (const dir of FOLDERS[bp.projectType]) files.push({ path: `${dir}/.gitkeep`, content: '' });
         return files;
       },

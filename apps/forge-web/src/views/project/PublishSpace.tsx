@@ -3,6 +3,8 @@ import { lazy, Suspense, useMemo, useState } from 'react';
 import { Badge, Card, Empty } from '../../components/ui.tsx';
 import { download, forge } from '../../forge.ts';
 import { href } from '../../router.ts';
+import { PublishSite } from '../site/PublishSite.tsx';
+import { isSiteProject } from '../site/store.ts';
 import type { WebGameAbout } from '../webgame/about.ts';
 import { slug } from './inputs.ts';
 
@@ -30,7 +32,7 @@ export function PublishSpace({ project, readme, hasGame, web }: { project: Proje
 
   const cards = (
     <div className="grid-2">
-      <Card title="Où publier" icon="🚀">
+      {!web && isSiteProject(project) ? <PublishSite project={project} /> : <Card title="Où publier" icon="🚀">
         {hasGame && (
           <p>
             <a className="btn btn-primary" href={href({ name: 'moteur', scene: 'editeur', project: project.id })} data-testid="publish-game">
@@ -67,7 +69,7 @@ export function PublishSpace({ project, readme, hasGame, web }: { project: Proje
         ) : (
           <Empty>Ce projet reste pour toi : aucune publication prévue.</Empty>
         )}
-      </Card>
+      </Card>}
       <div className="stack">
         <Card title="Enregistrer une version" icon="🏷️">
           <p className="muted">Une sauvegarde de l’état actuel : tu pourras toujours y revenir.</p>
@@ -79,7 +81,7 @@ export function PublishSpace({ project, readme, hasGame, web }: { project: Proje
           {state.error && <p className="error">{state.error}</p>}
         </Card>
         <Card title="Archive portable" icon="📦">
-          <p className="muted">Tout le projet dans un seul fichier, sans service externe.</p>
+          <p className="muted">Tout le projet dans un seul fichier, sans service externe{isSiteProject(project) && ' (les photos de ton site restent sur cet appareil)'}.</p>
           <button className="btn" onClick={() => download(`${slug(project.name)}-v${project.version}.forge.json`, network.bundle(forge.builder().scaffold(project, readme)))}>⬇ Télécharger l’archive</button>
         </Card>
       </div>
