@@ -15,6 +15,9 @@ export interface WebFile {
   blob: Blob;
 }
 
+/** Comment un projet se tient : couché, debout, ou comme la personne tient son appareil. */
+export type WebScreen = 'landscape' | 'portrait' | 'any';
+
 export interface WebApp {
   format: 1;
   name: string;
@@ -102,19 +105,35 @@ const clean = (value: unknown, max: number) => (typeof value === 'string' ? valu
 const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 const plain = (html: string) => html.replace(/&(?:#(\d+)|(\w+));/g, (all, code?: string, name?: string) => (code ? String.fromCodePoint(Math.min(Number(code), 0x10ffff)) : (entities[name!] ?? all)));
 
-/** La fiche d'une application web (« manifest ») : son nom et ses images. */
-function readManifest(json: string | undefined): { name: string; description: string; icons: { src: string; size: number }[] } {
+/** Un fichier désigné par la page, s'il est dans le projet. */
+const localFile = (has: (path: string) => boolean, folder?: string) => (src: string) => {
+  const path = src.replace(/[?#].*$/, '').replace(/^(?:\.?\/)+/, '');
+  return has(path) ? path : folder && path.startsWith(folder) && has(path.slice(folder.length)) ? path.slice(folder.length) : undefined;
+};
+const links = (html: string, rel: RegExp) => tags(html, 'link').filter((tag) => rel.test(attribute(tag, 'rel') ?? '')).map((tag) => attribute(tag, 'href') ?? '');
+const manifestFile = (html: string, has: (path: string) => boolean, folder?: string) => links(html, /^manifest$/i).map(localFile(has, folder)).find(Boolean) ?? ['manifest.webmanifest', 'manifest.json'].find(has);
+
+/** La fiche d'une application web (« manifest ») : son nom, ses images, et comment elle veut l'écran. */
+function readManifest(json: string | undefined): { name: string; description: string; icons: { src: string; size: number }[]; screen: WebScreen } {
   try {
-    const m = JSON.parse(json ?? '{}') as { name?: unknown; short_name?: unknown; description?: unknown; icons?: unknown };
+    const m = JSON.parse(json ?? '{}') as { name?: unknown; short_name?: unknown; description?: unknown; icons?: unknown; orientation?: unknown };
     const icons = Array.isArray(m.icons) ? (m.icons as { src?: unknown; sizes?: unknown }[]) : [];
     return {
       name: clean(m.name, 80) || clean(m.short_name, 80),
       description: clean(m.description, 280),
       icons: icons.flatMap((i) => (typeof i?.src === 'string' ? [{ src: i.src, size: Number.parseInt(String(i.sizes ?? ''), 10) || 0 }] : [])),
+      screen: (/^(landscape|portrait)/.exec(clean(m.orientation, 40))?.[1] as WebScreen | undefined) ?? 'any',
     };
   } catch {
-    return { name: '', description: '', icons: [] };
+    return { name: '', description: '', icons: [], screen: 'any' };
   }
+}
+
+/** Comment le projet dit vouloir l'écran, dans sa fiche ; `any` s'il ne dit rien. */
+export async function screenOf(app: Pick<WebApp, 'entry' | 'files' | 'folder'>): Promise<WebScreen> {
+  const read = async (path: string | undefined) => app.files.find((f) => f.path === path)?.blob.text();
+  const has = (path: string) => app.files.some((f) => f.path === path);
+  return readManifest(await read(manifestFile((await read(app.entry)) ?? '', has, app.folder))).screen;
 }
 
 async function printOf(files: readonly WebFile[], contents: Map<string, Uint8Array>): Promise<string> {
@@ -170,17 +189,12 @@ export async function readWebApp(zip: Blob, fileName = ''): Promise<WebApp> {
 
     const html = codes.get(INDEX)!;
     const has = (path: string) => contents.has(path);
-    const local = (src: string) => {
-      const path = src.replace(/[?#].*$/, '').replace(/^(?:\.?\/)+/, '');
-      return has(path) ? path : folder && path.startsWith(folder) && has(path.slice(folder.length)) ? path.slice(folder.length) : undefined;
-    };
-    const link = (rel: RegExp) => tags(html, 'link').filter((tag) => rel.test(attribute(tag, 'rel') ?? '')).map((tag) => attribute(tag, 'href') ?? '');
-    const manifestPath = link(/^manifest$/i).map(local).find(Boolean) ?? ['manifest.webmanifest', 'manifest.json'].find(has);
+    const manifestPath = manifestFile(html, has, folder);
     const manifest = readManifest(manifestPath && contents.has(manifestPath) ? text(contents.get(manifestPath)!) : undefined);
     const title = clean(plain(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? ''), 80);
     const meta = tags(html, 'meta').find((tag) => /^description$/i.test(attribute(tag, 'name') ?? ''));
-    const icon = [...manifest.icons.sort((a, b) => b.size - a.size).map((i) => i.src), ...link(/apple-touch-icon/i), ...link(/\bicon\b/i)]
-      .map(local)
+    const icon = [...manifest.icons.sort((a, b) => b.size - a.size).map((i) => i.src), ...links(html, /apple-touch-icon/i), ...links(html, /\bicon\b/i)]
+      .map(localFile(has, folder))
       .find((path) => path && /^image\/(?:png|jpeg|webp|svg\+xml)$/.test(typeOf(path)) && contents.get(path)!.length <= 2 * MIB);
 
     return {

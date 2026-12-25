@@ -1,5 +1,5 @@
 import type { Project } from '@eco/forge';
-import type { WebApp } from '@eco/web-app';
+import type { WebApp, WebScreen } from '@eco/web-app';
 
 /**
  * Ce qu'un projet dit de son jeu web (15-1) : gardé dans le projet lui-même, donc synchronisé et
@@ -25,6 +25,10 @@ export function webGameOf(project: Pick<Project, 'content'> | undefined): WebGam
   const notes = (Array.isArray(web.notes) ? web.notes : []).filter((n) => typeof n?.text === 'string').map((n) => ({ level: String(n.level), text: n.text }));
   return { print: web.print, bytes: Number(web.bytes) || 0, files: Number(web.files) || 0, technologies: strings(web.technologies), notes };
 }
+
+const SCREENS: readonly WebScreen[] = ['landscape', 'portrait', 'any'];
+/** Comment le jeu se tient sur un téléphone, si l'auteur l'a choisi (15-2). Rangé à part : de nouveaux fichiers ne l'effacent pas. */
+export const webScreenOf = (project: Pick<Project, 'content'>): WebScreen | undefined => SCREENS.find((s) => s === project.content?.webScreen);
 
 /** « 41 Mo », « 620 ko ». */
 export const weight = (bytes: number) => (bytes >= 1024 * 1024 ? `${Math.round(bytes / 1024 / 1024)} Mo` : `${Math.max(1, Math.round(bytes / 1024))} ko`);

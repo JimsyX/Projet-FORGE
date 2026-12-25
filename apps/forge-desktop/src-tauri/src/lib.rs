@@ -456,8 +456,8 @@ fn reader_asset(app: &AppHandle, path: &str) -> Option<Vec<u8>> {
         .filter(|bytes| bytes.starts_with(b"PK\x03\x04"))
 }
 
-/// Publie un jeu : son icône (s'il en a une) puis le jeu (`.forgejeu`) arrivent tels quels (corps brut),
-/// le reste dans les en-têtes. Le lecteur vient de Forge lui-même ; le fichier signé est vérifié, puis
+/// Publie un jeu : son icône (s'il en a une) puis le jeu (`.forgejeu`, ou un jeu web) arrivent tels quels
+/// (corps brut), le reste dans les en-têtes. Un jeu web (15-2) a en plus `x-forge-screen`. Le lecteur vient de Forge lui-même ; le fichier signé est vérifié, puis
 /// enregistré là où tu le choisis.
 async fn publish(
     app: AppHandle,
@@ -481,6 +481,15 @@ async fn publish(
     let project = header(&request, "x-forge-project")?;
     let name = header(&request, "x-forge-name")?;
     let version = header(&request, "x-forge-version")?;
+    let web = match request.headers().get("x-forge-screen") {
+        None => None,
+        Some(word) => Some(
+            word.to_str()
+                .ok()
+                .and_then(forge_apk::Screen::from_word)
+                .ok_or_else(|| Refusal::Invalid("sens de l'écran inconnu".into()))?,
+        ),
+    };
     let body = body.clone();
     let b = state.inner().clone();
     blocking(move || {
@@ -500,6 +509,7 @@ async fn publish(
                 name: &name,
                 version: &version,
                 game,
+                web,
                 icon: (!icon.is_empty()).then_some(icon),
             },
         )?;

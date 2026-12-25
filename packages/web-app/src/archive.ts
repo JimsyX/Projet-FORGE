@@ -143,3 +143,65 @@ export async function openArchive(zip: Blob, limits: ArchiveLimits): Promise<Arc
   }
   return files;
 }
+
+/** Le même contenu en plus petit, ou `undefined` si l'appareil ne sait pas compresser ou n'y gagne rien. */
+async function deflate(bytes: Uint8Array): Promise<Uint8Array | undefined> {
+  if (typeof CompressionStream === 'undefined') return undefined;
+  try {
+    const packed = new Uint8Array(await new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+    return packed.length < bytes.length ? packed : undefined;
+  } catch {
+    // Un navigateur qui connaît la compression, mais pas cette forme-là.
+    return undefined;
+  }
+}
+
+/** Écrit un `.zip`, dans l'ordre donné. Sans date : les mêmes fichiers donnent les mêmes octets. */
+export async function writeArchive(files: readonly { path: string; bytes: Uint8Array }[]): Promise<Uint8Array> {
+  const locals: Uint8Array[] = [];
+  const centrals: Uint8Array[] = [];
+  let at = 0;
+  for (const { path, bytes } of files) {
+    const name = new TextEncoder().encode(safePath(path));
+    const packed = await deflate(bytes);
+    const data = packed ?? bytes;
+    // Ce que les deux fiches d'un fichier (devant lui, et dans le sommaire) ont en commun.
+    const common = new DataView(new ArrayBuffer(26));
+    common.setUint16(0, 20, true);
+    common.setUint16(2, 0x0800, true);
+    common.setUint16(4, packed ? 8 : 0, true);
+    common.setUint16(8, (1 << 5) | 1, true);
+    common.setUint32(10, crc32(bytes), true);
+    common.setUint32(14, data.length, true);
+    common.setUint32(18, bytes.length, true);
+    common.setUint16(22, name.length, true);
+    const local = new Uint8Array(30 + name.length);
+    new DataView(local.buffer).setUint32(0, LOCAL, true);
+    local.set(new Uint8Array(common.buffer), 4);
+    local.set(name, 30);
+    const central = new Uint8Array(46 + name.length);
+    const view = new DataView(central.buffer);
+    view.setUint32(0, CENTRAL, true);
+    view.setUint16(4, 20, true);
+    central.set(new Uint8Array(common.buffer), 6);
+    view.setUint32(42, at, true);
+    central.set(name, 46);
+    locals.push(local, data);
+    centrals.push(central);
+    at += local.length + data.length;
+  }
+  const size = centrals.reduce((n, c) => n + c.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, END, true);
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, size, true);
+  end.setUint32(16, at, true);
+  const out = new Uint8Array(at + size + 22);
+  let to = 0;
+  for (const part of [...locals, ...centrals, new Uint8Array(end.buffer)]) {
+    out.set(part, to);
+    to += part.length;
+  }
+  return out;
+}

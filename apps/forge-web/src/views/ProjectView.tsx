@@ -127,7 +127,7 @@ function ProjectBody({ project, tab }: { project: Project; tab: string }) {
 
       {tab === 'etapes' && web && <WebGameSpace project={project} web={web} />}
       {tab === 'etapes' && !web && <CreateSpace project={project} vision={dossier.vision} />}
-      {tab === 'diffuser' && <PublishSpace project={project} readme={dossier.readme} hasGame={!!hasScene} web={!!web} />}
+      {tab === 'diffuser' && <PublishSpace project={project} readme={dossier.readme} hasGame={!!hasScene} web={web} />}
 
       {tab === 'plan' && (
         <div className="grid-2">

@@ -20,8 +20,8 @@ use crate::secrets::{read_long, set_long};
 use crate::{internal, Backend, CmdResult};
 use forge_apk::backup::{self, AuthorKey, StoredKey};
 use forge_apk::{
-    app_id_for, google_app_id_for, publish_game, publish_google, version_code, GameApp, SigningKey,
-    UploadKey,
+    app_id_for, google_app_id_for, publish_game, publish_google, version_code, GameApp, Screen,
+    SigningKey, UploadKey,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -341,6 +341,8 @@ pub struct Publication<'a> {
     pub name: &'a str,
     pub version: &'a str,
     pub game: &'a [u8],
+    /// Un jeu web (15-2), et comment il veut l'écran ; `None` : un jeu de Forge.
+    pub web: Option<Screen>,
     /// L'icône du jeu (PNG carré, faite avec sa photo), s'il en a une.
     pub icon: Option<&'a [u8]>,
 }
@@ -388,6 +390,7 @@ pub fn publish_op(
         name: p.name,
         version: p.version,
         game: p.game,
+        web: p.web,
         icon: p.icon,
     };
     let details = |app_id: &str| json!({ "jeu": p.name, "version": p.version, "identifiant": app_id, "taille": format!("{} ko", p.game.len().div_ceil(1024)) });
@@ -518,6 +521,7 @@ mod tests {
             name: "Aurore",
             version: "1.0.0",
             game: b"PK\x03\x04",
+            web: None,
             icon: None,
         };
         assert!(matches!(
@@ -587,6 +591,7 @@ mod tests {
             name: "Aurore",
             version: "1.0.0",
             game: b"PK\x03\x04",
+            web: None,
             icon: None,
         };
         assert!(
@@ -631,6 +636,7 @@ mod tests {
             name: "Aurore",
             version: "1.0.0",
             game: b"PK\x03\x04",
+            web: None,
             icon: None,
         };
         let publish = |b: &Backend| msg(publish_op(b, &human(), Place::GooglePlay, READER, &p));

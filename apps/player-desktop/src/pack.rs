@@ -7,6 +7,9 @@
 //! FORGEAPP  1  | NOM. longueur octets | NUME longueur octets | ICON … | PAGE …
 //! ```
 //!
+//! Un jeu web (15-2), venu d'ailleurs, a en plus la boîte fermée où il tourne (`BOIT`), ses fichiers
+//! (`JEUW`) et la forme de sa fenêtre (`ECRA`).
+//!
 //! Sous Windows, le paquet est une ressource de l'exécutable. Sous Linux, il est ajouté à la fin du
 //! fichier, suivi de sa longueur et de `FORGEFIN`.
 
@@ -23,6 +26,18 @@ pub struct Game {
     pub id: String,
     pub icon: Option<Vec<u8>>,
     pub page: Vec<u8>,
+    pub web: Option<WebGame>,
+}
+
+/// Un jeu web : la page ne le contient pas, elle le demande à ce programme.
+#[derive(Debug, PartialEq)]
+pub struct WebGame {
+    /// La page du cadre où il tourne.
+    pub frame: Vec<u8>,
+    /// Ses fichiers, rangés par Forge (`packages/web-app/src/pack.ts`).
+    pub files: Vec<u8>,
+    /// Il se tient debout, comme un téléphone.
+    pub upright: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -62,6 +77,7 @@ pub fn read(pack: &[u8]) -> Result<Game, PackError> {
         return Err(PackError::Damaged);
     }
     let (mut name, mut id, mut icon, mut page) = (None, None, None, None);
+    let (mut frame, mut files, mut screen) = (None, None, None);
     while !rest.is_empty() {
         let (tag, after) = rest.split_first_chunk::<4>().ok_or(PackError::Damaged)?;
         rest = after;
@@ -76,6 +92,9 @@ pub fn read(pack: &[u8]) -> Result<Game, PackError> {
             b"NUME" => &mut id,
             b"ICON" => &mut icon,
             b"PAGE" => &mut page,
+            b"BOIT" => &mut frame,
+            b"JEUW" => &mut files,
+            b"ECRA" => &mut screen,
             _ => return Err(PackError::Damaged),
         };
         if slot.replace(value).is_some() {
@@ -95,14 +114,32 @@ pub fn read(pack: &[u8]) -> Result<Game, PackError> {
     if icon.is_some_and(|i| i.len() != (ICON_SIDE * ICON_SIDE * 4) as usize) {
         return Err(PackError::Damaged);
     }
+    let full = |value: Option<&[u8]>| {
+        value
+            .filter(|v| !v.is_empty())
+            .map(<[u8]>::to_vec)
+            .ok_or(PackError::Damaged)
+    };
+    // Les trois morceaux d'un jeu web vont ensemble.
+    let web = if frame.is_none() && files.is_none() && screen.is_none() {
+        None
+    } else {
+        Some(WebGame {
+            frame: full(frame)?,
+            files: full(files)?,
+            upright: match screen {
+                Some(b"debout") => true,
+                Some(b"couche" | b"libre") => false,
+                _ => return Err(PackError::Damaged),
+            },
+        })
+    };
     Ok(Game {
         name: text(name)?,
         id,
         icon: icon.map(<[u8]>::to_vec),
-        page: page
-            .filter(|p| !p.is_empty())
-            .ok_or(PackError::Damaged)?
-            .to_vec(),
+        page: full(page)?,
+        web,
     })
 }
 
@@ -131,10 +168,41 @@ mod tests {
         assert_eq!(game.id, "0123456789abcdef");
         assert_eq!(game.icon, None);
         assert_eq!(game.page, b"<!DOCTYPE html>");
+        assert_eq!(game.web, None);
         let icon = vec![7; (ICON_SIDE * ICON_SIDE * 4) as usize];
         let mut parts = usual();
         parts.push(part(b"ICON", &icon));
         assert_eq!(read(&pack(&parts)).unwrap().icon, Some(icon));
+    }
+
+    #[test]
+    fn a_web_game_is_read_back_whole_or_not_at_all() {
+        let web = |screen: &[u8]| {
+            let mut parts = usual();
+            parts.extend([
+                part(b"BOIT", b"<html>"),
+                part(b"JEUW", b"PK"),
+                part(b"ECRA", screen),
+            ]);
+            parts
+        };
+        for (screen, upright) in [("couche", false), ("libre", false), ("debout", true)] {
+            let game = read(&pack(&web(screen.as_bytes()))).unwrap();
+            assert_eq!(
+                game.web,
+                Some(WebGame {
+                    frame: b"<html>".to_vec(),
+                    files: b"PK".to_vec(),
+                    upright
+                })
+            );
+        }
+        assert_eq!(read(&pack(&web(b"de travers"))), Err(PackError::Damaged));
+        for missing in 3..6 {
+            let mut parts = web(b"libre");
+            parts.remove(missing);
+            assert_eq!(read(&pack(&parts)), Err(PackError::Damaged), "{missing}");
+        }
     }
 
     #[test]

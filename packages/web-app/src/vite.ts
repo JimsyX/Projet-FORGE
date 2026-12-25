@@ -64,14 +64,8 @@ export async function boxPage(): Promise<string> {
 `;
 }
 
-/**
- * La page d'une fenêtre qui ne montre qu'un projet web (15-1e, voir window.ts), pour une application
- * installée. Un seul fichier, qui n'exécute que son propre programme et n'ouvre qu'un cadre : la boîte.
- */
-export const WINDOW_PAGE = 'jeu.html';
-
-/** `entry` : le programme de l'application, qui ouvre son armoire et appelle `playInWindow`. */
-export async function windowPage(entry: string): Promise<string> {
+/** Une page qui ne montre qu'un projet web (screen.ts) : son propre programme, et un seul cadre, la boîte. */
+async function screenPage(entry: string, rules: string[] = []): Promise<string> {
   const code = await program(entry);
   const policy = [
     "default-src 'none'",
@@ -80,6 +74,7 @@ export async function windowPage(entry: string): Promise<string> {
     "frame-src 'self'",
     "form-action 'none'",
     "base-uri 'none'",
+    ...rules,
   ].join('; ');
   return `<!DOCTYPE html>
 <html lang="fr">
@@ -105,6 +100,17 @@ export async function windowPage(entry: string): Promise<string> {
 }
 
 /**
+ * La page d'une fenêtre qui ne montre qu'un projet web (15-1e, voir window.ts), pour une application
+ * installée. `entry` : le programme de l'application, qui ouvre son armoire et appelle `playInWindow`.
+ */
+export const WINDOW_PAGE = 'jeu.html';
+export const windowPage = (entry: string): Promise<string> => screenPage(entry);
+
+/** La page d'un jeu web publié, seul dans son application (15-2, voir alone.ts). Elle lit le jeu à côté d'elle. */
+export const ALONE_PAGE = 'jeu-web.html';
+export const alonePage = (): Promise<string> => screenPage(join(dirname(box), 'alone.ts'), ["connect-src 'self'"]);
+
+/**
  * À ajouter à la configuration Vite d'une application qui ouvre des projets web.
  *
  * Elle reçoit la page de la boîte, et un verrou : ses cadres ne s'ouvrent que sur elle-même. La boîte n'a
@@ -113,9 +119,15 @@ export async function windowPage(entry: string): Promise<string> {
  * sécurité de l'application, sans rien en retirer.
  *
  * `window` : le programme de la fenêtre à part, pour une application qui existe aussi installée.
+ * `alone` : où ranger les pages d'un jeu publié (la sienne et la boîte), pour qui publie (Forge) ou lit (le
+ * lecteur Android).
  */
-export function webAppBox({ window }: { window?: string } = {}): Plugin {
-  const pages: Record<string, () => Promise<string>> = { [BOX_PAGE]: boxPage, ...(window && { [WINDOW_PAGE]: () => windowPage(window) }) };
+export function webAppBox({ window, alone }: { window?: string; alone?: { page: string; box?: string } } = {}): Plugin {
+  const pages: Record<string, () => Promise<string>> = {
+    [BOX_PAGE]: boxPage,
+    ...(window && { [WINDOW_PAGE]: () => windowPage(window) }),
+    ...(alone && { [alone.page]: alonePage, [alone.box ?? BOX_PAGE]: boxPage }),
+  };
   return {
     name: 'eco:boite-web',
     transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: "frame-src 'self'" }, injectTo: 'head-prepend' }],
@@ -127,7 +139,7 @@ export function webAppBox({ window }: { window?: string } = {}): Plugin {
         const page = Object.entries(pages).find(([name]) => request.url?.replace(/[?#].*$/, '') === `${server.config.base}${name}`)?.[1];
         if (!page) return next();
         page().then(
-          (text) => response.setHeader('content-type', 'text/html; charset=utf-8').end(text),
+          (text) => response.setHeader('content-type', `text/${request.url!.includes('.txt') ? 'plain' : 'html'}; charset=utf-8`).end(text),
           (error: unknown) => next(error),
         );
       });

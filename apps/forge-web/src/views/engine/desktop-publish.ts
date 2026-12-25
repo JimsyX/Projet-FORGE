@@ -1,8 +1,11 @@
 /**
- * Un jeu de Forge → une application Windows ou Linux (14l-2) : la page web du jeu (14l-1), rangée dans
- * un petit lecteur que Forge a déjà en lui. Rien n'est demandé à Internet, et rien n'y est envoyé.
+ * Un jeu → une application Windows ou Linux (14l-2), rangée dans un petit lecteur que Forge a déjà en lui.
+ * Rien n'est demandé à Internet, et rien n'y est envoyé.
+ *
+ * Un jeu de Forge y entre avec sa page web (14l-1) ; un jeu web (15-2), avec sa boîte et ses fichiers
+ * (views/webgame/publish.ts).
  */
-import { DesktopAppError, makeLinuxApp, makeWindowsApp, WINDOW_ICON } from '@eco/desktop-app';
+import { DesktopAppError, makeLinuxApp, makeWindowsApp, WINDOW_ICON, type WebGameParts } from '@eco/desktop-app';
 import { gameFileName, readGame, webPageSaveId } from '@eco/engine';
 import { iconFromCover, iconPixels } from './game-export.ts';
 import { webPageOf } from './web-publish.ts';
@@ -13,22 +16,42 @@ const MIB = 1024 * 1024;
 /** La limite d'enregistrement de l'application Forge. */
 const MAX_BYTES = 64 * MIB;
 
-/** Les lecteurs modèles : construits par GitHub (apps/player-desktop), rangés dans l'interface de Forge. */
-async function reader(system: DesktopSystem): Promise<Uint8Array> {
-  const response = await fetch(`${import.meta.env.BASE_URL}lecteur/lecteur-${system}.bin`);
+/** Un fichier du lecteur, rangé dans l'interface de Forge ; `what` : son nom, s'il manque. */
+export async function readerFile(file: string, what: string): Promise<Uint8Array> {
+  const response = await fetch(`${import.meta.env.BASE_URL}lecteur/${file}`);
   // Un serveur d'essai répond la page d'accueil quand le fichier manque.
-  if (!response.ok || response.headers.get('content-type')?.startsWith('text/html')) throw new DesktopAppError(`Le lecteur ${system === 'windows' ? 'Windows' : 'Linux'} n’est pas rangé dans cette version de Forge.`);
+  if (!response.ok || response.headers.get('content-type')?.startsWith('text/html')) throw new DesktopAppError(`${what} n’est pas rangé dans cette version de Forge.`);
   return new Uint8Array(await response.arrayBuffer());
 }
 
-/** L'application du jeu `bytes` (un `.forgejeu`), et le nom de son fichier. */
-export async function desktopAppOf(bytes: Uint8Array, projectId: string, system: DesktopSystem): Promise<{ name: string; bytes: Uint8Array }> {
+export interface DesktopGame {
+  name: string;
+  version: string;
+  projectId: string;
+  page: Uint8Array;
+  /** L'image du jeu (PNG), dont on fait son icône. */
+  cover?: Uint8Array | undefined;
+  web?: WebGameParts | undefined;
+}
+
+export interface AppFile {
+  name: string;
+  bytes: Uint8Array;
+}
+
+/** L'application d'un jeu de Forge (`bytes` : son `.forgejeu`), et le nom de son fichier. */
+export async function desktopAppOf(bytes: Uint8Array, projectId: string, system: DesktopSystem): Promise<AppFile> {
   const { name, version, cover } = readGame(bytes);
-  const [model, page] = await Promise.all([reader(system), webPageOf(bytes, projectId)]);
+  return desktopApp({ name, version, cover, projectId, page: await webPageOf(bytes, projectId) }, system);
+}
+
+/** Range un jeu dans le lecteur modèle, construit par GitHub (apps/player-desktop). */
+export async function desktopApp({ name, version, projectId, page, cover, web }: DesktopGame, system: DesktopSystem): Promise<AppFile> {
+  const model = await readerFile(`lecteur-${system}.bin`, `Le lecteur ${system === 'windows' ? 'Windows' : 'Linux'}`);
   // Le même numéro que la page web du jeu ; mais une application garde sa partie à elle, dans son dossier.
-  const app = { name, id: webPageSaveId(projectId), page };
+  const app = { name, id: webPageSaveId(projectId), page, web };
   const picture = (side: number) => cover && iconPixels(cover, side);
-  let file: { name: string; bytes: Uint8Array };
+  let file: AppFile;
   if (system === 'windows') {
     const fileName = gameFileName(name, '.exe');
     const icons = (await Promise.all([16, 24, 32, 48].map(picture))).filter((i) => i !== undefined);

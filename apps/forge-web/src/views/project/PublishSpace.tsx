@@ -1,15 +1,19 @@
 import { FORGE_MODULES, type Project, type VersionsAPI } from '@eco/forge';
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { Badge, Card, Empty } from '../../components/ui.tsx';
 import { download, forge } from '../../forge.ts';
 import { href } from '../../router.ts';
+import type { WebGameAbout } from '../webgame/about.ts';
 import { slug } from './inputs.ts';
 
+const PublishWebGame = lazy(() => import('../webgame/PublishWebGame.tsx'));
+
 /** Espace « Publier », l'essentiel : donner son jeu (14l), où publier, télécharger l'archive, enregistrer une version. */
-export function PublishSpace({ project, readme, hasGame, web }: { project: Project; readme: string; hasGame: boolean; web: boolean }) {
+export function PublishSpace({ project, readme, hasGame, web }: { project: Project; readme: string; hasGame: boolean; web: WebGameAbout | undefined }) {
   const network = forge.network();
   const plan = useMemo(() => network.publishPlan(project.blueprint), [network, project.blueprint]);
   const [note, setNote] = useState('');
+  const [publishing, setPublishing] = useState(false);
   const [state, setState] = useState<{ ok?: string; error?: string }>({});
 
   const save = async () => {
@@ -24,7 +28,7 @@ export function PublishSpace({ project, readme, hasGame, web }: { project: Proje
     }
   };
 
-  return (
+  const cards = (
     <div className="grid-2">
       <Card title="Où publier" icon="🚀">
         {hasGame && (
@@ -36,9 +40,17 @@ export function PublishSpace({ project, readme, hasGame, web }: { project: Proje
           </p>
         )}
         {web && (
-          <p data-testid="publish-web">
-            <strong>Dans Boreal, dès maintenant</strong> : ajoute à la ludothèque le même <strong>.zip</strong> que tu as donné à Forge. L’application Android et la version Windows de ce jeu sont l’étape suivante de Forge (15-2).
-          </p>
+          <>
+            <p>
+              <button className="btn btn-primary" onClick={() => setPublishing(true)} disabled={publishing} data-testid="publish-web-game">
+                🚀 Publier le jeu
+              </button>{' '}
+              <small className="muted">Une application Android, un programme Windows ou Linux, ou le fichier pour Google Play.</small>
+            </p>
+            <p className="muted" data-testid="publish-web">
+              Pour y jouer toi-même, sans rien publier : ajoute à la ludothèque de <strong>Boreal</strong> le même .zip que tu as donné à Forge.
+            </p>
+          </>
         )}
         {web ? null : plan.length ? (
           <ul className="list">
@@ -71,6 +83,16 @@ export function PublishSpace({ project, readme, hasGame, web }: { project: Proje
           <button className="btn" onClick={() => download(`${slug(project.name)}-v${project.version}.forge.json`, network.bundle(forge.builder().scaffold(project, readme)))}>⬇ Télécharger l’archive</button>
         </Card>
       </div>
+    </div>
+  );
+
+  if (!web || !publishing) return cards;
+  return (
+    <div className="stack">
+      <Suspense fallback={<p className="muted">Ouverture…</p>}>
+        <PublishWebGame project={project} web={web} onClose={() => setPublishing(false)} />
+      </Suspense>
+      {cards}
     </div>
   );
 }

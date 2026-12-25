@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { looksLikeWebApp, readWebApp, WebAppError } from '../src/index.ts';
+import { looksLikeWebApp, packWebApp, readWebApp, screenOf, unpackWebApp, WebAppError } from '../src/index.ts';
 import { packZip } from './zip.ts';
 
 const PAGE = '<!DOCTYPE html><title>Mon  jeu &amp; moi</title><meta name="description" content="Un jeu."><script type="module" crossorigin src="./assets/index.js"></script>';
@@ -96,5 +96,43 @@ describe('le bilan de compatibilité', () => {
   it('prévient de ce qui ne marchera pas', async () => {
     const got = (await notes('new WebSocket(u);indexedDB.open("x");navigator.mediaDevices.getUserMedia({});navigator.geolocation.getCurrentPosition(f)')).notes;
     expect(got.map((n) => n.level)).toEqual(['limited', 'limited', 'limited', 'limited']);
+  });
+});
+
+describe('ranger un projet web dans un seul fichier (15-2)', () => {
+  const manifest = (orientation: unknown) => ({ 'index.html': `${PAGE}<link rel="manifest" href="./app.json">`, 'app.json': JSON.stringify({ name: 'Bastion', orientation }) });
+
+  it('le relit tel quel, sous le nom choisi, sans clé ni carte du code', async () => {
+    const key = `AIza${'Sy0'.repeat(11)}Ab`;
+    const noise = crypto.getRandomValues(new Uint8Array(5000));
+    const app = await read({ ...APP, 'assets/index.js': `const k="${key}";${'console.log("encore");'.repeat(500)}`, 'assets/index.js.map': key, 'sons/bruit été.bin': noise });
+    const packed = await packWebApp(app, 'Mon jeu à moi');
+    // Les textes sont compressés ; ce qui ne gagne rien est rangé tel quel.
+    expect(packed.length).toBeLessThan(noise.length + 4000);
+    expect(Buffer.from(packed).includes(key)).toBe(false);
+    expect(Buffer.from(packed).indexOf('forge-web.json')).toBe(30);
+    const back = await unpackWebApp(new Blob([packed as BlobPart]));
+    expect({ ...back, files: [] }).toEqual({ ...app, name: 'Mon jeu à moi', files: [] });
+    expect(back.files.map((f) => [f.path, f.type])).toEqual(app.files.map((f) => [f.path, f.type]));
+    for (const [i, f] of back.files.entries()) expect(new Uint8Array(await f.blob.arrayBuffer())).toEqual(new Uint8Array(await app.files[i]!.blob.arrayBuffer()));
+    // Le même projet donne le même fichier.
+    expect(await packWebApp(app, 'Mon jeu à moi')).toEqual(packed);
+  });
+
+  it('refuse un fichier abîmé, vide, ou qui n’est pas un projet', async () => {
+    const packed = await packWebApp(await read(APP));
+    const bad = packed.slice();
+    bad[60] = bad[60]! ^ 1;
+    await expect(unpackWebApp(new Blob([bad as BlobPart]))).rejects.toThrow('Le fichier du jeu est abîmé');
+    await expect(unpackWebApp(new Blob([packed.slice(0, -40) as BlobPart]))).rejects.toThrow('abîmé');
+    await expect(unpackWebApp(zip(APP))).rejects.toThrow('abîmé');
+    await expect(unpackWebApp(zip({ 'forge-web.json': '{"format":1,"entry":"index.html"}' }))).rejects.toThrow('page d’accueil');
+  });
+
+  it('sait comment le jeu veut l’écran, et n’invente rien quand il ne dit rien', async () => {
+    expect(await screenOf(await read({ ...APP, ...manifest('landscape') }))).toBe('landscape');
+    expect(await screenOf(await read({ ...APP, ...manifest('portrait-primary') }))).toBe('portrait');
+    for (const silent of ['natural', 'any', 7, undefined]) expect(await screenOf(await read({ ...APP, ...manifest(silent) }))).toBe('any');
+    expect(await screenOf(await read(APP))).toBe('any');
   });
 });

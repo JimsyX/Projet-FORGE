@@ -1,5 +1,6 @@
 package app.forge.lecteur;
 
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
@@ -27,6 +28,7 @@ import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebBackForwardList;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -53,13 +55,14 @@ import java.util.UUID;
  *
  * <p>En clair : l'application montre Boreal (la ludothèque et le lecteur de jeux de Forge). Quand un
  * jeu est rangé dans l'APK ({@code assets/web/jeu.forgejeu}, ajouté par Forge en publiant), elle
- * s'ouvre directement sur ce jeu, en plein écran.
+ * s'ouvre directement sur ce jeu, en plein écran. Un jeu web (15-2), dont le code vient d'ailleurs, s'ouvre
+ * dans une boîte fermée, sans Boreal ni pont vers Android ({@link WebGame}).
  *
  * <p>Sécurité : seuls les fichiers de l'APK sont servis ({@code https://appassets.androidplatform.net/},
  * l'adresse réservée à cet usage) ; toute autre adresse est refusée ; aucune permission Android.
  */
 public final class MainActivity extends Activity {
-    private static final String TAG = "ForgeLecteur";
+    static final String TAG = "ForgeLecteur";
     private static final String HOST = "appassets.androidplatform.net";
     private static final String ORIGIN = "https://" + HOST + "/";
     private static final String GAME = "web/jeu.forgejeu";
@@ -84,11 +87,14 @@ public final class MainActivity extends Activity {
         TYPES.put("ico", "image/x-icon");
         TYPES.put("woff2", "font/woff2");
         TYPES.put("forgejeu", "application/zip");
+        TYPES.put("forgeweb", "application/zip");
     }
 
     private WebView web;
     private ValueCallback<Uri[]> pendingPick;
     private boolean singleGame;
+    /** Le jeu rangé dans l'APK est un jeu web. */
+    private WebGame webGame;
     /**
      * Un mot de passe neuf à chaque ouverture, donné à la seule page de l'application. Android offre le pont
      * à tous les cadres, donc aussi à celui d'un jeu web (15-1) : sans ce mot, il ne range aucune photo.
@@ -100,7 +106,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        singleGame = exists(GAME);
+        webGame = WebGame.in(getAssets());
+        singleGame = webGame != null || exists(GAME);
         if (singleGame) {
             // Un jeu : écran allumé, plein écran, jusque sous la caméra (14o).
             chooseOrientation(getResources().getConfiguration());
@@ -120,14 +127,16 @@ public final class MainActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         web.setWebViewClient(new LocalOnly());
         web.setWebChromeClient(new Chrome());
-        web.addJavascriptInterface(new Bridge(), "ForgeAndroid");
+        if (webGame == null) web.addJavascriptInterface(new Bridge(), "ForgeAndroid");
         // Depuis Android 15, l'application dessine sous les barres du système : la page est placée
         // entre elles. Un jeu, lui, prend tout l'écran : la page apprend ce qui est caché, et en écarte
-        // ses boutons.
+        // ses boutons. Un jeu web ne sait pas l'éviter : il est placé à côté.
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(singleGame ? Color.BLACK : Color.rgb(0x0b, 0x10, 0x20));
         root.addView(web);
-        if (singleGame) {
+        if (webGame != null) {
+            root.setOnApplyWindowInsetsListener(MainActivity::placeBeside);
+        } else if (singleGame) {
             root.setOnApplyWindowInsetsListener((v, insets) -> tellEdges(insets));
         } else if (Build.VERSION.SDK_INT >= 30) {
             root.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -150,7 +159,7 @@ public final class MainActivity extends Activity {
         // l'ouvre, sinon l'écran resterait vide pour toujours (vu sur l'émulateur, 14i).
         WebBackForwardList restored = saved == null ? null : web.restoreState(saved);
         boolean resumed = restored != null && restored.getSize() > 0;
-        if (!resumed) web.loadUrl(ORIGIN + "index.html");
+        if (!resumed) web.loadUrl(ORIGIN + (webGame != null ? WebGame.PAGE : "index.html"));
         if (saved != null) Log.i(TAG, "activité recréée : page " + (resumed ? "reprise" : "rouverte"));
     }
 
@@ -180,14 +189,15 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * Un téléphone joue couché. Une tablette, un pliable ouvert ou un écran partagé se tiennent comme le
+     * Un téléphone joue couché (un jeu web : comme son auteur l'a choisi). Une tablette, un pliable ouvert ou un écran partagé se tiennent comme le
      * joueur veut (le réglage « rotation automatique » du téléphone est respecté).
      */
     private void chooseOrientation(Configuration now) {
         boolean free = isInMultiWindowMode() || now.smallestScreenWidthDp >= LARGE_SCREEN_DP;
-        int wanted = free ? ActivityInfo.SCREEN_ORIENTATION_FULL_USER : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+        int held = webGame != null ? webGame.orientation : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+        int wanted = free ? ActivityInfo.SCREEN_ORIENTATION_FULL_USER : held;
         if (getRequestedOrientation() != wanted) setRequestedOrientation(wanted);
-        Log.i(TAG, "écran : " + now.screenWidthDp + "×" + now.screenHeightDp + " dp, " + (free ? "libre" : "couché")
+        Log.i(TAG, "écran : " + now.screenWidthDp + "×" + now.screenHeightDp + " dp, " + (free ? "libre" : webGame != null ? webGame.held : "couché")
                 + (isInMultiWindowMode() ? ", partagé" : ""));
     }
 
@@ -229,6 +239,20 @@ public final class MainActivity extends Activity {
         return Build.VERSION.SDK_INT >= 30 ? WindowInsets.CONSUMED : insets.consumeSystemWindowInsets();
     }
 
+    /** La page se place à côté de la caméra, des barres encore visibles et du clavier. */
+    @SuppressWarnings("deprecation")
+    private static WindowInsets placeBeside(View root, WindowInsets insets) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            Insets hidden = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            root.setPadding(hidden.left, hidden.top, hidden.right, hidden.bottom);
+            return WindowInsets.CONSUMED;
+        }
+        DisplayCutout camera = Build.VERSION.SDK_INT >= 28 ? insets.getDisplayCutout() : null;
+        if (camera == null) root.setPadding(0, 0, 0, 0);
+        else root.setPadding(camera.getSafeInsetLeft(), camera.getSafeInsetTop(), camera.getSafeInsetRight(), camera.getSafeInsetBottom());
+        return insets.consumeSystemWindowInsets();
+    }
+
     @Override
     public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
@@ -253,6 +277,10 @@ public final class MainActivity extends Activity {
 
     /** La page décide d'abord (fermer le jeu, revenir à la ludothèque) ; sinon l'application se ferme. */
     private void back() {
+        if (webGame != null) {
+            webGame.leave(this, web);
+            return;
+        }
         web.evaluateJavascript("window.forgeBack ? String(window.forgeBack()) : 'false'", value -> {
             if (!"\"true\"".equals(value)) finish();
         });
@@ -339,7 +367,7 @@ public final class MainActivity extends Activity {
         /** Appelé pour la page elle-même, jamais pour un cadre ; et le programme donné ne s'exécute que chez elle. */
         @Override
         public void onPageFinished(WebView view, String url) {
-            if (url != null && url.startsWith(ORIGIN)) view.evaluateJavascript("window.forgeBridgeKey='" + bridgeKey + "'", null);
+            if (webGame == null && url != null && url.startsWith(ORIGIN)) view.evaluateJavascript("window.forgeBridgeKey='" + bridgeKey + "'", null);
         }
 
         @Override
@@ -348,6 +376,7 @@ public final class MainActivity extends Activity {
             if (!"https".equals(url.getScheme()) || !HOST.equals(url.getHost()) || !"GET".equals(request.getMethod())) return refused();
             String path = url.getPath() == null || url.getPath().equals("/") ? "/index.html" : url.getPath();
             if (path.contains("..") || path.contains("\\")) return refused();
+            if (webGame != null && !WebGame.serves(path)) return refused();
             String ext = path.substring(path.lastIndexOf('.') + 1).toLowerCase();
             String type = TYPES.containsKey(ext) ? TYPES.get(ext) : "application/octet-stream";
             try {
@@ -368,7 +397,18 @@ public final class MainActivity extends Activity {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             // Aucune navigation hors du lecteur.
-            return !HOST.equals(request.getUrl().getHost());
+            Uri url = request.getUrl();
+            return !HOST.equals(url.getHost()) || (webGame != null && !WebGame.serves(url.getPath()));
+        }
+
+        /** Un jeu web trop lourd pour l'appareil arrête le navigateur, pas toute l'application avec un message d'erreur. */
+        @Override
+        @TargetApi(26)
+        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            if (webGame == null) return false;
+            Log.w(TAG, "le navigateur du jeu s'est arrêté");
+            finish();
+            return true;
         }
     }
 

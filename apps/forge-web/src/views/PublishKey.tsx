@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { readGame } from '@eco/engine';
 import { Card } from '../components/ui.tsx';
 import { loadDesktop } from '../platform.ts';
-import type { PublishKeyStatus } from '../desktop.ts';
+import type { GameToPublish, PublishKeyStatus } from '../desktop.ts';
 import { iconFromCover } from './engine/game-export.ts';
 
 /**
@@ -34,10 +33,18 @@ export const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1).repla
 export const when = (seconds: number) => new Date(seconds * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** L'icône de l'application : le milieu de la photo du jeu. Sans photo, Forge laisse l'étoile du lecteur. */
-export async function androidIcon(game: Uint8Array): Promise<Uint8Array | undefined> {
-  const { cover } = readGame(game);
-  return cover && iconFromCover(cover, ICON_SIDE);
+/** L'icône de l'application : le milieu de l'image du jeu. Sans image, Forge laisse l'étoile du lecteur. */
+export const androidIcon = async (cover: Uint8Array | undefined): Promise<Uint8Array | undefined> => cover && iconFromCover(cover, ICON_SIDE);
+
+/** Ce qu'il faut pour publier sur Android, quel que soit le jeu. */
+export interface AndroidProps {
+  name: string;
+  version: string;
+  projectId: string;
+  makeGame: (version: string) => Promise<GameToPublish>;
+  /** Un jeu web apporté à Forge (15-2) : il n'a ni page web à publier, ni fichier .forgejeu. */
+  web?: boolean | undefined;
+  onClose: () => void;
 }
 
 export type Note = { ok: boolean; text: string };

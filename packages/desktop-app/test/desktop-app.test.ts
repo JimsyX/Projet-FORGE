@@ -201,3 +201,24 @@ describe('Une application Linux', () => {
     await expect(makeLinuxApp(new Uint8Array(20), linux)).rejects.toThrow(/lecteur Linux/);
   });
 });
+
+describe('Un jeu web (15-2)', () => {
+  const model = new Uint8Array([0x7f, 0x45, 0x4c, 0x46]);
+  const web = { frame: new TextEncoder().encode('<!DOCTYPE html>boîte'), files: new Uint8Array([0x50, 0x4b, 3, 4]), screen: 'portrait' as const };
+
+  it('part avec la page de son cadre, ses fichiers et la forme de sa fenêtre', async () => {
+    const [, file] = untar(await makeLinuxApp(model, { name: 'Bastion', id: ID, page, fileName: 'Bastion', web }));
+    const linux = pack(file!.bytes.slice(model.length, -12));
+    expect([linux.PAGE, linux.BOIT, linux.JEUW, text(linux.ECRA!)]).toEqual([page, web.frame, web.files, 'debout']);
+    const game = pack(resources(makeWindowsApp(program(), { ...windows, web: { ...web, screen: 'any' } })).get('10/1')!);
+    expect([game.PAGE, game.BOIT, game.JEUW, text(game.ECRA!)]).toEqual([page, web.frame, web.files, 'libre']);
+    // Un jeu de Forge, lui, ne change pas d'un octet.
+    expect(Object.keys(pack(resources(makeWindowsApp(program(), windows)).get('10/1')!))).toEqual(['NOM.', 'NUME', 'PAGE']);
+  });
+
+  it('n’est pas fait s’il en manque un morceau', async () => {
+    for (const broken of [{ ...web, frame: new Uint8Array() }, { ...web, files: new Uint8Array() }]) {
+      await expect(makeLinuxApp(model, { name: 'Bastion', id: ID, page, fileName: 'Bastion', web: broken })).rejects.toThrow(/cadre/);
+    }
+  });
+});
