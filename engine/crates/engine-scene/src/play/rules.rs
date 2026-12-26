@@ -10,7 +10,9 @@ use std::collections::BTreeSet;
 
 use glam::IVec3;
 
-use crate::editor::{BodyKind, MAX_ASSET_KEY, MAX_GROUP_CHARS, ObjectId, SceneDoc};
+use crate::editor::{
+    BodyKind, MAX_ASSET_KEY, MAX_GROUP_CHARS, MAX_POSITION_MM, Object, ObjectId, SceneDoc,
+};
 
 /// Au plus tant de règles dans un jeu.
 pub const MAX_RULES: usize = 200;
@@ -46,6 +48,16 @@ pub const MAX_MOBILE: usize = 300;
 pub const MIN_JUMP_MM: i32 = 10;
 /// … à 10 m de haut.
 pub const MAX_JUMP_MM: i32 = 10_000;
+/// Une poursuite, une fuite ou un aller-retour (14p) va de 10 cm/s…
+pub const MIN_PACE: i32 = 100;
+/// … à 20 m/s, comme le héros.
+pub const MAX_PACE: i32 = 20_000;
+/// On ne poursuit (ou ne fuit) qu'à moins de cette distance : de 10 cm…
+pub const MIN_RANGE_MM: i32 = 100;
+/// … à 1 km. Zéro : à toute distance.
+pub const MAX_RANGE_MM: i32 = 1_000_000;
+/// Avec la physique, au plus tant d'objets qui marchent d'eux-mêmes : un téléphone reste fluide.
+pub const MAX_WALKERS: usize = 60;
 
 /// Tout ce qu'il faut pour jouer une scène : le héros (facultatif), les compteurs, les règles et
 /// la physique (facultative, 14j).
@@ -70,6 +82,8 @@ pub struct Hero {
     pub object: ObjectId,
     /// En millimètres par seconde.
     pub speed: i32,
+    /// Il se tourne vers où il va (14p) ; sinon, il garde son angle.
+    pub turn: bool,
 }
 
 /// Un compteur : le score, des vies, des clés…
@@ -223,6 +237,26 @@ pub enum Action {
     },
     /// Lance cette musique de fond, en boucle (une seule à la fois) ; `None` : l'arrête.
     Music(Option<String>),
+    /// Va vers `goal` (14p), ou s'en éloigne (`away`), à cette vitesse (mm/s), jusqu'à nouvel
+    /// ordre. Tout droit : il longe les murs, mais ne cherche pas son chemin.
+    Follow {
+        target: Target,
+        /// Le héros, un objet précis ou « celui-ci » : jamais un groupe.
+        goal: Target,
+        speed: i32,
+        away: bool,
+        /// Seulement à moins de cette distance (en mm) ; 0 : toujours.
+        range: i32,
+        /// Il se tourne vers où il va.
+        turn: bool,
+    },
+    /// Va de sa place de départ jusqu'à `by` plus loin (en mm), revient, et recommence (14p).
+    Patrol {
+        target: Target,
+        by: IVec3,
+        speed: i32,
+        turn: bool,
+    },
 }
 
 /// Ce qui ne va pas dans les règles.
@@ -251,6 +285,12 @@ pub enum RuleProblem {
     BadJump,
     NoGravity,
     BadSound,
+    BadPace,
+    BadRange,
+    BadGoal,
+    BadPath,
+    HeroSteered,
+    TooManyWalkers,
 }
 
 /// Une erreur dans les règles : laquelle (numérotée à partir de 1 pour la page) et pourquoi.
@@ -292,6 +332,12 @@ impl RuleError {
             RuleProblem::BadJump => "invalid-jump",
             RuleProblem::NoGravity => "no-gravity",
             RuleProblem::BadSound => "invalid-sound",
+            RuleProblem::BadPace => "invalid-pace",
+            RuleProblem::BadRange => "invalid-range",
+            RuleProblem::BadGoal => "invalid-goal",
+            RuleProblem::BadPath => "invalid-path",
+            RuleProblem::HeroSteered => "hero-steered",
+            RuleProblem::TooManyWalkers => "too-many-walkers",
         }
     }
 }
@@ -338,6 +384,23 @@ impl std::fmt::Display for RuleError {
                 "« Sauter » demande la gravité : allume la physique du jeu, avec une gravité."
             }
             RuleProblem::BadSound => "Le son choisi n'est pas valable.",
+            RuleProblem::BadPace => {
+                "Une poursuite, une fuite ou un aller-retour va de 0,1 à 20 m/s."
+            }
+            RuleProblem::BadRange => "Une distance va de 10 cm à 1 km (ou 0 : toujours).",
+            RuleProblem::BadGoal => {
+                "On poursuit ou on fuit le héros ou un seul objet, pas un groupe."
+            }
+            RuleProblem::BadPath => {
+                "Un aller-retour doit aller quelque part, à 500 m au plus sur chaque axe."
+            }
+            RuleProblem::HeroSteered => {
+                "Le héros suit le joueur : il ne peut ni poursuivre, ni fuir, ni faire des \
+                 allers-retours tout seul."
+            }
+            RuleProblem::TooManyWalkers => {
+                "Avec la physique, au plus 60 objets peuvent poursuivre ou fuir."
+            }
         })
     }
 }
@@ -374,7 +437,7 @@ struct Check<'a> {
     doc: &'a SceneDoc,
     groups: BTreeSet<&'a str>,
     counters: BTreeSet<u8>,
-    hero: bool,
+    hero: Option<ObjectId>,
     gravity: bool,
 }
 
@@ -395,7 +458,7 @@ impl Check<'_> {
                 }
             }
             Target::Hero => {
-                if !self.hero {
+                if self.hero.is_none() {
                     return Err(RuleProblem::NoHero);
                 }
             }
@@ -413,6 +476,23 @@ impl Check<'_> {
             Ok(())
         } else {
             Err(RuleProblem::UnknownCounter)
+        }
+    }
+
+    /// Un objet qui se conduit tout seul (14p) : jamais le héros, que le joueur dirige.
+    fn steered(&self, target: &Target, it_allowed: bool, speed: i32) -> Result<(), RuleProblem> {
+        self.target(target, it_allowed)?;
+        let hero = match target {
+            Target::Hero => true,
+            Target::Object(id) => self.hero == Some(*id),
+            Target::Group(_) | Target::It => false,
+        };
+        if hero {
+            Err(RuleProblem::HeroSteered)
+        } else if (MIN_PACE..=MAX_PACE).contains(&speed) {
+            Ok(())
+        } else {
+            Err(RuleProblem::BadPace)
         }
     }
 
@@ -515,6 +595,38 @@ impl Check<'_> {
                     Ok(())
                 }
             }
+            Action::Follow {
+                target,
+                goal,
+                speed,
+                range,
+                ..
+            } => {
+                self.steered(target, it_allowed, *speed)?;
+                if matches!(goal, Target::Group(_)) {
+                    return Err(RuleProblem::BadGoal);
+                }
+                self.target(goal, it_allowed)?;
+                if *range == 0 || (MIN_RANGE_MM..=MAX_RANGE_MM).contains(range) {
+                    Ok(())
+                } else {
+                    Err(RuleProblem::BadRange)
+                }
+            }
+            Action::Patrol {
+                target, by, speed, ..
+            } => {
+                self.steered(target, it_allowed, *speed)?;
+                let far = by
+                    .to_array()
+                    .iter()
+                    .any(|v| v.unsigned_abs() > MAX_POSITION_MM.unsigned_abs());
+                if *by == IVec3::ZERO || far {
+                    Err(RuleProblem::BadPath)
+                } else {
+                    Ok(())
+                }
+            }
         }
     }
 }
@@ -569,7 +681,7 @@ impl PlaySetup {
                 .map(|o| o.group.as_str())
                 .collect(),
             counters,
-            hero: self.hero.is_some(),
+            hero: self.hero.map(|h| h.object),
             gravity: self.physics.is_some_and(|p| p.gravity > 0),
         };
         for (i, rule) in self.rules.iter().enumerate() {
@@ -586,6 +698,44 @@ impl PlaySetup {
                 check.action(action, it_allowed).map_err(at)?;
             }
         }
+        if self.physics.is_some() {
+            let walkers = doc.objects().iter().filter(|o| self.walks(o)).count();
+            if walkers > MAX_WALKERS {
+                return Err(none(RuleProblem::TooManyWalkers));
+            }
+        }
         Ok(())
+    }
+
+    /// Avec la physique, cet objet marche-t-il comme le héros (14p) ? C'est le cas d'un objet fixe
+    /// qu'une règle peut faire poursuivre ou fuir : les murs l'arrêtent, il tombe, il monte les
+    /// petites marches. Un objet mobile roule de lui-même, un fantôme vole à travers tout.
+    pub fn walks(&self, object: &Object) -> bool {
+        self.physics.is_some()
+            && object.body == BodyKind::Fixed
+            && self.hero.is_none_or(|h| h.object != object.id)
+            && self.rules.iter().any(|r| {
+                r.actions.iter().any(|a| match a {
+                    Action::Follow { target, .. } => r.may_aim(target, object),
+                    _ => false,
+                })
+            })
+    }
+}
+
+impl Rule {
+    /// Cette cible peut-elle désigner cet objet ? « Celui-ci » est un objet du déclencheur.
+    fn may_aim(&self, target: &Target, object: &Object) -> bool {
+        match target {
+            Target::Object(id) => *id == object.id,
+            Target::Group(name) => !name.is_empty() && *name == object.group,
+            Target::Hero => false,
+            Target::It => match &self.when {
+                When::Tap { target: b } | When::Touch { b, .. } => {
+                    *b != Target::It && self.may_aim(b, object)
+                }
+                _ => false,
+            },
+        }
     }
 }

@@ -11,7 +11,7 @@
 import { checkLook, type SceneLook } from './look.ts';
 import { checkMatter, type Matter } from './matter.ts';
 import { checkRecipes, type Recipe } from './recipe.ts';
-import { checkPlay, cleanName, hasPlay, playSoundKeys, usesPhysicsOrSound, type CheckPlayOptions, type PlaySetup } from './play.ts';
+import { checkPlay, cleanName, hasPlay, playSoundKeys, usesPhysicsOrSound, usesSteering, type CheckPlayOptions, type PlaySetup } from './play.ts';
 
 /** Les formes de base (engine-scene : ObjectKind). */
 export type EditorShape = 'cube' | 'sphere' | 'cylinder' | 'plane';
@@ -137,14 +137,15 @@ export function toEditorError(error: unknown): EditorError {
  * Le format du fichier de scène. Version 2 (14i) : les groupes des objets et les règles du jeu.
  * Version 3 (14j) : la physique (le corps et le rebond des objets, la gravité). Version 4 (14k-2) :
  * le style graphique de la scène. Version 5 (14k-3) : les matières vivantes des objets. Version 6
- * (14k-3b) : les recettes des matières faites soi-même. Une scène s'écrit toujours dans la plus petite
+ * (14k-3b) : les recettes des matières faites soi-même. Version 7 (14p) : les objets qui se conduisent
+ * tout seuls (poursuivre, fuir, aller-retour), et se tourner vers où l'on va. Une scène s'écrit toujours dans la plus petite
  * version qui lui suffit (une version plus ancienne de Forge ou de Boreal la lit encore).
  */
 export const SCENE_FILE_FORMAT = 'forge-scene';
 /** Toutes les versions lues. */
-export const SCENE_FILE_VERSIONS = [1, 2, 3, 4, 5, 6] as const;
+export const SCENE_FILE_VERSIONS = [1, 2, 3, 4, 5, 6, 7] as const;
 export type SceneFileVersion = (typeof SCENE_FILE_VERSIONS)[number];
-export const SCENE_FILE_VERSION: SceneFileVersion = 6;
+export const SCENE_FILE_VERSION: SceneFileVersion = 7;
 export const SCENE_FILE_EXTENSION = '.forge-scene.json';
 /** Où la scène est gardée sur l'appareil (jamais synchronisée). */
 export const SCENE_STORAGE_KEY = 'forge.engine.scene.v1';
@@ -239,11 +240,12 @@ export function withKnownMatters(objects: readonly EditorObject[], matters: read
 }
 
 /**
- * La version de fichier qu'il faut pour cette scène : 6 avec une matière faite soi-même, 5 avec une matière vivante, 4 avec un style
+ * La version de fichier qu'il faut pour cette scène : 7 si un objet se conduit tout seul, 6 avec une matière faite soi-même, 5 avec une matière vivante, 4 avec un style
  * graphique, 3 avec de la physique (gravité, corps ou rebond) ou des actions de 14j (sauter, jouer un
  * son, musique), 2 avec des groupes ou des règles, 1 sinon.
  */
 export function sceneFileVersion(objects: readonly EditorObject[], play?: PlaySetup, look?: SceneLook, matters?: readonly Recipe[]): SceneFileVersion {
+  if (usesSteering(play)) return 7;
   if (matters?.length) return 6;
   if (withKnownMatters(objects).some((o) => o.matter !== undefined)) return 5;
   if (look) return 4;
@@ -267,7 +269,7 @@ export function writeSceneFile(objects: readonly EditorObject[], play?: PlaySetu
 }
 
 /**
- * Lit un fichier de scène (version 1 à 6) : tout est vérifié, règles, style et matières compris, ou rien
+ * Lit un fichier de scène (version 1 à 7) : tout est vérifié, règles, style et matières compris, ou rien
  * n'est pris. `strict: false` : les règles sont lues comme un brouillon (voir {@link CheckPlayOptions}), pour
  * l'éditeur, qui montre ce qu'il faut y reprendre au lieu de refuser toute la scène ; un style
  * illisible y laisse l'image normale, et des matières illisibles la couleur des objets.
@@ -327,10 +329,11 @@ export function readScene(text: string, options: CheckPlayOptions = {}): SceneDa
     throw bad(e instanceof Error ? e.message : String(e));
   }
   if (version < 3 && usesPhysicsOrSound(play)) throw bad('des actions de la version 3 dans un fichier de version 2');
+  if (version < 7 && usesSteering(play)) throw bad(`des actions de la version 7 dans un fichier de version ${version}`);
   return { objects, version, ...(hasPlay(play) ? { play } : {}), ...styled };
 }
 
-/** Lit les objets d’un fichier de scène (version 1 à 6) ; voir {@link readScene}. */
+/** Lit les objets d’un fichier de scène (version 1 à 7) ; voir {@link readScene}. */
 export function readSceneFile(text: string): EditorObject[] {
   return readScene(text).objects;
 }

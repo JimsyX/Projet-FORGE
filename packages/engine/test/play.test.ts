@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkPlay, counterText, GRAVITIES, hasPlay, gamepadHelp, playerHelp, playProblems, keysDirection, padDirection, PAD_DEAD_ZONE, PlayError, playGestures, PLAY_LIMITS, playSoundKeys, playSummary, soundKeyOk, toPlayError, usesButton, usesPhysicsOrSound } from '../src/index.ts';
+import { checkPlay, counterText, countWalkers, GRAVITIES, hasPlay, gamepadHelp, playerHelp, playProblems, keysDirection, padDirection, PAD_DEAD_ZONE, PlayError, playGestures, PLAY_LIMITS, playSoundKeys, playSummary, soundKeyOk, toPlayError, usesButton, usesPhysicsOrSound, usesSteering, type EditorObject, type PlayAction, type PlaySetup } from '../src/index.ts';
 import { COIN_OBJECTS, COIN_PLAY, SOUND_PLAY } from './coins.ts';
 import { PHYSICS_OBJECTS, PHYSICS_PLAY } from './physics.ts';
 
@@ -233,6 +233,79 @@ describe('physique (14j)', () => {
   it('une erreur de physique du moteur garde son code', () => {
     expect(toPlayError(new Error('no-gravity: Règle 2 : « Sauter » demande la gravité : allume la physique du jeu, avec une gravité.'))).toMatchObject({ code: 'no-gravity', rule: 1 });
     expect(toPlayError(new Error('too-many-mobile: Un jeu a au plus 300 objets mobiles.')).message).toBe('Un jeu a au plus 300 objets mobiles.');
+  });
+});
+
+describe('se conduire tout seul (14p)', () => {
+  const GUARD: EditorObject = { ...COIN_OBJECTS[1]!, id: 50, name: 'Gardien', group: 'Gardien' };
+  const objects = [...COIN_OBJECTS, GUARD];
+  const HERO = COIN_PLAY.hero!;
+  const CHASE: PlayAction = { kind: 'chase', target: { kind: 'group', name: 'Gardien' }, goal: { kind: 'hero' }, speed: 1500, range: 6000, turn: true };
+  const FLEE: PlayAction = { kind: 'flee', target: { kind: 'object', id: 50 }, goal: { kind: 'object', id: COIN_OBJECTS[1]!.id }, speed: 100 };
+  const PATROL: PlayAction = { kind: 'patrol', target: { kind: 'object', id: 50 }, by: [3000, 0, -200], speed: 20_000, turn: true };
+  const play = (...actions: unknown[]): PlaySetup => ({ ...COIN_PLAY, rules: [{ when: { kind: 'start' }, actions: actions as PlayAction[] }] });
+  const check = (setup: unknown, strict = true) => {
+    try {
+      checkPlay(clone(setup), objects, { strict });
+      return 'accepté';
+    } catch (e) {
+      expect(e).toBeInstanceOf(PlayError);
+      return (e as PlayError).code;
+    }
+  };
+
+  it('poursuivre, fuir et aller et venir se relisent tels quels ; « toujours » et « ne se tourne pas » ne s’écrivent pas', () => {
+    const setup = { ...play(CHASE, FLEE, PATROL), hero: { ...HERO, turn: true } };
+    expect(checkPlay(clone(setup), objects)).toEqual(setup);
+    expect(usesSteering(setup)).toBe(true);
+    expect(checkPlay({ ...play({ ...CHASE, range: 0, turn: false }), hero: { ...HERO, turn: false } }, objects)).toEqual(play({ kind: 'chase', target: CHASE.target, goal: { kind: 'hero' }, speed: 1500 }));
+    // Un héros qui se tourne suffit pour changer de version ; un jeu d'avant ne change pas.
+    expect(usesSteering({ ...COIN_PLAY, hero: { ...HERO, turn: true } })).toBe(true);
+    expect(usesSteering(COIN_PLAY)).toBe(false);
+    expect(usesSteering(undefined)).toBe(false);
+  });
+
+  it('chaque valeur est vérifiée comme dans le moteur', () => {
+    const one = (action: PlayAction, change: Record<string, unknown>) => check(play({ ...action, ...change }));
+    for (const speed of [99, 20_001, 1500.5, '1500', undefined]) expect(one(CHASE, { speed })).toBe('invalid-pace');
+    for (const range of [99, 1_000_001, 1.5, '6000', null]) expect(one(CHASE, { range })).toBe('invalid-range');
+    expect(one(CHASE, { range: 1_000_000 })).toBe('accepté');
+    for (const by of [[0, 0, 0], [500_001, 0, 0], [1, 2], [1.5, 0, 0], 'loin', undefined]) expect(one(PATROL, { by })).toBe('invalid-path');
+    expect(one(PATROL, { by: [0, -500_000, 0] })).toBe('accepté');
+    expect(one(CHASE, { goal: { kind: 'group', name: 'Gardien' } })).toBe('invalid-goal');
+    expect(one(CHASE, { goal: { kind: 'object', id: 99 } })).toBe('unknown-object');
+    expect(one(CHASE, { goal: { kind: 'it' } })).toBe('it-outside-trigger');
+    expect(one(CHASE, { goal: undefined })).toBe('invalid-rules');
+    expect(one(CHASE, { turn: 1 })).toBe('invalid-rules');
+    expect(one(CHASE, { via: 'autour' })).toBe('invalid-rules');
+    expect(one(PATROL, { goal: { kind: 'hero' } })).toBe('invalid-rules');
+    expect(check({ ...COIN_PLAY, hero: { ...HERO, turn: 'oui' } })).toBe('invalid-rules');
+    // Le joueur dirige le héros : une règle ne peut pas le conduire à sa place.
+    for (const target of [{ kind: 'hero' }, { kind: 'object', id: HERO.object }]) for (const action of [CHASE, FLEE, PATROL]) expect(one(action, { target })).toBe('hero-steered');
+  });
+
+  it('un brouillon garde une règle à reprendre, et le dit une seule fois', () => {
+    const draft = play({ ...CHASE, target: { kind: 'hero' } });
+    expect(check(draft, false)).toBe('accepté');
+    expect(playProblems(draft, objects).map((p) => [p.code, p.rule])).toEqual([['hero-steered', 0]]);
+    expect(playProblems(play(CHASE, FLEE, PATROL), objects)).toEqual([]);
+  });
+
+  it('avec la physique, au plus 60 objets fixes marchent d’eux-mêmes ; les autres corps ne comptent pas', () => {
+    const crowd = (n: number, extra: Partial<EditorObject> = {}) => [...COIN_OBJECTS, ...Array.from({ length: n }, (_, i) => ({ ...GUARD, id: 1000 + i, ...extra }))];
+    const setup: PlaySetup = { ...play(CHASE), physics: { gravity: 9810 } };
+    expect(countWalkers(setup, crowd(60))).toBe(60);
+    expect(checkPlay(setup, crowd(60))).toEqual(setup);
+    expect(() => checkPlay(setup, crowd(61))).toThrow(/au plus 60/);
+    // Dans l'éditeur : dit une fois, pour tout le jeu.
+    expect(playProblems({ ...setup, rules: [...setup.rules, ...setup.rules] }, crowd(61)).map((p) => [p.code, p.rule])).toEqual([['too-many-walkers', undefined]]);
+    expect(checkPlay(setup, crowd(61), { strict: false })).toEqual(setup);
+    expect(countWalkers(setup, crowd(61, { body: 'ghost' }))).toBe(0);
+    expect(countWalkers(play(CHASE), crowd(61))).toBe(0);
+    // Un aller-retour glisse sur des rails : il ne marche pas. « Celui-ci » compte les objets qu'il peut désigner.
+    expect(countWalkers({ ...play({ ...PATROL, target: CHASE.target }), physics: { gravity: 9810 } }, crowd(61))).toBe(0);
+    const touch: PlaySetup = { ...setup, rules: [{ when: { kind: 'touch', a: { kind: 'hero' }, b: { kind: 'group', name: 'Gardien' } }, actions: [{ ...CHASE, target: { kind: 'it' } }] }] };
+    expect(countWalkers(touch, crowd(7))).toBe(7);
   });
 });
 

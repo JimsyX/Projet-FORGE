@@ -4,7 +4,7 @@
 //! > monde de Rapier. Les objets **mobiles** tombent, rebondissent, roulent et se font pousser ;
 //! > les objets **fixes** ne bougent que si une règle les fait avancer (une plateforme) ; les
 //! > **fantômes** se traversent mais sentent qu'on les touche. Le héros marche, monte les petites
-//! > marches, tombe et saute. Rapier calcule avec des nombres à virgule, mais toujours de la même
+//! > marches, tombe et saute ; un objet fixe qui poursuit ou fuit (14p) marche comme lui. Rapier calcule avec des nombres à virgule, mais toujours de la même
 //! > façon (mode déterministe, et aucune fonction de la machine) : la même partie donne les mêmes
 //! > positions, au bit près, sur chaque appareil. Elles sont ensuite ramenées en 1/60 de
 //! > millimètre, comme sans physique.
@@ -21,8 +21,8 @@ use rapier3d::control::{
 use rapier3d::math::{Pose, Rotation, Vector};
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::{
-    ActiveCollisionTypes, CoefficientCombineRule, ColliderBuilder, ColliderHandle, PhysicsWorld,
-    QueryFilter, RigidBodyBuilder, RigidBodyHandle, SharedShape,
+    ActiveCollisionTypes, CoefficientCombineRule, Collider, ColliderBuilder, ColliderHandle,
+    PhysicsWorld, QueryFilter, RigidBodyBuilder, RigidBodyHandle, SharedShape,
 };
 
 use super::{Body, FINE, LIMIT};
@@ -34,12 +34,12 @@ const DT: f32 = 1.0 / 60.0;
 const DENSITY: f32 = 1000.0;
 /// 1/60 de millimètre par mètre.
 const FINE_PER_M: f64 = FINE as f64 * 1000.0;
-/// Le héros garde cette distance aux obstacles (en mètres) : il ne s'y accroche pas.
-const HERO_GAP: f32 = 0.005;
-/// Le héros monte seul les marches de 20 cm au plus.
-const HERO_STEP: f32 = 0.2;
-/// Posé, le héros suit un sol qui descend d'au plus 5 cm par pas.
-const HERO_SNAP: f32 = 0.05;
+/// Ce qui marche garde cette distance aux obstacles (en mètres) : il ne s'y accroche pas.
+const WALK_GAP: f32 = 0.005;
+/// Il monte seul les marches de 20 cm au plus.
+const WALK_STEP: f32 = 0.2;
+/// Posé, il suit un sol qui descend d'au plus 5 cm par pas.
+const WALK_SNAP: f32 = 0.05;
 /// Une forme ronde « écrasée » (largeur, hauteur et profondeur différentes) est faite de tant de
 /// côtés.
 const SIDES: u32 = 16;
@@ -122,12 +122,12 @@ fn pose_of(body: &Body) -> Pose {
     )
 }
 
-/// La place d'un corps selon son rôle : Rapier garde le héros à `HERO_GAP` de tout obstacle,
+/// La place d'un corps selon son rôle : Rapier garde ce qui marche à `WALK_GAP` de tout obstacle,
 /// alors sa forme est levée d'autant. Posé, il touche ainsi le sol à l'écran, au millimètre.
 fn pose_for(role: Role, body: &Body) -> Pose {
     let mut pose = pose_of(body);
-    if role == Role::Hero {
-        pose.translation.y += HERO_GAP;
+    if role == Role::Walker {
+        pose.translation.y += WALK_GAP;
     }
     pose
 }
@@ -142,13 +142,19 @@ fn circle() -> Vec<(f32, f32)> {
         .collect()
 }
 
-/// La forme d'un objet pour Rapier, centrée sur son milieu.
-fn shape_of(body: &Body) -> SharedShape {
+/// La forme d'un objet pour Rapier, centrée sur son milieu. `round` : debout dans un cylindre, que
+/// l'objet peut tourner sur lui-même sans entrer dans un mur.
+fn shape_of(body: &Body, round: bool) -> SharedShape {
     let size = body.object.size;
     let h = Vector::new(size.x as f32, size.y as f32, size.z as f32) / 2000.0;
     let hull = |points: Vec<Vector>| {
         SharedShape::convex_hull(&points).unwrap_or_else(|| SharedShape::cuboid(h.x, h.y, h.z))
     };
+    let turns_freely =
+        size.x == size.z && matches!(body.object.kind, ObjectKind::Sphere | ObjectKind::Cylinder);
+    if round && !turns_freely {
+        return SharedShape::cylinder(h.y, (h.x + h.z) / 2.0);
+    }
     match body.object.kind {
         // Un modèle importé est représenté par sa boîte (il y tient en entier).
         ObjectKind::Cube | ObjectKind::Plane | ObjectKind::Asset { .. } => {
@@ -188,11 +194,12 @@ enum Role {
     Moving,
     /// Tombe, rebondit, se fait pousser.
     Mobile,
-    Hero,
+    /// Marche contre les obstacles : le héros, un poursuivant (14p).
+    Walker,
 }
 
-/// Ce qui s'est passé pour le héros pendant un pas.
-pub(crate) struct HeroStep {
+/// Ce qui s'est passé pour un corps qui marche pendant un pas.
+pub(crate) struct Walked {
     /// Son déplacement, en 1/60 de millimètre.
     pub moved: I64Vec3,
     /// Posé sur quelque chose (il peut sauter).
@@ -207,8 +214,8 @@ pub(crate) struct World {
     handles: Vec<(RigidBodyHandle, ColliderHandle)>,
     roles: Vec<Role>,
     controller: KinematicCharacterController,
-    /// Le héros était-il posé à la fin du pas d'avant ?
-    hero_grounded: bool,
+    /// Ce qui marche était-il posé à la fin du pas d'avant ?
+    grounded: Vec<bool>,
 }
 
 impl std::fmt::Debug for World {
@@ -221,12 +228,14 @@ impl std::fmt::Debug for World {
 
 impl World {
     /// Un corps pour chaque objet. `movable` : les objets fixes qu'une règle peut faire bouger ;
-    /// `watched` : ceux dont les contacts comptent pour une règle ; `gravity` : en mm/s².
+    /// `watched` : ceux dont les contacts comptent pour une règle ; `walkers` : ceux qui marchent ;
+    /// `round` : ceux qui se tournent vers où ils vont ; `gravity` : en mm/s².
     pub(crate) fn new(
         bodies: &[Body],
         movable: &[bool],
         watched: &[bool],
-        hero: Option<usize>,
+        walkers: &[bool],
+        round: &[bool],
         gravity: i32,
     ) -> Self {
         let mut world = PhysicsWorld {
@@ -243,8 +252,8 @@ impl World {
         let mut handles = Vec::with_capacity(bodies.len());
         let mut roles = Vec::with_capacity(bodies.len());
         for (i, body) in bodies.iter().enumerate() {
-            let role = if hero == Some(i) {
-                Role::Hero
+            let role = if walkers[i] {
+                Role::Walker
             } else {
                 match body.object.body {
                     BodyKind::Mobile => Role::Mobile,
@@ -254,16 +263,17 @@ impl World {
             };
             let builder = match role {
                 Role::Fixed => RigidBodyBuilder::fixed(),
-                Role::Moving | Role::Hero => RigidBodyBuilder::kinematic_position_based(),
+                Role::Moving | Role::Walker => RigidBodyBuilder::kinematic_position_based(),
                 Role::Mobile => RigidBodyBuilder::dynamic(),
             };
-            let mut collider = ColliderBuilder::new(shape_of(body))
-                .density(DENSITY)
-                .restitution(f32::from(body.object.bounce) / 100.0)
-                // Le rebond de la balle compte, même sur un sol qui ne rebondit pas.
-                .restitution_combine_rule(CoefficientCombineRule::Max)
-                .user_data(i as u128);
-            if body.object.body == BodyKind::Ghost && role != Role::Hero {
+            let mut collider =
+                ColliderBuilder::new(shape_of(body, role == Role::Walker && round[i]))
+                    .density(DENSITY)
+                    .restitution(f32::from(body.object.bounce) / 100.0)
+                    // Le rebond de la balle compte, même sur un sol qui ne rebondit pas.
+                    .restitution_combine_rule(CoefficientCombineRule::Max)
+                    .user_data(i as u128);
+            if body.object.body == BodyKind::Ghost && role != Role::Walker {
                 collider = collider.sensor(true);
             }
             if watched[i] {
@@ -286,13 +296,13 @@ impl World {
         world.step();
         world.integration_parameters.dt = DT;
         let controller = KinematicCharacterController {
-            offset: CharacterLength::Absolute(HERO_GAP),
+            offset: CharacterLength::Absolute(WALK_GAP),
             autostep: Some(CharacterAutostep {
-                max_height: CharacterLength::Absolute(HERO_STEP),
+                max_height: CharacterLength::Absolute(WALK_STEP),
                 min_width: CharacterLength::Absolute(0.05),
                 include_dynamic_bodies: false,
             }),
-            // Le suivi du sol est fait à la main (voir `move_hero`).
+            // Le suivi du sol est fait à la main (voir `walk`).
             snap_to_ground: None,
             ..Default::default()
         };
@@ -301,7 +311,7 @@ impl World {
             handles,
             roles,
             controller,
-            hero_grounded: false,
+            grounded: vec![false; bodies.len()],
         }
     }
 
@@ -310,18 +320,22 @@ impl World {
         self.roles[i] == Role::Mobile
     }
 
-    /// Le héros essaie de se déplacer de `wanted` (en 1/60 de mm, pour ce pas).
-    pub(crate) fn move_hero(&mut self, i: usize, body: &Body, wanted: DVec3) -> HeroStep {
+    /// Ce corps qui marche essaie de se déplacer de `wanted` (en 1/60 de mm, pour ce pas).
+    pub(crate) fn walk(&mut self, i: usize, body: &Body, wanted: DVec3) -> Walked {
         let (handle, collider) = self.handles[i];
         let shape = self.world.colliders[collider].shared_shape().clone();
-        let pose = pose_for(Role::Hero, body);
+        let pose = pose_for(Role::Walker, body);
         let desired = wanted / FINE_PER_M;
         let desired = Vector::new(desired.x as f32, desired.y as f32, desired.z as f32);
         let mut collisions: Vec<CharacterCollision> = Vec::new();
         let mut blocked: Vec<ColliderHandle> = Vec::new();
+        // Ceux qui marchent (14p) ne se bloquent pas entre eux : ils se touchent, et c'est tout.
+        let roles = &self.roles;
+        let solid = |_: ColliderHandle, c: &Collider| roles[c.user_data as usize] != Role::Walker;
         let filter = QueryFilter::default()
             .exclude_sensors()
-            .exclude_rigid_body(handle);
+            .exclude_rigid_body(handle)
+            .predicate(&solid);
         // Deux mouvements : d'abord la marche (Rapier fait glisser le long des murs et monter
         // les marches), puis la montée ou la chute, que nous calculons nous-mêmes : le
         // contrôleur de Rapier laisse parfois passer un pas de chute sur un grand sol (plus de
@@ -335,8 +349,8 @@ impl World {
             let after = Pose::from_translation(walk.translation) * pose;
             let dy = desired.y;
             // Posé au pas d'avant, il suit le sol qui descend doucement (jusqu'à 5 cm par pas).
-            let reach = if dy < 0.0 && self.hero_grounded {
-                (-dy).max(HERO_SNAP)
+            let reach = if dy < 0.0 && self.grounded[i] {
+                (-dy).max(WALK_SNAP)
             } else {
                 dy.abs()
             };
@@ -345,7 +359,7 @@ impl World {
             // tout seul, mais il se trompe alors de quelques millimètres sur les grandes formes.
             let options = ShapeCastOptions {
                 target_distance: 0.0,
-                max_time_of_impact: reach + HERO_GAP,
+                max_time_of_impact: reach + WALK_GAP,
                 stop_at_penetration: true,
                 compute_impact_geometry_on_penetration: false,
             };
@@ -355,17 +369,17 @@ impl World {
                 queries.cast_shape(&after, dir, &*shape, options)
             };
             match hit {
-                Some((handle, hit)) if hit.time_of_impact - HERO_GAP <= reach => {
+                Some((handle, hit)) if hit.time_of_impact - WALK_GAP <= reach => {
                     blocked.push(handle);
-                    let go = (hit.time_of_impact - HERO_GAP).max(0.0);
+                    let go = (hit.time_of_impact - WALK_GAP).max(0.0);
                     (walk.translation, (dir * go, dy < 0.0))
                 }
                 _ => (walk.translation, (Vector::new(0.0, dy, 0.0), false)),
             }
         };
         let (fall, grounded) = fall;
-        self.hero_grounded = grounded;
-        // Le héros pousse les objets mobiles qu'il rencontre.
+        self.grounded[i] = grounded;
+        // Il pousse les objets mobiles qu'il rencontre.
         let mass = self.world.colliders[collider].volume() * DENSITY;
         {
             let w = &mut self.world;
@@ -396,7 +410,7 @@ impl World {
             .collect();
         hit.sort_unstable();
         hit.dedup();
-        HeroStep {
+        Walked {
             moved,
             grounded,
             hit,
