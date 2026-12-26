@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { brotliCompressSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 import { packZip } from '../../packages/web-app/test/zip.ts';
-import { flashGame, loveGame, loveTrials } from '../../packages/web-app/test/played.ts';
+import { flashGame, loveGame, loveTrials, scratchGame } from '../../packages/web-app/test/played.ts';
 import { inFrontOfGame } from './android.ts';
 import { alertsOf, HOSTILE_RESULTS, hostileApp, neighbour, playSquares, trialApp, trialResults, zipFile } from './web-app.ts';
 
@@ -36,7 +36,7 @@ for (const engine of ENGINES) {
     };
     const add = async (bytes: Uint8Array, name: string, file = 'essai.zip') => {
       await page.goto('http://localhost:4175/');
-      await page.getByLabel('Jeu web (.zip, .html), Flash (.swf), LÖVE (.love), jeu ou archive de Forge').setInputFiles(zipFile(bytes, file));
+      await page.getByLabel('Jeu web (.zip, .html), Flash (.swf), LÖVE (.love), Scratch (.sb3), jeu ou archive de Forge').setInputFiles(zipFile(bytes, file));
       await expect(page.getByRole('status')).toContainText(`« ${name} » rejoint la ludothèque`).catch(explain);
       await page.getByRole('button', { name: `Jouer à « ${name} »` }).click();
     };
@@ -83,10 +83,11 @@ for (const engine of ENGINES) {
       await expect(box.locator('p')).toHaveText('?ab');
     });
 
-    // Flash et LÖVE (B2) : leurs lecteurs dessinent, entendent le clavier et la souris, et gardent la partie.
+    // Flash et LÖVE (B2), Scratch (B3) : leurs lecteurs dessinent, entendent le clavier et la souris, et gardent la partie.
     for (const [file, bytes, name] of [
       ['carres.swf', flashGame(), 'carres'],
       ['carres.love', loveGame(), 'Carrés LÖVE'],
+      ['Carres-Scratch.sb3', scratchGame(), 'Carres Scratch'],
     ] as const) {
       await test.step(file, async () => {
         await add(bytes, name, file);

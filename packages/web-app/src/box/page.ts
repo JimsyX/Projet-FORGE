@@ -153,6 +153,25 @@ function open(message: OpenMessage, port: MessagePort): void {
     };
   }
 
+  // TurboWarp (notre lecteur Scratch, et les jeux Scratch qu'il change en page web) pose chaque dessin dans un cadre caché
+  // pour le mesurer (ADR-152). La boîte ferme les cadres : un coin caché de la page fait le même travail.
+  const frames = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentDocument')!;
+  let corner: object | undefined;
+  Object.defineProperty(HTMLIFrameElement.prototype, 'contentDocument', {
+    ...frames,
+    get(this: HTMLIFrameElement) {
+      if (this.className !== 'scratch-svg-renderer-sandbox') return frames.get!.call(this) as unknown;
+      if (!corner) {
+        const place = document.createElement('div');
+        place.style.cssText = 'all:initial;position:fixed;left:-9999px;top:0;width:0;height:0;visibility:hidden';
+        const nothing = () => {};
+        corner = { open: nothing, write: nothing, close: nothing, body: place.attachShadow({ mode: 'open' }).appendChild(document.createElement('div')) };
+        document.body.append(place);
+      }
+      return corner;
+    },
+  });
+
   // ------------------------------------------------------------------ Les demandes de fichiers
 
   serveRequests(globalThis, look, missing);

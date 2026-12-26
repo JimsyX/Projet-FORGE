@@ -125,7 +125,7 @@ jobs:
             echo "::error::Le lecteur ne doit demander aucune permission ni contenir de code natif."
             exit 1
           fi
-          # Les lecteurs Flash et LÖVE vont dans Boreal, pas dans chaque jeu publié.
+          # Les lecteurs Flash, LÖVE et Scratch vont dans Boreal, pas dans chaque jeu publié.
           if unzip -l "$model" | grep 'assets/web/lecteurs/'; then exit 1; fi
           echo "Lecteur modèle : $(du -h "$model" | cut -f1)"
           cp app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/lecteur/lecteur-modele.aab"
@@ -553,8 +553,8 @@ jobs:
             if grep -a -F "tous réussis" "$RUNNER_TEMP/emulateur/journal-web.txt" > /dev/null 2>&1; then
               echo "- 15-1 : un **jeu web** (React, comme ceux de Google AI Studio) s'ajoute à Boreal au doigt, se joue dans sa boîte fermée (tous ses essais de technologies réussis), et retrouve sa progression quand Boreal est rouvert."
             fi
-            if grep -a -F "carres.love : joué" "$RUNNER_TEMP/emulateur/journal-lecteurs.txt" > /dev/null 2>&1; then
-              echo "- B2 : un jeu **Flash** (.swf) et un jeu **LÖVE** (.love) s'ajoutent à Boreal, se jouent au doigt et au clavier, et gardent leur partie."
+            if grep -a -F "carres.sb3 : joué" "$RUNNER_TEMP/emulateur/journal-lecteurs.txt" > /dev/null 2>&1; then
+              echo "- B2, B3 : un jeu **Flash** (.swf), un jeu **LÖVE** (.love) et un projet **Scratch** (.sb3) s'ajoutent à Boreal, se jouent au doigt et au clavier, et gardent leur partie."
             fi
             if grep -a -F "ouverture n° 2" "$RUNNER_TEMP/emulateur/journal-forge-web.txt" > /dev/null 2>&1; then
               echo "- 15-1e : dans **Forge installé**, le même jeu web devient un projet, se joue dans son écran à part, sans accès à Forge, et retrouve sa progression quand Forge est rouvert."

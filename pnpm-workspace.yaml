@@ -29,6 +29,9 @@ overrides:
   love.js>klaw-sync: '-'
   love.js>mustache: '-'
   love.js>uuid: '-'
+  # Le lecteur Scratch (B3, ADR-152) est déjà compilé, en un seul fichier. Ces types viendraient d'un dépôt GitHub, pas
+  # du registre, et rien ici ne s'en sert.
+  '@turbowarp/scaffolding>@turbowarp/types': '-'
 
 # Exceptions d'audit examinées (ADR-044) : DOMPurify, dépendance de monaco-editor 0.58.0.
 # Monaco embarque sa propre copie (esm/vs/base/browser/dompurify) et n'importe jamais ce paquet ;

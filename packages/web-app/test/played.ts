@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import { packZip } from './zip.ts';
 
 /**
- * Deux petits jeux d'essai faits ici, sans rien emprunter à personne : l'un en Flash (`.swf`), l'autre en LÖVE
- * (`.love`). Ils font la même chose, sur une image de 400 × 300 : un carré orange dit combien de fois le jeu a
+ * Trois petits jeux d'essai faits ici, sans rien emprunter à personne : en Flash (`.swf`), en LÖVE (`.love`) et en
+ * Scratch (`.sb3`). Ils font la même chose, sur une image de 400 × 300 : un carré orange dit combien de fois le jeu a
  * été lancé (sa partie est donc gardée), une touche et un clic en ajoutent chacun un autre.
  */
 export const TRIAL = {
@@ -114,6 +115,78 @@ function love.draw()
   love.event.quit()
 end`,
   });
+
+// ---------------------------------------------------------------------- Scratch, blocs écrits à la main
+
+type Block = { opcode: string; inputs?: Record<string, unknown>; fields?: Record<string, unknown> };
+/** Une pile de blocs, du premier (« quand… ») au dernier. Un bloc posé dans un autre est rangé à part, comme Scratch le fait. */
+function pile(name: string, list: Block[], within: Record<string, Block> = {}) {
+  const id = (i: number) => (i >= 0 && i < list.length ? `${name}${i}` : null);
+  const full = (block: Block, more: object) => ({ inputs: {}, fields: {}, shadow: false, topLevel: false, next: null, parent: null, ...block, ...more });
+  return Object.fromEntries([
+    ...list.map((block, i) => [id(i), full(block, { next: id(i + 1), parent: id(i - 1), ...(i ? {} : { topLevel: true, x: 0, y: 0 }) })]),
+    ...Object.entries(within).map(([key, block]) => [key, full(block, { parent: id(0) })]),
+  ]);
+}
+const number = (value: number) => [1, [4, String(value)]];
+const TIMES = [12, '☁ n', 'n'];
+
+/** `more` : ce qu'on change ou ajoute à sa fiche. */
+export function scratchFiles(more: Record<string, unknown> = {}): Record<string, string> {
+  const hex = (color: readonly number[]) => `#${color.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+  // La scène de Scratch a 480 × 360 points : ceux de TRIAL, agrandis de 1,2. Son milieu est (0, 0), et le haut est positif.
+  const drawing = (width: number, height: number, color: readonly number[], frame = '') => `<svg version="1.1" width="${width}" height="${height}"${frame} xmlns="http://www.w3.org/2000/svg"><rect width="${width}" height="${height}" fill="${hex(color)}"/></svg>`;
+  const costume = (name: string, image: string, width: number, height: number) => {
+    const assetId = createHash('md5').update(image).digest('hex');
+    return { name, bitmapResolution: 1, dataFormat: 'svg', assetId, md5ext: `${assetId}.svg`, rotationCenterX: width / 2, rotationCenterY: height / 2 };
+  };
+  const back = drawing(480, 360, TRIAL.background, ' viewBox="0 0 480 360"');
+  // Sans « viewBox », comme les dessins d'avant 2019 : le lecteur doit le mesurer.
+  const square = drawing(48, 48, TRIAL.square);
+  const [backdrop, look] = [costume('fond', back, 480, 360), costume('carré', square, 48, 48)];
+  const target = { variables: {}, lists: {}, broadcasts: {}, comments: {}, currentCostume: 0, sounds: [], volume: 100 };
+  const stamp = { opcode: 'pen_stamp' };
+  const project = {
+    targets: [
+      {
+        ...target, isStage: true, name: 'Stage', variables: { n: ['☁ n', 0, true] }, broadcasts: { clic: 'clic' }, costumes: [backdrop], layerOrder: 0, tempo: 60, videoTransparency: 50, videoState: 'off', textToSpeechLanguage: null,
+        // Le clic doit tomber dans le jeu, là où on l'a fait, même agrandi.
+        blocks: pile('clic', [{ opcode: 'event_whenstageclicked' }, { opcode: 'control_if', inputs: { CONDITION: [2, 'gauche'], SUBSTACK: [2, 'dire'] } }], {
+          gauche: { opcode: 'operator_and', inputs: { OPERAND1: [2, 'x'], OPERAND2: [2, 'y'] } },
+          x: { opcode: 'operator_lt', inputs: { OPERAND1: [3, 'sourisX', [10, '']], OPERAND2: [1, [10, '0']] } },
+          y: { opcode: 'operator_lt', inputs: { OPERAND1: [3, 'sourisY', [10, '']], OPERAND2: [1, [10, '0']] } },
+          sourisX: { opcode: 'sensing_mousex' },
+          sourisY: { opcode: 'sensing_mousey' },
+          dire: { opcode: 'event_broadcast', inputs: { BROADCAST_INPUT: [1, [11, 'clic', 'clic']] } },
+        }),
+      },
+      {
+        ...target, isStage: false, name: 'Carré', costumes: [look], layerOrder: 1, visible: true, x: -216, y: 132, size: 100, direction: 90, draggable: false, rotationStyle: 'all around',
+        blocks: {
+          ...pile('drapeau', [
+            { opcode: 'event_whenflagclicked' },
+            { opcode: 'pen_clear' },
+            { opcode: 'data_changevariableby', inputs: { VALUE: number(1) }, fields: { VARIABLE: ['☁ n', 'n'] } },
+            { opcode: 'motion_setx', inputs: { X: [3, 'place', [4, '0']] } },
+            { opcode: 'motion_sety', inputs: { Y: number(132) } },
+            stamp,
+          ], {
+            place: { opcode: 'operator_subtract', inputs: { NUM1: [3, 'fois', [4, '']], NUM2: number(216) } },
+            fois: { opcode: 'operator_multiply', inputs: { NUM1: [3, TIMES, [4, '']], NUM2: number(60) } },
+          }),
+          ...pile('touche', [{ opcode: 'event_whenkeypressed', fields: { KEY_OPTION: ['space', null] } }, { opcode: 'motion_sety', inputs: { Y: number(36) } }, stamp]),
+          ...pile('recu', [{ opcode: 'event_whenbroadcastreceived', fields: { BROADCAST_OPTION: ['clic', 'clic'] } }, { opcode: 'motion_sety', inputs: { Y: number(-60) } }, stamp]),
+        },
+      },
+    ],
+    monitors: [],
+    extensions: ['pen'],
+    meta: { semver: '3.0.0', vm: '2.3.4', agent: '' },
+    ...more,
+  };
+  return { 'project.json': JSON.stringify(project), [backdrop.md5ext]: back, [look.md5ext]: square };
+}
+export const scratchGame = (more?: Record<string, unknown>): Uint8Array => packZip(scratchFiles(more), { deflate: true });
 
 // ---------------------------------------------------------------------- Flash, écrit octet par octet (ActionScript 2)
 

@@ -1,6 +1,7 @@
 import { isPage } from './address.ts';
 import { openArchive, WEB_APP_LIMITS } from './archive.ts';
 import { loveFolder } from './love.ts';
+import { scratchSheet } from './scratch.ts';
 
 /**
  * Reconnaître un fichier de jeu, d'après ce qu'il contient : son nom peut mentir (« jeu.zip » pour un
@@ -22,6 +23,8 @@ export type FileKind =
   | 'flash'
   | 'love'
   | 'scratch'
+  /** Un projet de Scratch 1.4 (`.sb`, avant 2013) : pas un `.zip`. */
+  | 'old-scratch'
   /** Un autre genre d'archive (`.7z`, `.rar`, `.tar.gz`). */
   | 'packed'
   | 'unknown';
@@ -33,6 +36,7 @@ export const isZipped = (kind: FileKind): boolean => ZIPPED.has(kind);
 const SIGNS: [kind: FileKind, sign: RegExp][] = [
   ['program', /^(?:MZ|\x7fELF|\xcf\xfa\xed\xfe|\xca\xfe\xba\xbe)/],
   ['flash', /^[FCZ]WS/],
+  ['old-scratch', /^ScratchV0/],
   ['packed', /^(?:7z\xbc\xaf|Rar!|\x1f\x8b)/],
   ['json', /^(?:\xef\xbb\xbf)?\s*\{/],
   ['page', /^(?:\xef\xbb\xbf)?\s*(?:<!--[\s\S]*?-->\s*)*<(?:!doctype\s+html|html|head|body|meta|title|script|style|canvas)\b/i],
@@ -43,7 +47,6 @@ const INSIDE: [kind: FileKind, sign: RegExp][] = [
   ['android', /(?:^|\/)AndroidManifest\.xml$/],
   ['iphone', /^Payload\/[^/]+\.app\//],
   ['forge', /^game\.json$/],
-  ['scratch', /^project\.json$/],
   ['programs', /\.(?:exe|msi|dll|x86_64|AppImage)$|\.app\/Contents\//i],
 ];
 
@@ -58,14 +61,15 @@ export async function whatIs(file: Blob, name = ''): Promise<FileKind> {
     return 'zip';
   }
   if (loveFolder(paths, isPage) === '') return 'love';
+  if (scratchSheet(paths, isPage)) return 'scratch';
   const kind = INSIDE.find(([, sign]) => paths.some((path) => sign.test(path)))?.[0] ?? 'zip';
-  // « game.json » et « project.json » sont aussi des noms ordinaires, à côté d'une page.
-  return (kind === 'forge' || kind === 'scratch') && paths.some(isPage) ? 'zip' : kind;
+  // « game.json » est aussi un nom ordinaire, à côté d'une page.
+  return kind === 'forge' && paths.some(isPage) ? 'zip' : kind;
 }
 
 const WEB_VERSION = 'Demande à son auteur sa version web (un .zip avec une page .html), ou exporte-le « pour le web » si c’est ton jeu.';
 
-/** Pourquoi ce fichier ne s'ouvre pas ; `undefined` si son genre n'est pas en cause. Flash et LÖVE : pour qui n'a pas leurs lecteurs. */
+/** Pourquoi ce fichier ne s'ouvre pas ; `undefined` si son genre n'est pas en cause. Flash, LÖVE et Scratch : pour qui n'a pas leurs lecteurs. */
 export function refusalOf(kind: FileKind): string | undefined {
   switch (kind) {
     case 'android':
@@ -80,7 +84,8 @@ export function refusalOf(kind: FileKind): string | undefined {
     case 'love':
       return 'C’est un jeu LÖVE (.love), pas un projet web : ajoute-le à Boreal pour y jouer.';
     case 'scratch':
-      return 'C’est un projet Scratch (.sb3) : ce genre de jeu ne s’ouvre pas encore ici.';
+    case 'old-scratch':
+      return 'C’est un jeu Scratch (.sb3), pas un projet web : ajoute-le à Boreal pour y jouer.';
     case 'packed':
       return 'Ce fichier est compressé autrement qu’en .zip (.7z, .rar ou .gz). Décompresse-le, puis refais un .zip avec ce qu’il contient.';
     case 'forge':

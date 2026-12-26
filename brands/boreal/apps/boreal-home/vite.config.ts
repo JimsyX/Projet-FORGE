@@ -19,7 +19,7 @@ function contentSecurityPolicy(): Plugin {
 
 export default defineConfig({
   // La boîte des jeux web (15-1), la page d'un jeu web publié seul dans une application Android (15-2), et les
-  // lecteurs des jeux Flash et LÖVE (B2).
+  // lecteurs des jeux Flash, LÖVE (B2) et Scratch (B3).
   plugins: [react(), contentSecurityPolicy(), webAppBox({ alone: { page: ALONE_PAGE }, players: true })],
   server: { port: 3100 },
   preview: { port: 4175 },

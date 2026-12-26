@@ -10,6 +10,7 @@ overrides:
   love.js>klaw-sync: '-'
   love.js>mustache: '-'
   love.js>uuid: '-'
+  '@turbowarp/scaffolding>@turbowarp/types': '-'
 
 importers:
 
@@ -401,6 +402,9 @@ importers:
       '@ruffle-rs/ruffle':
         specifier: 0.8.0
         version: 0.8.0
+      '@turbowarp/scaffolding':
+        specifier: 0.4.0
+        version: 0.4.0
       '@types/react':
         specifier: ^19.1.0
         version: 19.3.4
@@ -1184,6 +1188,9 @@ packages:
     resolution: {integrity: sha512-vWZwWKQonYVj82KWxLXXfY4v6wao53t+yFaDvwe+widsox7UJ2yJlzM/RKPFRyjNABkg9RTG6m7QprmZuyHk7g==}
     engines: {node: '>= 10'}
     hasBin: true
+
+  '@turbowarp/scaffolding@0.4.0':
+    resolution: {integrity: sha512-e/Dg0f+KmSeHRcN+nh8Gw4WO/3Uox4JiBTMBuGY2t3Ovsy/GQcPaAJMuKRKJw96ZF7dhIoy4f3yChPU9bppljw==}
 
   '@types/babel__core@7.20.5':
     resolution: {integrity: sha512-qoQprZvz5wQFJwMDqeseRXWv3rqMvhgpbXFfVyWhbx9X47POIA6i/+dXefEmZKoAgOaTdaIgNSMqMIU61yRyzA==}
@@ -2561,6 +2568,8 @@ snapshots:
       '@tauri-apps/cli-win32-arm64-msvc': 2.13.1
       '@tauri-apps/cli-win32-ia32-msvc': 2.13.1
       '@tauri-apps/cli-win32-x64-msvc': 2.13.1
+
+  '@turbowarp/scaffolding@0.4.0': {}
 
   '@types/babel__core@7.20.5':
     dependencies:

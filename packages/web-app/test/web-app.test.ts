@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { packWebApp, readWebApp, screenOf, unpackWebApp, WebAppError, whatIs } from '../src/index.ts';
-import { flashGame, loveGame } from './played.ts';
+import { flashGame, loveGame, scratchGame } from './played.ts';
 import { packZip } from './zip.ts';
 
 const PAGE = '<!DOCTYPE html><title>Mon  jeu &amp; moi</title><meta name="description" content="Un jeu."><script type="module" crossorigin src="./assets/index.js"></script>';
@@ -95,7 +95,8 @@ describe('reconnaître un fichier de jeu', () => {
       // Une application sans leurs lecteurs (Forge) renvoie vers Boreal.
       ['jeu.swf', blob(flashGame()), 'jeu Flash (.swf), pas un projet web : ajoute-le à Boreal'],
       ['jeu.love', blob(loveGame()), 'jeu LÖVE (.love), pas un projet web : ajoute-le à Boreal'],
-      ['jeu.sb3', zip({ 'project.json': '{}' }), 'Scratch'],
+      ['jeu.sb3', blob(scratchGame()), 'jeu Scratch (.sb3), pas un projet web : ajoute-le à Boreal'],
+      ['jeu.sb', blob('ScratchV01'), 'jeu Scratch (.sb3), pas un projet web : ajoute-le à Boreal'],
       ['jeu.7z', signed(0x37, 0x7a, 0xbc, 0xaf), 'refais un .zip'],
       ['jeu.forgejeu', zip({ 'game.json': '{}' }), 'ajoute-le à Boreal'],
       ['photo.png', signed(0x89, 0x50, 0x4e, 0x47), 'ni un .zip, ni une page .html'],

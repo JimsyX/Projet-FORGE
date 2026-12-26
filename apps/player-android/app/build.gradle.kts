@@ -29,7 +29,7 @@ abstract class CopyWeb : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val source: DirectoryProperty
 
-    // Les lecteurs Flash et LÖVE (7 Mo) ne servent qu'à Boreal : le lecteur modèle va dans chaque jeu publié.
+    // Les lecteurs Flash, LÖVE et Scratch (9 Mo) ne servent qu'à Boreal : le lecteur modèle va dans chaque jeu publié.
     @get:Input
     abstract val players: Property<Boolean>
 

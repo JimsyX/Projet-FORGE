@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { openArchive, slipInto, WEB_APP_LIMITS } from '../src/archive.ts';
 import { isRecent, PLAYER_PAGE, RUFFLE_WASM } from '../src/players.ts';
 import { readWebApp } from '../src/web-app.ts';
-import { flashGame, flashProgram, loveFiles, loveGame, loveProgram } from './played.ts';
+import { flashGame, flashProgram, loveFiles, loveGame, loveProgram, scratchFiles, scratchGame } from './played.ts';
 import { packZip } from './zip.ts';
 
 type Files = Parameters<typeof packZip>[0];
@@ -93,5 +93,61 @@ describe('les jeux Flash (B2)', () => {
     const wasm = RUFFLE_WASM.exec(readFileSync(resolve('@ruffle-rs/ruffle/ruffle.js'), 'utf8'))?.[1];
     expect(WebAssembly.validate(readFileSync(resolve(`@ruffle-rs/ruffle/${wasm}`)))).toBe(true);
     expect(isRecent()).toBe(true);
+  });
+});
+
+describe('les projets Scratch (B3)', () => {
+  const files = scratchFiles();
+  const sheet = files['project.json']!;
+  /** Un projet de Scratch 1.4 : d'autres octets, sans fiche à lire. */
+  const old = `ScratchV02${'\0'.repeat(40)}`;
+
+  it('un .sb3, avec une image de lui, et ce qu’il garde en ligne sur Scratch', async () => {
+    const app = await read(blob(scratchGame()), 'Mes-carres.sb3');
+    expect(app).toMatchObject({ name: 'Mes carres', entry: PLAYER_PAGE, player: { kind: 'scratch', file: 'jeu.sb3' }, compatibility: { technologies: ['Scratch'] } });
+    expect(files[app.icon!]).toContain('#203040');
+    expect(names(app)).toEqual([app.icon!, 'jeu.sb3'].sort());
+    expect(app.compatibility.notes).toEqual([{ level: 'info', text: expect.stringContaining('gardé sur cet appareil') as string }]);
+  });
+
+  it('d’avant 2019 (.sb2, .sb), dans un dossier, dans un .zip', async () => {
+    const before = JSON.stringify({ objName: 'Stage', costumes: [], children: [] });
+    for (const [file, name, title] of [
+      [zip({ 'project.json': before, '0.png': 'x' }), 'Vieux.sb2', 'Vieux'],
+      // « Infinity » n'est pas du JSON, mais Scratch l'écrivait.
+      [zip({ 'project.json': before.replace('[]', '[Infinity]') }), 'Vieux.sb2', 'Vieux'],
+      [blob(old), 'Tres-vieux.sb', 'Tres vieux'],
+      [zip(under('Mon jeu/', files)), 'Dossier.zip', 'Dossier'],
+      [zip({ 'jeux/Carres.sb3': scratchGame(), 'lisez-moi.txt': 'x' }), 'devoirs.zip', 'Carres'],
+      [zip({ 'jeux/Ancien.sb': old, 'lisez-moi.txt': 'x' }), 'devoirs.zip', 'Ancien'],
+    ] as const) {
+      expect(await read(file, name), title).toMatchObject({ name: title, player: { kind: 'scratch', file: 'jeu.sb3' } });
+    }
+  });
+
+  it('dit d’avance ce qui manquera', async () => {
+    const say = async (more: Record<string, unknown>) => texts(await read(blob(scratchGame(more)), 'x.sb3'));
+    const own = await say({ extensions: ['pen', 'music'] });
+    expect(await say({ extensions: ['text2speech'] })).toContain('voix haute');
+    expect(await say({ extensions: ['translate'] })).toContain('traduits');
+    expect(await say({ extensions: ['videoSensing'] })).toContain('caméra');
+    expect(await say({ extensions: ['microbit', 'ev3'] })).toContain('micro:bit, LEGO EV3');
+    expect(await say({ extensions: ['griffpatch'], extensionURLs: { griffpatch: 'https://extensions.turbowarp.org/box2d.js' } })).toContain('griffpatch');
+    // Une extension rangée dans le projet n'a besoin de personne.
+    expect(await say({ extensions: ['moi'], extensionURLs: { moi: 'data:text/javascript,1' } })).toBe(own);
+    const bare = await read(zip({ 'project.json': sheet }), 'x.sb3');
+    expect(texts(bare)).toContain('Il manque des images ou des sons dans ce fichier (2)');
+    expect(bare.icon).toBeUndefined();
+  });
+
+  it('une fiche d’un autre outil n’en fait pas un projet Scratch', async () => {
+    for (const other of ['{}', '[1]', '{"targets":[]}', 'abîmé']) await expect(read(zip({ 'project.json': other }), 'x.sb3'), other).rejects.toThrow('sa fiche (project.json) ne se lit pas');
+    expect((await read(zip({ 'index.html': '<title>Page</title><script>1</script>', 'project.json': sheet }), 'x.zip')).player).toBeUndefined();
+  });
+
+  it('son lecteur : ce que nous ouvrons de lui est toujours là', () => {
+    // Un programme déjà compilé : une version plus récente pourrait renommer ce que la page (players.ts) et la boîte (box/page.ts) appellent.
+    const player = readFileSync(createRequire(import.meta.url).resolve('@turbowarp/scaffolding/with-music'), 'utf8');
+    for (const used of ['usePackagedRuntime', 'shouldConnectPeripherals', 'setExtensionSecurityManager', 'canLoadExtensionFromProject', 'LocalStorageProvider', '_loadExtensions', 'scratch-svg-renderer-sandbox', 'PROJECT_RUN_STOP']) expect(player, used).toContain(used);
   });
 });

@@ -10,7 +10,7 @@
 # 4. Une nouvelle version, publiée avec la même clé (gardée dans un fichier, comme dans le
 #    coffre-fort), s'installe par-dessus la première.
 # 5. Boreal pour Android s'installe et ouvre sa ludothèque.
-#    5 bis. 15-1 : un jeu web, ajouté au doigt, s'y joue et garde sa progression ; puis, B2, un jeu Flash et un jeu LÖVE.
+#    5 bis. 15-1 : un jeu web, ajouté au doigt, s'y joue et garde sa progression ; puis (B2, B3) un jeu Flash, un jeu LÖVE et un projet Scratch.
 #    5 ter. 15-1e : dans Forge installé, le même jeu devient un projet et se joue dans son écran à part.
 #    5 quater. 15-2 · critère de sortie : le même jeu, publié sur l'appareil, est une application à part
 #    entière. Elle garde sa partie quand on la ferme, et une nouvelle version la reprend.
@@ -479,7 +479,7 @@ wait_log "ouverture n° 2"
 [ "$(adb shell "ls /sdcard/Pictures/Boreal 2> /dev/null; echo fini" | tr -d '\r')" = fini ]
 adb shell am force-stop app.ecosysteme.boreal
 
-echo "== 5 bis (suite). B2 : un jeu Flash et un jeu LÖVE se jouent dans Boreal, au doigt et au clavier, et gardent leur partie"
+echo "== 5 bis (suite). B2, B3 : un jeu Flash, un jeu LÖVE et un projet Scratch se jouent dans Boreal, au doigt et au clavier, et gardent leur partie"
 played() { node --experimental-transform-types tests/android/played-games.ts "$@"; }
 # Attend les carrés dits ; « spot » : où toucher le jeu.
 wait_squares() {
@@ -498,7 +498,7 @@ wait_squares() {
 }
 played ecrire "$OUT"
 missed=""
-for game in carres.swf carres.love; do
+for game in carres.swf carres.love carres.sb3; do
   adb push "$OUT/$game" "/sdcard/Download/$game" > /dev/null
   adb shell content call --uri content://media --method scan_file --arg "/sdcard/Download/$game" > /dev/null 2>&1 || true
   # Une ludothèque vide : un seul bouton « Jouer ».
@@ -510,7 +510,7 @@ for game in carres.swf carres.love; do
   wait_log "forge-lecteur: jeu web ajouté"
   tap_text "$play_button"
   spot="540 1170"
-  # Un jeu qui échoue n'empêche pas d'essayer l'autre : le contrôle dit tout en une fois.
+  # Un jeu qui échoue n'empêche pas d'essayer les autres : le contrôle dit tout en une fois.
   wait_squares "$game" 1 || { missed+=" $game"; continue; }
   # Un doigt posé un court instant, comme un vrai ; puis une touche.
   # shellcheck disable=SC2086

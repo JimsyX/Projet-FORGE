@@ -1,21 +1,22 @@
 /**
- * Les petits jeux Flash et LÖVE d'essai (B2, packages/web-app/test/played.ts), pour l'émulateur Android.
+ * Les petits jeux Flash, LÖVE et Scratch d'essai (B2, B3, packages/web-app/test/played.ts), pour l'émulateur Android.
  *
  *   node --experimental-transform-types tests/android/played-games.ts ecrire <dossier>
- *     y met « carres.swf » et « carres.love ».
+ *     y met « carres.swf », « carres.love » et « carres.sb3 ».
  *   node --experimental-transform-types tests/android/played-games.ts voir <capture.png> <n> [touche] [clic]
  *     vérifie les carrés du jeu ouvert pour la n-ième fois (celui du lancement, et ceux demandés, pas les autres),
  *     et rend « x y » : où le toucher pour le carré du clic.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { flashGame, loveGame, TRIAL } from '../../packages/web-app/test/played.ts';
+import { flashGame, loveGame, scratchGame, TRIAL } from '../../packages/web-app/test/played.ts';
 import { decodePng } from '../e2e/png.ts';
 
 const [what, path, times, ...asked] = process.argv.slice(2);
 if (what === 'ecrire' && path) {
   writeFileSync(join(path, 'carres.swf'), flashGame());
   writeFileSync(join(path, 'carres.love'), loveGame());
+  writeFileSync(join(path, 'carres.sb3'), scratchGame());
 } else if (what === 'voir' && path && Number(times)) {
   const shot = decodePng(readFileSync(path));
   const near = (x: number, y: number, color: readonly number[]) => shot.pixel(Math.round(x), Math.round(y)).every((v, i) => Math.abs(v - color[i]!) < 10);

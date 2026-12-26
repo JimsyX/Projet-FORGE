@@ -27,6 +27,7 @@ const LIBRARIES: [name: string, sign: RegExp][] = [
   ['GDevelop', /gdjs\.RuntimeGame/],
   ['RPG Maker', /rmmz_core|rpg_core/],
   ['Twine', /<tw-storydata/],
+  ['Scratch', /new Scaffolding\.Scaffolding\(/],
   ['React', /react\.(?:transitional\.)?element/],
   ['Three.js', /__THREE__|THREE\.WebGLRenderer/],
   ['Phaser', /Phaser v\d|Phaser\.(?:Game|Scene)/],

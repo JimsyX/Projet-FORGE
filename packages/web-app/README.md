@@ -56,7 +56,7 @@ Depuis B1 (ADR-148), sont aussi compris :
   sont décompressés à l'entrée.
 
 Tout autre fichier est refusé en disant **ce que c'est** (`src/recognize.ts`, d'après son contenu et pas son nom) :
-programme pour ordinateur, application Android ou iPhone, `.7z` ou `.rar`, et, « pas encore » : Scratch.
+programme pour ordinateur, application Android ou iPhone, `.7z` ou `.rar`.
 
 ## Flash et LÖVE, dans Boreal (B2, ADR-150)
 
@@ -75,7 +75,7 @@ webAppBox({ players: true }); // vite.config.ts : les range dans `lecteurs/`, un
 Le jeu gardé dans la ludothèque ne contient que **son** fichier. Les lecteurs (≈ 5 et 2 Mo compressés) sont pris à
 côté de l'application au moment de jouer, et la page qui les réunit (`lecteur.html`) est refaite à chaque ouverture : une
 version plus récente de Boreal améliore donc aussi les jeux déjà ajoutés. Sans `players: true` (dans Forge), ces jeux
-sont refusés avec une phrase qui envoie vers Boreal.
+sont refusés avec une phrase qui envoie vers Boreal. Scratch (plus bas) suit les mêmes règles.
 
 **Ce que la version web de LÖVE ne sait pas faire**, et que `players/love/conf.lua` comble, sans toucher à love.js :
 
@@ -101,6 +101,29 @@ Quand un jeu LÖVE s'arrête quand même, la page le dit, avec ses derniers mots
 Ruffle ; en LÖVE, `goto`, FFI et les programmes déjà compilés ne marchent pas. Au téléphone, un jeu fait pour le clavier
 demande un clavier ou une manette. Essayé avec de petits jeux écrits par nous (`test/played.ts`, et une trentaine d'essais
 LÖVE, une fonction à la fois) : **aucun vrai jeu Flash ou LÖVE du commerce n'a encore été essayé**.
+
+## Scratch, dans Boreal (B3, ADR-152)
+
+Un projet **Scratch** (`.sb3`, `.sb2` et `.sb`, donc Scratch 3, 2 et 1.4), seul ou dans un `.zip`, s'ouvre avec
+[TurboWarp](https://github.com/TurboWarp/scaffolding), rangé avec les deux autres (≈ 2,3 Mo compressés, instruments de
+musique compris : rien n'est pris sur Internet). Il n'est ni fait ni approuvé par Scratch, et la page de jeu le dit.
+
+- Le jeu **part tout seul**. « ↻ Rejouer », l'équivalent du drapeau vert, vient dans un coin quand plus rien ne bouge.
+- Ce que le jeu garde **en ligne** sur Scratch (les variables « ☁ », souvent un record) est gardé sur l'appareil. Un
+  projet qui n'en a pas repart du début à chaque fois, comme sur Scratch : la page de jeu le dit.
+- La **manette** remplace les touches comme pour Flash : flèches, Espace (A), X, Z, C, Entrée (Start).
+- L'**ajout annonce** ce qui manquera, lu dans la fiche du projet sans l'exécuter (`src/scratch.ts`, `.sb3` seulement) :
+  voix et traduction (Internet), caméra, appareils à brancher (micro:bit, LEGO…), extensions absentes du fichier, images
+  ou sons absents. Une extension absente n'empêche pas le reste du jeu de s'ouvrir.
+
+**Le cadre caché de TurboWarp** : il y pose chaque dessin pour le mesurer, et la boîte ferme les cadres. 14 des 28
+projets essayés en souffraient. `src/box/page.ts` lui donne un coin caché de la page à la
+place ; les jeux Scratch déjà changés en page web par TurboWarp en profitent aussi, dans Forge comme dans Boreal.
+
+**Essayé** avec 28 projets qui ne sont pas de nous, des trois époques (de vrais projets d'auteurs et de petits fichiers
+d'essai, pris dans `scratch-parser`, `@turbowarp/sbdl` et `sb-util`, pas copiés ici) : tous s'ouvrent dans Chrome, et
+quatre dans Firefox et WebKit. Regardés quelques secondes, **pas joués jusqu'au bout**. Le petit projet de
+`test/played.ts`, écrit par nous, est joué par la CI dans les trois navigateurs et sur l'émulateur Android.
 
 ## Ce qui marche
 
