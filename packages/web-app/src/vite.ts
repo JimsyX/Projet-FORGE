@@ -117,10 +117,11 @@ export const ALONE_PAGE = 'jeu-web.html';
 export const alonePage = (): Promise<string> => screenPage(join(dirname(box), 'alone.ts'), ["connect-src 'self'"]);
 
 /**
- * Les lecteurs Flash et LÖVE (B2, voir players.ts), chacun avec ses licences : ils ne sont pas à nous.
+ * Les lecteurs Flash et LÖVE (B2), et Scratch (B3, voir players.ts), chacun avec ses licences : ils ne sont pas à nous.
  *
  * De Ruffle, un seul des deux programmes est pris : celui des navigateurs d'aujourd'hui (l'autre, pour ceux d'avant
- * 2023, pèse autant). De love.js, la version sans mémoire partagée, que la boîte ne peut pas donner.
+ * 2023, pèse autant). De love.js, la version sans mémoire partagée, que la boîte ne peut pas donner. De TurboWarp, celle
+ * qui a les instruments de musique avec elle : l'autre irait les chercher sur Internet.
  */
 const PLAYERS: Record<string, () => Promise<Uint8Array>> = (() => {
   const near = (path: string) => () => readFile(join(dirname(box), '..', path));
@@ -141,6 +142,9 @@ const PLAYERS: Record<string, () => Promise<Uint8Array>> = (() => {
     'love/conf.lua': near('players/love/conf.lua'),
     'love/LICENCE-love.js.txt': from('love.js', 'LICENSE'),
     'love/LICENCES.txt': near('licences/love.txt'),
+    // Ce paquet n'annonce que ses programmes : on les demande par leur nom.
+    'scratch/scratch.js': () => readFile(createRequire(import.meta.url).resolve('@turbowarp/scaffolding/with-music')),
+    'scratch/LICENCES.txt': near('licences/scratch.txt'),
   };
 })();
 const typeOfPlayer = (name: string) => (name.endsWith('.wasm') ? 'application/wasm' : `text/${name.endsWith('.js') ? 'javascript' : 'plain'}; charset=utf-8`);
@@ -156,7 +160,7 @@ const typeOfPlayer = (name: string) => (name.endsWith('.wasm') ? 'application/wa
  * `window` : le programme de la fenêtre à part, pour une application qui existe aussi installée.
  * `alone` : où ranger les pages d'un jeu publié (la sienne et la boîte), pour qui publie (Forge) ou lit (le
  * lecteur Android).
- * `players` : emporter les lecteurs Flash et LÖVE, pour qui ouvre aussi ces jeux (Boreal).
+ * `players` : emporter les lecteurs Flash, LÖVE et Scratch, pour qui ouvre aussi ces jeux (Boreal).
  */
 export function webAppBox({ window, alone, players }: { window?: string; alone?: { page: string; box?: string }; players?: boolean } = {}): Plugin {
   const pages: Record<string, () => Promise<string>> = {

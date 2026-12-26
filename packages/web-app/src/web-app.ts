@@ -5,6 +5,7 @@ import { flashInPage, flashInProgram, flashNotes, mainSwf, readSwf } from './fla
 import { loveFolder, readLove } from './love.ts';
 import { PLAYER_PAGE, type PlayerKind } from './players.ts';
 import { isZipped, refusalOf, whatIs } from './recognize.ts';
+import { readScratch, scratchSheet } from './scratch.ts';
 
 /**
  * Un projet web prêt à ouvrir : ses fichiers, et ce qu'on sait de lui (nom, image, ce qui marchera).
@@ -14,8 +15,8 @@ import { isZipped, refusalOf, whatIs } from './recognize.ts';
  * aussi, si elle contient tout. Un `.zip` de code (celui que Google AI Studio donne à télécharger) est
  * reconnu, et refusé avec la marche à suivre.
  *
- * Un jeu Flash (`.swf`) ou LÖVE (`.love`) n'est pas une page : une application qui a leurs lecteurs l'ouvre
- * aussi (voir players.ts).
+ * Un jeu Flash (`.swf`), LÖVE (`.love`) ou Scratch (`.sb3`) n'est pas une page : une application qui a leurs
+ * lecteurs l'ouvre aussi (voir players.ts).
  */
 export interface WebFile {
   path: string;
@@ -42,7 +43,7 @@ export interface WebApp {
   print: string;
   compatibility: Compatibility;
   /**
-   * Un jeu Flash ou LÖVE : son lecteur, et le fichier à lui donner. `files` n'a alors que le jeu : le lecteur et
+   * Un jeu Flash, LÖVE ou Scratch : son lecteur, et le fichier à lui donner. `files` n'a alors que le jeu : le lecteur et
    * la page à ouvrir (`entry`) sont à l'application, qui les ajoute à l'ouverture.
    */
   player?: { kind: PlayerKind; file: string };
@@ -147,7 +148,7 @@ const plain = (html: string) => html.replace(/&(?:#(\d+)|(\w+));/g, (all, code?:
 
 const pageTitle = (html: string) => clean(plain(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? ''), 80);
 /** Un nom à montrer, tiré de celui du fichier. */
-const titleOf = (fileName: string) => clean(fileName.replace(/\.(?:zip|html?|apk|swf|love|exe)$/i, '').replace(/[-_]+/g, ' '), 80);
+const titleOf = (fileName: string) => clean(fileName.replace(/\.(?:zip|html?|apk|swf|love|sb[23]?|exe)$/i, '').replace(/[-_]+/g, ' '), 80);
 const MAX_ICON = 2 * MIB;
 
 /** Un fichier désigné par la page, s'il est dans le projet. */
@@ -192,7 +193,7 @@ async function printOf(files: readonly WebFile[], contents: Map<string, Uint8Arr
 }
 
 export interface ReadOptions {
-  /** L'application a les lecteurs Flash et LÖVE (voir vite.ts) : elle prend aussi ces jeux-là. */
+  /** L'application a les lecteurs Flash, LÖVE et Scratch (voir vite.ts) : elle prend aussi ces jeux-là. */
   players?: boolean;
 }
 
@@ -204,9 +205,10 @@ export async function readWebApp(file: Blob, fileName = '', { players = false }:
   const kind = await whatIs(file, fileName);
   try {
     const heavy = file.size > WEB_APP_LIMITS.maxBytes;
-    if (heavy && (kind === 'page' || kind === 'flash')) throw new ArchiveError(`fichier trop lourd (${WEB_APP_LIMITS.maxBytes / MIB} Mo au plus)`);
+    if (heavy && (kind === 'page' || kind === 'flash' || kind === 'old-scratch')) throw new ArchiveError(`fichier trop lourd (${WEB_APP_LIMITS.maxBytes / MIB} Mo au plus)`);
     if (kind === 'page') return await assemble([{ path: INDEX, read: async () => new Uint8Array(await file.arrayBuffer()) }], fileName);
     if (players && kind === 'flash') return await flashApp(file, fileName);
+    if (players && kind === 'old-scratch') return await scratchGame(file, fileName, []);
     const hidden = players && kind === 'program' && !heavy ? await gameInProgram(file, fileName) : undefined;
     if (hidden) return hidden;
     if (!isZipped(kind)) throw new WebAppError(refusalOf(kind)!);
@@ -214,6 +216,7 @@ export async function readWebApp(file: Blob, fileName = '', { players = false }:
   } catch (e) {
     if (e instanceof ArchiveError) throw new WebAppError(`Ce fichier ne peut pas être ouvert : ${e.message}.`);
     // Rien à ouvrir dans ce .zip : c'est peut-être une application Android, un jeu LÖVE… On dit laquelle.
+    if (e instanceof WebAppError && e.why === 'homeless' && kind === 'scratch' && players) throw new WebAppError('Ce fichier ressemble à un projet Scratch, mais sa fiche (project.json) ne se lit pas : il est abîmé, ou fait par un autre outil.', e.why);
     if (e instanceof WebAppError && e.why === 'homeless') throw new WebAppError(refusalOf(kind) ?? e.message, e.why);
     throw e;
   }
@@ -223,13 +226,13 @@ type Part = Pick<ArchiveFile, 'path' | 'read'>;
 
 /** Un `.zip` dans un `.zip` (« version web.zip » à côté de la version Windows, ou ce que GitHub donne à télécharger). */
 const INNER = /\.(?:zip|nw)$/i;
-/** Un jeu LÖVE, seul ou collé à la fin d'un programme : presque tous ceux qu'on télécharge « pour Windows ». */
-const INNER_PLAYED = /\.(?:zip|nw|love|exe)$/i;
+/** Et un jeu LÖVE ou Scratch. LÖVE est souvent collé à la fin d'un programme : presque tous ceux qu'on télécharge « pour Windows ». */
+const INNER_PLAYED = /\.(?:zip|nw|love|sb[23]?|exe)$/i;
 const MAX_INNER = 5;
 
 async function readArchive(zip: Blob, fileName: string, players: boolean, inside = false): Promise<WebApp> {
   const list = (await openArchive(zip, WEB_APP_LIMITS)).filter((f) => !CLUTTER.test(f.path));
-  const played = players ? ((await loveApp(list, fileName, zip)) ?? (await flashSite(list))) : undefined;
+  const played = players ? ((await loveApp(list, fileName, zip)) ?? (await scratchApp(list, fileName, zip)) ?? (await flashSite(list))) : undefined;
   if (played) return played;
   try {
     return await assemble(list, fileName);
@@ -245,22 +248,29 @@ async function readArchive(zip: Blob, fileName: string, players: boolean, inside
     const inner = list.filter((f) => (players ? INNER_PLAYED : INNER).test(f.path)).sort((a, b) => web(b.path) - web(a.path));
     for (const f of inner.slice(0, MAX_INNER)) {
       const content = new Blob([(await f.read()) as BlobPart]);
-      const app = await (/\.exe$/i.test(f.path) ? gameInProgram(content, nameOf(f.path)) : readArchive(content, /\.love$/i.test(f.path) ? nameOf(f.path) : fileName, players, true)).catch(() => undefined);
+      const app = await readInner(content, nameOf(f.path), fileName, players).catch(() => undefined);
       if (app) return app;
     }
     throw e;
   }
 }
 
-// ---------------------------------------------------------------------- Les jeux Flash et LÖVE (B2)
+/** Un fichier trouvé dans un `.zip`. Un jeu LÖVE ou Scratch y a son propre nom ; un `.zip`, souvent celui de sa plateforme. */
+async function readInner(content: Blob, name: string, outer: string, players: boolean): Promise<WebApp | undefined> {
+  if (/\.exe$/i.test(name)) return gameInProgram(content, name);
+  if (/\.sb$/i.test(name)) return (await whatIs(content)) === 'old-scratch' ? scratchGame(content, name, []) : undefined;
+  return readArchive(content, /\.(?:zip|nw)$/i.test(name) ? outer : name, players, true);
+}
+
+// ---------------------------------------------------------------------- Les jeux Flash et LÖVE (B2), et Scratch (B3)
 
 /** Le nom d'un jeu seul dans son fichier. Toujours le même : sa partie est rangée sous ce nom. */
-const LONE = { flash: 'jeu.swf', love: 'jeu.love' };
+const LONE: Record<PlayerKind, string> = { flash: 'jeu.swf', love: 'jeu.love', scratch: 'jeu.sb3' };
 
 /** Ce que tous ces jeux ont en commun, une fois leurs fichiers choisis. */
 async function playedApp(kind: PlayerKind, file: string, contents: Map<string, Uint8Array>, name: string, notes: Compatibility['notes'], icon?: string): Promise<WebApp> {
   const files = [...contents].map(([path, bytes]) => ({ path, type: typeOf(path), blob: new Blob([bytes as BlobPart], { type: typeOf(path) }) }));
-  const technology = { flash: 'Flash', love: 'LÖVE' }[kind];
+  const technology = { flash: 'Flash', love: 'LÖVE', scratch: 'Scratch' }[kind];
   return {
     format: 1,
     name: name || `Jeu ${technology}`,
@@ -326,6 +336,23 @@ async function loveApp(list: readonly ArchiveFile[], fileName: string, zip: Blob
   const image = parts.find((f) => f.path === facts.icon && /^image\/(?:png|jpeg)$/.test(typeOf(f.path)) && f.size <= MAX_ICON);
   if (image) contents.set(nameOf(image.path), await image.read());
   return playedApp('love', LONE.love, contents, facts.title || titleOf(fileName), facts.notes, image && nameOf(image.path));
+}
+
+async function scratchApp(list: readonly ArchiveFile[], fileName: string, zip: Blob): Promise<WebApp | undefined> {
+  const sheet = scratchSheet(list.map((f) => f.path), isPage);
+  if (!sheet) return undefined;
+  const facts = readScratch(text(await list.find((f) => f.path === sheet)!.read()), new Set(list.map((f) => nameOf(f.path))));
+  if (!facts) return undefined;
+  // Lu en entier une fois : un projet abîmé est refusé maintenant, pas au milieu d'une partie.
+  for (const f of list) if (f.path !== sheet) await f.read();
+  const icon = list.find((f) => nameOf(f.path) === facts.icon && /^image\/(?:png|jpeg|svg\+xml)$/.test(typeOf(f.path)) && f.size <= MAX_ICON);
+  return scratchGame(zip, fileName, facts.notes, icon);
+}
+
+async function scratchGame(project: Blob, fileName: string, notes: Compatibility['notes'], image?: ArchiveFile): Promise<WebApp> {
+  const contents = new Map([[LONE.scratch, new Uint8Array(await project.arrayBuffer())]]);
+  if (image) contents.set(nameOf(image.path), await image.read());
+  return playedApp('scratch', LONE.scratch, contents, titleOf(fileName), notes, image && nameOf(image.path));
 }
 
 /** Le jeu Flash ou LÖVE caché dans un programme pour ordinateur ; `undefined` s'il n'y en a pas. */

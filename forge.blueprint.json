@@ -10,7 +10,7 @@
     "description": "Plateforme modulaire de création (Forge), de bien-être (Hope) et de divertissement (Boreal), sur un cerveau commun.",
     "license": "UNLICENSED"
   },
-  "version": "0.50.0",
+  "version": "0.51.0",
   "goals": [
     { "id": "g.create", "text": "Créer tout type de projet sans avoir besoin de coder" },
     { "id": "g.safe", "text": "Aucune action sensible sans approbation humaine, tout est journalisé" },
@@ -34,7 +34,7 @@
     { "id": "f.brands", "name": "Marques isolées : Forge, HOPE et BOREAL partagent le cerveau, jamais leurs données ni leurs permissions", "status": "done", "goals": ["g.safe"] },
     { "id": "f.hope-local", "name": "Hope sur le cerveau commun, sans aucune ressource externe (fonctionne hors ligne)", "status": "done", "goals": ["g.safe", "g.evolve"] },
     { "id": "f.boreal-library", "name": "Boreal : ludothèque des jeux créés avec Forge, qui lance les jeux .forgejeu avec le lecteur universel (visite, ou partie avec ses règles, sa physique et ses sons)", "status": "done", "goals": ["g.create"] },
-    { "id": "f.web-projects", "name": "Projets web : un jeu fait ailleurs (Google AI Studio, Unity, LÖVE, Construct, Twine…), donné en .zip construit ou en page .html seule, se joue dans Forge et dans Boreal, dans une boîte fermée sans Internet, avec un bilan de compatibilité et sa progression gardée (bases de données comprises), puis se publie sur Android, Windows et Linux ; un jeu Flash (.swf) ou LÖVE (.love) se joue directement dans Boreal", "status": "in-progress", "goals": ["g.create", "g.safe"] },
+    { "id": "f.web-projects", "name": "Projets web : un jeu fait ailleurs (Google AI Studio, Unity, LÖVE, Construct, Twine…), donné en .zip construit ou en page .html seule, se joue dans Forge et dans Boreal, dans une boîte fermée sans Internet, avec un bilan de compatibilité et sa progression gardée (bases de données comprises), puis se publie sur Android, Windows et Linux ; un jeu Flash (.swf) ou LÖVE (.love), ou un projet Scratch (.sb3, .sb2, .sb), se joue directement dans Boreal", "status": "in-progress", "goals": ["g.create", "g.safe"] },
     { "id": "f.site", "name": "Un site fait sans coder, d'une à douze pages : des blocs écrits directement dans la page, un menu, une galerie qui s'agrandit, six thèmes, des photos allégées sur l'appareil, l'image du lien partagé, puis un .zip à mettre en ligne ou un seul fichier .html, sans programme ni cookie", "status": "done", "goals": ["g.create", "g.safe"] },
     { "id": "f.mobile", "name": "Forge sur Android (même interface et même backend que l'ordinateur, coffre-fort du téléphone dans le Keystore) ; Boreal pour Android ; iOS préparé", "status": "in-progress", "goals": ["g.create"] },
     { "id": "f.zones", "name": "Forge améliore Forge : noyau protégé (zones Core et Builder, contrôle dans Evolution, garde du noyau sur GitHub), Forge ouvre son propre code (Builder modifiable, Core en lecture seule), Forge Lab niveau 1 (six étapes, autorisation, .patch vérifiable) et niveau 2 (envoi sur GitHub, tests comparés, APK Forge Lab)", "status": "done", "goals": ["g.safe", "g.evolve"] },
@@ -106,6 +106,7 @@
     { "name": "fake-indexeddb", "kind": "npm", "version": "6.2.9", "purpose": "projets web : une base de données en mémoire dans la boîte, dont la partie est gardée", "manifest": "packages/web-app/package.json" },
     { "name": "@ruffle-rs/ruffle", "kind": "npm", "version": "0.8.0", "purpose": "Boreal : le lecteur des jeux Flash (.swf), dans la boîte", "manifest": "packages/web-app/package.json" },
     { "name": "love.js", "kind": "npm", "version": "11.4.1", "purpose": "Boreal : le lecteur des jeux LÖVE (.love), dans la boîte", "manifest": "packages/web-app/package.json" },
+    { "name": "@turbowarp/scaffolding", "kind": "npm", "version": "0.4.0", "purpose": "Boreal : le lecteur des projets Scratch (.sb3, .sb2, .sb), dans la boîte", "manifest": "packages/web-app/package.json" },
     { "name": "brotli-dec-wasm", "kind": "npm", "version": "^2.3.2", "purpose": "projets web : ouvrir les fichiers compressés d'avance par Unity", "manifest": "packages/web-app/package.json" },
     { "name": "esbuild", "kind": "npm", "version": "^0.25.12", "purpose": "projets web : fabriquer la page de la boîte (construction seulement)", "manifest": "packages/web-app/package.json" },
     { "name": "@tauri-apps/cli", "kind": "npm", "version": "^2.0.0", "purpose": "construction du desktop", "manifest": "apps/forge-desktop/package.json" },
@@ -220,5 +221,5 @@
     ]
   },
   "history": { "vcs": "git" },
-  "provenance": { "createdBy": "human", "updatedBy": "human", "updatedAt": "2026-12-26T03:31:00Z" }
+  "provenance": { "createdBy": "human", "updatedBy": "human", "updatedAt": "2026-12-26T06:20:00Z" }
 }

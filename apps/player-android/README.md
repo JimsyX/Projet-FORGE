@@ -16,8 +16,8 @@ lecteur universel) dans une WebView. Elle sert deux fois :
   **complément** de 4 ko (`lecteur-google.bin`), et remet le reste ensemble à la publication
   ([ENGINE §6 nonies](../../docs/ENGINE.md)).
 - **Boreal pour Android** (`app.ecosysteme.boreal`) : le même lecteur, sans jeu rangé dedans : la
-  ludothèque. Lui seul contient les lecteurs Flash et LÖVE (`assets/web/lecteurs/`, B2) : la CI refuse un lecteur
-  modèle qui les aurait, car chaque jeu publié pèserait 7 Mo de plus.
+  ludothèque. Lui seul contient les lecteurs Flash, LÖVE et Scratch (`assets/web/lecteurs/`, B2 et B3) : la CI
+  refuse un lecteur modèle qui les aurait, car chaque jeu publié pèserait 9 Mo de plus.
 
 ## Sécurité
 
@@ -106,8 +106,9 @@ et le rend au retour (`onResume`).
 Depuis 15-2, l'émulateur publie aussi un jeu web (étape 5 quater) : il réussit ses essais, reçoit le clavier, garde
 sa partie quand « retour » le ferme, et la retrouve après une mise à jour installée par-dessus.
 
-Depuis B2, l'émulateur ajoute aussi à Boreal un petit jeu Flash et un petit jeu LÖVE (`played-games.ts`), y joue au
-doigt et au clavier, les ferme, et vérifie sur la capture d'écran que la partie est reprise.
+Depuis B2 et B3, l'émulateur ajoute aussi à Boreal un petit jeu Flash, un petit jeu LÖVE et un petit projet
+Scratch (`played-games.ts`), y joue au doigt et au clavier, les ferme, et vérifie sur la capture d'écran que la
+partie est reprise.
 
 Depuis 14o-2, l'émulateur change aussi de forme en pleine partie (étape 15) : déplié, tourné, partagé avec
 une autre application, replié. Le journal ne doit montrer qu'un seul « forge-lecteur: prêt », et aucune

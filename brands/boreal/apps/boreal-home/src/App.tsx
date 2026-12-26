@@ -181,7 +181,7 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
           ref={fileInput}
           type="file"
           hidden
-          aria-label="Jeu web (.zip, .html), Flash (.swf), LÖVE (.love), jeu ou archive de Forge"
+          aria-label="Jeu web (.zip, .html), Flash (.swf), LÖVE (.love), Scratch (.sb3), jeu ou archive de Forge"
           onChange={(e) => {
             const f = e.target.files?.[0];
             if (f) void importFile(f);
@@ -233,7 +233,7 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
                 <li>Ici, cliquez sur <strong>« Ajouter un jeu »</strong> et choisissez ce fichier.</li>
               </ol>
               <p className="muted">
-                Un jeu fait ailleurs entre aussi : sa <strong>version web</strong>, en <strong>.zip</strong> (Google AI Studio, Unity, Godot, Construct, GDevelop, RPG Maker…) ou en page <strong>.html</strong> (Twine, PICO-8…), un jeu <strong>Flash</strong> (.swf) ou un jeu <strong>LÖVE</strong> (.love). Les autres programmes pour ordinateur et les applications de téléphone ne s’ouvrent pas ici.
+                Un jeu fait ailleurs entre aussi : sa <strong>version web</strong>, en <strong>.zip</strong> (Google AI Studio, Unity, Godot, Construct, GDevelop, RPG Maker…) ou en page <strong>.html</strong> (Twine, PICO-8…), un jeu <strong>Flash</strong> (.swf), un jeu <strong>LÖVE</strong> (.love) ou un projet <strong>Scratch</strong> (.sb3). Les autres programmes pour ordinateur et les applications de téléphone ne s’ouvrent pas ici.
               </p>
             </div>
           ) : (

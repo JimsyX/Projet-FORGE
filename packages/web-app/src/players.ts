@@ -3,14 +3,15 @@ import { slipInto } from './archive.ts';
 import type { WebApp, WebFile } from './web-app.ts';
 
 /**
- * Les lecteurs des jeux qui ne sont pas des pages : Ruffle pour Flash (`.swf`), love.js pour LÖVE (`.love`).
+ * Les lecteurs des jeux qui ne sont pas des pages : Ruffle pour Flash (`.swf`), love.js pour LÖVE (`.love`),
+ * TurboWarp pour Scratch (`.sb3`).
  *
- * En clair : ces deux programmes libres savent jouer ces jeux dans un navigateur. Ils sont rangés une seule
+ * En clair : ces trois programmes libres savent jouer ces jeux dans un navigateur. Ils sont rangés une seule
  * fois, à côté de l'application (vite.ts), et lus quand un tel jeu s'ouvre. Ils entrent alors dans la boîte
  * avec le jeu, comme s'ils faisaient partie de ses fichiers : eux non plus n'ont ni Internet, ni les données de
  * l'application.
  */
-export type PlayerKind = 'flash' | 'love';
+export type PlayerKind = 'flash' | 'love' | 'scratch';
 
 /** La page qui montre le jeu, fabriquée ici à chaque ouverture. Une nouvelle version de l'application la refait. */
 export const PLAYER_PAGE = 'lecteur.html';
@@ -167,6 +168,97 @@ fetch(${json(file)}).then((answer) => answer.arrayBuffer()).then((game) => {
 </script>`,
   );
 
+/** Les boutons d'une manette, dans l'ordre du navigateur, et la touche que chacun remplace (les mêmes que pour Flash). */
+const PAD_KEYS = { 0: ' ', 1: 'x', 2: 'z', 3: 'c', 9: 'Enter', 12: 'ArrowUp', 13: 'ArrowDown', 14: 'ArrowLeft', 15: 'ArrowRight' };
+
+/**
+ * TurboWarp fait tout, sauf ce qui entoure la scène : le drapeau vert (ici, le jeu part tout seul, et « Rejouer »
+ * vient quand plus rien ne bouge), les variables que Scratch garde en ligne (ici, sur l'appareil), et la manette.
+ * Deux choses lui manquent dans WebKit (Safari, iPhone) : attendre ses dessins, et montrer le dernier (ADR-152).
+ *
+ * Une extension absente du fichier ferait refuser tout le projet : le jeu s'ouvre sans elle.
+ */
+const scratchPage = (file: string) =>
+  page(
+    'main{height:100%;touch-action:none}p{position:fixed;inset:0;margin:auto;height:fit-content;padding:0 16px;text-align:center;overflow-wrap:anywhere;white-space:pre-line}button.rejouer{position:fixed;right:10px;bottom:10px;font:inherit;min-height:44px;padding:0 18px;border:0;border-radius:22px;background:#fffd;color:#000;cursor:pointer}[hidden]{display:none!important}',
+    `<main></main><p>Le jeu démarre…</p><button class="rejouer" hidden>↻ Rejouer</button><script src="${INSIDE}/scratch.js"></script><script>
+const said = document.querySelector('p');
+const again = document.querySelector('button');
+const game = new Scaffolding.Scaffolding();
+game.usePackagedRuntime = true;
+game.shouldConnectPeripherals = false;
+game.setup();
+game.appendTo(document.querySelector('main'));
+game.setUsername('joueur');
+game.setExtensionSecurityManager({ getSandboxMode: 'unsandboxed', canLoadExtensionFromProject: (url) => /^data:/i.test(url), canOpenWindow: false, canRedirect: false });
+game.addCloudProvider(new Scaffolding.CloudVariables.LocalStorageProvider('scratch'));
+const load = game.vm._loadExtensions;
+game.vm._loadExtensions = (ids, urls) => Promise.all([...ids].map((id) => load.call(game.vm, [id], urls).catch((why) => console.warn(String(why)))));
+// WebKit garde parfois à l'écran l'image d'avant la dernière. Quand plus rien ne bouge, la dernière est donc
+// dessinée une fois de plus ; un jeu qui bouge n'en dessine pas davantage.
+const screen = game.vm.renderer;
+const draw = screen.draw;
+let still;
+screen.draw = () => {
+  if (!screen.dirty) return;
+  draw.call(screen);
+  clearTimeout(still);
+  still = setTimeout(() => requestAnimationFrame(() => {
+    screen.dirty = true;
+    draw.call(screen);
+  }), 100);
+};
+// Le projet est chargé, mais ses dessins pas toujours : parti sans eux, le jeu en tamponnerait de vides. Un dessin
+// abîmé ne viendra jamais, et rien ne retient le jeu plus de dix secondes.
+const late = ({ _svgImage: image, _svgImageLoaded: ready, size }) => image && !ready && size[0] && size[1] && !(image.complete && !image.naturalWidth);
+const drawings = async () => {
+  for (let i = 0; i < 400 && screen._allSkins.some((skin) => skin && late(skin)); i++) await new Promise((next) => setTimeout(next, 25));
+};
+// Un jeu qui attend une touche ne fait rien, puis repart : « Rejouer » ne vient que s'il reste arrêté.
+let rest;
+game.addEventListener('PROJECT_RUN_START', () => {
+  clearTimeout(rest);
+  again.hidden = true;
+});
+game.addEventListener('PROJECT_RUN_STOP', () => {
+  clearTimeout(rest);
+  rest = setTimeout(() => (again.hidden = false), 1500);
+});
+again.addEventListener('click', () => {
+  // Le clavier revient au jeu.
+  again.blur();
+  again.hidden = true;
+  game.greenFlag();
+});
+fetch(${json(file)}).then((answer) => answer.arrayBuffer()).then((project) => game.loadProject(project)).then(drawings).then(() => {
+  said.remove();
+  game.greenFlag();
+}, (why) => {
+  said.textContent = 'Ce projet Scratch ne s’ouvre pas.\\n' + String(why?.message ?? why).slice(0, 300);
+});
+const keys = ${json(PAD_KEYS)};
+let held = new Set();
+let looking = 0;
+const look = () => {
+  const now = new Set();
+  const pads = [...navigator.getGamepads()].filter(Boolean);
+  for (const pad of pads) {
+    pad.buttons.forEach((button, i) => button.pressed && keys[i] && now.add(keys[i]));
+    const [x = 0, y = 0] = pad.axes;
+    if (x < -0.5) now.add('ArrowLeft');
+    if (x > 0.5) now.add('ArrowRight');
+    if (y < -0.5) now.add('ArrowUp');
+    if (y > 0.5) now.add('ArrowDown');
+  }
+  for (const key of new Set([...held, ...now])) if (held.has(key) !== now.has(key)) game.vm.postIOData('keyboard', { key, isDown: now.has(key) });
+  held = now;
+  looking = pads.length && requestAnimationFrame(look);
+};
+// Sans manette, rien ne tourne pour elle.
+addEventListener('gamepadconnected', () => looking || look());
+</script>`,
+  );
+
 /** Les fichiers d'un jeu, avec son lecteur et la page qui le montre. `from` : l'adresse de l'application. */
 export async function withPlayer(files: readonly WebFile[], { kind, file }: NonNullable<WebApp['player']>, from: URL): Promise<WebFile[]> {
   if (kind === 'flash' && !isRecent()) throw new Error('Ce navigateur est trop ancien pour les jeux Flash : mets-le à jour.');
@@ -188,6 +280,7 @@ export async function withPlayer(files: readonly WebFile[], { kind, file }: NonN
       page(lovePage(file)),
     ];
   }
+  if (kind === 'scratch') return [...files, put(`${INSIDE}/scratch.js`, await load('scratch.js')), page(scratchPage(file))];
   const [program, wasm] = await Promise.all(['ruffle.js', 'ruffle.wasm'].map(load));
   const name = RUFFLE_WASM.exec(await program!.text())?.[1];
   if (!name) throw new Error('Son lecteur n’est pas complet.');

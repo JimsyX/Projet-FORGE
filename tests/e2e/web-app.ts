@@ -43,9 +43,12 @@ export async function playSquares(page: Page, times: number): Promise<void> {
   const at = ([x, y]: readonly [number, number]) => [place.width / 2 + (x - TRIAL.width / 2) * scale, place.height / 2 + (y - TRIAL.height / 2) * scale] as const;
   const squares = async () => {
     const image = decodePng(await view.screenshot());
-    const is = (point: readonly [number, number], color: readonly number[]) => image.pixel(...(at(point).map(Math.round) as [number, number])).every((v, i) => Math.abs(v - color[i]!) < 8);
     const points = [TRIAL.started(times), TRIAL.key(times), TRIAL.click(times)];
-    return points.map((point) => (is(point, TRIAL.square) ? 'carré' : is(point, TRIAL.background) ? 'fond' : '?')).join(' ');
+    return points.map((point) => {
+      const seen = image.pixel(...(at(point).map(Math.round) as [number, number]));
+      const is = (color: readonly number[]) => seen.every((v, i) => Math.abs(v - color[i]!) < 8);
+      return is(TRIAL.square) ? 'carré' : is(TRIAL.background) ? 'fond' : `rgb(${seen.join()})`;
+    }).join(' ');
   };
   await expect.poll(squares, { timeout: 30_000, message: 'le jeu s’ouvre' }).toBe('carré fond fond');
   await page.keyboard.press('Space', { delay: 200 });

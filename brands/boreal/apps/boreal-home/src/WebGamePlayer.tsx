@@ -3,8 +3,8 @@ import { openWebApp, problem, remarks, type KeepPlace, type WebApp, type WebAppP
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { android, logForAndroid } from './android.ts';
 
-/** Les lecteurs libres qui font marcher les jeux qui ne sont pas des pages (B2). */
-const PLAYERS = { flash: 'Flash n’existe plus : c’est Ruffle, un lecteur libre, qui fait revivre ce jeu.', love: 'C’est love.js, un lecteur libre, qui fait marcher ce jeu LÖVE.' };
+/** Les lecteurs libres qui font marcher les jeux qui ne sont pas des pages (B2, B3). */
+const PLAYERS = { flash: 'Flash n’existe plus : c’est Ruffle, un lecteur libre, qui fait revivre ce jeu.', love: 'C’est love.js, un lecteur libre, qui fait marcher ce jeu LÖVE.', scratch: 'C’est TurboWarp, un lecteur libre, qui fait marcher ce projet Scratch ; il n’est ni fait ni approuvé par Scratch. Beaucoup de projets Scratch ne gardent pas la partie : ils repartent du début.' };
 
 /** Un jeu web à ouvrir (15-1), et où il garde sa progression. */
 export interface WebGame {

@@ -2,11 +2,11 @@ import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { androidBack, androidBridge } from './android.ts';
 import { packZip } from '../../packages/web-app/test/zip.ts';
-import { flashGame, flashProgram, loveGame, loveTrials } from '../../packages/web-app/test/played.ts';
+import { flashGame, flashProgram, loveGame, loveTrials, scratchGame } from '../../packages/web-app/test/played.ts';
 import { alertsOf, HOSTILE_RESULTS, hostileApp, neighbour, outside, playSquares, trialApp, trialResults, zipFile } from './web-app.ts';
 
 const BOREAL = 'http://localhost:4175/';
-const PICK = 'Jeu web (.zip, .html), Flash (.swf), LÖVE (.love), jeu ou archive de Forge';
+const PICK = 'Jeu web (.zip, .html), Flash (.swf), LÖVE (.love), Scratch (.sb3), jeu ou archive de Forge';
 
 test.describe('Boreal joue un jeu web (15-1)', () => {
   test('ajouter le .zip, jouer, garder la progression, mettre à jour', async ({ page }) => {
@@ -133,7 +133,7 @@ test.describe('Boreal joue un jeu web (15-1)', () => {
       ['Setup.exe', 'MZ\0\0', 'programme pour ordinateur'],
       ['jeu.apk', packZip({ 'AndroidManifest.xml': 'x', 'classes.dex': 'x' }), 'application Android'],
       ['jeu.swf', 'CWS\u0008', 'jeu Flash abîmé'],
-      ['jeu.sb3', packZip({ 'project.json': '{}' }), 'projet Scratch (.sb3) : ce genre de jeu ne s’ouvre pas encore ici'],
+      ['jeu.sb3', packZip({ 'project.json': '{}' }), 'ressemble à un projet Scratch, mais sa fiche (project.json) ne se lit pas'],
       ['jeu.rar', 'Rar!\u001a', 'refais un .zip'],
       ['photo.png', '\u0089PNG', 'ni un .zip, ni une page .html'],
     ] as const) {
@@ -143,13 +143,14 @@ test.describe('Boreal joue un jeu web (15-1)', () => {
     await expect(page.locator('.card')).toHaveCount(0);
   });
 
-  test('un jeu Flash et un jeu LÖVE se jouent, et gardent leur partie (B2)', async ({ page }) => {
+  test('un jeu Flash, un jeu LÖVE et un projet Scratch se jouent, et gardent leur partie (B2, B3)', async ({ page }) => {
     test.setTimeout(90_000);
     const asked = outside(page);
     const alerts = alertsOf(page);
     for (const [file, name, credit] of [
       [zipFile(flashProgram(), 'Carres.exe'), 'Carres', 'Ruffle'],
       [zipFile(loveGame(), 'carres.love'), 'Carrés LÖVE', 'love.js'],
+      [zipFile(scratchGame(), 'Carres-Scratch.sb3'), 'Carres Scratch', 'TurboWarp'],
     ] as const) {
       await page.goto(BOREAL);
       await page.getByLabel(PICK).setInputFiles(file);
@@ -165,6 +166,45 @@ test.describe('Boreal joue un jeu web (15-1)', () => {
     }
     expect(asked).toEqual([]);
     expect(alerts).toEqual([]);
+  });
+
+  test('Scratch : « Rejouer » relance le jeu, et une manette y joue (B3)', async ({ page }) => {
+    await page.addInitScript(() => {
+      const pad = { buttons: Array.from({ length: 17 }, () => ({ pressed: false })), axes: [0, 0] };
+      Object.assign(window, { pad });
+      navigator.getGamepads = () => [null, pad as unknown as Gamepad];
+    });
+    await page.goto(BOREAL);
+    await page.getByLabel(PICK).setInputFiles(zipFile(scratchGame(), 'carres.sb3'));
+    await page.getByRole('button', { name: 'Jouer à « carres »' }).click();
+    const box = page.frameLocator('[data-testid="web-player"] iframe');
+    await box.getByRole('button', { name: 'Rejouer' }).click({ timeout: 20_000 });
+    // Un lancement de plus, et le clavier est revenu au jeu.
+    await playSquares(page, 2);
+    await box.getByRole('button', { name: 'Rejouer' }).click();
+    // « A » vaut Espace : le carré descend, comme avec la touche.
+    const press = (pressed: boolean) => box.locator('main').evaluate((_, down) => {
+      (window as unknown as { pad: { buttons: { pressed: boolean }[] } }).pad.buttons[0]!.pressed = down;
+      window.dispatchEvent(new Event('gamepadconnected'));
+    }, pressed);
+    const height = () => box.locator('main').evaluate(() => (0, eval)('game.vm.runtime.targets[1].y') as number);
+    await expect.poll(height).toBe(132);
+    await press(true);
+    await expect.poll(height).toBe(36);
+    await press(false);
+  });
+
+  test('Scratch : le jeu attend ses dessins avant de partir (B3)', async ({ page }) => {
+    // Comme dans WebKit : un dessin n'est prêt qu'après le chargement du projet. Parti sans lui, le jeu tamponne du vide.
+    await page.addInitScript(() => Object.defineProperty(HTMLImageElement.prototype, 'onload', {
+      set(this: HTMLImageElement, ready: () => void) {
+        this.addEventListener('load', () => setTimeout(() => ready.call(this), 800));
+      },
+    }));
+    await page.goto(BOREAL);
+    await page.getByLabel(PICK).setInputFiles(zipFile(scratchGame(), 'carres.sb3'));
+    await page.getByRole('button', { name: 'Jouer à « carres »' }).click();
+    await playSquares(page, 1);
   });
 
   test('Flash sur un appareil difficile : une façon plus simple de dessiner, et le son au premier geste (B2)', async ({ page }) => {
