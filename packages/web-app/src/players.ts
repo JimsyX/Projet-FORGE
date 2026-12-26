@@ -174,6 +174,7 @@ const PAD_KEYS = { 0: ' ', 1: 'x', 2: 'z', 3: 'c', 9: 'Enter', 12: 'ArrowUp', 13
 /**
  * TurboWarp fait tout, sauf ce qui entoure la scène : le drapeau vert (ici, le jeu part tout seul, et « Rejouer »
  * vient quand plus rien ne bouge), les variables que Scratch garde en ligne (ici, sur l'appareil), et la manette.
+ * Deux choses lui manquent dans WebKit (Safari, iPhone) : attendre ses dessins, et montrer le dernier (ADR-152).
  *
  * Une extension absente du fichier ferait refuser tout le projet : le jeu s'ouvre sans elle.
  */
@@ -193,8 +194,8 @@ game.setExtensionSecurityManager({ getSandboxMode: 'unsandboxed', canLoadExtensi
 game.addCloudProvider(new Scaffolding.CloudVariables.LocalStorageProvider('scratch'));
 const load = game.vm._loadExtensions;
 game.vm._loadExtensions = (ids, urls) => Promise.all([...ids].map((id) => load.call(game.vm, [id], urls).catch((why) => console.warn(String(why)))));
-// WebKit (Safari, iPhone) garde parfois à l'écran l'image d'avant la dernière. Quand plus rien ne bouge, la dernière
-// est donc dessinée une fois de plus ; un jeu qui bouge n'en dessine pas davantage.
+// WebKit garde parfois à l'écran l'image d'avant la dernière. Quand plus rien ne bouge, la dernière est donc
+// dessinée une fois de plus ; un jeu qui bouge n'en dessine pas davantage.
 const screen = game.vm.renderer;
 const draw = screen.draw;
 let still;
@@ -206,6 +207,12 @@ screen.draw = () => {
     screen.dirty = true;
     draw.call(screen);
   }), 100);
+};
+// Le projet est chargé, mais ses dessins pas toujours : parti sans eux, le jeu en tamponnerait de vides. Un dessin
+// abîmé ne viendra jamais, et rien ne retient le jeu plus de dix secondes.
+const late = ({ _svgImage: image, _svgImageLoaded: ready, size }) => image && !ready && size[0] && size[1] && !(image.complete && !image.naturalWidth);
+const drawings = async () => {
+  for (let i = 0; i < 400 && screen._allSkins.some((skin) => skin && late(skin)); i++) await new Promise((next) => setTimeout(next, 25));
 };
 // Un jeu qui attend une touche ne fait rien, puis repart : « Rejouer » ne vient que s'il reste arrêté.
 let rest;
@@ -223,7 +230,7 @@ again.addEventListener('click', () => {
   again.hidden = true;
   game.greenFlag();
 });
-fetch(${json(file)}).then((answer) => answer.arrayBuffer()).then((project) => game.loadProject(project)).then(() => {
+fetch(${json(file)}).then((answer) => answer.arrayBuffer()).then((project) => game.loadProject(project)).then(drawings).then(() => {
   said.remove();
   game.greenFlag();
 }, (why) => {

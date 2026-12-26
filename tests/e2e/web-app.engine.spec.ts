@@ -194,6 +194,19 @@ test.describe('Boreal joue un jeu web (15-1)', () => {
     await press(false);
   });
 
+  test('Scratch : le jeu attend ses dessins avant de partir (B3)', async ({ page }) => {
+    // Comme dans WebKit : un dessin n'est prêt qu'après le chargement du projet. Parti sans lui, le jeu tamponne du vide.
+    await page.addInitScript(() => Object.defineProperty(HTMLImageElement.prototype, 'onload', {
+      set(this: HTMLImageElement, ready: () => void) {
+        this.addEventListener('load', () => setTimeout(() => ready.call(this), 800));
+      },
+    }));
+    await page.goto(BOREAL);
+    await page.getByLabel(PICK).setInputFiles(zipFile(scratchGame(), 'carres.sb3'));
+    await page.getByRole('button', { name: 'Jouer à « carres »' }).click();
+    await playSquares(page, 1);
+  });
+
   test('Flash sur un appareil difficile : une façon plus simple de dessiner, et le son au premier geste (B2)', async ({ page }) => {
     // Comme l'émulateur Android de la CI : il compte les grands tableaux dans une limite de 256, et refuse le programme.
     await page.addInitScript(() => {

@@ -29,7 +29,6 @@ async function insideGame(page: Page): Promise<string[]> {
   const scratch = "typeof game === 'undefined' || !game.vm ? null : ";
   await ask('texte', 'document.body.innerText.slice(0, 400)');
   await ask('images', "[...document.querySelectorAll('canvas')].map((c) => [c.width, c.height, JSON.stringify(c.getBoundingClientRect())])");
-  await ask('dessins', 'window.dessins');
   await ask('Scratch', `${scratch}JSON.stringify({ persos: game.vm.runtime.targets.map((t) => [t.x, t.y]), marche: !!game.vm.runtime._steppingInterval, son: game.vm.runtime.audioEngine?.audioContext?.state, perdu: game.vm.renderer.gl.isContextLost(), erreur: game.vm.renderer.gl.getError(), dessins: game.vm.renderer._allSkins.filter(Boolean).map((s) => [s.constructor.name, s.size]) })`);
   await colors('couleurs').catch((e) => said.push(String(e)));
   await ask('redessiné', `${scratch}(() => { const r = game.vm.renderer; r.dirty = true; r.draw(); const p = new Uint8Array(4); r.gl.readPixels(5, 5, 1, 1, r.gl.RGBA, r.gl.UNSIGNED_BYTE, p); return [...p]; })()`);
@@ -68,27 +67,6 @@ for (const engine of ENGINES) {
       await expect(page.getByRole('status')).toContainText(`« ${name} » rejoint la ludothèque`).catch(explain);
       await page.getByRole('button', { name: `Jouer à « ${name} »` }).click();
     };
-    // Provisoire : chaque dessin du lecteur Scratch, noté avant qu'il ne démarre.
-    await page.addInitScript(() => {
-      let real: unknown;
-      Object.defineProperty(window, 'Scaffolding', { configurable: true, get: () => real, set: (value: { Scaffolding: { prototype: { setup(): void } } }) => {
-        real = value;
-        const proto = value.Scaffolding.prototype;
-        const setup = proto.setup;
-        proto.setup = function (this: { vm: { renderer: { draw(): void; dirty: boolean; _allSkins: { _svgImageLoaded?: boolean }[]; _drawList: number[] } } }) {
-          setup.call(this);
-          const r = this.vm.renderer;
-          const draw = r.draw;
-          const all: string[] = [];
-          Object.assign(window, { dessins: all });
-          r.draw = function () {
-            const was = r.dirty;
-            draw.call(r);
-            if (was) all.push(`${Math.round(performance.now())} ms, ${document.hidden ? 'cachée' : 'visible'}, ${r._allSkins.filter((s) => s?._svgImageLoaded).length} images, ${r._drawList.length} dessinés`);
-          };
-        };
-      } });
-    });
     const box = page.frameLocator('[data-testid="web-player"] iframe');
     const alerts = alertsOf(page);
 
@@ -141,7 +119,6 @@ for (const engine of ENGINES) {
       await test.step(file, async () => {
         await add(bytes, name, file);
         await playSquares(page, 1).catch(explain);
-        if (file.endsWith('.sb3')) console.log(engine, await box.locator('body').evaluate(() => (0, eval)('JSON.stringify(window.dessins)') as string));
         await page.getByRole('button', { name: '← Ludothèque' }).click();
         await expect(page.getByTestId('web-player')).toHaveCount(0);
         await page.reload();

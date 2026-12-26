@@ -117,8 +117,15 @@ musique compris : rien n'est pris sur Internet). Il n'est ni fait ni approuvé p
   ou sons absents. Une extension absente n'empêche pas le reste du jeu de s'ouvrir.
 
 **Le cadre caché de TurboWarp** : il y pose chaque dessin pour le mesurer, et la boîte ferme les cadres. 14 des 28
-projets essayés en souffraient. `src/box/page.ts` lui donne un coin caché de la page à la
-place ; les jeux Scratch déjà changés en page web par TurboWarp en profitent aussi, dans Forge comme dans Boreal.
+projets essayés en souffraient. `src/box/page.ts` lui donne un coin caché de la page à la place ; les jeux Scratch déjà
+changés en page web par TurboWarp en profitent aussi, dans Forge comme dans Boreal.
+
+**Dans WebKit (Safari, iPhone)**, deux choses manquent à TurboWarp, et la page du lecteur les fait :
+
+- Il n'attend pas ses dessins : le jeu partait sans eux. Il les attend maintenant, dix secondes au plus. Un essai
+  retarde les dessins exprès, dans Chrome.
+- Son dernier dessin n'était pas montré : l'écran gardait celui d'avant. Quand plus rien ne bouge, la dernière image est
+  dessinée une fois de plus. Seul l'essai de la CI dans WebKit 26.6 montre ce défaut : ne pas l'enlever sans lui.
 
 **Essayé** avec 28 projets qui ne sont pas de nous, des trois époques (de vrais projets d'auteurs et de petits fichiers
 d'essai, pris dans `scratch-parser`, `@turbowarp/sbdl` et `sb-util`, pas copiés ici) : tous s'ouvrent dans Chrome, et
