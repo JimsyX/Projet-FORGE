@@ -459,14 +459,19 @@ played() { node --experimental-transform-types tests/android/played-games.ts "$@
 wait_squares() {
   for _ in $(seq 1 30); do
     adb exec-out screencap -p > "$OUT/$1.png"
-    if spot="$(played voir "$OUT/$1.png" "${@:2}" 2> "$OUT/carres.txt")"; then return 0; fi
+    if seen="$(played voir "$OUT/$1.png" "${@:2}" 2> "$OUT/carres.txt")"; then spot="$seen"; return 0; fi
     sleep 1
   done
   cat "$OUT/carres.txt"
   adb logcat -d -s ForgeLecteur:V chromium:V | tail -30
+  # Ce que le jeu a reçu et dessiné, puis ce que l'écran en montre.
+  node --experimental-transform-types tests/android/inside.ts "${spot% *}" "${spot#* }" || true
+  adb exec-out screencap -p > "$OUT/$1-ensuite.png"
+  played voir "$OUT/$1-ensuite.png" "${@:2:1}" clic touche || true
   return 1
 }
 played ecrire "$OUT"
+missed=""
 for game in carres.swf carres.love; do
   adb push "$OUT/$game" "/sdcard/Download/$game" > /dev/null
   adb shell content call --uri content://media --method scan_file --arg "/sdcard/Download/$game" > /dev/null 2>&1 || true
@@ -478,19 +483,22 @@ for game in carres.swf carres.love; do
   pick_web_game "${game/./[.]}"
   wait_log "forge-lecteur: jeu web ajouté"
   tap_text "$play_button"
-  wait_squares "$game" 1
+  spot="540 1170"
+  # Un jeu qui échoue n'empêche pas d'essayer l'autre : le contrôle dit tout en une fois.
+  wait_squares "$game" 1 || { missed+=" $game"; continue; }
   # Un doigt posé un court instant, comme un vrai ; puis une touche.
   # shellcheck disable=SC2086
   adb shell input swipe $spot $spot 250
-  wait_squares "$game" 1 clic
+  wait_squares "$game" 1 clic || { missed+=" $game"; continue; }
   adb shell input keyevent KEYCODE_SPACE
-  wait_squares "$game" 1 clic touche
+  wait_squares "$game" 1 clic touche || { missed+=" $game"; continue; }
   adb shell input keyevent KEYCODE_BACK
   wait_log "forge-lecteur: jeu web fermé"
   tap_text "$play_button"
-  wait_squares "$game" 2
+  wait_squares "$game" 2 || { missed+=" $game"; continue; }
   echo "$game : joué au doigt et au clavier, partie gardée." | tee -a "$OUT/journal-lecteurs.txt"
 done
+if [ -n "$missed" ]; then echo "Pas joué jusqu'au bout :$missed"; exit 1; fi
 adb shell am force-stop app.ecosysteme.boreal
 
 echo "== 5 ter. 15-1e : dans Forge installé, le même jeu web se joue dans son écran à part"
