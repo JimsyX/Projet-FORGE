@@ -1,10 +1,15 @@
-import { BLOCK_KINDS, blockLabel, isEmptyBlock, type Site } from '@eco/site';
 import { useRef, useState } from 'react';
 
-export const blockIcon = (kind: string): string => BLOCK_KINDS.find((k) => k.kind === kind)?.icon ?? '';
+export interface SortItem {
+  id: string;
+  icon: string;
+  label: string;
+  /** En plus petit, à côté. */
+  note?: string;
+}
 
-/** Les blocs de la page, dans l'ordre : en choisir un, ou le glisser à sa place par sa poignée. */
-export function BlockList({ site, chosen, onChoose, onMove }: { site: Site; chosen: string | undefined; onChoose: (id: string) => void; onMove: (id: string, to: number) => void }) {
+/** Une liste à ranger (les blocs d'une page, les pages du site) : choisir une ligne, ou la glisser à sa place par sa poignée. */
+export function SortList({ items, chosen, what, onChoose, onMove, testId }: { items: readonly SortItem[]; chosen: string | undefined; /** « ce bloc », « cette page ». */ what: string; onChoose: (id: string) => void; onMove: (id: string, to: number) => void; testId: string }) {
   const list = useRef<HTMLOListElement>(null);
   const [drag, setDrag] = useState<{ id: string; from: number; to: number }>();
 
@@ -16,21 +21,21 @@ export function BlockList({ site, chosen, onChoose, onMove }: { site: Site; chos
   };
 
   return (
-    <ol className="site-blocks" ref={list}>
-      {site.blocks.map((b, i) => {
+    <ol className="site-list" ref={list} data-testid={testId}>
+      {items.map((it, i) => {
         const place = drag && drag.to === i && drag.to !== drag.from ? (drag.to > drag.from ? ' drop-after' : ' drop-before') : '';
         return (
-          <li key={b.id} className={`${b.id === chosen ? 'selected' : ''}${place}${drag?.id === b.id ? ' dragged' : ''}`}>
+          <li key={it.id} className={`${it.id === chosen ? 'selected' : ''}${place}${drag?.id === it.id ? ' dragged' : ''}`}>
             <span
               className="grip"
-              title="Glisser pour ranger ce bloc"
+              title={`Glisser pour ranger ${what}`}
               aria-hidden
-              data-testid={`site-grip-${b.id}`}
+              data-testid={`site-grip-${it.id}`}
               onPointerDown={(e) => {
                 if (e.button !== 0) return;
                 e.preventDefault();
                 e.currentTarget.setPointerCapture(e.pointerId);
-                setDrag({ id: b.id, from: i, to: i });
+                setDrag({ id: it.id, from: i, to: i });
               }}
               onPointerMove={(e) => drag && setDrag({ ...drag, to: rowAt(e.clientY) })}
               onPointerUp={() => {
@@ -41,9 +46,9 @@ export function BlockList({ site, chosen, onChoose, onMove }: { site: Site; chos
             >
               ⠿
             </span>
-            <button className="pick" aria-current={b.id === chosen ? 'true' : undefined} onClick={() => onChoose(b.id)}>
-              <span aria-hidden>{blockIcon(b.kind)}</span> {blockLabel(b.kind)}
-              <small>{isEmptyBlock(b) ? 'vide' : b.title}</small>
+            <button className="pick" aria-current={it.id === chosen ? 'true' : undefined} onClick={() => onChoose(it.id)}>
+              <span aria-hidden>{it.icon}</span> {it.label}
+              {it.note && <small>{it.note}</small>}
             </button>
           </li>
         );

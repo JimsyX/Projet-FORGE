@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, type FrameLocator, type Page } from '@playwright/test';
 
 /** Le site, dans le cadre de l'éditeur. */
@@ -85,3 +86,32 @@ export const flatPhoto = async (page: Page, color: string): Promise<Buffer> =>
     }, color),
     'base64',
   );
+
+/** Une photo unie, à donner au sélecteur de fichiers. */
+export const photo = async (page: Page, name: string, color: string) => ({ name, mimeType: 'image/png', buffer: await flatPhoto(page, color) });
+
+/** Écrit dans la page comme au clavier, après avoir touché le texte. */
+export async function write(page: Page, path: string, text: string) {
+  await field(page, path).click();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type(text);
+}
+
+/** Choisit des photos par le bouton que l'on touche. */
+export async function give(page: Page, open: () => Promise<void>, files: { name: string; mimeType: string; buffer: Buffer }[]) {
+  const chooser = page.waitForEvent('filechooser');
+  await open();
+  await (await chooser).setFiles(files);
+}
+
+/** Où Forge garde ses projets. */
+export const PROJECTS = 'eco:forge:mod:forge.core:projects';
+export const savedProject = (page: Page, id: string) => page.evaluate(([key, i]) => JSON.parse(localStorage.getItem(key!)!).d[i!], [PROJECTS, id]);
+
+/** Le fichier qu'un bouton fait enregistrer. */
+export async function download(page: Page, testId: string) {
+  const wait = page.waitForEvent('download');
+  await page.getByTestId(testId).click();
+  const file = await wait;
+  return { name: file.suggestedFilename(), bytes: await readFile(await file.path()) };
+}

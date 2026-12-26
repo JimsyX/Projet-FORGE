@@ -1,20 +1,20 @@
 import { gameFileName } from '@eco/engine';
 import type { Project } from '@eco/forge';
-import { checkSite } from '@eco/site';
+import { checkSite, siteAddress } from '@eco/site';
 import { useMemo, useState } from 'react';
 import { Card } from '../../components/ui.tsx';
 import { useAsync } from '../../forge.ts';
 import { isMobileApp, saveBytes } from '../../platform.ts';
 import { href } from '../../router.ts';
-import { siteInOnePage, siteZip } from './publish.ts';
+import { siteInOneFile, siteZip } from './publish.ts';
 import { SiteRemarks } from './SiteRemarks.tsx';
-import { currentSite, getPhoto, photosHere } from './store.ts';
+import { currentSite, getPhoto, isNewer, photosHere } from './store.ts';
 
 const weight = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} Mo` : `${Math.max(1, Math.round(bytes / 1024))} ko`);
 
 type Form = 'page' | 'zip';
 
-/** « 🚀 Publier » un site (15-3a) : une page seule à ouvrir ou envoyer, ou un .zip pour un hébergeur. Sans compte, sans clé. */
+/** « 🚀 Publier » un site (15-3) : un seul fichier à ouvrir ou envoyer, ou un .zip pour un hébergeur. Sans compte, sans clé. */
 export function PublishSite({ project }: { project: Project }) {
   const site = useMemo(() => currentSite(project), [project]);
   const { data: here } = useAsync(() => photosHere(project.id), [project.id, project.version]);
@@ -22,6 +22,13 @@ export function PublishSite({ project }: { project: Project }) {
   const [note, setNote] = useState<{ ok: boolean; text: string }>();
   const editor = href({ name: 'site', project: project.id });
 
+  if (isNewer(project)) {
+    return (
+      <Card title="Publier ton site" icon="🌐">
+        <p>Ce site a été fait avec une version plus récente de Forge. Mets Forge à jour pour le publier.</p>
+      </Card>
+    );
+  }
   if (!site) {
     return (
       <Card title="Publier ton site" icon="🌐">
@@ -41,7 +48,7 @@ export function PublishSite({ project }: { project: Project }) {
       const find = (id: string) => getPhoto(project.id, id);
       const file =
         form === 'page'
-          ? { name: gameFileName(project.name, '.html'), bytes: await siteInOnePage(site, project.name, find), type: 'text/html' }
+          ? { name: gameFileName(project.name, '.html'), bytes: await siteInOneFile(site, project.name, find), type: 'text/html' }
           : { name: gameFileName(`${project.name} - site`, '.zip'), bytes: await siteZip(site, project.name, find), type: 'application/zip' };
       const saved = await saveBytes(file.name, file.bytes, file.type);
       setNote(
@@ -51,7 +58,7 @@ export function PublishSite({ project }: { project: Project }) {
               ok: true,
               text: `${file.name} est enregistré (${weight(file.bytes.length)}). ${
                 form === 'zip'
-                  ? 'Donne-le à ton hébergeur ; s’il refuse un .zip, décompresse-le et donne le dossier. Ton site aura alors une adresse à partager.'
+                  ? `Donne-le à ton hébergeur ; s’il refuse un .zip, décompresse-le et donne le dossier.${siteAddress(site.address) ? '' : ' Ton site aura alors une adresse : écris-la dans « Quand on partage le lien », puis remets-le en ligne, et le lien montrera aussi une image.'}`
                   : isMobileApp
                     ? 'Envoie-le à quelqu’un, ou ouvre-le sur un ordinateur.'
                     : 'Ouvre-le d’un double clic : c’est ton site, tel que tes visiteurs le verront.'
@@ -74,11 +81,11 @@ export function PublishSite({ project }: { project: Project }) {
             <small className="muted">Un .zip à donner à un hébergeur de sites. Netlify Drop, Cloudflare Drop et Vercel Drop, par exemple, mettent un site en ligne par simple dépôt ; ils peuvent demander un compte.</small>
           </div>
           <div>
-            <button className="btn" disabled={!!busy || stopped} onClick={() => void publish('page')} data-testid="publish-site-page">🌐 Enregistrer en une seule page</button>
-            <small className="muted">Un fichier .html avec tes photos dedans : pour le montrer, ou l’envoyer.</small>
+            <button className="btn" disabled={!!busy || stopped} onClick={() => void publish('page')} data-testid="publish-site-page">🌐 Enregistrer en un seul fichier</button>
+            <small className="muted">Un fichier .html avec {site.pages.length > 1 ? 'toutes tes pages et ' : ''}tes photos dedans : pour le montrer, ou l’envoyer.</small>
           </div>
         </div>
-        {busy && <p className="muted" role="status">Forge écrit la page…</p>}
+        {busy && <p className="muted" role="status">Forge écrit le site…</p>}
         {note && (
           <p className={note.ok ? 'status-ok' : 'status-warn'} role={note.ok ? 'status' : 'alert'} data-testid="publish-site-note">
             {note.ok ? '✔ ' : '⚠ '}

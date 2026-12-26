@@ -1,10 +1,11 @@
-import { addPhotos, changePhoto, newSite, setText, type Site, type SitePhoto } from '@eco/site';
+import { addPage, addPhotos, allBlocks, changePhoto, newSite, setSharePhoto, setText, type Site, type SitePhoto } from '@eco/site';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readZip } from '../../../packages/engine/src/zip.ts';
 import { device, type Device } from '../../../tests/integration/device.ts';
 import { record, redo, start, TYPING_PAUSE_MS, undo, type History } from '../src/views/site/history.ts';
 import { fitPhoto } from '../src/views/site/photo.ts';
-import { siteInOnePage, siteZip } from '../src/views/site/publish.ts';
+import { siteInOneFile, siteZip } from '../src/views/site/publish.ts';
+import { wrapWords } from '../src/views/site/share.ts';
 import { textOf } from '../src/views/site/SiteFrame.tsx';
 import * as store from '../src/views/site/store.ts';
 
@@ -12,7 +13,7 @@ const here = vi.hoisted(() => ({ forge: undefined as unknown }));
 vi.mock('../src/forge.ts', () => ({ forge: { core: () => (here.forge as Device['forge']).core() } }));
 
 const PHOTO = (n: number): SitePhoto => ({ id: String(n).repeat(32), w: 800, h: 600, alt: `Photo ${n}` });
-const title = (site: Site | undefined) => (site?.blocks[0] as { title?: string } | undefined)?.title;
+const title = (site: Site | undefined) => (site?.pages[0]!.blocks[0] as { title?: string } | undefined)?.title;
 
 describe('annuler et refaire', () => {
   /** Écrit une suite de textes au même endroit, un toutes les 100 ms (ou après la pause donnée). */
@@ -73,7 +74,7 @@ describe('le brouillon et le projet', () => {
     expect(store.currentSite(project)).toBeUndefined();
     const { site, aside } = store.openSite(project);
     expect(title(site)).toBe('Salon');
-    expect(site.blocks.map((b) => b.kind)).toEqual(['banner', 'photos', 'text', 'contact']);
+    expect(allBlocks(site).map((b) => b.kind)).toEqual(['banner', 'photos', 'text', 'contact']);
     expect(aside).toBeUndefined();
     await store.saveSite(project.id);
     expect((await get(project.id)).version).toBe('0.1.0');
@@ -119,6 +120,42 @@ describe('le brouillon et le projet', () => {
     expect(kept.size).toBe(0);
   });
 
+  /** Un site et son brouillon comme les écrivait Forge avant les pages (15-3a), avec les états qu'elle leur donnait. */
+  const before = (site: Site) => ({ format: 1, theme: site.theme, blocks: site.pages[0]!.blocks });
+  const oldMark = (value: unknown) => {
+    const text = JSON.stringify(value);
+    let h = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+    return `${(h >>> 0).toString(36)}-${text.length}`;
+  };
+
+  it('un site d’avant les pages s’ouvre tel quel, et son brouillon commencé avant la mise à jour continue', async () => {
+    const project = await create();
+    const old = before(newSite('Salon', 'portfolio'));
+    const saved = await d.forge.core().projects.update(project.id, { content: { ...project.content, site: old } }, { note: 'Site modifié' });
+    // Rien en cours : le site s'ouvre, rien n'est demandé, rien n'est enregistré.
+    expect(store.openSite(saved)).toEqual({ site: newSite('Salon', 'portfolio'), aside: undefined });
+    await store.saveSite(project.id);
+    expect((await get(project.id)).version).toBe(saved.version);
+    // Un brouillon laissé par l'ancienne version.
+    kept.set(store.SITE_NOTE + project.id, JSON.stringify({ site: before(newSite('Écrit avant', 'portfolio')), from: oldMark(old) }));
+    const open = store.openSite(await get(project.id));
+    expect([title(open.site), open.aside]).toEqual(['Écrit avant', undefined]);
+    // On continue, on ajoute une page, on quitte : tout est dans le projet.
+    store.keepDraft(await get(project.id), addPage(open.site, 'gallery')!.site);
+    const next = store.savedSite((await store.saveSite(project.id))!)!;
+    expect([title(next), next.pages.map((p) => p.name)]).toEqual(['Écrit avant', ['Accueil', 'Galerie']]);
+    expect(kept.size).toBe(0);
+  });
+
+  it('un site fait par une version plus récente n’est ni ouvert, ni remplacé', async () => {
+    const project = await create();
+    expect(store.isNewer(project)).toBe(false);
+    const saved = await d.forge.core().projects.update(project.id, { content: { ...project.content, site: { format: 3, pages: [] } } }, { note: 'Reçu' });
+    expect(store.isNewer(saved)).toBe(true);
+    expect(store.currentSite(saved)).toBeUndefined();
+  });
+
   it('un stockage plein est dit, pas caché ; un brouillon abîmé ne bloque pas', async () => {
     const project = await create();
     vi.stubGlobal('localStorage', { getItem: () => '{"site":', setItem: () => { throw new Error('plein'); }, removeItem: () => {} });
@@ -132,15 +169,17 @@ describe('le brouillon et le projet', () => {
     for (const n of [1, 2, 3]) await store.putPhoto(project.id, PHOTO(n).id, image);
     await store.putPhoto('prj_autre', PHOTO(9).id, image);
     const site = newSite('x', 'portfolio');
-    store.keepDraft(project, addPhotos(site, 'b2', [PHOTO(1), PHOTO(2)]));
+    await store.putPhoto(project.id, PHOTO(4).id, image);
+    // La quatrième n'est dans aucune page : c'est l'image du lien partagé.
+    store.keepDraft(project, setSharePhoto(addPhotos(site, 'b2', [PHOTO(1), PHOTO(2)]), PHOTO(4)));
     await store.saveSite(project.id);
     // La troisième n'a jamais servi dans un site enregistré.
-    expect(await store.photosHere(project.id)).toEqual(new Set([PHOTO(1).id, PHOTO(2).id]));
+    expect(await store.photosHere(project.id)).toEqual(new Set([PHOTO(1).id, PHOTO(2).id, PHOTO(4).id]));
     const now = await get(project.id);
     store.keepDraft(now, changePhoto(store.savedSite(now)!, 'b2', 0, () => undefined));
     await store.saveSite(project.id);
     // La première n'est plus dans le site, mais la version d'avant la montre : elle reste.
-    expect(await store.photosHere(project.id)).toEqual(new Set([PHOTO(1).id, PHOTO(2).id]));
+    expect(await store.photosHere(project.id)).toEqual(new Set([PHOTO(1).id, PHOTO(2).id, PHOTO(4).id]));
     await store.removeSite(project.id);
     expect((await store.photosHere(project.id)).size).toBe(0);
     expect((await store.photosHere('prj_autre')).size).toBe(1);
@@ -161,7 +200,7 @@ describe('publier', () => {
   const find = async (id: string) => ({ type: id.startsWith('1') ? 'image/webp' : 'image/jpeg', bytes: new Uint8Array([Number(id[0])]) });
 
   it('une page seule porte ses photos ; un .zip les range à côté, chacune une fois', async () => {
-    const page = new TextDecoder().decode(await siteInOnePage(site, 'Léa', find));
+    const page = new TextDecoder().decode(await siteInOneFile(site, 'Léa', find));
     expect(page.match(/src="data:image\/(webp|jpeg);base64,[^"]+"/g)).toHaveLength(3);
     const files = readZip(await siteZip(site, 'Léa', find), { maxEntries: 10, maxTotalBytes: 1e6, maxPathChars: 100 });
     expect(files.map((f) => f.path)).toEqual(['index.html', 'photos/photo-1.webp', 'photos/photo-2.jpg']);
@@ -169,9 +208,43 @@ describe('publier', () => {
     expect([...index.matchAll(/<img[^>]* src="([^"]+)"/g)].map((m) => m[1])).toEqual(['photos/photo-1.webp', 'photos/photo-2.jpg', 'photos/photo-1.webp']);
   });
 
+  const names = async (s: Site, draw?: Parameters<typeof siteZip>[3]) => readZip(await siteZip(s, 'Léa', find, draw), { maxEntries: 20, maxTotalBytes: 1e6, maxPathChars: 100 });
+  const drawn = async (_: Site, __: string, photo: unknown) => new Uint8Array([photo ? (photo as { bytes: Uint8Array }).bytes[0]! : 0]);
+
+  it('un fichier par page publiée ; toutes ensemble dans un seul fichier', async () => {
+    const many = addPhotos(addPage(addPage(site, 'gallery')!.site, 'services')!.site, 'b6', [PHOTO(2), PHOTO(3)]);
+    const files = await names(many);
+    expect(files.map((f) => f.path)).toEqual(['index.html', 'galerie.html', 'photos/photo-1.webp', 'photos/photo-2.jpg', 'photos/photo-3.jpg']);
+    const gallery = new TextDecoder().decode(files[1]!.bytes);
+    expect([...gallery.matchAll(/<img[^>]* src="([^"]+)"/g)].map((m) => m[1])).toEqual(['photos/photo-2.jpg', 'photos/photo-3.jpg']);
+    const one = new TextDecoder().decode(await siteInOneFile(many, 'Léa', find));
+    expect(one.match(/<div class="page"/g)).toHaveLength(2);
+    expect(one.match(/src="data:image/g)).toHaveLength(5);
+  });
+
+  it('l’image du lien partagé part avec l’adresse du site, sous un nom qui change avec elle', async () => {
+    const online = setText(site, 'site.address', 'chez-lea.fr');
+    const at = async (s: Site) => {
+      const files = await names(s, drawn);
+      const image = files.find((f) => f.path.startsWith('partage-'));
+      expect(new TextDecoder().decode(files[0]!.bytes)).toContain(`<meta property="og:image" content="https://chez-lea.fr/${image?.path}">`);
+      return { path: image!.path, from: image!.bytes[0], all: files.length };
+    };
+    const first = await at(online);
+    expect(first).toEqual({ path: expect.stringMatching(/^partage-[0-9a-f]{8}\.jpg$/), from: 1, all: 4 });
+    // Une image choisie, que nulle page ne montre : seule sa version recadrée part.
+    const own = await at(setSharePhoto(online, PHOTO(7)));
+    expect(own).toMatchObject({ from: 7, all: 4 });
+    expect(own.path).not.toBe(first.path);
+    // Aucune photo : Forge la dessine.
+    expect((await at(setText(newSite('Léa'), 'site.address', 'chez-lea.fr'))).from).toBe(0);
+    // Sans adresse, elle ne servirait à rien.
+    expect((await names(setSharePhoto(site, PHOTO(7)), drawn)).map((f) => f.path)).toEqual(['index.html', 'photos/photo-1.webp', 'photos/photo-2.jpg']);
+  });
+
   it('un site ne part jamais avec un trou, ni avec un fichier qui n’est pas une photo', async () => {
     await expect(siteZip(site, 'Léa', async () => undefined)).rejects.toThrow('n’est pas sur cet appareil');
-    await expect(siteInOnePage(site, 'Léa', async () => ({ type: 'text/html', bytes: new Uint8Array() }))).rejects.toThrow('n’est pas sur cet appareil');
+    await expect(siteInOneFile(site, 'Léa', async () => ({ type: 'text/html', bytes: new Uint8Array() }))).rejects.toThrow('n’est pas sur cet appareil');
   });
 
   it('dit quand le site est trop lourd', async () => {
@@ -186,6 +259,14 @@ describe('petits calculs', () => {
     expect(fitPhoto(3000, 4000)).toEqual({ w: 1200, h: 1600 });
     expect(fitPhoto(800, 600)).toEqual({ w: 800, h: 600 });
     expect(fitPhoto(20_000, 3)).toEqual({ w: 1600, h: 1 });
+  });
+
+  it('coupe un texte entre les mots, ou dit qu’il ne tient pas', () => {
+    const size = (line: string) => line.length;
+    expect(wrapWords('un  deux trois', 8, 3, size)).toEqual(['un deux', 'trois']);
+    expect(wrapWords('un deux trois', 8, 1, size)).toBeUndefined();
+    expect(wrapWords('anticonstitutionnellement', 8, 3, size)).toBeUndefined();
+    expect(wrapWords('', 8, 3, size)).toEqual([]);
   });
 
   it('lit ce qui est écrit, comme chaque navigateur le range', () => {
