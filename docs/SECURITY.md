@@ -185,11 +185,12 @@ Un jeu web, lui, **exécute du code écrit ailleurs**. La règle : on ne trie pa
 - **Vérifié** par un jeu hostile, dans Chrome, Firefox et WebKit (`tests/e2e/web-app.engine.spec.ts` et `web-app.browsers.spec.ts`) : il essaie de lire la page et son stockage, d'appeler un vrai serveur voisin de douze façons (demandes, images, workers, formulaire, départ de la page…) et de ranger une photo. Rien ne passe, et le serveur n'a rien reçu. Le même jeu, **publié** par les boutons de Forge puis ouvert comme par son joueur, n'obtient rien de plus (`tests/e2e/web-publish.engine.spec.ts`).
 - **Limites connues** : `WebRTC` est retiré à l'ouverture, mais ce n'est pas un verrou du navigateur : un projet écrit exprès pour nuire pourrait le retrouver par un cadre intérieur, et dire à l'extérieur ce que **lui** sait (jamais les données de Forge ou de Boreal, qu'il n'a pas). Un projet peut aussi ralentir l'appareil (calculs sans fin) : fermer l'onglet l'arrête. N'ajoute que des jeux dont tu connais l'origine.
 
-### Un site fait dans Forge (15-3a, ADR-149)
+### Un site fait dans Forge (15-3, ADR-149 et ADR-151)
 
-- **Des données, jamais du code** : un site est relu avec soin (`readSite`) avant chaque usage, même venu d'une synchronisation : blocs, thèmes et adresses inconnus sont retirés, les textes bornés. Tout ce qui est écrit est échappé.
+- **Des données, jamais du code** : un site est relu avec soin (`readSite`) avant chaque usage, même venu d'une synchronisation : pages, blocs, thèmes et adresses inconnus sont retirés, les textes bornés. Le nom d'un fichier publié n'a que des lettres simples, des chiffres et des tirets, quel que soit le nom de la page. Tout ce qui est écrit est échappé.
 - **L'éditeur** montre la page dans un cadre dont la règle interdit tout programme (`default-src 'none'`). Ce cadre n'a **pas** d'attribut `sandbox` : WebKit empêcherait alors Forge d'y écouter les gestes. Le verrou est donc double : l'échappement, puis la règle.
-- **La page publiée** porte la même interdiction : ni programme, ni formulaire, ni cookie, ni demande à un autre site.
+- **Chaque page publiée** porte la même interdiction : ni programme, ni formulaire, ni cookie, ni demande à un autre site. Le menu et la galerie n'en ont pas besoin.
+- **L'adresse du site** n'est écrite dans les pages que si c'est une adresse `http` ou `https` ordinaire, sans nom ni mot de passe dedans.
 - **Les photos** sont redessinées sur l'appareil : la position GPS, la date et le modèle du téléphone n'y sont plus. Elles ne sont ni envoyées, ni synchronisées, ni journalisées.
 - **Ce qui devient public** : ce que l'humain écrit (nom, téléphone, adresse) est destiné à l'être ; Forge le rappelle avant de publier. Rien n'est mis en ligne par Forge : l'humain donne lui-même le fichier à son hébergeur.
-- **Vérifié** (`tests/e2e/site.spec.ts`, `site.browsers.spec.ts`) : un site piégé reste du texte dans l'éditeur ; le nom d'appareil caché dans une photo ne se retrouve ni sur l'appareil, ni dans les fichiers publiés ; la page s'ouvre hors ligne sans rien demander.
+- **Vérifié** (`tests/e2e/site.spec.ts`, `site-pages.spec.ts`, `site.browsers.spec.ts`) : un site piégé reste du texte dans l'éditeur ; le nom d'appareil caché dans une photo ne se retrouve ni sur l'appareil, ni dans les fichiers publiés ; la page s'ouvre hors ligne sans rien demander.

@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test';
 import { readZip } from '../../packages/engine/src/zip.ts';
 import { createSite, field, flatPhoto, PHOTO_SECRET, phonePhoto, siteFrame } from './site.ts';
 
-// Un site fait dans Forge, puis publié (15-3a), dans les trois familles de navigateurs : Chromium (Chrome, Edge),
+// Un site fait dans Forge, puis publié (15-3a, et ses pages en 15-3b), dans les trois familles de navigateurs : Chromium (Chrome, Edge),
 // Firefox et WebKit (Safari). Chacun écrit à sa façon dans une page, et prépare les photos à sa façon.
 // Comme pour les jeux (web-page.browsers.spec.ts) : la CI les a tous les trois ; ailleurs, ceux qui manquent
 // sont sautés, et le test le dit.
@@ -14,7 +14,7 @@ import { createSite, field, flatPhoto, PHOTO_SECRET, phonePhoto, siteFrame } fro
 const ENGINES = ['chromium', 'firefox', 'webkit'] as const;
 
 for (const engine of ENGINES) {
-  test(`15-3a · ${engine} : écrire dans la page, donner des photos, publier, ouvrir le site`, async ({ playwright }, info) => {
+  test(`15-3 · ${engine} : écrire dans la page, donner des photos, publier, ouvrir le site`, async ({ playwright }, info) => {
     test.setTimeout(120_000);
     test.skip(!process.env.CI && !existsSync(playwright[engine].executablePath()), `${engine} n’est pas installé ici`);
     const browser = await playwright[engine].launch({ headless: engine === 'chromium', args: [] });
@@ -53,7 +53,7 @@ for (const engine of ENGINES) {
     await page.keyboard.press('Enter');
     await page.keyboard.press('Enter');
     await page.keyboard.type('À bientôt');
-    const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith('forge.site.v1:'))!)!).site.blocks[1].body);
+    const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith('forge.site.v1:'))!)!).site.pages[0].blocks[1].body);
     expect(await kept()).toBe('Bonjour.\n\nÀ bientôt');
     // Mettre en gras ne fait rien : le texte reste du texte.
     await page.keyboard.press('ControlOrMeta+A');
@@ -78,6 +78,12 @@ for (const engine of ENGINES) {
     await expect.poll(() => shots.first().evaluate((i: HTMLImageElement) => [i.naturalWidth, i.naturalHeight])).toEqual([1067, 1600]);
     await page.getByLabel('Description de la photo 1').fill('Le salon');
     await page.getByLabel('Description de la photo 2').fill('Une plante');
+    // Une deuxième page, avec un texte : le site publié a un menu.
+    await page.getByTestId('site-page-add').click();
+    await page.getByRole('group', { name: 'Quelle page ajouter ?' }).getByRole('button', { name: /^Mentions/ }).click();
+    await openText('b8.body');
+    await page.keyboard.type('Léa, Lyon');
+    await page.getByTestId('site-address').fill('chez-lea.fr');
 
     await page.getByTestId('site-publish').click();
     const paths: string[] = [];
@@ -87,7 +93,7 @@ for (const engine of ENGINES) {
       const bytes = await readFile(await (await wait).path());
       expect(bytes.toString('latin1')).not.toContain(PHOTO_SECRET);
       const files = form === 'zip' ? readZip(bytes, { maxEntries: 10, maxTotalBytes: 64 * 1024 * 1024, maxPathChars: 100 }) : [{ path: 'index.html', bytes }];
-      if (form === 'zip') expect(files.map((f) => f.path.replace(/webp|jpg/, '…'))).toEqual(['index.html', 'photos/photo-1.…', 'photos/photo-2.…']);
+      if (form === 'zip') expect(files.map((f) => f.path.replace(/photo-(\d)\.(webp|jpg)/, 'photo-$1').replace(/-[0-9a-f]{8}/, ''))).toEqual(['index.html', 'mentions-legales.html', 'photos/photo-1', 'photos/photo-2', 'partage.jpg']);
       for (const f of files) {
         const to = info.outputPath(form, f.path);
         await mkdir(dirname(to), { recursive: true });
@@ -102,12 +108,27 @@ for (const engine of ENGINES) {
       visit.on('request', (r) => asked.push(r.url()));
       await visit.goto(pathToFileURL(path).href);
       await expect(visit.getByRole('heading', { level: 1 })).toHaveText('Salon de Léa');
-      await expect(visit.locator('.text .body')).toHaveText('Bonjour.\n\nÀ bientôt');
+      await expect(visit.locator('.text .body').filter({ visible: true })).toHaveText('Bonjour.\n\nÀ bientôt');
       for (const alt of ['Le salon', 'Une plante']) {
         const image = visit.getByRole('img', { name: alt });
         await image.scrollIntoViewIfNeeded();
         await expect.poll(() => image.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0), { message: `${alt} (${path})` }).toBe(true);
       }
+      // Agrandir une photo, passer à la suivante, fermer avec Échap : aucun programme dans la page.
+      await expect(visit.locator('script')).toHaveCount(0);
+      const open = visit.locator('.shot:popover-open');
+      await visit.getByRole('button', { name: 'Agrandir la photo 1 : Le salon' }).click();
+      await expect(open.getByRole('img')).toHaveAttribute('alt', 'Le salon');
+      expect(await open.evaluate((e) => [e.clientWidth, e.clientHeight])).toEqual([1360, 900]);
+      await open.locator('.next').click();
+      await expect(open.getByRole('img')).toHaveAttribute('alt', 'Une plante');
+      await visit.keyboard.press('Escape');
+      await expect(open).toHaveCount(0);
+      await visit.getByRole('navigation', { name: 'Bas de page' }).getByRole('link', { name: 'Mentions légales' }).filter({ visible: true }).click();
+      await expect(visit.getByRole('heading', { level: 1 }).filter({ visible: true })).toHaveText('Mentions légales');
+      await expect(visit.getByText('Léa, Lyon')).toBeVisible();
+      await visit.goBack();
+      await expect(visit.getByRole('heading', { level: 1 }).filter({ visible: true })).toHaveText('Salon de Léa');
       expect(asked.filter((u) => !/^(file|data):/.test(u))).toEqual([]);
       await visit.close();
     }

@@ -1,6 +1,6 @@
 import { deviceStore, type DeviceStore } from '@eco/engine';
 import type { Project } from '@eco/forge';
-import { newSite, readSite, sitePhotos, type Site } from '@eco/site';
+import { isNewerSite, newSite, readSite, sitePhotos, type Site } from '@eco/site';
 import { forge } from '../../forge.ts';
 
 /**
@@ -32,17 +32,31 @@ const photoKey = (projectId: string, photoId: string) => `${projectId}/${photoId
 /** Le projet est-il un site ? */
 export const isSiteProject = (project: Pick<Project, 'blueprint'>): boolean => project.blueprint.projectType === 'website';
 
+/** Ce site a-t-il été fait avec une version plus récente de Forge ? On n'y touche pas : on perdrait ce qu'elle seule connaît. */
+export const isNewer = (project: Pick<Project, 'content'>): boolean => isNewerSite(project.content?.site);
+
 /** Le site enregistré dans un projet. */
 export const savedSite = (project: Pick<Project, 'content'>): Site | undefined => readSite(project.content?.site);
 
 /** L'état d'un site, en court : deux sites pareils ont le même (relu, chaque site est rangé dans le même ordre). */
-const mark = (site: Site | undefined): string => {
-  if (!site) return '';
+const mark = (site: Site | undefined): string => (site ? brief(readSite(site)) : '');
+
+function brief(value: unknown): string {
   let h = 0x811c9dc5;
-  const text = JSON.stringify(readSite(site));
+  const text = JSON.stringify(value);
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
   return `${(h >>> 0).toString(36)}-${text.length}`;
-};
+}
+
+/**
+ * L'état du site enregistré dans le projet. Un site d'avant les pages (15-3a) garde l'état que Forge lui
+ * donnait alors : un brouillon commencé avant la mise à jour continue le même site, sans rien demander.
+ */
+function savedMark(project: Pick<Project, 'content'>): string {
+  const site = savedSite(project);
+  const old = site && (project.content?.site as { format?: unknown }).format === 1;
+  return old ? brief({ format: 1, theme: site.theme, blocks: site.pages[0]!.blocks }) : mark(site);
+}
 
 interface Note {
   site: Site;
@@ -82,16 +96,15 @@ function asides(projectId: string): Site[] {
 
 /** Le site tel qu'on le voit ici : le brouillon s'il continue celui du projet, sinon celui du projet. */
 export function currentSite(project: Project): Site | undefined {
-  const saved = savedSite(project);
   const note = readNote(project.id);
-  return note?.from === mark(saved) ? note.site : saved;
+  return note?.from === savedMark(project) ? note.site : savedSite(project);
 }
 
 /** Ouvre le site d'un projet dans l'éditeur. `aside` : un brouillon d'ici, que le projet a dépassé. */
 export function openSite(project: Project): { site: Site; aside: Site | undefined } {
   const saved = savedSite(project);
   const note = readNote(project.id);
-  if (note && note.from !== mark(saved) && mark(note.site) !== mark(saved) && write(ASIDE_NOTE + project.id, [...asides(project.id), note.site])) write(SITE_NOTE + project.id, undefined);
+  if (note && note.from !== savedMark(project) && mark(note.site) !== mark(saved) && write(ASIDE_NOTE + project.id, [...asides(project.id), note.site])) write(SITE_NOTE + project.id, undefined);
   const kind = project.blueprint.answers.site_kind;
   return { site: currentSite(project) ?? newSite(project.name, typeof kind === 'string' ? kind : undefined), aside: asides(project.id).at(-1) };
 }
@@ -105,8 +118,7 @@ export function dropAside(projectId: string): Site | undefined {
 
 /** Note le brouillon, tout de suite ; `false` : cet appareil n'a pas pu (stockage plein ou refusé). */
 export function keepDraft(project: Project, site: Site): boolean {
-  const saved = savedSite(project);
-  return write(SITE_NOTE + project.id, mark(site) === mark(saved) ? undefined : { site, from: mark(saved) });
+  return write(SITE_NOTE + project.id, mark(site) === mark(savedSite(project)) ? undefined : { site, from: savedMark(project) });
 }
 
 /**
@@ -117,7 +129,7 @@ export async function saveSite(projectId: string): Promise<Project | undefined> 
   const { projects } = forge.core();
   const project = await projects.get(projectId);
   const note = readNote(projectId);
-  if (!project || !note || note.from !== mark(savedSite(project))) return project;
+  if (!project || !note || note.from !== savedMark(project)) return project;
   const next = await projects.update(projectId, { content: { ...project.content, site: note.site } }, { bump: savedSite(project) ? 'patch' : 'minor', note: 'Site modifié' });
   // Un geste a pu s'ajouter pendant l'enregistrement : il reste noté, à la suite de cette version.
   const late = readNote(projectId);

@@ -56,6 +56,13 @@ set -Eeuo pipefail
 mkdir -p "$OUT"
 dev=/data/local/tmp/forge
 
+# Chaque commande envoyée au téléphone a une limite de temps (tests/android/bin/adb) : sans réponse, elle est
+# coupée et nommée. « ADB_LIMITE=30 adb … » change la limite d'une commande.
+ADB_REEL="$(command -v adb)"
+ADB_COUPEES="$OUT/adb-sans-reponse.txt"
+export ADB_REEL ADB_COUPEES PATH="$PWD/tests/android/bin:$PATH"
+: > "$ADB_COUPEES"
+
 adb wait-for-device
 adb shell getprop ro.build.version.release | sed 's/^/Android /'
 adb shell "rm -rf $dev && mkdir -p $dev"
@@ -145,7 +152,17 @@ launch() {
   adb logcat -c
   activity="$(adb shell cmd package resolve-activity --brief "$package" | tr -d '\r' | tail -1)"
   echo "Lancement : $activity"
-  adb shell am start -W -n "$activity" > /dev/null
+  open_screen -n "$activity"
+}
+
+# Ouvre un écran, et attend qu'Android annonce qu'il est ouvert (« am start -W »). Cette attente-là n'a pas de
+# limite dans Android : si l'annonce se perd, elle dure toujours. On la coupe à 60 s (5 d'habitude) et on
+# continue : chaque ouverture est suivie d'un contrôle de ce qui est vraiment là (journal du jeu ou image).
+open_screen() {
+  local code=0
+  ADB_LIMITE=60 adb shell am start -W "$@" > /dev/null || code=$?
+  [ "$code" = 124 ] || return "$code"
+  echo "⚠ Android n'a pas annoncé l'ouverture de l'écran : on regarde s'il est là quand même."
 }
 
 focused() { adb shell dumpsys activity activities | tr -d '\r' | grep -m1 -E "topResumedActivity|mResumedActivity" || true; }
@@ -157,13 +174,15 @@ screen_xml() {
   local xml
   for _ in 1 2 3; do
     adb shell ": > /sdcard/ecran.xml" || true
-    if adb shell uiautomator dump /sdcard/ecran.xml > /dev/null 2>&1; then
+    if ADB_LIMITE=30 adb shell uiautomator dump /sdcard/ecran.xml > /dev/null 2>&1; then
       xml="$(adb shell cat /sdcard/ecran.xml | tr -d '\r')" || xml=""
       if grep -a -F "<hierarchy" <<< "$xml" > /dev/null; then
         printf '%s\n' "$xml"
         return 0
       fi
     fi
+    # Resté bloqué sur le téléphone, il empêcherait l'essai suivant : Android n'en accepte qu'un à la fois.
+    adb shell "pkill -f '[c]om.android.commands.uiautomator'" > /dev/null 2>&1 || true
     echo "(L'outil d'Android qui décrit l'écran n'a pas répondu : nouvel essai.)" >&2
     sleep 1
   done
@@ -239,6 +258,13 @@ webview_bounds() {
 diagnose() {
   trap - ERR
   echo "== Diagnostic"
+  # Les commandes coupées par leur limite, et si le téléphone répond encore : sinon, rien à lui demander.
+  if [ -s "$ADB_COUPEES" ]; then cat "$ADB_COUPEES"; fi
+  export ADB_LIMITE=20
+  if ! adb shell echo "Le téléphone simulé répond."; then
+    echo "Le téléphone simulé ne répond plus du tout : l'émulateur est figé, le journal du jeu n'est plus lisible."
+    return 0
+  fi
   focused
   adb shell dumpsys window | tr -d '\r' | grep -m2 -E "mCurrentFocus|mFocusedApp" || true
   if screen_xml > "$OUT/ecran.xml"; then
@@ -705,7 +731,8 @@ pad_plug() {
   local pipe
   pipe="$(mktemp -d)/manette"
   mkfifo "$pipe"
-  adb shell uinput - < "$pipe" > "$OUT/manette.txt" 2>&1 &
+  # Sans limite de temps : la manette reste branchée tant que cette commande tourne.
+  ADB_LIMITE=0 adb shell uinput - < "$pipe" > "$OUT/manette.txt" 2>&1 &
   pad_job=$!
   exec 9> "$pipe"
   printf '{"id":1,"command":"register","name":"%s","vid":1118,"pid":654,"bus":"usb","configuration":[{"type":100,"data":[1,3]},{"type":101,"data":[304,305,307,308,310,311,314,315,316,317,318]},{"type":103,"data":[0,1,2,3,4,5,16,17]}],"abs_info":[%s,%s,%s,%s,%s,%s,%s,%s]}\n' \
@@ -779,7 +806,7 @@ wait_times "forge-lecteur: reprise" 2
 # Une autre application passe devant : au retour, le jeu attend en pause.
 adb shell input keyevent KEYCODE_HOME
 wait_log "forge-lecteur: pause (page en arrière-plan)"
-adb shell am start -W -n "$activity" > /dev/null
+open_screen -n "$activity"
 sleep 2
 # Le premier appui au retour peut seulement refaire connaissance avec la manette : Y encore.
 pad_press "$BTN_Y"
@@ -849,7 +876,7 @@ if ! tells_privacy; then
 fi
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-google.txt"
 # Son icône, telle que le téléphone la montre (dans la fiche de l'application, aux réglages).
-adb shell am start -W -a android.settings.APPLICATION_DETAILS_SETTINGS -d "package:$package" > /dev/null
+open_screen -a android.settings.APPLICATION_DETAILS_SETTINGS -d "package:$package"
 sleep 3
 clear_dialogs
 check_game_screen "$OUT/icone.png" --icone
@@ -919,7 +946,7 @@ adb exec-out screencap -p > "$OUT/tourne.png"
 echo "-- Partagé avec les réglages d'Android"
 task="$(adb shell dumpsys activity activities | tr -d '\r' | grep -oE "Task\{[^}]*#[0-9]+[^}]*:$package" | grep -oE '#[0-9]+' | head -1 | tr -d '#')"
 [ -n "$task" ]
-adb shell am start -W -a android.settings.SETTINGS > /dev/null
+open_screen -a android.settings.SETTINGS
 wait_log "forge-lecteur: pause (page en arrière-plan)"
 # Ce que fait « Écran partagé » dans les applications récentes.
 adb shell dumpsys activity service SystemUIService WMShell splitscreen moveToSideStage "$task" 1 | tr -d '\r' | sed -n 1,20p
@@ -969,4 +996,5 @@ adb shell settings put system accelerometer_rotation 1
 
 # La clé d'essai ne quitte pas l'émulateur, et on l'efface.
 adb shell "rm -f $dev/cle-essai"
+if [ -s "$ADB_COUPEES" ]; then echo "Commandes restées sans réponse, puis reprises :"; cat "$ADB_COUPEES"; fi
 echo "Tout est vérifié sur l'émulateur."

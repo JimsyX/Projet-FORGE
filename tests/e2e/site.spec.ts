@@ -1,29 +1,13 @@
-import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { readZip } from '../../packages/engine/src/zip.ts';
-import { createSite, field, flatPhoto, PHOTO_SECRET, phonePhoto, siteFrame } from './site.ts';
+import { createSite, download, field, give, photo, PHOTO_SECRET, phonePhoto, PROJECTS, savedProject, siteFrame, write } from './site.ts';
 
 // Le constructeur de site (15-3a) : un site d'une page, fait dans Forge comme le ferait un débutant, puis
 // publié et ouvert loin de Forge, sans Internet et sans programme.
-
-const photo = async (page: Page, name: string, color: string) => ({ name, mimeType: 'image/png', buffer: await flatPhoto(page, color) });
-
-/** Écrit dans la page comme au clavier, après avoir touché le texte. */
-async function write(page: Page, path: string, text: string) {
-  await field(page, path).click();
-  await page.keyboard.press('ControlOrMeta+A');
-  await page.keyboard.type(text);
-}
-
-/** Choisit des photos par le bouton que l'on touche. */
-async function give(page: Page, open: () => Promise<void>, files: { name: string; mimeType: string; buffer: Buffer }[]) {
-  const chooser = page.waitForEvent('filechooser');
-  await open();
-  await (await chooser).setFiles(files);
-}
 
 const kinds = (page: Page) => siteFrame(page).locator('[data-b]').evaluateAll((all) => all.map((b) => b.className.split(' ')[1]));
 
@@ -47,17 +31,6 @@ const keptPhotos = (page: Page) =>
         };
       }),
   );
-
-/** Où Forge garde ses projets. */
-const PROJECTS = 'eco:forge:mod:forge.core:projects';
-const savedProject = (page: Page, id: string) => page.evaluate(([key, i]) => JSON.parse(localStorage.getItem(key!)!).d[i!], [PROJECTS, id]);
-
-async function download(page: Page, testId: string) {
-  const wait = page.waitForEvent('download');
-  await page.getByTestId(testId).click();
-  const file = await wait;
-  return { name: file.suggestedFilename(), bytes: await readFile(await file.path()) };
-}
 
 test('15-3a · un site fait sans coder, publié, puis ouvert loin de Forge', async ({ page, browser }) => {
   test.setTimeout(90_000);
@@ -205,7 +178,7 @@ test('15-3a · un site fait sans coder, publié, puis ouvert loin de Forge', asy
   await test.step('publier : quitter l’éditeur enregistre une version, puis deux fichiers', async () => {
     await page.getByTestId('site-publish').click();
     await expect(page.locator('.project-head h1')).toContainText('v0.2.0');
-    expect((await savedProject(page, id)).content.site.blocks).toHaveLength(7);
+    expect((await savedProject(page, id)).content.site.pages[0].blocks).toHaveLength(7);
     expect(await page.evaluate((i) => localStorage.getItem(`forge.site.v1:${i}`), id)).toBeNull();
     // La photo retirée n'est plus gardée ; celles du site, si.
     await expect.poll(async () => (await keptPhotos(page)).length).toBe(3);
@@ -277,7 +250,7 @@ test('15-3a · sur un téléphone : écrire du doigt, voir ses réglages, rien n
   // Rien de la page ne passe sous les onglets : un toucher en bas ne change pas d'écran.
   expect(stage.y + stage.height).toBeLessThanOrEqual(tabs.y);
   // Glisser un bloc du doigt.
-  const list = page.locator('.site-blocks');
+  const list = page.getByTestId('site-blocks');
   await list.scrollIntoViewIfNeeded();
   await list.getByRole('button', { name: /Contact/ }).tap();
   await expect(page.getByTestId('site-bar')).toContainText('Contact');
@@ -297,7 +270,8 @@ test('15-3a · le site change ailleurs : rien n’est écrasé, on choisit', asy
       ([key, i, t]) => {
         const stored = JSON.parse(localStorage.getItem(key!)!);
         const draft = JSON.parse(localStorage.getItem(`forge.site.v1:${i}`)!).site;
-        stored.d[i!].content.site = { ...draft, blocks: draft.blocks.map((b: { kind: string }) => (b.kind === 'banner' ? { ...b, title: t } : b)) };
+        draft.pages[0].blocks[0].title = t;
+        stored.d[i!].content.site = draft;
         localStorage.setItem(key!, JSON.stringify(stored));
       },
       [PROJECTS, id, title],
@@ -346,7 +320,7 @@ test('15-3a · une photo absente de l’appareil arrête la publication, et un p
   await expect(page.getByTestId('publish-site-page')).toBeDisabled();
   // La redonner suffit ; sa description est gardée.
   await page.getByTestId('project-site').click();
-  await page.locator('.site-blocks').getByRole('button', { name: /Photos/ }).click();
+  await page.getByTestId('site-blocks').getByRole('button', { name: /Photos/ }).click();
   await give(page, () => page.getByRole('button', { name: /^Redonner la photo/ }).click(), [await photo(page, 'un.png', '#30b070')]);
   await expect(siteFrame(page).locator('.shots img')).toHaveCount(2);
   await expect(page.getByLabel('Description de la photo 1')).toHaveValue('Un pot vert');
@@ -370,7 +344,7 @@ test('15-3a · partir vers « Publier » pendant qu’une photo se prépare ne l
   await page.evaluate(() => document.querySelector('[data-testid="site-files"]')!.addEventListener('change', () => setTimeout(() => document.querySelector<HTMLElement>('[data-testid="site-publish"]')!.click())));
   await given.setFiles([big]);
   await expect(page.locator('.project-head h1')).toContainText('v0.2.0');
-  expect((await savedProject(page, id)).content.site.blocks[3].photos).toHaveLength(1);
+  expect((await savedProject(page, id)).content.site.pages[0].blocks[3].photos).toHaveLength(1);
   await expect(page.getByTestId('publish-site-zip')).toBeEnabled();
   await page.getByTestId('project-site').click();
   await expect(siteFrame(page).locator('.shots img')).toHaveCount(1);
@@ -387,8 +361,8 @@ test('15-3a · un site piégé, venu d’ailleurs, reste du texte dans l’édit
     const nasty = `<img src=x onerror="parent.alert('piège')"><script>parent.alert('piège')</script>`;
     const note = JSON.parse(localStorage.getItem(`forge.site.v1:${i}`)!);
     note.site.theme = '</style><script>parent.alert(1)</script>';
-    for (const b of note.site.blocks) for (const k of Object.keys(b)) if (typeof b[k] === 'string' && k !== 'id' && k !== 'kind') b[k] = nasty;
-    note.site.blocks.push({ id: 'b9"><script>parent.alert(1)</script>', kind: 'text', title: 'x', body: 'x' });
+    for (const b of [note.site, ...note.site.pages, ...note.site.pages[0].blocks]) for (const k of Object.keys(b)) if (typeof b[k] === 'string' && !['id', 'kind', 'theme'].includes(k)) b[k] = nasty;
+    note.site.pages[0].blocks.push({ id: 'b9"><script>parent.alert(1)</script>', kind: 'text', title: 'x', body: 'x' });
     localStorage.setItem(`forge.site.v1:${i}`, JSON.stringify(note));
   }, id);
   await page.reload();
