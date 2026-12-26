@@ -283,6 +283,31 @@ describe('jeux web (15-1)', () => {
     expect([await back.keep.read(), await back.keep.readBases()]).toEqual([{ niveau: '4' }, [base]]);
   });
 
+  it('les touches à l’écran (B4) : devinées à l’ajout, choisies par le joueur, gardées avec le jeu', async () => {
+    const lib = boreal().open();
+    const { game } = await lib.importWebGame(web("onkeydown = (e) => e.code === 'Space' && jouer()"), 'x.zip');
+    const { pad } = await lib.loadWebGame(game.id);
+    expect(pad).toEqual({ use: 'needed', keys: { move: null, buttons: ['Space'] } });
+    const mine = { chosen: { move: 'arrows' as const, buttons: ['X'] }, shown: false };
+    await lib.setPad(game.id, { ...pad, ...mine });
+    // Une nouvelle version : ses touches à elle, et le choix du joueur.
+    const up = await lib.importWebGame(web("onkeydown = (e) => e.code === 'KeyZ' && jouer()"), 'x.zip');
+    expect(up.game.pad).toEqual({ use: 'needed', keys: { move: null, buttons: ['Z'] }, ...mine });
+    // Retiré, il emporte ses touches ; « Annuler » les ramène.
+    await lib.restore((await lib.remove(game.id))!);
+    expect((await lib.loadWebGame(game.id)).pad).toMatchObject(mine);
+  });
+
+  it('un jeu ajouté avant les touches à l’écran les devine à la partie suivante', async () => {
+    const device = boreal();
+    const { game } = await device.open().importWebGame(web('onkeydown = () => jouer()'), 'x.zip');
+    await device.open().setPad(game.id, undefined as never);
+    expect((await device.open().list())[0]!.pad).toBeUndefined();
+    const { pad } = await device.open().loadWebGame(game.id);
+    expect(pad.use).toBe('maybe');
+    expect((await device.open().list())[0]!.pad).toEqual(pad);
+  });
+
   it('ne remplace pas un jeu de Forge du même nom, ni l’inverse', async () => {
     const lib = boreal().open();
     await lib.importGameFile(forge('Bastion Zéro'));

@@ -23,7 +23,13 @@ if (what === 'ecrire' && path) {
   // L'image du jeu : les lignes et les colonnes qui ont, pour une bonne part, la couleur de son fond.
   const steps = (length: number) => Array.from({ length: Math.floor(length / 3) }, (_, i) => i * 3);
   const [across, down] = [steps(shot.width), steps(shot.height)];
-  const rows = down.filter((y) => across.filter((x) => near(x, y, TRIAL.background)).length > across.length / 5);
+  // D'un seul tenant, le plus grand morceau : les touches à l'écran (B4), plus bas, ont presque cette couleur.
+  const runs: number[][] = [[]];
+  for (const y of down) {
+    if (across.filter((x) => near(x, y, TRIAL.background)).length > across.length / 5) runs.at(-1)!.push(y);
+    else if (runs.at(-1)!.length) runs.push([]);
+  }
+  const rows = runs.reduce((a, b) => (b.length > a.length ? b : a));
   const columns = across.filter((x) => rows.filter((y) => near(x, y, TRIAL.background)).length > rows.length / 5);
   const [left, top, right, bottom] = [columns[0] ?? 0, rows[0] ?? 0, columns.at(-1) ?? 0, rows.at(-1) ?? 0];
   const at = ([x, y]: readonly [number, number]) => [left + (x / TRIAL.width) * (right - left), top + (y / TRIAL.height) * (bottom - top)] as const;

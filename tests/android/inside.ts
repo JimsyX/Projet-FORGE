@@ -78,7 +78,7 @@ const STATE = `() => {
     const all = pen.getImageData(0, 0, 40, 24).data;
     colors = Array.from({ length: 960 }, (_, i) => (all[i * 4] > 200 ? 'O' : all[i * 4 + 2] > 40 ? '#' : '.')).join('').match(/.{40}/g).join('/');
   }
-  const answer = { images, dit: dit.splice(0), visible: document.visibilityState, clavier: document.hasFocus(), choisi: document.activeElement?.tagName, cadre: [innerWidth, innerHeight, devicePixelRatio], nom: name };
+  const answer = { images, dit: dit.splice(0), visible: document.visibilityState, clavier: document.hasFocus(), choisi: document.activeElement?.tagName, cadre: [innerWidth, innerHeight, devicePixelRatio], nom: name, doigts: navigator.maxTouchPoints, pointe: ['(any-pointer: coarse)', '(pointer: coarse)', '(hover: none)'].map((q) => matchMedia(q).matches) };
   if (canvas) Object.assign(answer, { image: [canvas.width, canvas.height], dessin: colors });
   if (player) Object.assign(answer, { joue: player.isPlaying, suspendu: player.suspended, pret: player.readyState, carte: player.ruffle?.().renderer ?? player.rendererDebugInfo?.slice?.(0, 200) });
   window.__vu.images = 0;

@@ -135,7 +135,7 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
   async function play(game: LibraryGame) {
     setNotice(undefined);
     try {
-      if (game.play?.web) return setWeb({ version: game.version, ...(await library.loadWebGame(game.id)) });
+      if (game.play?.web) return setWeb({ version: game.version, ...(await library.loadWebGame(game.id)), onPad: (pad) => void library.setPad(game.id, pad) });
       const loaded = await library.loadGame(game.id);
       setPlaying({ game: loaded, ...(keepsSave(loaded) ? { save: await library.save(game.id) } : {}) });
     } catch (e) {

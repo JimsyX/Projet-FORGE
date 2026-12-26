@@ -1,6 +1,6 @@
 import { compareVersions, containsSecret, createKernel, parseVersion, defaultStorage, namespaced, VersionedStore, type Best, type Kernel, type Saved, type SaveShelf, type StorageAdapter } from '@eco/core';
 import { deviceStore, GAME_LIMITS, GameFileError, hasPlay, readGame, type DeviceStore, type Game, type GameRecord, type RunProgress } from '@eco/engine';
-import { readWebApp, WebAppError, WebAppShelf, type KeepPlace, type Kept, type Saved as WebSaved, type WebApp } from '@eco/web-app';
+import { guessKeys, readWebApp, WebAppError, WebAppShelf, type KeepPlace, type KeysGuess, type PadKeys, type Kept, type Saved as WebSaved, type WebApp } from '@eco/web-app';
 import { gameSaves, type GameSave } from './saves.ts';
 
 /**
@@ -62,6 +62,15 @@ export interface LibraryGame {
   favorite: boolean;
   /** Le jeu peut être lancé (un `.forgejeu` a été ajouté). */
   play?: PlayableInfo;
+  /** Les touches à l'écran d'un jeu web (B4). Absent d'un jeu ajouté avant : elles se devinent à la prochaine partie. */
+  pad?: GamePad;
+}
+
+/** Les touches devinées dans les fichiers d'un jeu, et ce que le joueur a changé. */
+export type GamePad = KeysGuess & PadChoice;
+export interface PadChoice {
+  chosen?: PadKeys;
+  shown?: boolean;
 }
 
 export class ImportRefusedError extends Error {
@@ -297,7 +306,10 @@ export class BorealLibrary {
     const [major = 1, minor = 0] = existing?.version.split('.').map(Number) ?? [];
     const version = existing ? `${major}.${minor + 1}.0` : '1.0.0';
     const play: PlayableInfo = { version, bytes: app.bytes, objects: 0, models: 0, cover: Boolean(cover), web: app.print };
-    const info = { name: app.name, version, summary: containsSecret(app.description) ? '' : app.description, technologies: app.compatibility.technologies, play, updatedAt: at };
+    // Une nouvelle version peut avoir d'autres touches ; celles du joueur restent.
+    const { chosen, shown } = existing?.pad ?? {};
+    const pad: GamePad = { ...(await guessKeys(app)), chosen, shown };
+    const info = { name: app.name, version, summary: containsSecret(app.description) ? '' : app.description, technologies: app.compatibility.technologies, play, pad, updatedAt: at };
     const game: LibraryGame = existing
       ? { ...existing, ...info, previousVersions: [existing.version, ...existing.previousVersions].slice(0, 10) }
       : { id, type: 'game', addedAt: at, previousVersions: [], favorite: false, ...info };
@@ -305,11 +317,22 @@ export class BorealLibrary {
     return { game, status: existing ? 'updated' : 'added', notes };
   }
 
-  /** Le jeu web à ouvrir, et où il garde sa progression. */
-  async loadWebGame(id: string): Promise<{ app: WebApp; keep: KeepPlace }> {
+  /** Le jeu web à ouvrir, où il garde sa progression, et ses touches à l'écran. */
+  async loadWebGame(id: string): Promise<{ app: WebApp; keep: KeepPlace; pad: GamePad }> {
     const app = await this.web.get(id);
     if (!app) throw new ImportRefusedError('Les fichiers de ce jeu ne sont plus sur cet appareil : ajoute-le de nouveau.');
-    return { app, keep: this.web.keep(id) };
+    let pad = (await this.state.load()).games.find((g) => g.id === id)?.pad;
+    if (!pad) await this.setPad(id, (pad = await guessKeys(app)));
+    return { app, keep: this.web.keep(id), pad };
+  }
+
+  /** Le joueur montre, cache ou choisit les touches à l'écran de ce jeu : c'est gardé avec lui. */
+  async setPad(id: string, pad: GamePad): Promise<void> {
+    await this.change(id, { pad });
+  }
+
+  private async change(id: string, what: Partial<LibraryGame>): Promise<void> {
+    await this.state.update((s) => ({ games: s.games.map((g) => (g.id === id ? { ...g, ...what } : g)) }));
   }
 
   /** Le jeu à lancer (relu et revérifié : le fichier gardé a pu être abîmé). */
@@ -355,7 +378,7 @@ export class BorealLibrary {
   }
 
   async setFavorite(id: string, favorite: boolean): Promise<void> {
-    await this.state.update((s) => ({ games: s.games.map((g) => (g.id === id ? { ...g, favorite } : g)) }));
+    await this.change(id, { favorite });
   }
 
   async remove(id: string): Promise<LibraryGame | undefined> {

@@ -127,7 +127,8 @@ describe('14n-3 · suivre les manettes de la page', () => {
     expect(heard).toEqual(['+ Manette 1', '1,0', '1,0']);
     pads = [null, null];
     win.dispatchEvent(new Event('gamepaddisconnected'));
-    expect(heard.at(-1)).toBe('-');
+    // Tout de suite : pas une lecture de plus, même si l'image suivante tarde.
+    expect([heard.at(-1), frames.size]).toEqual(['-', 0]);
     step(48);
     expect([heard.length, frames.size]).toEqual([4, 0]);
     // Une autre arrive : on repart.

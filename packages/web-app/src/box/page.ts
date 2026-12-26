@@ -14,14 +14,20 @@ import { addressOf, isAddress, isPage, isScript, isStyle, pathOf } from '../addr
 import { makeBases } from './bases.ts';
 import { makeStorage } from './keep.ts';
 import { rememberBlobs, serveRequests, serveWorkers } from './network.ts';
-import { MARK, type BoxNote, type OpenMessage, type WorkerSetup } from './protocol.ts';
+import { makePad } from './pad.ts';
+import { LEAVING, MARK, type AppNote, type BoxNote, type OpenMessage, type WorkerSetup } from './protocol.ts';
 import WORKER_PRELUDE from 'eco-boite:worker';
 
 function open(message: OpenMessage, port: MessagePort): void {
   const { root, entry } = message;
   const tell = (note: BoxNote) => port.postMessage(note);
-  // On va fermer : beaucoup de jeux gardent leur partie à ce moment-là, comme quand on ferme une page.
-  port.onmessage = () => {
+  const pad = message.pad && makePad((wish) => tell({ kind: 'pad', wish }));
+  port.onmessage = ({ data }: MessageEvent<AppNote>) => {
+    if (data !== LEAVING) {
+      message.pad = data.pad;
+      return pad?.set(data.pad);
+    }
+    // On va fermer : beaucoup de jeux gardent leur partie à ce moment-là, comme quand on ferme une page.
     window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
     window.dispatchEvent(new Event('pagehide'));
     void bases.settle().then(() => tell({ kind: 'left' }));
@@ -382,6 +388,10 @@ function open(message: OpenMessage, port: MessagePort): void {
     // Toucher le jeu lui donne le clavier, comme dans un onglet. Beaucoup de moteurs retiennent le geste, et la boîte ne
     // l'aurait pas : il resterait au bouton touché juste avant, dehors.
     window.addEventListener('pointerdown', () => window.focus(), { capture: true });
+    if (message.pad) {
+      pad?.listen();
+      pad?.set(message.pad);
+    }
     // Le projet s'en va : rechargé, il redemandera ses fichiers ; ailleurs, il faudra le ramener.
     window.addEventListener('pagehide', (e) => {
       if (!e.isTrusted) return;

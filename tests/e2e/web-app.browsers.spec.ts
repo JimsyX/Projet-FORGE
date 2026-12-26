@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { brotliCompressSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { packZip } from '../../packages/web-app/test/zip.ts';
-import { flashGame, loveGame, loveTrials, scratchGame } from '../../packages/web-app/test/played.ts';
+import { flashGame, loveFiles, loveGame, loveTrials, scratchGame } from '../../packages/web-app/test/played.ts';
 import { inFrontOfGame } from './android.ts';
 import { decodePng } from './png.ts';
 import { alertsOf, HOSTILE_RESULTS, hostileApp, neighbour, playSquares, trialApp, trialResults, zipFile } from './web-app.ts';
@@ -126,6 +126,31 @@ for (const engine of ENGINES) {
         await playSquares(page, 2).catch(explain);
       });
     }
+
+    await test.step('les touches à l’écran (B4)', async () => {
+      // La boîte ne sait pas quel appareil l'ouvre ; Boreal, si : ici, il croit avoir un écran tactile, et rien d'autre.
+      await page.addInitScript(() => {
+        const real = window.matchMedia.bind(window);
+        window.matchMedia = (query) => (query.includes('coarse') ? ({ matches: true } as MediaQueryList) : real(query));
+      });
+      for (const [file, bytes, name] of [
+        ['touche.swf', flashGame(), 'touche'],
+        ['touche.love', packZip({ ...loveFiles, 'conf.lua': loveFiles['conf.lua'].replaceAll('Carrés', 'Touche') }), 'Touche LÖVE'],
+        ['Touche-Scratch.sb3', scratchGame({ essai: 'touche' }), 'Touche Scratch'],
+      ] as const) {
+        await add(bytes, name, file);
+        if (file === 'touche.swf') await box.getByRole('button', { name: 'Montrer les touches' }).click({ timeout: 20_000 });
+        await playSquares(page, 1, { space: () => box.getByRole('button', { name: 'Espace', exact: true }).click({ delay: 200 }) }).catch(explain);
+      }
+      // Le jeu les reçoit comme d'un clavier.
+      await add(new TextEncoder().encode(`<title>Écoute</title><p></p><script>
+        for (const type of ['keydown', 'keypress', 'keyup']) addEventListener(type, (e) => { if (!e.repeat) document.querySelector('p').textContent += [type.slice(3), e.key, e.code, e.keyCode, e.which].join(',') + ' '; });
+        addEventListener('pointerdown', () => { document.querySelector('p').textContent += 'doigt '; }); // e.key === 'x'
+      </script>`), 'Écoute', 'ecoute.html');
+      await box.getByRole('button', { name: 'Montrer les touches' }).click();
+      await box.getByRole('button', { name: 'X', exact: true }).click();
+      await expect(box.locator('p')).toHaveText('down,x,KeyX,88,88 press,x,KeyX,120,120 up,x,KeyX,88,88');
+    });
 
     await test.step('ce qui manque au lecteur LÖVE', async () => {
       const said = page.waitForEvent('console', { predicate: (m) => /TOUT VA BIEN|RATÉ/.test(m.text()), timeout: 30_000 });

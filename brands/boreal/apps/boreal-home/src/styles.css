@@ -99,4 +99,17 @@ img.cover { width: 100%; object-fit: cover; display: block; }
 /* Un jeu web dans sa boîte (15-1) : il dessine lui-même tout son écran. */
 .player-view.web { background: #000; }
 .player-view.web .player-wait { z-index: 1; pointer-events: none; }
+/* À gauche : à droite, les touches à l'écran seraient dessous. */
+.player-view.web .player-tools { right: auto; left: calc(0.6rem + var(--game-left, 0px)); bottom: auto; top: calc(0.6rem + var(--game-top, 0px)); }
+/* Les touches à l'écran (B4) sont dessinées dans la boîte du jeu. Téléphone debout : elles vont sous l'image, pas dessus. */
+.player-edges { position: absolute; visibility: hidden; padding: var(--game-top, 0px) var(--game-right, 0px) var(--game-bottom, 0px) var(--game-left, 0px); }
+@media (orientation: portrait) and (max-width: 700px) { .player-view.with-keys:not(:fullscreen, [data-filled]) { aspect-ratio: auto; height: min(78vh, calc(56vw + 24rem)); } }
+.keys-sheet { width: min(100%, 560px); max-width: none; max-height: 82vh; margin: auto auto 0; padding: 0; border: 1px solid rgba(255, 255, 255, 0.15); border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; background: var(--night-2); color: var(--ink); overflow: auto; }
+.keys-sheet::backdrop { background: rgba(4, 8, 20, 0.35); }
+.keys-body { display: grid; gap: 0.9rem; padding: 1rem 1.1rem calc(1.1rem + var(--safe-bottom)); }
+.keys-body h2 { margin: 0; text-transform: none; letter-spacing: 0; color: var(--ink); }
+.chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.chips > .muted { flex-basis: 100%; }
+.chips .btn { min-width: 44px; min-height: 44px; }
+.btn[aria-pressed='true']:not(.ghost) { background: var(--aurora-3); color: #04121a; border-color: transparent; font-weight: 600; }
 .notes { margin: 0.4rem 0 0; padding-left: 1.1rem; color: var(--muted); font-size: 0.9rem; }

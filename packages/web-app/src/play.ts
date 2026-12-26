@@ -1,6 +1,7 @@
 import { isPage, isScript, isStyle, type Root } from './address.ts';
-import { KEEP_LIMIT, LEAVING, MARK, type BoxNote, type KeptBase, type OpenMessage } from './box/protocol.ts';
+import { KEEP_LIMIT, LEAVING, MARK, type AppNote, type BoxNote, type KeptBase, type OpenMessage } from './box/protocol.ts';
 import { BASES_LIMIT, MAX_BASES, weigh } from './box/weight.ts';
+import type { Pad, PadWish } from './keys.ts';
 import { prepareModule, preparePage } from './modules.ts';
 import { withPlayer } from './players.ts';
 import type { WebApp } from './web-app.ts';
@@ -60,6 +61,8 @@ export interface WebAppState {
 export interface WebAppPlayer {
   readonly frame: HTMLIFrameElement;
   readonly state: WebAppState;
+  /** Change les touches à l'écran. Sans effet si le projet s'est ouvert sans elles. */
+  setPad(pad: Pad): void;
   /** Ferme le projet ; terminé quand sa progression est rangée. */
   stop(): Promise<void>;
 }
@@ -71,10 +74,14 @@ export interface OpenOptions {
   onState?: (state: WebAppState) => void;
   /** Une progression n'a pas pu être rangée (l'appareil est plein…). */
   onKeepFailed?: (error: unknown) => void;
+  /** Les touches à l'écran (voir box/pad.ts), pour un appareil qui se touche. */
+  pad?: Pad;
+  /** Le joueur les demande, les cache, ou veut en choisir d'autres. L'application répond avec `setPad`. */
+  onPadWish?: (wish: PadWish) => void;
 }
 
 /** Tout ce que la boîte reçoit, sauf ce que le projet a gardé. */
-async function pack(app: WebApp, root: Root, page: URL): Promise<Omit<OpenMessage, 'kept' | 'bases' | 'entry'>> {
+async function pack(app: WebApp, root: Root, page: URL): Promise<Omit<OpenMessage, 'kept' | 'bases' | 'entry' | 'pad'>> {
   const all = app.player ? await withPlayer(app.files, app.player, page) : app.files;
   const paths = new Set(all.map((f) => f.path));
   const has = (path: string) => paths.has(path);
@@ -105,6 +112,7 @@ export function openWebApp(view: HTMLElement, app: WebApp, options: OpenOptions 
   const here = decodeURIComponent(page.pathname.replace(/[^/]*$/, '').slice(1));
   const root: Root = { origin: page.origin, folders: [here, app.folder ?? ''].filter(Boolean) };
   let entry = app.entry;
+  let { pad } = options;
   let state: WebAppState = { stage: 'opening', missing: [], refused: [] };
   const say = (change: Partial<WebAppState>) => {
     state = { ...state, ...change };
@@ -164,6 +172,8 @@ export function openWebApp(view: HTMLElement, app: WebApp, options: OpenOptions 
         return say({ stage: 'open' });
       case 'left':
         return left?.();
+      case 'pad':
+        return pad && (note.wish === 'toggle' || note.wish === 'choose') && options.onPadWish?.(note.wish);
       case 'gone':
         clearTimeout(astray);
         astray = setTimeout(bringBack, ASTRAY_MS);
@@ -250,7 +260,7 @@ export function openWebApp(view: HTMLElement, app: WebApp, options: OpenOptions 
     port = channel.port1;
     port.onmessage = (m: MessageEvent<BoxNote>) => !stopped && listen(m.data);
     void ready.then(
-      (message) => !stopped && frame.contentWindow?.postMessage({ ...message, entry, kept: [...kept], bases: [...bases.values()] } satisfies OpenMessage, '*', [channel.port2]),
+      (message) => !stopped && frame.contentWindow?.postMessage({ ...message, entry, kept: [...kept], bases: [...bases.values()], ...(pad && { pad }) } satisfies OpenMessage, '*', [channel.port2]),
       (error: unknown) => say({ stage: 'failed', error: error instanceof Error ? error.message : String(error) }),
     );
   };
@@ -264,11 +274,16 @@ export function openWebApp(view: HTMLElement, app: WebApp, options: OpenOptions 
     get state() {
       return state;
     },
+    setPad(next) {
+      if (!pad) return;
+      pad = next;
+      port?.postMessage({ pad } satisfies AppNote);
+    },
     async stop() {
       if (stopped) return writing;
       if (port && frame.isConnected) {
         const gone = new Promise<void>((done) => (left = done));
-        port.postMessage(LEAVING);
+        port.postMessage(LEAVING satisfies AppNote);
         await Promise.race([gone, new Promise((done) => setTimeout(done, LEAVE_MS))]);
       }
       stopped = true;
