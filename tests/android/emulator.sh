@@ -224,21 +224,25 @@ tap_text() {
 }
 
 # Touche ce texte dans une page longue : on fait défiler avec le doigt jusqu'à le voir, loin des bords (le menu
-# de Forge est en bas).
+# de Forge est en bas). Au bout de la page, il ne monte plus : on le touche là où il est, s'il est au-dessus du
+# menu (15 % du bas). Un bouton posé tout en bas passait à 2 points près, puis plus du tout (14p-1).
 scroll_and_tap() {
-  local wanted=$1 at height
+  local wanted=$1 at height y before=""
   height="$(adb shell wm size | tr -d '\r' | grep -oE '[0-9]+$' | tail -1)"
   for _ in $(seq 1 30); do
-    if at="$(find_text "$wanted")" && [ "${at#* }" -gt $((height / 10)) ] && [ "${at#* }" -lt $((height * 4 / 5)) ]; then
+    at="$(find_text "$wanted")" || at=""
+    y="${at#* }"
+    if [ -n "$at" ] && [ "$y" -gt $((height / 10)) ] && { [ "$y" -lt $((height * 4 / 5)) ] || { [ "$at" = "$before" ] && [ "$y" -lt $((height * 17 / 20)) ]; }; }; then
       echo "« $wanted » touché en $at"
       # shellcheck disable=SC2086
       adb shell input tap $at
       return 0
     fi
+    before=$at
     adb shell input swipe 540 $((height * 7 / 10)) 540 $((height * 9 / 20)) 400
     sleep 1
   done
-  echo "« $wanted » n'est pas à l'écran, même en faisant défiler la page."
+  echo "« $wanted » n'est pas à l'écran, même en faisant défiler la page (vu en dernier : ${before:-nulle part})."
   return 1
 }
 
