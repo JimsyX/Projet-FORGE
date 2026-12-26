@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
 import { brotliCompressSync } from 'node:zlib';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { packZip } from '../../packages/web-app/test/zip.ts';
 import { flashGame, loveGame, loveTrials, scratchGame } from '../../packages/web-app/test/played.ts';
 import { inFrontOfGame } from './android.ts';
+import { decodePng } from './png.ts';
 import { alertsOf, HOSTILE_RESULTS, hostileApp, neighbour, playSquares, trialApp, trialResults, zipFile } from './web-app.ts';
 
 // La boîte des jeux web (15-1) dans les trois familles de navigateurs : Chromium, Firefox et WebKit (Safari,
@@ -11,6 +12,32 @@ import { alertsOf, HOSTILE_RESULTS, hostileApp, neighbour, playSquares, trialApp
 // boîte est tenue par le navigateur, elle doit donc être éprouvée dans chacun.
 //
 // Comme web-page.browsers.spec.ts : sauté, en le disant, si un navigateur n'est pas installé ; jamais en CI.
+
+/** Ce qui se passe dans le jeu ouvert, pour comprendre un échec là où l'on ne peut pas regarder. */
+async function insideGame(page: Page): Promise<string[]> {
+  const said: string[] = [];
+  const view = page.getByTestId('web-player');
+  const soon = <T>(work: Promise<T>) => Promise.race([work.catch((e) => `échec : ${String(e).slice(0, 300)}`), new Promise<string>((done) => setTimeout(() => done('sans réponse après 5 s'), 5_000))]);
+  const ask = async (what: string, code: string) => said.push(`${what} : ${JSON.stringify(await soon(page.frameLocator('[data-testid="web-player"] iframe').locator('body').evaluate((_, c) => (0, eval)(c) as unknown, code)))}`);
+  /** Les couleurs de l'image, et combien de points chacune couvre. */
+  const colors = async (what: string) => {
+    const image = decodePng((await soon(view.screenshot())) as Buffer);
+    const count = new Map<string, number>();
+    for (let y = 5; y < image.height; y += 10) for (let x = 5; x < image.width; x += 10) count.set(image.pixel(x, y).join(), (count.get(image.pixel(x, y).join()) ?? 0) + 1);
+    said.push(`${what} : ${[...count].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([color, n]) => `${color} × ${n}`).join(' ; ')}`);
+  };
+  const scratch = "typeof game === 'undefined' || !game.vm ? null : ";
+  await ask('texte', 'document.body.innerText.slice(0, 400)');
+  await ask('images', "[...document.querySelectorAll('canvas')].map((c) => [c.width, c.height, JSON.stringify(c.getBoundingClientRect())])");
+  await ask('Scratch', `${scratch}JSON.stringify({ persos: game.vm.runtime.targets.map((t) => [t.x, t.y]), marche: !!game.vm.runtime._steppingInterval, son: game.vm.runtime.audioEngine?.audioContext?.state, perdu: game.vm.renderer.gl.isContextLost(), erreur: game.vm.renderer.gl.getError(), dessins: game.vm.renderer._allSkins.filter(Boolean).map((s) => [s.constructor.name, s.size]) })`);
+  await colors('couleurs').catch((e) => said.push(String(e)));
+  await ask('redessiné', `${scratch}(() => { const r = game.vm.renderer; r.dirty = true; r.draw(); const p = new Uint8Array(4); r.gl.readPixels(5, 5, 1, 1, r.gl.RGBA, r.gl.UNSIGNED_BYTE, p); return [...p]; })()`);
+  await colors('couleurs après').catch((e) => said.push(String(e)));
+  await ask('sans arrêt', `${scratch}(() => { const again = () => { game.vm.renderer.dirty = true; game.vm.renderer.draw(); requestAnimationFrame(again); }; again(); return true; })()`);
+  await page.waitForTimeout(1_000);
+  await colors('couleurs en redessinant sans arrêt').catch((e) => said.push(String(e)));
+  return said;
+}
 
 const ENGINES = ['chromium', 'firefox', 'webkit'] as const;
 
@@ -31,8 +58,8 @@ for (const engine of ENGINES) {
     page.on('request', (r) => !r.url().startsWith('blob:') && seen.push(`demande : ${r.url()}`));
     page.on('requestfinished', (r) => !r.url().startsWith('blob:') && seen.push(`reçu : ${r.url()}`));
     page.on('requestfailed', (r) => !r.url().startsWith('blob:') && seen.push(`refusé : ${r.url()} (${r.failure()?.errorText})`));
-    const explain = (e: Error) => {
-      throw new Error([e.message, 'La page a vu :', ...seen.slice(-25)].join('\n'));
+    const explain = async (e: Error) => {
+      throw new Error([e.message, 'La page a vu :', ...seen.slice(-25), 'Dans le jeu :', ...(await insideGame(page))].join('\n'));
     };
     const add = async (bytes: Uint8Array, name: string, file = 'essai.zip') => {
       await page.goto('http://localhost:4175/');

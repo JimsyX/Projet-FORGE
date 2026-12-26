@@ -128,7 +128,8 @@ test('15-3b · plusieurs pages, un menu, une galerie et un lien à partager, san
     await page.getByTestId('site-address').fill('chez-lea.fr');
     await expect(page.getByTestId('site-address-note')).toContainText('Le lien montrera aussi l’image');
     const middle = () => share.getByRole('img').evaluate(async (i: HTMLImageElement) => {
-      await i.decode();
+      // Forge remplace l'image pendant qu'on la lit : le navigateur arrête la lecture, on relira la nouvelle.
+      if (!(await i.decode().then(() => true, () => false))) return 'image en train de changer';
       const c = new OffscreenCanvas(1, 1).getContext('2d')!;
       c.drawImage(i, i.naturalWidth / 2, i.naturalHeight / 2, 1, 1, 0, 0, 1, 1);
       const [r, g, b] = c.getImageData(0, 0, 1, 1).data;
