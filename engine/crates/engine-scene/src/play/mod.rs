@@ -23,7 +23,14 @@
 //!
 //! Un objet peut aussi se conduire tout seul (14p, [`steer`]) : poursuivre, fuir, faire des
 //! allers-retours. Avec la physique, celui qui poursuit ou fuit marche comme le héros.
+//!
+//! Des copies d'un objet peuvent apparaître en cours de partie, au hasard ([`appear`], 14p-2). Une
+//! règle peut attendre un temps au hasard, et ne s'appliquer que « seulement si… » : les conditions
+//! sont lues à l'étape 3, avec les compteurs d'avant les actions de ce pas.
 
+mod appear;
+#[cfg(test)]
+mod appear_tests;
 mod physics;
 #[cfg(test)]
 mod physics_tests;
@@ -37,11 +44,12 @@ mod tests;
 mod view;
 
 pub use rules::{
-    Action, Compare, CountOp, Counter, EARTH_GRAVITY, Hero, MAX_ACTIONS, MAX_COUNT,
-    MAX_COUNTER_NAME_CHARS, MAX_COUNTERS, MAX_GRAVITY, MAX_HERO_SPEED, MAX_JUMP_MM, MAX_MOBILE,
-    MAX_PACE, MAX_RANGE_MM, MAX_RULES, MAX_SPIN, MAX_TEXT_CHARS, MAX_TIMER_MS, MAX_VELOCITY,
-    MAX_WALKERS, MIN_HERO_SPEED, MIN_JUMP_MM, MIN_PACE, MIN_RANGE_MM, MIN_TIMER_MS, Physics,
-    PlaySetup, Rule, RuleError, RuleProblem, Target, When, sound_key_ok,
+    Action, Compare, Condition, CountOp, Counter, EARTH_GRAVITY, Hero, MAX_ACTIONS, MAX_ALIVE,
+    MAX_CONDITIONS, MAX_COPIES, MAX_COUNT, MAX_COUNTER_NAME_CHARS, MAX_COUNTERS, MAX_GRAVITY,
+    MAX_HERO_SPEED, MAX_JUMP_MM, MAX_MOBILE, MAX_ODDS, MAX_PACE, MAX_RANGE_MM, MAX_RULES, MAX_SPIN,
+    MAX_TEXT_CHARS, MAX_TIMER_MS, MAX_VELOCITY, MAX_WALKERS, MIN_HERO_SPEED, MIN_JUMP_MM, MIN_PACE,
+    MIN_RANGE_MM, MIN_TIMER_MS, Physics, PlaySetup, Rule, RuleError, RuleProblem, Target, When,
+    sound_key_ok,
 };
 pub use view::PlayView;
 
@@ -51,6 +59,7 @@ use engine_core::camera::Ray;
 use glam::{DVec2, DVec3, I64Vec3, IVec3, Mat4, Quat, Vec3};
 
 use crate::editor::{MAX_POSITION_MM, Object, ObjectId, SceneDoc, hit_placed};
+use appear::{Luck, Spawn};
 use physics::World;
 use shape::Footprint;
 use steer::{Steer, Way, turned};
@@ -101,14 +110,21 @@ pub struct Body {
     /// Avec la physique, pour ce qui marche : la vitesse vers le haut (µm/s), et s'il est posé.
     rise: i64,
     grounded: bool,
+    /// Sa place et son angle de départ, où « revenir » le remet. Pour une copie (14p-2), là où elle
+    /// est apparue.
+    home: (I64Vec3, i64),
+    /// Hors de la partie (14p-2) : un modèle, ou une copie dans la réserve.
+    idle: bool,
 }
 
 impl Body {
     fn new(object: &Object, group: Option<u16>) -> Self {
+        let position = object.position.as_i64vec3() * FINE;
+        let yaw = i64::from(object.yaw) * FINE;
         Self {
             object: object.clone(),
-            position: object.position.as_i64vec3() * FINE,
-            yaw: i64::from(object.yaw) * FINE,
+            position,
+            yaw,
             color: object.color,
             visible: true,
             velocity: IVec3::ZERO,
@@ -118,6 +134,8 @@ impl Body {
             steer: None,
             rise: 0,
             grounded: false,
+            home: (position, yaw),
+            idle: false,
         }
     }
 
@@ -172,6 +190,8 @@ pub struct Ending {
 enum Sel {
     Body(usize),
     Group(u16),
+    /// Un modèle et ses copies (14p-2) : le n° dans `Tables::families`.
+    Family(usize),
     It,
 }
 
@@ -179,6 +199,8 @@ enum Sel {
 enum Trigger {
     Start,
     Every(u32),
+    /// Un temps tiré au sort, en pas : au moins, au plus (14p-2).
+    Irregular(u64, u64),
     After(u32),
     Button,
     Tap(Sel),
@@ -224,11 +246,22 @@ enum Effect {
         speed: i64,
         turn: bool,
     },
+    /// Sort une copie de la réserve (14p-2).
+    Appear(Spawn),
+}
+
+/// Ce qu'il faut en plus du déclencheur (14p-2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Only {
+    Counter(usize, Compare, i64),
+    /// Une chance sur tant.
+    Chance(u64),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Compiled {
     trigger: Trigger,
+    only: Vec<Only>,
     effects: Vec<Effect>,
 }
 
@@ -262,6 +295,20 @@ struct Tables {
     round: Vec<bool>,
     /// Les clés des sons que les règles jouent (14j), rangées.
     sounds: Vec<String>,
+    /// Pour chaque corps, le modèle dont il est la copie (14p-2) ; un objet de la scène : lui-même.
+    model: Vec<usize>,
+    /// La famille de chaque modèle et de chaque copie.
+    family: Vec<Option<usize>>,
+    /// Chaque modèle, suivi de ses copies.
+    families: Vec<Vec<usize>>,
+    /// Les copies viennent après tous les objets de la scène.
+    first_copy: usize,
+    /// La hauteur de l'objet le plus bas, au départ.
+    floor: i64,
+    /// Les règles tirent-elles au sort ?
+    lucky: bool,
+    /// Toujours le même tirage.
+    seed: Option<u32>,
 }
 
 impl Tables {
@@ -269,6 +316,7 @@ impl Tables {
         match sel {
             Sel::Body(b) => b == i,
             Sel::Group(g) => bodies[i].group == Some(g),
+            Sel::Family(f) => self.family[i] == Some(f),
             Sel::It => it == Some(i),
         }
     }
@@ -277,8 +325,14 @@ impl Tables {
         match sel {
             Sel::Body(b) => &self.indices[b..=b],
             Sel::Group(g) => &self.groups[usize::from(g)],
+            Sel::Family(f) => &self.families[f],
             Sel::It => it.map_or(&[], |i| &self.indices[i..=i]),
         }
+    }
+
+    /// Cet objet est-il un modèle (14p-2) ?
+    fn mould(&self, i: usize) -> bool {
+        i < self.first_copy && self.family[i].is_some()
     }
 }
 
@@ -297,10 +351,19 @@ struct State {
     overloaded: bool,
     /// La musique de fond (n° dans `Tables::sounds`).
     music: Option<u16>,
+    luck: Luck,
+    /// Pour chaque règle à temps irrégulier : le pas où elle sonnera (14p-2).
+    rings: Vec<u64>,
 }
 
 impl State {
-    fn initial(t: &Tables) -> Self {
+    fn initial(t: &Tables, seed: u64) -> Self {
+        let mut luck = Luck::new(seed);
+        let mut first = |rule: &Compiled| match rule.trigger {
+            Trigger::Irregular(least, most) => luck.between(least, most),
+            _ => 0,
+        };
+        let rings = t.rules.iter().map(&mut first).collect();
         Self {
             bodies: t.start.clone(),
             values: t.counters.iter().map(|c| c.start).collect(),
@@ -312,6 +375,8 @@ impl State {
             ended: None,
             overloaded: false,
             music: None,
+            luck,
+            rings,
         }
     }
 }
@@ -330,6 +395,8 @@ pub struct Play {
     cues: Vec<SoundCue>,
     revision: u64,
     hud_revision: u64,
+    /// La graine du hasard de cette partie (14p-2).
+    luck: u64,
 }
 
 /// Un son à faire entendre (14j). Le moteur ne joue rien lui-même : la page prend ces sons à
@@ -396,6 +463,17 @@ impl Play {
     /// Prépare une partie de cette scène avec ces règles (vérifiées ici). `camera_yaw_deg` :
     /// l'angle de la caméra au départ, qui fixe ce que « vers la droite » veut dire pour le héros.
     pub fn new(doc: &SceneDoc, setup: &PlaySetup, camera_yaw_deg: i32) -> Result<Self, RuleError> {
+        Self::with_luck(doc, setup, camera_yaw_deg, 0)
+    }
+
+    /// Comme [`Play::new`], avec la graine du hasard (14p-2) : la même graine et les mêmes gestes
+    /// donnent la même partie. Sans effet si le jeu a choisi son tirage ([`PlaySetup::seed`]).
+    pub fn with_luck(
+        doc: &SceneDoc,
+        setup: &PlaySetup,
+        camera_yaw_deg: i32,
+        luck: u64,
+    ) -> Result<Self, RuleError> {
         setup.validate(doc)?;
         let objects = doc.objects();
         let names: BTreeMap<&str, u16> = objects
@@ -408,7 +486,7 @@ impl Play {
             .map(|(i, g)| (g, i as u16))
             .collect();
         let mut groups = vec![Vec::new(); names.len()];
-        let start: Vec<Body> = objects
+        let mut start: Vec<Body> = objects
             .iter()
             .enumerate()
             .map(|(i, o)| {
@@ -419,12 +497,48 @@ impl Play {
                 Body::new(o, group)
             })
             .collect();
+        // Les copies en réserve (14p-2), après tous les objets : elles sont du groupe de leur modèle.
+        let first_copy = start.len();
+        let mut model: Vec<usize> = (0..first_copy).collect();
+        let mut family = vec![None; first_copy];
+        let mut families = Vec::new();
+        for (i, o) in objects.iter().enumerate() {
+            let copies = setup.copies(o);
+            if copies == 0 {
+                continue;
+            }
+            let f = families.len();
+            family[i] = Some(f);
+            start[i].visible = false;
+            start[i].idle = true;
+            let mut members = vec![i];
+            for _ in 0..copies {
+                let copy = start.len();
+                if let Some(g) = start[i].group {
+                    groups[usize::from(g)].push(copy);
+                }
+                start.push(start[i].clone());
+                model.push(i);
+                family.push(Some(f));
+                members.push(copy);
+            }
+            families.push(members);
+        }
         // Les objets du document sont rangés par identifiant.
         let index_of = |id: ObjectId| objects.binary_search_by_key(&id, |o| o.id).ok();
         let hero = setup.hero.and_then(|h| index_of(h.object));
+        // Un objet précis ; pour une règle, un modèle veut dire ses copies.
+        let body = |id: ObjectId| index_of(id).unwrap_or_default();
         let sel = |t: &Target| -> Sel {
             match t {
-                Target::Object(id) => Sel::Body(index_of(*id).unwrap_or_default()),
+                Target::Object(id) => {
+                    let i = body(*id);
+                    family
+                        .get(i)
+                        .copied()
+                        .flatten()
+                        .map_or(Sel::Body(i), Sel::Family)
+                }
                 Target::Group(g) => Sel::Group(names.get(g.as_str()).copied().unwrap_or_default()),
                 Target::Hero => Sel::Body(hero.unwrap_or_default()),
                 Target::It => Sel::It,
@@ -460,7 +574,10 @@ impl Play {
             .map(|r| Compiled {
                 trigger: match &r.when {
                     When::Start => Trigger::Start,
-                    When::Every { ms } => Trigger::Every(*ms),
+                    When::Every { ms, to: None } => Trigger::Every(*ms),
+                    When::Every { ms, to: Some(to) } => {
+                        Trigger::Irregular(steps_of(*ms), steps_of(*to))
+                    }
                     When::After { ms } => Trigger::After(*ms),
                     When::Button => Trigger::Button,
                     When::Tap { target } => Trigger::Tap(sel(target)),
@@ -475,6 +592,18 @@ impl Play {
                         value: *value,
                     },
                 },
+                only: r
+                    .only
+                    .iter()
+                    .map(|c| match c {
+                        Condition::Counter {
+                            counter: c,
+                            cmp,
+                            value,
+                        } => Only::Counter(counter(*c), *cmp, *value),
+                        Condition::Chance { of } => Only::Chance(u64::from(*of)),
+                    })
+                    .collect(),
                 effects: r
                     .actions
                     .iter()
@@ -524,10 +653,32 @@ impl Play {
                             speed: i64::from(*speed),
                             turn: *turn,
                         },
+                        Action::Spawn {
+                            what,
+                            at,
+                            spread,
+                            velocity,
+                            most,
+                        } => Effect::Appear(Spawn {
+                            models: sel(what),
+                            // « À la place d'un modèle » : là où il est posé dans la scène.
+                            at: match at {
+                                Target::Object(id) => Sel::Body(body(*id)),
+                                other => sel(other),
+                            },
+                            spread: *spread,
+                            velocity: *velocity,
+                            most: *most as usize,
+                        }),
                     })
                     .collect(),
             })
             .collect();
+        let lucky = setup.rules.iter().any(|r| {
+            matches!(r.when, When::Every { to: Some(_), .. })
+                || r.only.iter().any(|c| matches!(c, Condition::Chance { .. }))
+                || r.actions.iter().any(|a| matches!(a, Action::Spawn { .. }))
+        });
         let mut tables = Tables {
             counters: setup.counters.clone(),
             indices: (0..start.len()).collect(),
@@ -540,16 +691,23 @@ impl Play {
             rules,
             gravity: setup.physics.map(|p| p.gravity),
             movable: Vec::new(),
-            walkers: objects
-                .iter()
-                .enumerate()
-                .map(|(i, o)| setup.physics.is_some() && (hero == Some(i) || setup.walks(o)))
-                .collect(),
+            walkers: Vec::new(),
             foes: Vec::new(),
             round: Vec::new(),
             sounds,
+            first_copy,
+            floor: 0,
+            lucky,
+            seed: setup.seed,
+            model,
+            family,
+            families,
         };
-        tables.foes = (0..objects.len())
+        tables.floor = (tables.start.iter().map(|b| b.position.y).min()).unwrap_or_default();
+        tables.walkers = (tables.model.iter().enumerate())
+            .map(|(i, &m)| setup.physics.is_some() && (hero == Some(i) || setup.walks(&objects[m])))
+            .collect();
+        tables.foes = (0..tables.start.len())
             .filter(|&i| tables.walkers[i] && hero != Some(i))
             .collect();
         let mut watched = vec![false; tables.start.len()];
@@ -564,7 +722,8 @@ impl Play {
         tables.watched = watched;
         // Ce qu'une règle peut faire bouger : « celui-ci » est un objet de la cible du déclencheur
         // (`b` pour « quand a touche b », l'objet touché du doigt sinon).
-        let mut movable = vec![false; tables.start.len()];
+        // Une copie arrive toujours quelque part : elle bouge.
+        let mut movable: Vec<bool> = (0..tables.start.len()).map(|i| i >= first_copy).collect();
         let mut round = vec![false; tables.start.len()];
         for rule in &tables.rules {
             let it = match rule.trigger {
@@ -602,9 +761,10 @@ impl Play {
             round[h] = tables.hero_turns;
         }
         tables.round = round;
-        let state = State::initial(&tables);
+        let state = State::initial(&tables, tables.seed.map_or(luck, u64::from));
         let world = Self::world(&tables);
         Ok(Self {
+            luck,
             tables,
             state,
             world,
@@ -661,9 +821,12 @@ impl Play {
         self.world.is_some()
     }
 
-    /// La partie repart du début (bouton « Rejouer », ou l'action « recommencer »).
+    /// La partie repart du début (bouton « Rejouer », ou l'action « recommencer »), avec un autre
+    /// tirage (sauf si le jeu garde toujours le même).
     pub fn restart(&mut self) {
-        self.state = State::initial(&self.tables);
+        self.luck = Luck::new(self.luck).next();
+        let seed = self.tables.seed.map_or(self.luck, u64::from);
+        self.state = State::initial(&self.tables, seed);
         self.world = Self::world(&self.tables);
         self.presses = 0;
         self.taps.clear();
@@ -690,6 +853,7 @@ impl Play {
             // 1 et 2, avec la physique (14j).
             let (moved, hits) = physics_step(t, s, world, hero_move);
             visual |= moved;
+            visual |= appear::put_away_lost(t, s, Some(world));
             let mut now = world.touching(|i| t.watched[i] && s.bodies[i].visible);
             now.extend(hits);
             let fresh = now.difference(&s.contacts).copied().collect();
@@ -699,6 +863,7 @@ impl Play {
             for i in 0..s.bodies.len() {
                 visual |= glide(t, s, i, hero_move, Way::Slide);
             }
+            visual |= appear::put_away_lost(t, s, None);
 
             // 2. Les contacts qui commencent.
             touches(t, s)
@@ -727,6 +892,12 @@ impl Play {
                 }
                 Trigger::Every(ms) => {
                     if rings(k, ms, true) {
+                        full |= !push(&mut firings, r, None);
+                    }
+                }
+                Trigger::Irregular(least, most) => {
+                    if k == s.rings[r] {
+                        s.rings[r] = k + s.luck.between(least, most);
                         full |= !push(&mut firings, r, None);
                     }
                 }
@@ -765,6 +936,13 @@ impl Play {
             }
         }
         s.overloaded |= full;
+        // « Seulement si… » (14p-2) : une condition fausse arrête là, sans tirer la suivante.
+        firings.retain(|&(r, _)| {
+            t.rules[r].only.iter().all(|only| match *only {
+                Only::Counter(counter, cmp, value) => cmp.test(s.values[counter], value),
+                Only::Chance(of) => s.luck.below(of) == 0,
+            })
+        });
 
         // 4. Les actions, dans l'ordre des règles.
         let mut effects = 0usize;
@@ -803,6 +981,15 @@ impl Play {
                     s.music = *music;
                     continue;
                 }
+                if let Effect::Appear(spawn) = effect {
+                    effects += 1;
+                    if effects > MAX_EFFECTS_PER_STEP {
+                        s.overloaded = true;
+                        break 'firings;
+                    }
+                    visual |= appear::appear(t, s, self.world.as_mut(), spawn, it);
+                    continue;
+                }
                 let targets = match effect {
                     Effect::Hide(sel)
                     | Effect::Show(sel)
@@ -826,7 +1013,24 @@ impl Play {
                     _ => None,
                 };
                 for &i in targets {
-                    let world = self.world.as_mut();
+                    let mut world = self.world.as_mut();
+                    // Hors de la partie (14p-2) : un modèle retient les ordres pour ses copies à
+                    // venir, sans se montrer ; une copie rangée n'écoute rien.
+                    if s.bodies[i].idle {
+                        if !t.mould(i)
+                            || matches!(
+                                effect,
+                                Effect::Show(_) | Effect::Return(_) | Effect::Jump(..)
+                            )
+                        {
+                            continue;
+                        }
+                        world = None;
+                    } else if i >= t.first_copy && matches!(effect, Effect::Hide(_)) {
+                        appear::put_away(s, world, i);
+                        visual = true;
+                        continue;
+                    }
                     let mobile = world.as_ref().is_some_and(|w| w.is_mobile(i));
                     let b = &mut s.bodies[i];
                     match (effect, world) {
@@ -879,7 +1083,7 @@ impl Play {
                             },
                             _,
                         ) => {
-                            let from = t.start[i].position;
+                            let from = b.home.0;
                             b.velocity = IVec3::ZERO;
                             b.steer = Some(Steer::Patrol {
                                 ends: [from, within(from + *by)],
@@ -891,8 +1095,7 @@ impl Play {
                         (Effect::Spin(_, v), Some(w)) if mobile => w.twirl(i, *v),
                         (Effect::Spin(_, v), _) => b.spin = *v,
                         (Effect::Return(_), w) => {
-                            b.position = t.start[i].position;
-                            b.yaw = t.start[i].yaw;
+                            (b.position, b.yaw) = b.home;
                             b.tilt = None;
                             b.rise = 0;
                             // Un aller-retour repart de sa place.
@@ -1088,6 +1291,9 @@ impl Play {
         for v in &s.values {
             eat(*v);
         }
+        if self.tables.lucky {
+            eat(s.luck.state() as i64);
+        }
         eat(match &s.ended {
             None => 0,
             Some(e) if e.win => 1,
@@ -1105,6 +1311,9 @@ fn within(p: I64Vec3) -> I64Vec3 {
 /// Un corps avance d'un pas sans que rien ne l'arrête : sans physique, tous les corps ; avec elle,
 /// les plateformes et les fantômes. Renvoie si quelque chose a changé.
 fn glide(t: &Tables, s: &mut State, i: usize, hero_move: I64Vec3, way: Way) -> bool {
+    if s.bodies[i].idle {
+        return false;
+    }
     let hero = t.hero == Some(i);
     let pace = steer::pace(&s.bodies, i, way);
     let b = &mut s.bodies[i];

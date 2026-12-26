@@ -58,6 +58,14 @@ pub const MIN_RANGE_MM: i32 = 100;
 pub const MAX_RANGE_MM: i32 = 1_000_000;
 /// Avec la physique, au plus tant d'objets qui marchent d'eux-mêmes : un téléphone reste fluide.
 pub const MAX_WALKERS: usize = 60;
+/// Au plus tant de « seulement si… » par règle (14p-2).
+pub const MAX_CONDITIONS: usize = 3;
+/// « Une chance sur … » va jusqu'à une sur mille.
+pub const MAX_ODDS: u32 = 1_000;
+/// Au plus tant de copies d'un modèle à la fois.
+pub const MAX_ALIVE: u32 = 50;
+/// Au plus tant de copies en réserve dans un jeu, tous modèles compris.
+pub const MAX_COPIES: usize = 300;
 
 /// Tout ce qu'il faut pour jouer une scène : le héros (facultatif), les compteurs, les règles et
 /// la physique (facultative, 14j).
@@ -67,6 +75,8 @@ pub struct PlaySetup {
     pub counters: Vec<Counter>,
     pub rules: Vec<Rule>,
     pub physics: Option<Physics>,
+    /// Le hasard (14p-2) : `None`, différent à chaque partie ; sinon, toujours le même tirage.
+    pub seed: Option<u32>,
 }
 
 /// La physique du jeu (14j) : allumée, chaque objet suit son corps (fixe, mobile, fantôme).
@@ -98,10 +108,12 @@ pub struct Counter {
     pub shown: bool,
 }
 
-/// Une règle : un déclencheur et ses actions, faites dans l'ordre.
+/// Une règle : un déclencheur, ce qu'il faut en plus, et ses actions, faites dans l'ordre.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rule {
     pub when: When,
+    /// « Seulement si… » (14p-2) : tout doit être vrai quand la règle se déclenche.
+    pub only: Vec<Condition>,
     pub actions: Vec<Action>,
 }
 
@@ -153,13 +165,27 @@ impl Compare {
     }
 }
 
+/// Ce qu'il faut en plus pour qu'une règle s'applique (14p-2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Condition {
+    /// Ce compteur remplit la condition à ce moment-là.
+    Counter {
+        counter: u8,
+        cmp: Compare,
+        value: i64,
+    },
+    /// Une chance sur `of`, tirée à chaque fois.
+    Chance { of: u32 },
+}
+
 /// Quand une règle se déclenche.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum When {
     /// Au départ de la partie (et à chaque « recommencer »).
     Start,
-    /// Toutes les `ms` millisecondes.
-    Every { ms: u32 },
+    /// Toutes les `ms` millisecondes ; avec `to` (14p-2), un temps tiré au sort entre les deux, à
+    /// chaque fois.
+    Every { ms: u32, to: Option<u32> },
     /// Une seule fois, `ms` millisecondes après le départ.
     After { ms: u32 },
     /// Quand le joueur appuie sur le bouton d'action (espace, ou le bouton à l'écran).
@@ -257,6 +283,20 @@ pub enum Action {
         speed: i32,
         turn: bool,
     },
+    /// Fait apparaître une copie (14p-2). L'objet copié est un **modèle** : on ne voit que ses
+    /// copies, qui suivent ses règles.
+    Spawn {
+        /// Un objet, ou un groupe (l'un de ses objets est tiré au sort) : jamais le héros.
+        what: Target,
+        /// Où : un objet, ou l'un des objets d'un groupe.
+        at: Target,
+        /// Quelque part sur lui, au hasard ; sinon, exactement à sa place.
+        spread: bool,
+        /// La vitesse de départ (mm/s) ; zéro : la copie suit les ordres donnés à son modèle.
+        velocity: IVec3,
+        /// Au plus tant de copies à la fois : au-delà, rien n'apparaît.
+        most: u32,
+    },
 }
 
 /// Ce qui ne va pas dans les règles.
@@ -291,6 +331,12 @@ pub enum RuleProblem {
     BadPath,
     HeroSteered,
     TooManyWalkers,
+    TooManyConditions,
+    BadChance,
+    BadRhythm,
+    BadSpawn,
+    BadMost,
+    TooManyCopies,
 }
 
 /// Une erreur dans les règles : laquelle (numérotée à partir de 1 pour la page) et pourquoi.
@@ -338,6 +384,12 @@ impl RuleError {
             RuleProblem::BadPath => "invalid-path",
             RuleProblem::HeroSteered => "hero-steered",
             RuleProblem::TooManyWalkers => "too-many-walkers",
+            RuleProblem::TooManyConditions => "too-many-conditions",
+            RuleProblem::BadChance => "invalid-chance",
+            RuleProblem::BadRhythm => "invalid-rhythm",
+            RuleProblem::BadSpawn => "invalid-spawn",
+            RuleProblem::BadMost => "invalid-most",
+            RuleProblem::TooManyCopies => "too-many-copies",
         }
     }
 }
@@ -378,7 +430,7 @@ impl std::fmt::Display for RuleError {
                  contrôle."
             }
             RuleProblem::BadGravity => "La gravité va de 0 à 50 m/s².",
-            RuleProblem::TooManyMobile => "Un jeu a au plus 300 objets mobiles.",
+            RuleProblem::TooManyMobile => "Un jeu a au plus 300 objets mobiles, copies comprises.",
             RuleProblem::BadJump => "Un saut va de 1 cm à 10 m de haut.",
             RuleProblem::NoGravity => {
                 "« Sauter » demande la gravité : allume la physique du jeu, avec une gravité."
@@ -399,7 +451,20 @@ impl std::fmt::Display for RuleError {
                  allers-retours tout seul."
             }
             RuleProblem::TooManyWalkers => {
-                "Avec la physique, au plus 60 objets peuvent poursuivre ou fuir."
+                "Avec la physique, au plus 60 objets peuvent poursuivre ou fuir, copies comprises."
+            }
+            RuleProblem::TooManyConditions => "Une règle a au plus 3 « seulement si »."
+            ,
+            RuleProblem::BadChance => "Une chance va d'une sur 2 à une sur 1 000.",
+            RuleProblem::BadRhythm => {
+                "Pour un temps au hasard, le second doit être plus long que le premier."
+            }
+            RuleProblem::BadSpawn => {
+                "On fait apparaître un objet ou un groupe d'objets, jamais le héros ni « celui-ci »."
+            }
+            RuleProblem::BadMost => "On garde de 1 à 50 copies à la fois.",
+            RuleProblem::TooManyCopies => {
+                "Un jeu a au plus 300 copies en réserve : baisse un « au plus … à la fois »."
             }
         })
     }
@@ -499,7 +564,13 @@ impl Check<'_> {
     fn when(&self, when: &When) -> Result<(), RuleProblem> {
         match when {
             When::Start | When::Button => Ok(()),
-            When::Every { ms } | When::After { ms } => {
+            When::Every { ms, to } => match to {
+                _ if !timer_ok(*ms) => Err(RuleProblem::BadTimer),
+                Some(to) if !timer_ok(*to) => Err(RuleProblem::BadTimer),
+                Some(to) if to <= ms => Err(RuleProblem::BadRhythm),
+                _ => Ok(()),
+            },
+            When::After { ms } => {
                 if timer_ok(*ms) {
                     Ok(())
                 } else {
@@ -522,20 +593,41 @@ impl Check<'_> {
         }
     }
 
+    fn condition(&self, condition: &Condition) -> Result<(), RuleProblem> {
+        match condition {
+            Condition::Counter { counter, value, .. } => {
+                self.counter(*counter)?;
+                if value_ok(*value) {
+                    Ok(())
+                } else {
+                    Err(RuleProblem::BadValue)
+                }
+            }
+            Condition::Chance { of } => {
+                if (2..=MAX_ODDS).contains(of) {
+                    Ok(())
+                } else {
+                    Err(RuleProblem::BadChance)
+                }
+            }
+        }
+    }
+
+    fn velocity(velocity: &IVec3) -> Result<(), RuleProblem> {
+        let fast = |v: &i32| v.unsigned_abs() > MAX_VELOCITY.unsigned_abs();
+        if velocity.to_array().iter().any(fast) {
+            Err(RuleProblem::BadVelocity)
+        } else {
+            Ok(())
+        }
+    }
+
     fn action(&self, action: &Action, it_allowed: bool) -> Result<(), RuleProblem> {
         match action {
             Action::Hide(t) | Action::Show(t) | Action::Return(t) => self.target(t, it_allowed),
             Action::Move { target, velocity } => {
                 self.target(target, it_allowed)?;
-                if velocity
-                    .to_array()
-                    .iter()
-                    .all(|v| v.unsigned_abs() <= MAX_VELOCITY.unsigned_abs())
-                {
-                    Ok(())
-                } else {
-                    Err(RuleProblem::BadVelocity)
-                }
+                Self::velocity(velocity)
             }
             Action::Spin { target, speed } => {
                 self.target(target, it_allowed)?;
@@ -627,6 +719,38 @@ impl Check<'_> {
                     Ok(())
                 }
             }
+            Action::Spawn {
+                what,
+                at,
+                velocity,
+                most,
+                ..
+            } => {
+                let hero = |o: &Object| self.hero == Some(o.id);
+                match what {
+                    Target::Hero | Target::It => return Err(RuleProblem::BadSpawn),
+                    Target::Object(id) if self.hero == Some(*id) => {
+                        return Err(RuleProblem::BadSpawn);
+                    }
+                    Target::Group(name)
+                        if self
+                            .doc
+                            .objects()
+                            .iter()
+                            .any(|o| hero(o) && o.group == *name) =>
+                    {
+                        return Err(RuleProblem::BadSpawn);
+                    }
+                    _ => self.target(what, false)?,
+                }
+                self.target(at, it_allowed)?;
+                Self::velocity(velocity)?;
+                if (1..=MAX_ALIVE).contains(most) {
+                    Ok(())
+                } else {
+                    Err(RuleProblem::BadMost)
+                }
+            }
         }
     }
 }
@@ -660,12 +784,7 @@ impl PlaySetup {
             if !(0..=MAX_GRAVITY).contains(&physics.gravity) {
                 return Err(none(RuleProblem::BadGravity));
             }
-            let mobile = doc
-                .objects()
-                .iter()
-                .filter(|o| o.body == BodyKind::Mobile)
-                .count();
-            if mobile > MAX_MOBILE {
+            if self.in_play(doc, |o| o.body == BodyKind::Mobile) > MAX_MOBILE {
                 return Err(none(RuleProblem::TooManyMobile));
             }
         }
@@ -693,18 +812,49 @@ impl PlaySetup {
                 return Err(at(RuleProblem::TooManyActions));
             }
             check.when(&rule.when).map_err(at)?;
+            if rule.only.len() > MAX_CONDITIONS {
+                return Err(at(RuleProblem::TooManyConditions));
+            }
+            for condition in &rule.only {
+                check.condition(condition).map_err(at)?;
+            }
             let it_allowed = matches!(rule.when, When::Tap { .. } | When::Touch { .. });
             for action in &rule.actions {
                 check.action(action, it_allowed).map_err(at)?;
             }
         }
-        if self.physics.is_some() {
-            let walkers = doc.objects().iter().filter(|o| self.walks(o)).count();
-            if walkers > MAX_WALKERS {
-                return Err(none(RuleProblem::TooManyWalkers));
-            }
+        let copies: usize = doc.objects().iter().map(|o| self.copies(o)).sum();
+        if copies > MAX_COPIES {
+            return Err(none(RuleProblem::TooManyCopies));
+        }
+        if self.physics.is_some() && self.in_play(doc, |o| self.walks(o)) > MAX_WALKERS {
+            return Err(none(RuleProblem::TooManyWalkers));
         }
         Ok(())
+    }
+
+    /// Combien de copies de cet objet la partie garde en réserve (14p-2) ; 0 : aucune règle ne le
+    /// fait apparaître, il est dans la partie lui-même.
+    pub fn copies(&self, object: &Object) -> usize {
+        let actions = self.rules.iter().flat_map(|r| &r.actions);
+        actions
+            .filter_map(|a| match a {
+                Action::Spawn { what, most, .. } => match what {
+                    Target::Object(id) => (*id == object.id).then_some(*most),
+                    Target::Group(name) => (*name == object.group).then_some(*most),
+                    Target::Hero | Target::It => None,
+                },
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0) as usize
+    }
+
+    /// Combien d'objets de cette sorte peuvent être dans la partie à la fois : un modèle compte pour
+    /// ses copies.
+    fn in_play(&self, doc: &SceneDoc, kind: impl Fn(&Object) -> bool) -> usize {
+        let objects = doc.objects().iter().filter(|o| kind(o));
+        objects.map(|o| self.copies(o).max(1)).sum()
     }
 
     /// Avec la physique, cet objet marche-t-il comme le héros (14p) ? C'est le cas d'un objet fixe

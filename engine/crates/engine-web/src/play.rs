@@ -8,8 +8,8 @@ use engine_core::glam::IVec3;
 use engine_scene::SceneCamera;
 use engine_scene::editor::ObjectId;
 use engine_scene::play::{
-    Action, Compare, CountOp, Counter, Hero, MAX_ACTIONS, MAX_COUNTERS, MAX_RULES, Physics, Play,
-    PlaySetup, PlayView, Rule, RuleError, RuleProblem, Target, When,
+    Action, Compare, Condition, CountOp, Counter, Hero, MAX_ACTIONS, MAX_CONDITIONS, MAX_COUNTERS,
+    MAX_RULES, Physics, Play, PlaySetup, PlayView, Rule, RuleError, RuleProblem, Target, When,
 };
 use js_sys::{Array, Object as JsObject, Reflect};
 use wasm_bindgen::prelude::*;
@@ -57,6 +57,14 @@ fn text(js: &JsValue, key: &str) -> Result<String, JsError> {
 
 fn flag(js: &JsValue, key: &str) -> Result<bool, JsError> {
     get(js, key).as_bool().ok_or_else(|| bad(key))
+}
+
+/// Un nombre entier facultatif.
+fn maybe<T: TryFrom<i64>>(js: &JsValue, key: &str) -> Result<Option<T>, JsError> {
+    match get(js, key) {
+        v if v.is_undefined() || v.is_null() => Ok(None),
+        v => integer(&v, key).map(Some),
+    }
 }
 
 /// Un oui ou non facultatif (absent : non).
@@ -114,7 +122,11 @@ fn target(js: &JsValue) -> Result<Target, JsError> {
 fn when(js: &JsValue) -> Result<When, JsError> {
     Ok(match kind(js)?.as_str() {
         "start" => When::Start,
-        "every" => When::Every { ms: int(js, "ms")? },
+        // `to` (14p-2) : un temps au hasard, de `ms` à `to`.
+        "every" => When::Every {
+            ms: int(js, "ms")?,
+            to: maybe(js, "to")?,
+        },
         "after" => When::After { ms: int(js, "ms")? },
         "button" => When::Button,
         "tap" => When::Tap {
@@ -130,6 +142,19 @@ fn when(js: &JsValue) -> Result<When, JsError> {
             value: int(js, "value")?,
         },
         _ => return Err(bad("déclencheur")),
+    })
+}
+
+/// « Seulement si… » (14p-2).
+fn condition(js: &JsValue) -> Result<Condition, JsError> {
+    Ok(match kind(js)?.as_str() {
+        "counter" => Condition::Counter {
+            counter: int(js, "counter")?,
+            cmp: Compare::parse(&text(js, "cmp")?).ok_or_else(|| bad("cmp"))?,
+            value: int(js, "value")?,
+        },
+        "chance" => Condition::Chance { of: int(js, "of")? },
+        _ => return Err(bad("condition")),
     })
 }
 
@@ -191,10 +216,7 @@ fn action(js: &JsValue) -> Result<Action, JsError> {
             goal: target(&get(js, "goal"))?,
             speed: int(js, "speed")?,
             away: k == "flee",
-            range: match get(js, "range") {
-                v if v.is_undefined() => 0,
-                v => integer(&v, "range")?,
-            },
+            range: maybe(js, "range")?.unwrap_or(0),
             turn: option(js, "turn")?,
         },
         "patrol" => Action::Patrol {
@@ -203,11 +225,24 @@ fn action(js: &JsValue) -> Result<Action, JsError> {
             speed: int(js, "speed")?,
             turn: option(js, "turn")?,
         },
+        // Apparaître (14p-2) : `spread` et `velocity` (absente : les ordres du modèle) sont
+        // facultatifs.
+        "spawn" => Action::Spawn {
+            what: target(&get(js, "what"))?,
+            at: target(&get(js, "at"))?,
+            spread: option(js, "spread")?,
+            velocity: if get(js, "velocity").is_undefined() {
+                IVec3::ZERO
+            } else {
+                vector(js, "velocity")?
+            },
+            most: int(js, "most")?,
+        },
         _ => return Err(bad("action")),
     })
 }
 
-/// Lit tout ce qu'il faut pour jouer : `{ hero?, physics?, counters, rules }`.
+/// Lit tout ce qu'il faut pour jouer : `{ hero?, physics?, seed?, counters, rules }`.
 pub fn setup_from_js(js: &JsValue) -> Result<PlaySetup, JsError> {
     if !js.is_object() {
         return Err(bad("pas un objet"));
@@ -241,9 +276,14 @@ pub fn setup_from_js(js: &JsValue) -> Result<PlaySetup, JsError> {
     let rules = list(js, "rules", MAX_RULES, RuleProblem::TooManyRules)?
         .iter()
         .map(|r| {
+            let only = list(&r, "if", MAX_CONDITIONS, RuleProblem::TooManyConditions)?;
             let actions = list(&r, "actions", MAX_ACTIONS, RuleProblem::TooManyActions)?;
             Ok(Rule {
                 when: when(&get(&r, "when"))?,
+                only: only
+                    .iter()
+                    .map(|c| condition(&c))
+                    .collect::<Result<_, JsError>>()?,
                 actions: actions
                     .iter()
                     .map(|a| action(&a))
@@ -256,6 +296,7 @@ pub fn setup_from_js(js: &JsValue) -> Result<PlaySetup, JsError> {
         physics,
         counters,
         rules,
+        seed: maybe(js, "seed")?,
     })
 }
 
@@ -287,9 +328,10 @@ impl Engine {
 impl Engine {
     /// Lance une partie de la scène de l'éditeur avec ces règles (`{ hero?, counters, rules }`).
     /// Tout est vérifié : une seule valeur fausse, et la partie ne démarre pas (l'erreur dit
-    /// quelle règle et pourquoi).
+    /// quelle règle et pourquoi). `luck` : le nombre d'où part le hasard (14p-2) ; le même donne la
+    /// même partie.
     #[wasm_bindgen(js_name = playStart)]
-    pub fn play_start(&mut self, setup: JsValue) -> Result<(), JsError> {
+    pub fn play_start(&mut self, setup: JsValue, luck: Option<u32>) -> Result<(), JsError> {
         if !self.editing() {
             return Err(fail(
                 "not-editing",
@@ -303,7 +345,8 @@ impl Engine {
             SceneCamera::Orbit(o) => o.yaw.to_degrees().round() as i32,
             SceneCamera::Fixed(_) => 0,
         };
-        let play = Play::new(self.editor.doc(), &setup, yaw).map_err(rule_error)?;
+        let luck = u64::from(luck.unwrap_or(0));
+        let play = Play::with_luck(self.editor.doc(), &setup, yaw, luck).map_err(rule_error)?;
         self.editor_view.clear(&mut self.scene);
         self.playing = Some(Playing {
             play,

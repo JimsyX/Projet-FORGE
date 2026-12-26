@@ -195,6 +195,7 @@ fn a_stack_of_three_cubes_holds_for_ten_seconds() {
 fn jump_setup(height: i32) -> PlaySetup {
     let mut setup = with_hero(earth(), 1);
     setup.rules = vec![Rule {
+        only: vec![],
         when: When::Button,
         actions: vec![Action::Jump {
             target: Target::Hero,
@@ -271,6 +272,7 @@ fn a_moving_platform_pushes_a_box() {
         .unwrap();
     let mut setup = earth();
     setup.rules = vec![Rule {
+        only: vec![],
         when: When::Start,
         actions: vec![Action::Move {
             target: Target::Object(ObjectId(1)),
@@ -308,6 +310,7 @@ fn coins_on_ground(coin: BodyKind) -> (SceneDoc, PlaySetup) {
     }];
     setup.rules = vec![
         Rule {
+            only: vec![],
             when: When::Touch {
                 a: Target::Hero,
                 b: Target::Group("Pièce".into()),
@@ -322,6 +325,7 @@ fn coins_on_ground(coin: BodyKind) -> (SceneDoc, PlaySetup) {
             ],
         },
         Rule {
+            only: vec![],
             when: When::Counter {
                 counter: 1,
                 cmp: Compare::AtLeast,
@@ -390,6 +394,7 @@ fn a_hidden_ghost_no_longer_touches() {
         shown: true,
     }];
     setup.rules = vec![Rule {
+        only: vec![],
         when: When::Touch {
             a: Target::Hero,
             b: Target::Group("Zone".into()),
@@ -451,6 +456,7 @@ fn reference() -> (SceneDoc, PlaySetup) {
     // téléphone rejouent exactement la même partie, quelle que soit leur vitesse.
     let mut setup = with_hero(earth(), 1);
     let at = |ms, actions| Rule {
+        only: vec![],
         when: When::After { ms },
         actions,
     };
@@ -460,7 +466,8 @@ fn reference() -> (SceneDoc, PlaySetup) {
     };
     setup.rules = vec![
         Rule {
-            when: When::Every { ms: 1500 },
+            only: vec![],
+            when: When::Every { ms: 1500, to: None },
             actions: vec![Action::Jump {
                 target: Target::Hero,
                 height: 600,
@@ -617,6 +624,7 @@ fn a_mobile_object_can_jump_and_be_thrown() {
     let doc = SceneDoc::from_objects(vec![cube(1, BodyKind::Mobile, [0, 0, 0]), ground()]).unwrap();
     let mut setup = earth();
     setup.rules = vec![Rule {
+        only: vec![],
         when: When::Button,
         actions: vec![
             Action::Jump {

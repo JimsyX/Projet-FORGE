@@ -44,6 +44,7 @@ fn score() -> Counter {
 
 fn coins_setup() -> PlaySetup {
     PlaySetup {
+        seed: None,
         physics: None,
         hero: Some(Hero {
             object: ObjectId(0),
@@ -53,6 +54,7 @@ fn coins_setup() -> PlaySetup {
         counters: vec![score()],
         rules: vec![
             Rule {
+                only: vec![],
                 when: When::Touch {
                     a: Target::Hero,
                     b: Target::Group("Pièce".into()),
@@ -67,6 +69,7 @@ fn coins_setup() -> PlaySetup {
                 ],
             },
             Rule {
+                only: vec![],
                 when: When::Counter {
                     counter: 1,
                     cmp: Compare::AtLeast,
@@ -141,13 +144,15 @@ fn the_same_game_gives_the_same_result() {
     };
     let mut setup = coins_setup();
     setup.rules.push(Rule {
-        when: When::Every { ms: 700 },
+        only: vec![],
+        when: When::Every { ms: 700, to: None },
         actions: vec![Action::Spin {
             target: Target::Object(ObjectId(4)),
             speed: 45,
         }],
     });
     setup.rules.push(Rule {
+        only: vec![],
         when: When::Button,
         actions: vec![Action::Move {
             target: Target::Object(ObjectId(4)),
@@ -197,10 +202,12 @@ fn the_hero_moves_where_the_camera_looks() {
 fn timers_ring_on_time() {
     let doc = coins_doc();
     let setup = PlaySetup {
+        seed: None,
         counters: vec![score()],
         rules: vec![
             Rule {
-                when: When::Every { ms: 1000 },
+                only: vec![],
+                when: When::Every { ms: 1000, to: None },
                 actions: vec![Action::Count {
                     counter: 1,
                     op: CountOp::Add,
@@ -208,6 +215,7 @@ fn timers_ring_on_time() {
                 }],
             },
             Rule {
+                only: vec![],
                 when: When::After { ms: 2500 },
                 actions: vec![Action::Say {
                     text: "Vite !".into(),
@@ -215,6 +223,7 @@ fn timers_ring_on_time() {
                 }],
             },
             Rule {
+                only: vec![],
                 when: When::Start,
                 actions: vec![Action::Count {
                     counter: 1,
@@ -261,6 +270,7 @@ fn timers_ring_on_time() {
 fn a_counter_rule_fires_once_each_time_the_condition_becomes_true() {
     let doc = coins_doc();
     let setup = PlaySetup {
+        seed: None,
         counters: vec![
             score(),
             Counter {
@@ -272,6 +282,7 @@ fn a_counter_rule_fires_once_each_time_the_condition_becomes_true() {
         ],
         rules: vec![
             Rule {
+                only: vec![],
                 when: When::Button,
                 actions: vec![Action::Count {
                     counter: 1,
@@ -280,7 +291,8 @@ fn a_counter_rule_fires_once_each_time_the_condition_becomes_true() {
                 }],
             },
             Rule {
-                when: When::Every { ms: 1000 },
+                only: vec![],
+                when: When::Every { ms: 1000, to: None },
                 actions: vec![Action::Count {
                     counter: 1,
                     op: CountOp::Set,
@@ -288,6 +300,7 @@ fn a_counter_rule_fires_once_each_time_the_condition_becomes_true() {
                 }],
             },
             Rule {
+                only: vec![],
                 when: When::Counter {
                     counter: 1,
                     cmp: Compare::Equal,
@@ -337,6 +350,7 @@ fn a_counter_rule_fires_once_each_time_the_condition_becomes_true() {
 fn touching_starts_once_and_hidden_objects_touch_nothing() {
     let doc = coins_doc();
     let setup = PlaySetup {
+        seed: None,
         physics: None,
         hero: Some(Hero {
             object: ObjectId(0),
@@ -345,6 +359,7 @@ fn touching_starts_once_and_hidden_objects_touch_nothing() {
         }),
         counters: vec![score()],
         rules: vec![Rule {
+            only: vec![],
             when: When::Touch {
                 a: Target::Hero,
                 b: Target::Object(ObjectId(1)),
@@ -406,6 +421,7 @@ fn shapes_touch_like_they_look() {
 fn restart_and_return_bring_things_back() {
     let doc = coins_doc();
     let setup = PlaySetup {
+        seed: None,
         physics: None,
         hero: Some(Hero {
             object: ObjectId(0),
@@ -418,6 +434,7 @@ fn restart_and_return_bring_things_back() {
         }],
         rules: vec![
             Rule {
+                only: vec![],
                 when: When::Touch {
                     a: Target::Hero,
                     b: Target::Group("Pièce".into()),
@@ -436,6 +453,7 @@ fn restart_and_return_bring_things_back() {
                 ],
             },
             Rule {
+                only: vec![],
                 when: When::Button,
                 actions: vec![Action::Restart],
             },
@@ -465,7 +483,9 @@ fn an_object_keeps_its_matter_while_playing() {
     pool.matter = lava;
     let doc = SceneDoc::from_objects(vec![pool]).unwrap();
     let setup = PlaySetup {
+        seed: None,
         rules: vec![Rule {
+            only: vec![],
             when: When::Start,
             actions: vec![Action::Color {
                 target: Target::Object(ObjectId(4)),
@@ -497,7 +517,9 @@ fn an_object_keeps_its_matter_while_playing() {
 fn moving_and_spinning_objects_stay_in_bounds() {
     let doc = coins_doc();
     let setup = PlaySetup {
+        seed: None,
         rules: vec![Rule {
+            only: vec![],
             when: When::Start,
             actions: vec![
                 Action::Move {
@@ -546,7 +568,7 @@ fn every_rule_value_is_checked() {
         err(Some(0), RuleProblem::TooManyActions)
     );
     assert_eq!(
-        check(|s| s.rules[0].when = When::Every { ms: 99 }),
+        check(|s| s.rules[0].when = When::Every { ms: 99, to: None }),
         err(Some(0), RuleProblem::BadTimer)
     );
     assert_eq!(
@@ -674,7 +696,7 @@ fn every_rule_value_is_checked() {
 
 fn check_setup_bad() -> PlaySetup {
     let mut s = coins_setup();
-    s.rules[0].when = When::Every { ms: 0 };
+    s.rules[0].when = When::Every { ms: 0, to: None };
     s
 }
 
@@ -686,8 +708,10 @@ fn too_much_at_once_is_cut_and_reported() {
         .collect();
     let doc = SceneDoc::from_objects(objects).unwrap();
     let setup = PlaySetup {
+        seed: None,
         counters: vec![score()],
         rules: vec![Rule {
+            only: vec![],
             when: When::Touch {
                 a: Target::Group("Bille".into()),
                 b: Target::Group("Bille".into()),
@@ -710,8 +734,10 @@ fn too_much_at_once_is_cut_and_reported() {
 fn taps_pick_the_nearest_visible_object() {
     let doc = coins_doc();
     let setup = PlaySetup {
+        seed: None,
         counters: vec![score()],
         rules: vec![Rule {
+            only: vec![],
             when: When::Tap {
                 target: Target::Group("Pièce".into()),
             },
@@ -793,6 +819,7 @@ fn coins_with_sounds() -> PlaySetup {
     );
     setup.rules[1].actions.insert(0, Action::Music(None));
     setup.rules.push(Rule {
+        only: vec![],
         when: When::Start,
         actions: vec![Action::Music(Some("air-0a1b".into()))],
     });
@@ -856,7 +883,8 @@ fn sounds_are_played_at_the_right_step_and_place() {
 fn sounds_wait_for_the_page_but_not_forever() {
     let mut setup = coins_setup();
     setup.rules = vec![Rule {
-        when: When::Every { ms: 100 },
+        only: vec![],
+        when: When::Every { ms: 100, to: None },
         actions: vec![Action::Sound {
             sound: "tic".into(),
             at: Some(Target::Group("Pièce".into())),

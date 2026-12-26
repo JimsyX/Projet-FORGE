@@ -64,6 +64,7 @@ fn patrol(by: [i32; 3], speed: i32) -> Action {
 /// Un jeu où ces actions se font au départ.
 fn game(physics: bool, actions: Vec<Action>) -> PlaySetup {
     PlaySetup {
+        seed: None,
         hero: Some(Hero {
             object: ObjectId(HERO),
             speed: 2000,
@@ -77,10 +78,12 @@ fn game(physics: bool, actions: Vec<Action>) -> PlaySetup {
         }],
         rules: vec![
             Rule {
+                only: vec![],
                 when: When::Start,
                 actions,
             },
             Rule {
+                only: vec![],
                 when: When::Touch {
                     a: Target::Hero,
                     b: foe(),
@@ -236,6 +239,7 @@ fn a_guard_sleeps_until_the_hero_comes_close_and_ignores_a_hidden_one() {
     );
     // Au bout de 5 s, le héros se cache.
     setup.rules.push(Rule {
+        only: vec![],
         when: When::After { ms: 5000 },
         actions: vec![Action::Hide(Target::Hero)],
     });
@@ -283,6 +287,7 @@ fn a_patrol_goes_there_and_back_and_up() {
 fn a_new_order_replaces_the_old_one() {
     let mut setup = game(false, vec![patrol([1000, 0, 0], 1000)]);
     setup.rules.push(Rule {
+        only: vec![],
         when: When::Button,
         actions: vec![Action::Move {
             target: foe(),
@@ -395,6 +400,7 @@ fn a_faster_foe_that_catches_a_running_hero_counts_once() {
 fn foes_fall_climb_small_steps_and_can_jump() {
     let mut setup = game(true, vec![chase(1000)]);
     setup.rules.push(Rule {
+        only: vec![],
         when: When::Button,
         actions: vec![Action::Jump {
             target: foe(),
@@ -471,6 +477,7 @@ fn a_platform_goes_up_and_down_but_a_walker_turns_back_at_a_wall() {
     // repart dans l'autre sens au lieu de pousser contre.
     let mut setup = game(true, vec![patrol([4000, 0, 0], 1000)]);
     setup.rules.push(Rule {
+        only: vec![],
         when: When::Button,
         actions: vec![chase(1000)],
     });
@@ -547,6 +554,7 @@ fn turning_next_to_a_wall_never_gets_stuck_in_it() {
 fn returning_puts_a_guard_back_on_its_round() {
     let mut setup = game(true, vec![patrol([3000, 0, 0], 1000)]);
     setup.rules.push(Rule {
+        only: vec![],
         when: When::Button,
         actions: vec![Action::Return(foe())],
     });
@@ -763,6 +771,7 @@ fn reference() -> (Vec<Object>, PlaySetup) {
         turn,
     };
     let walk = |ms, x, z| Rule {
+        only: vec![],
         when: When::After { ms },
         actions: vec![Action::Move {
             target: Target::Hero,
@@ -786,6 +795,7 @@ fn reference() -> (Vec<Object>, PlaySetup) {
         walk(4000, 0, -1200),
         walk(7000, 0, 0),
         Rule {
+            only: vec![],
             when: When::After { ms: 10_000 },
             actions: vec![Action::End {
                 win: true,
