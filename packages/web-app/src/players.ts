@@ -48,6 +48,7 @@ const RUFFLE = {
   polyfills: false,
   autoplay: 'on',
   splashScreen: false,
+  unmuteOverlay: 'hidden',
   letterbox: 'on',
   allowFullscreen: true,
   contextMenu: 'rightClickOnly',
@@ -74,7 +75,14 @@ addEventListener('error', () => {
 });
 player.ruffle().load({ url: ${json(encodeURIComponent(file))}, preferredRenderer: name || null }).then(() => {
   drawn = true;
-  player.focus();
+  // Avant un geste du joueur, Safari refuse de donner le clavier à Ruffle, et d'autres le son. Une touche est un geste,
+  // mais Ruffle n'attend qu'un clic : la première touche lui apporte les deux, et compte dans le jeu.
+  const inside = player.shadowRoot.getElementById('container');
+  inside.focus();
+  addEventListener('keydown', () => {
+    inside.focus();
+    inside.click();
+  }, { capture: true, once: true });
 });
 </script>`,
   );
@@ -103,6 +111,9 @@ const stopped = (why) => {
   document.querySelector('small').textContent = why.slice(0, 600);
   over.hidden = false;
 };
+// Avant sa première image, LÖVE ouvre une alerte, en anglais, à chaque erreur, même rattrapée. Celles du jeu restent.
+const show = window.alert;
+window.alert = (text) => /^An error occurred before the game window/.test(text) || show.call(window, text);
 fetch(${json(file)}).then((answer) => answer.arrayBuffer()).then((game) => {
   let keep = () => {};
   const listen = window.addEventListener;

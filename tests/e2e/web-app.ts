@@ -20,6 +20,16 @@ export async function trialResults(box: FrameLocator): Promise<string[]> {
   return all.filter(([, result]) => result !== 'oui').map(([name, result]) => `${name} : ${result}`);
 }
 
+/** Les alertes que le jeu ouvre. L'outil d'essai les ferme sans rien dire ; un joueur, lui, les voit. */
+export function alertsOf(page: Page): string[] {
+  const alerts: string[] = [];
+  page.on('dialog', (d) => {
+    alerts.push(d.message());
+    void d.dismiss();
+  });
+  return alerts;
+}
+
 /**
  * Joue au petit jeu Flash ou LÖVE d'essai, qui vient d'être ouvert pour la n-ième fois : son carré est là (sa partie
  * est donc gardée), une touche en ajoute un (sans avoir cliqué dedans), un clic un autre, là où il a été fait.

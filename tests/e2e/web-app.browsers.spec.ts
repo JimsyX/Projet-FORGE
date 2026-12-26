@@ -3,7 +3,7 @@ import { brotliCompressSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 import { packZip } from '../../packages/web-app/test/zip.ts';
 import { flashGame, loveGame, loveTrials } from '../../packages/web-app/test/played.ts';
-import { HOSTILE_RESULTS, hostileApp, neighbour, playSquares, trialApp, trialResults, zipFile } from './web-app.ts';
+import { alertsOf, HOSTILE_RESULTS, hostileApp, neighbour, playSquares, trialApp, trialResults, zipFile } from './web-app.ts';
 
 // La boîte des jeux web (15-1) dans les trois familles de navigateurs : Chromium, Firefox et WebKit (Safari,
 // donc aussi tous les navigateurs d'un iPhone). Les mêmes essais de technologies, et le même jeu hostile : la
@@ -30,15 +30,17 @@ for (const engine of ENGINES) {
     page.on('request', (r) => !r.url().startsWith('blob:') && seen.push(`demande : ${r.url()}`));
     page.on('requestfinished', (r) => !r.url().startsWith('blob:') && seen.push(`reçu : ${r.url()}`));
     page.on('requestfailed', (r) => !r.url().startsWith('blob:') && seen.push(`refusé : ${r.url()} (${r.failure()?.errorText})`));
+    const explain = (e: Error) => {
+      throw new Error([e.message, 'La page a vu :', ...seen.slice(-25)].join('\n'));
+    };
     const add = async (bytes: Uint8Array, name: string, file = 'essai.zip') => {
       await page.goto('http://localhost:4175/');
       await page.getByLabel('Jeu web (.zip, .html), Flash (.swf), LÖVE (.love), jeu ou archive de Forge').setInputFiles(zipFile(bytes, file));
-      await expect(page.getByRole('status')).toContainText(`« ${name} » rejoint la ludothèque`).catch((e: Error) => {
-        throw new Error([e.message, 'La page a vu :', ...seen.slice(-25)].join('\n'));
-      });
+      await expect(page.getByRole('status')).toContainText(`« ${name} » rejoint la ludothèque`).catch(explain);
       await page.getByRole('button', { name: `Jouer à « ${name} »` }).click();
     };
     const box = page.frameLocator('[data-testid="web-player"] iframe');
+    const alerts = alertsOf(page);
 
     await test.step('le projet d’essai', async () => {
       await add((await trialApp()).zip, 'Essai & compagnie');
@@ -66,12 +68,12 @@ for (const engine of ENGINES) {
     ] as const) {
       await test.step(file, async () => {
         await add(bytes, name, file);
-        await playSquares(page, 1);
+        await playSquares(page, 1).catch(explain);
         await page.getByRole('button', { name: '← Ludothèque' }).click();
         await expect(page.getByTestId('web-player')).toHaveCount(0);
         await page.reload();
         await page.getByRole('button', { name: `Jouer à « ${name} »` }).click();
-        await playSquares(page, 2);
+        await playSquares(page, 2).catch(explain);
       });
     }
 
@@ -80,6 +82,7 @@ for (const engine of ENGINES) {
       await add(loveTrials(), 'Essais LÖVE', 'essais.love');
       expect((await said).text()).toBe('TOUT VA BIEN');
       await expect(box.getByText('Le jeu s’est arrêté.')).toBeVisible({ timeout: 10_000 });
+      expect(alerts).toEqual([]);
     });
 
     await test.step('le jeu hostile', async () => {

@@ -87,6 +87,13 @@ sont refusés avec une phrase qui envoie vers Boreal.
 **Ruffle et les cartes graphiques** : quand l'une d'elles refuse sa façon habituelle de dessiner, il s'arrête net, sur un
 écran noir (vu sur l'émulateur Android). La page se recharge alors avec une façon plus simple (`webgl`, puis `canvas`).
 
+**Firefox et Safari attendent un geste du joueur** avant de permettre le son, et Safari avant de donner le clavier. Ruffle
+couvrait alors le jeu d'un grand voile (« Click to unmute ») et n'attendait qu'un clic. Le voile est retiré, et la première
+touche suffit : elle apporte le son et le clavier, et compte dans le jeu.
+
+**L'alerte de LÖVE** (« An error occurred before the game window… ») est retirée : il l'ouvre avant sa première image même
+pour une erreur rattrapée, comme une partie qui n'existe pas encore. Les alertes du jeu lui-même restent.
+
 Quand un jeu LÖVE s'arrête quand même, la page le dit, avec ses derniers mots et « Rejouer ».
 
 **Limites, dites à l'ajout quand on peut les voir** : Flash d'après 2006 (ActionScript 3) n'est repris qu'en partie par
