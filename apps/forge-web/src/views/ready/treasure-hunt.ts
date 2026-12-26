@@ -145,7 +145,7 @@ export function treasureHunt(): Game {
   const chase = (id: number, speed: number, range: number): PlayAction => ({ kind: 'chase', target: { kind: 'object', id }, goal: { kind: 'hero' }, speed, range, turn: true });
 
   // 1. La clairière : apprendre à bouger, et à attendre le bon moment.
-  const glade = begin([-3400, 2800], '#7cbf5a', ['#3f8a3a', '#4a9943'], [[-3500, -2800], [0, -2900], [3500, -2800], [3500, 2700], [200, 300]]);
+  const glade = begin([-3400, 2800], '#7cbf5a', ['#3f8a3a', '#4a9943'], [[-3500, -2800], [0, -2900], [3500, -2800], [3500, 2700], [600, 300]]);
   glade.model('Rocher 1', rock, [-1700, -200], { group: 'Décor', yaw: 20 }, 0.9);
   glade.model('Rocher 2', rock, [2000, 500], { group: 'Décor', yaw: 200 }, 0.9);
   glade.model('Sapin 1', fir, [-2600, 700], { group: 'Décor' }, 0.85);
@@ -153,7 +153,7 @@ export function treasureHunt(): Game {
   glade.model('Champignon 1', mushroom, [-700, 3000], { group: 'Décor' });
   glade.model('Champignon 2', mushroom, [-200, 3250], { group: 'Décor' }, 0.6);
   const glade1 = glade.model('Fantôme 1', ghost, [-2400, -1600], { group: 'Fantôme' });
-  const glade2 = glade.model('Fantôme 2', ghost, [3100, 1700], { group: 'Fantôme' });
+  const glade2 = glade.model('Fantôme 2', ghost, [2800, 1700], { group: 'Fantôme' });
 
   // 2. La forêt : un fantôme poursuit le héros dès qu'il approche ; les arbres l'arrêtent.
   const forest = begin([-3400, 2800], '#4f9a5b', ['#2c6b3a', '#357a45'], [[-3500, -900], [-1200, -2900], [1100, 300], [3500, -2800], [3400, 900], [800, 2800]]);
@@ -183,7 +183,7 @@ export function treasureHunt(): Game {
     madeWith: 'Forge',
     entry: 'main',
     scenes: [
-      scene('main', 'La clairière', glade, rules(5, 'Ramasse les 5 pièces. Les fantômes vont et viennent : passe derrière eux !', [patrol(glade1, [4800, 0, 0], 1300), patrol(glade2, [-5000, 0, 0], 1100)])),
+      scene('main', 'La clairière', glade, rules(5, 'Ramasse les 5 pièces. Les fantômes vont et viennent : passe derrière eux !', [patrol(glade1, [4800, 0, 0], 1300), patrol(glade2, [-4700, 0, 0], 1100)])),
       scene('niveau-2', 'La forêt', forest, rules(6, 'Le fantôme rouge te poursuit si tu approches. Cache-toi derrière les arbres !', [patrol(forest1, [0, 0, 4200], 1300), chase(forest2, 1500, 3500)])),
       scene(
         'niveau-3',

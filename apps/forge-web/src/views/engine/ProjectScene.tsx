@@ -1,6 +1,8 @@
 import { GAME_ORDERS, RECORD_GOALS, toEditorError, type AssetInfo, type EngineHandle, type GameOrder, type GameRecord, type RecordGoal } from '@eco/engine';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { href } from '../../router.ts';
+import { Ideas } from '../ready/Ideas.tsx';
+import { readyGame } from '../ready/list.ts';
 import SceneEditor, { type SceneGame, type SceneKeeper, type SceneLevels } from '../SceneEditor.tsx';
 import { exportLevels } from './game-export.ts';
 import { addLevel, joinLevels, levelFacts, levelShelf, MAX_LEVEL_NAME, MAX_LEVELS, moveLevel, recordHint, removeLevel, renameLevel, type LevelBook, type LevelFacts, type LevelScene } from './levels.ts';
@@ -195,8 +197,21 @@ export default function ProjectScene({ engine, canvas, assets, game, level }: { 
   const full = book.levels.length >= MAX_LEVELS;
   // Un compteur renommé ou retiré n'a plus de record : le jeu n'en aurait pas non plus.
   const record = book.record && counters.includes(book.record.counter) ? book.record : undefined;
+  const ready = readyGame(book.ready);
   return (
     <>
+      {ready && (
+        <Ideas
+          game={ready}
+          playHref={href({ name: 'jouer', project })}
+          onHide={() =>
+            void act((now) => {
+              const { ready: _done, ...rest } = now;
+              return change(rest);
+            })
+          }
+        />
+      )}
       <section className="levels" aria-label="Niveaux du jeu" data-testid="levels" data-levels={book.levels.length} data-level={shown.id}>
         <div className="editor-tools" role="group" aria-label="Niveaux">
           {several &&

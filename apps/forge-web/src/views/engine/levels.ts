@@ -37,6 +37,8 @@ export interface LevelBook {
   record?: GameRecord;
   /** Le niveau ouvert dans l'éditeur. */
   open: string;
+  /** Le jeu prêt à modifier dont il vient (14p), tant que ses idées sont montrées. */
+  ready?: string;
 }
 
 export type LevelScene = Omit<SceneData, 'version'>;
@@ -52,11 +54,11 @@ const isLevel = (v: unknown): v is LevelInfo => {
 /** Relit un carnet ; `null` s'il est abîmé. */
 export function readBook(text: string): LevelBook | null {
   try {
-    const { levels, flow, record, open } = JSON.parse(text) as Record<string, unknown>;
+    const { levels, flow, record, open, ready } = JSON.parse(text) as Record<string, unknown>;
     if (!Array.isArray(levels) || levels.length === 0 || levels.length > MAX_LEVELS || !levels.every(isLevel)) return null;
     const clean = levels.map(({ id, name }) => ({ id, name }));
     if (new Set(clean.map((l) => l.id)).size !== clean.length) return null;
-    return { levels: clean, flow: checkFlow(flow) ?? DEFAULT_FLOW, ...(checkRecord(record) ? { record: checkRecord(record)! } : {}), open: clean.some((l) => l.id === open) ? (open as string) : clean[0]!.id };
+    return { levels: clean, flow: checkFlow(flow) ?? DEFAULT_FLOW, ...(checkRecord(record) ? { record: checkRecord(record)! } : {}), open: clean.some((l) => l.id === open) ? (open as string) : clean[0]!.id, ...(typeof ready === 'string' && LEVEL_ID.test(ready) ? { ready } : {}) };
   } catch {
     return null;
   }

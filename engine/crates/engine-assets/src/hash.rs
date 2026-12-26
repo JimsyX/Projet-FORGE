@@ -27,6 +27,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_page_computes_the_same_print() {
+        // Les mêmes exemples sont vérifiés en TypeScript (packages/engine : content-key.ts) : une scène
+        // préparée sans le moteur désigne ses modèles par la bonne clé (14p).
+        assert_eq!(update(SEED, b"bonjour"), 0xd8ae_06f8_8438_79a9);
+        assert_eq!(update(SEED, &[0; 16]), 0x75ab_5f6c_a1f5_be90);
+    }
+
+    #[test]
     fn different_contents_give_different_prints() {
         let a = update(SEED, b"bonjour");
         assert_eq!(a, update(SEED, b"bonjour"));
