@@ -273,6 +273,9 @@ diagnose() {
   # La forme de l'écran, et la place qu'y ont les fenêtres (étape 15).
   adb shell "wm size; wm density; dumpsys window windows" | tr -d '\r' | grep -a -E "^(Physical|Override)|Window #| frame=" | cut -c1-220 | sed -n 1,40p || true
   adb logcat -d | tr -d '\r' | grep -a -E "ForgeLecteur|ForgeJeu|chromium|cr_Aw|AndroidRuntime|FATAL" | grep -a -v Cronet | tail -80 || true
+  # Qui a fermé quoi : le journal des écrans dit la raison d'une tâche retirée (« remove task », vu en B4, sans explication).
+  echo "== Diagnostic : écrans ouverts et fermés"
+  adb logcat -d -b events | tr -d '\r' | grep -a -E "wm_(task_removed|finish_activity|create_activity|restart_activity|task_to_front)|am_(kill|proc_died|low_memory|crash|anr)" | tail -40 || true
   # Un processus mort : plantage natif (libc, crash_dump, DEBUG), mémoire (lmkd), ou ce qu'en dit
   # Android (ActivityManager). Le journal complet est rangé avec les captures.
   echo "== Diagnostic : processus arrêtés, plantages, mémoire"
@@ -502,7 +505,7 @@ press_key() {
   for _ in $(seq 1 5); do at="$(find_text "$1")" && break; sleep 1; done
   echo "Touche « $1 » : ${at:-pas trouvée par son nom, appuyée à sa place}"
   # shellcheck disable=SC2086
-  adb shell input swipe ${at:-890 2200} ${at:-890 2200} 250
+  adb shell input swipe ${at:-890 2100} ${at:-890 2100} 250
 }
 played ecrire "$OUT"
 missed=""
@@ -531,7 +534,7 @@ for game in carres.swf carres.love carres.sb3; do
   tap_text "$play_button"
   wait_squares "$game" 2 || { missed+=" $game"; continue; }
   # B4 : la même touche, cette fois à l'écran. Flash ne dit pas ses touches : la languette les fait venir.
-  [ "$game" != carres.swf ] || tap_text "Montrer les touches" 5 || adb shell input tap 40 640
+  [ "$game" != carres.swf ] || tap_text "Montrer les touches" 5 || adb shell input tap 40 690
   press_key "Espace"
   wait_squares "$game" 2 touche || { missed+=" $game (touche à l'écran)"; continue; }
   echo "$game : joué au doigt, au clavier et avec la touche à l'écran, partie gardée." | tee -a "$OUT/journal-lecteurs.txt"

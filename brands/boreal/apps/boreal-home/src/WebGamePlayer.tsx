@@ -19,8 +19,10 @@ export interface WebGame {
 }
 
 /** Cet appareil se touche-t-il ? Et n'a-t-il que cela (un téléphone, une tablette) ? */
-const touchable = () => matchMedia('(any-pointer: coarse)').matches;
-const onlyTouch = () => matchMedia('(pointer: coarse)').matches;
+// Un écran qui accepte aussi un stylet : les navigateurs Android d'avant l'été 2023 ne parlent que du stylet
+// (issues.chromium.org/40878325). Le nombre de doigts, lui, est juste ; et l'application Android est faite pour le doigt.
+const touchable = () => navigator.maxTouchPoints > 0 || matchMedia('(any-pointer: coarse)').matches;
+const onlyTouch = () => Boolean(android) || matchMedia('(pointer: coarse), (hover: none)').matches;
 
 /** Ce que l'appareil cache sur les bords du jeu, mesuré : la feuille de style le sait, la boîte non. */
 const edgesOf = (probe: Element): Pad['edges'] => {

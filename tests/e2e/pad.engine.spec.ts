@@ -225,6 +225,21 @@ test('B4 · dans l’application Android : à l’écart de ce que l’appareil 
   await page.context().close();
 });
 
+test('B4 · un écran qui accepte aussi un stylet : même si l’ancien navigateur dit « pas de doigt », les touches viennent', async ({ browser }) => {
+  // Chrome d'avant l'été 2023 (celui de l'émulateur Android) : https://issues.chromium.org/40878325. Dans l'application, on ne se fie à rien d'autre.
+  for (const app of [false, true]) {
+    const page = await phone(browser);
+    if (app) await androidBridge(page, false);
+    await page.addInitScript((told) => {
+      const real = window.matchMedia.bind(window);
+      window.matchMedia = (query) => (/pointer|hover/.test(query) ? ({ matches: query.includes(told) } as MediaQueryList) : real(query));
+    }, app ? 'rien' : '(hover: none)');
+    await add(page, scratchGame(), 'carres.sb3', 'carres');
+    await playSquares(page, 1, { space: () => key(page, 'Espace').tap() });
+    await page.context().close();
+  }
+});
+
 test('B4 · le son démarre au premier appui, même là où seul un vrai geste le permet', async ({ browser }) => {
   const page = await phone(browser);
   // Comme Safari : ni une touche fabriquée, ni un doigt qui se pose. On note ce qui a permis le son.
