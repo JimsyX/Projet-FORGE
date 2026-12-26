@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# adb, avec une limite de temps : tests/android/emulator.sh met ce dossier devant le vrai adb.
+#
+# Vu sur la CI (15-3b) : une commande envoyée au téléphone simulé n'a jamais répondu. Le contrôle a attendu
+# 40 minutes sans rien dire, puis il a été coupé, sans diagnostic. Une commande sans réponse est maintenant
+# coupée et nommée ; elle rend 124, et c'est au contrôle de dire si c'est une panne.
+#
+# ADB_REEL : le vrai adb. ADB_LIMITE : en secondes (120 si rien n'est dit, 0 pour ne jamais couper ; la plus
+# longue commande de l'essai, un doigt gardé posé, dure 30 s). ADB_COUPEES : fichier où les noter, car le
+# contrôle jette parfois les messages d'erreur.
+limit="${ADB_LIMITE:-120}"
+code=0
+timeout --foreground -k 5 "$limit" "${ADB_REEL:?}" "$@" || code=$?
+# 124 et 137 peuvent aussi venir du téléphone : seul le temps passé dit que c'est la limite.
+if [ "$limit" -gt 0 ] && [ "$SECONDS" -ge "$limit" ] && { [ "$code" = 124 ] || [ "$code" = 137 ]; }; then
+  line="⏱ $(date -u +%H:%M:%S) · pas de réponse d'Android en $limit s : adb $(cut -c1-160 <<< "$*" | head -1)"
+  echo "$line" >&2
+  echo "$line" >> "${ADB_COUPEES:-/dev/null}"
+  exit 124
+fi
+exit "$code"

@@ -84,6 +84,8 @@ cd apps/player-android
 La CI (`.github/workflows/android.yml`) construit les deux, vérifie le lecteur modèle (`aapt2` :
 textes provisoires, aucune permission, aucun code natif), publie un jeu d'essai avec le code de
 Forge, et vérifie le tout sur un **émulateur Android** (`tests/android/emulator.sh`).
+Chaque commande envoyée au téléphone simulé a une limite de temps (`tests/android/bin/adb`) : si Android ne
+répond plus, la commande est coupée et nommée dans le journal, au lieu de bloquer le contrôle jusqu'à son arrêt.
 
 Depuis 14l-3, la CI vérifie aussi le fichier Google Play fait par Forge, avec les outils officiels de Java
 (`jarsigner`) et de Google (`bundletool`, déjà dans le greffon Android) :
