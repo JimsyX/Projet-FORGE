@@ -98,8 +98,7 @@ pour une erreur rattrapée, comme une partie qui n'existe pas encore. Les alerte
 Quand un jeu LÖVE s'arrête quand même, la page le dit, avec ses derniers mots et « Rejouer ».
 
 **Limites, dites à l'ajout quand on peut les voir** : Flash d'après 2006 (ActionScript 3) n'est repris qu'en partie par
-Ruffle ; en LÖVE, `goto`, FFI et les programmes déjà compilés ne marchent pas. Au téléphone, un jeu fait pour le clavier
-demande un clavier ou une manette. Essayé avec de petits jeux écrits par nous (`test/played.ts`, et une trentaine d'essais
+Ruffle ; en LÖVE, `goto`, FFI et les programmes déjà compilés ne marchent pas. Essayé avec de petits jeux écrits par nous (`test/played.ts`, et une trentaine d'essais
 LÖVE, une fonction à la fois) : **aucun vrai jeu Flash ou LÖVE du commerce n'a encore été essayé**.
 
 ## Scratch, dans Boreal (B3, ADR-152)
@@ -132,6 +131,34 @@ d'essai, pris dans `scratch-parser`, `@turbowarp/sbdl` et `sb-util`, pas copiés
 quatre dans Firefox et WebKit. Regardés quelques secondes, **pas joués jusqu'au bout**. Le petit projet de
 `test/played.ts`, écrit par nous, est joué par la CI dans les trois navigateurs et sur l'émulateur Android.
 
+## Les touches à l'écran, dans Boreal (B4, ADR-153)
+
+Au téléphone, un jeu fait pour le clavier ne se jouait pas. Boreal lui pose maintenant une **croix** à gauche et des
+**touches** à droite, par-dessus l'image. Le jeu les reçoit comme d'un clavier : appuyées, tenues, répétées, relâchées.
+
+```ts
+await guessKeys(app); // { use: 'needed' | 'maybe' | 'none', keys: { move: 'arrows', buttons: ['Space'] } }
+const player = openWebApp(element, app, { pad, onPadWish }); // pad : les touches, montrées ou non
+player.setPad(pad); // les changer pendant la partie
+```
+
+- **Quelles touches** (`src/guess.ts`) : elles se lisent dans les fichiers du jeu, sans les exécuter et sans IA. Scratch
+  dit exactement les siennes ; LÖVE et une page web les nomment dans leur code ; Flash nomme les flèches, Espace et Entrée,
+  mais pas ses lettres. Quand rien n'est dit : flèches, Espace et Entrée.
+- **Quand** : seulement sur un appareil tactile. Un jeu qui ne se joue pas sans clavier (`needed`) les montre tout de
+  suite ; un doute (`maybe`) ne montre qu'une petite languette au bord ; un jeu sans clavier (`none`) n'a rien. Le joueur
+  les montre, les cache et les choisit (dix au plus, une croix de flèches, ZQSD ou WASD), et c'est gardé avec le jeu.
+- **Dans la boîte, pas à côté** (`src/box/pad.ts`) : avec un doigt posé hors du cadre, Chrome ne donne plus au jeu les
+  `touchstart` du second doigt (mesuré). Dessinées dans la page du jeu, à l'abri de son style, les touches gardent leurs
+  doigts pour elles : le jeu ne les voit pas, ne les compte pas, et un autre doigt joue dedans en même temps.
+- **Le son** : Safari ne le donne qu'à un vrai geste, et la touche que le jeu reçoit n'en est pas un. Le premier appui
+  réveille donc lui-même les sons que le jeu a préparés.
+
+**Limites** : un jeu web qui ne connaît que la souris ne reçoit pas de clic d'un **second** doigt pendant qu'une touche
+est tenue (c'est la règle des navigateurs) ; ni la taille ni le côté des touches ne se règlent ; les jeux publiés par
+Forge ne les ont pas encore. Essayé au doigt simulé dans Chrome, Firefox et WebKit, et sur l'émulateur Android ;
+**jamais sur un vrai téléphone**.
+
 ## Ce qui marche
 
 Vérifié par un projet d'essai fait comme ceux d'AI Studio (`test/app` : React 19, TypeScript, Vite ; 39 essais)
@@ -146,7 +173,7 @@ GameMaker ou PICO-8 n'a encore été essayé** : leurs formes de fichiers sont c
 | Programmes | modules, `import()` à la demande, `import.meta.url`, `eval`, WebAssembly, workers (ordinaires et modules) |
 | Écran | DOM, SVG, Canvas 2D, WebGL et WebGL2, CSS et ses images, polices rangées dans le projet, plein écran |
 | Son | `<audio>`, Web Audio, AudioWorklet |
-| Jouer | clavier, souris (viseur compris), doigts, manette |
+| Jouer | clavier, souris (viseur compris), doigts, manette ; dans Boreal, touches à l'écran (B4) |
 | Fichiers du projet | `fetch`, `XMLHttpRequest`, images, `srcset`, textures, modèles 3D |
 | Garder | `localStorage` (5 Mo de texte) et bases de données `IndexedDB` (50 Mo, 50 bases), rangés par l'application, projet par projet ; à la fermeture, on attend que le jeu ait fini de lire et d’écrire (0,8 s au plus) |
 | Pages | plusieurs pages, formulaires, historique, rechargement |

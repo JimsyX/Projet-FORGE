@@ -33,8 +33,10 @@ export function alertsOf(page: Page): string[] {
 /**
  * Joue au petit jeu Flash ou LÖVE d'essai, qui vient d'être ouvert pour la n-ième fois : son carré est là (sa partie
  * est donc gardée), une touche en ajoute un (sans avoir cliqué dedans), un clic un autre, là où il a été fait.
+ * `hands` : comment on appuie sur Espace et comment on touche le jeu ; au clavier et à la souris, sinon.
  */
-export async function playSquares(page: Page, times: number): Promise<void> {
+export async function playSquares(page: Page, times: number, hands: { space?: () => Promise<unknown>; touch?: (x: number, y: number) => Promise<unknown> } = {}): Promise<void> {
+  const { space = () => page.keyboard.press('Space', { delay: 200 }), touch = (x, y) => page.mouse.click(x, y, { delay: 200 }) } = hands;
   const view = page.getByTestId('web-player');
   await expect(view).toHaveAttribute('data-web-state', 'open', { timeout: 20_000 });
   const place = (await view.boundingBox())!;
@@ -51,10 +53,10 @@ export async function playSquares(page: Page, times: number): Promise<void> {
     }).join(' ');
   };
   await expect.poll(squares, { timeout: 30_000, message: 'le jeu s’ouvre' }).toBe('carré fond fond');
-  await page.keyboard.press('Space', { delay: 200 });
+  await space();
   await expect.poll(squares, { message: 'une touche' }).toBe('carré carré fond');
   const [x, y] = at([100, 250]);
-  await page.mouse.click(place.x + x, place.y + y, { delay: 200 });
+  await touch(place.x + x, place.y + y);
   await expect.poll(squares, { message: 'un clic' }).toBe('carré carré carré');
 }
 

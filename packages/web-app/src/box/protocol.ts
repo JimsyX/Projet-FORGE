@@ -1,5 +1,6 @@
 /** Ce que se disent l'application (Forge, Boreal) et la boîte. Rien d'autre ne passe. */
 import type { Root } from '../address.ts';
+import type { Pad, PadWish } from '../keys.ts';
 
 /** Présent dans chaque premier message : « ceci vient de la boîte » (ou de l'application). */
 export const MARK = 'eco-boite';
@@ -25,6 +26,8 @@ export interface OpenMessage {
   kept: [key: string, value: string][];
   /** Ses bases de données (`indexedDB`). */
   bases: KeptBase[];
+  /** Les touches à l'écran (voir pad.ts). Absent : cet appareil, ou ce jeu, s'en passe. */
+  pad?: Pad;
 }
 
 /** Une base de données du projet, telle qu'elle est gardée. Ses valeurs ne sont jamais lues ici : elles sont au projet. */
@@ -56,10 +59,14 @@ export type BoxNote =
   /** Le projet quitte sa page : il se recharge, ou part vers une autre adresse. */
   | { kind: 'gone' }
   /** Le projet a eu le temps de garder sa partie. */
-  | { kind: 'left' };
+  | { kind: 'left' }
+  /** Le joueur a touché la languette des touches à l'écran. */
+  | { kind: 'pad'; wish: PadWish };
 
 /** application → boîte, par le port : on ferme. */
 export const LEAVING = 'leaving';
+/** application → boîte, par le port : l'un, ou les touches à montrer. */
+export type AppNote = typeof LEAVING | { pad: Pad };
 
 /** Ce qu'un projet peut garder, comme dans un navigateur : 5 millions de caractères. */
 export const KEEP_LIMIT = 5 * 1024 * 1024;

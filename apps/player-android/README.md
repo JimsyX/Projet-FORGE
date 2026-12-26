@@ -108,7 +108,7 @@ sa partie quand « retour » le ferme, et la retrouve après une mise à jour in
 
 Depuis B2 et B3, l'émulateur ajoute aussi à Boreal un petit jeu Flash, un petit jeu LÖVE et un petit projet
 Scratch (`played-games.ts`), y joue au doigt et au clavier, les ferme, et vérifie sur la capture d'écran que la
-partie est reprise.
+partie est reprise. Depuis B4, il y appuie aussi sur la touche « Espace » dessinée à l'écran.
 
 Depuis 14o-2, l'émulateur change aussi de forme en pleine partie (étape 15) : déplié, tourné, partagé avec
 une autre application, replié. Le journal ne doit montrer qu'un seul « forge-lecteur: prêt », et aucune

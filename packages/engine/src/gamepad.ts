@@ -166,6 +166,11 @@ export function watchGamepads(win: Pick<Window, 'navigator' | 'addEventListener'
   };
   const follow = () => {
     if (frame === null && known.size > 0 && !stopped) frame = win.requestAnimationFrame(tick);
+    // La dernière est partie : l'image déjà demandée ne lirait plus personne.
+    else if (frame !== null && known.size === 0) {
+      win.cancelAnimationFrame(frame);
+      frame = null;
+    }
   };
   const changed = () => {
     look(null);

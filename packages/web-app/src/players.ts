@@ -180,7 +180,7 @@ const PAD_KEYS = { 0: ' ', 1: 'x', 2: 'z', 3: 'c', 9: 'Enter', 12: 'ArrowUp', 13
  */
 const scratchPage = (file: string) =>
   page(
-    'main{height:100%;touch-action:none}p{position:fixed;inset:0;margin:auto;height:fit-content;padding:0 16px;text-align:center;overflow-wrap:anywhere;white-space:pre-line}button.rejouer{position:fixed;right:10px;bottom:10px;font:inherit;min-height:44px;padding:0 18px;border:0;border-radius:22px;background:#fffd;color:#000;cursor:pointer}[hidden]{display:none!important}',
+    'main{height:100%;touch-action:none}p{position:fixed;inset:0;margin:auto;height:fit-content;padding:0 16px;text-align:center;overflow-wrap:anywhere;white-space:pre-line}button.rejouer{position:fixed;right:10px;top:10px;font:inherit;min-height:44px;padding:0 18px;border:0;border-radius:22px;background:#fffd;color:#000;cursor:pointer}[hidden]{display:none!important}',
     `<main></main><p>Le jeu démarre…</p><button class="rejouer" hidden>↻ Rejouer</button><script src="${INSIDE}/scratch.js"></script><script>
 const said = document.querySelector('p');
 const again = document.querySelector('button');

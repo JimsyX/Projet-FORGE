@@ -479,7 +479,7 @@ wait_log "ouverture n° 2"
 [ "$(adb shell "ls /sdcard/Pictures/Boreal 2> /dev/null; echo fini" | tr -d '\r')" = fini ]
 adb shell am force-stop app.ecosysteme.boreal
 
-echo "== 5 bis (suite). B2, B3 : un jeu Flash, un jeu LÖVE et un projet Scratch se jouent dans Boreal, au doigt et au clavier, et gardent leur partie"
+echo "== 5 bis (suite). B2, B3 : un jeu Flash, un jeu LÖVE et un projet Scratch se jouent dans Boreal, au doigt, au clavier et avec les touches à l'écran (B4), et gardent leur partie"
 played() { node --experimental-transform-types tests/android/played-games.ts "$@"; }
 # Attend les carrés dits ; « spot » : où toucher le jeu.
 wait_squares() {
@@ -495,6 +495,14 @@ wait_squares() {
   adb exec-out screencap -p > "$OUT/$1-ensuite.png"
   played voir "$OUT/$1-ensuite.png" "${@:2:1}" clic touche || true
   return 1
+}
+# Appuie sur une touche à l'écran, le temps d'un vrai doigt. Android la trouve par son nom ; sinon, en bas à droite, sa place.
+press_key() {
+  local at=""
+  for _ in $(seq 1 5); do at="$(find_text "$1")" && break; sleep 1; done
+  echo "Touche « $1 » : ${at:-pas trouvée par son nom, appuyée à sa place}"
+  # shellcheck disable=SC2086
+  adb shell input swipe ${at:-890 2200} ${at:-890 2200} 250
 }
 played ecrire "$OUT"
 missed=""
@@ -522,7 +530,11 @@ for game in carres.swf carres.love carres.sb3; do
   wait_log "forge-lecteur: jeu web fermé"
   tap_text "$play_button"
   wait_squares "$game" 2 || { missed+=" $game"; continue; }
-  echo "$game : joué au doigt et au clavier, partie gardée." | tee -a "$OUT/journal-lecteurs.txt"
+  # B4 : la même touche, cette fois à l'écran. Flash ne dit pas ses touches : la languette les fait venir.
+  [ "$game" != carres.swf ] || tap_text "Montrer les touches" 5 || adb shell input tap 40 640
+  press_key "Espace"
+  wait_squares "$game" 2 touche || { missed+=" $game (touche à l'écran)"; continue; }
+  echo "$game : joué au doigt, au clavier et avec la touche à l'écran, partie gardée." | tee -a "$OUT/journal-lecteurs.txt"
 done
 if [ -n "$missed" ]; then echo "Pas joué jusqu'au bout :$missed"; exit 1; fi
 adb shell am force-stop app.ecosysteme.boreal

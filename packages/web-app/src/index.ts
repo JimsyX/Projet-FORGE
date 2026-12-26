@@ -2,6 +2,8 @@ export { ArchiveError, WEB_APP_LIMITS } from './archive.ts';
 export type { Compatibility, CompatibilityNote } from './compatibility.ts';
 export { packWebApp, PACKED_APP, PACKED_LIMIT, unpackWebApp } from './pack.ts';
 export type { KeptBase } from './box/protocol.ts';
+export { guessKeys, type KeysGuess } from './guess.ts';
+export { KEY_NAMES, keyNamed, MAX_BUTTONS, MOVES, type Key, type Move, type Pad, type PadKeys, type PadWish } from './keys.ts';
 export { openWebApp, type KeepPlace, type Kept, type OpenOptions, type WebAppPlayer, type WebAppState } from './play.ts';
 export { WebAppShelf, type Drawer, type Saved, type StoredApp } from './shelf.ts';
 export { whatIs, type FileKind } from './recognize.ts';
