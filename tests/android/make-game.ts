@@ -2,7 +2,7 @@
  * Écrit un jeu d'essai dans un fichier `.forgejeu` : la CI le range dans le lecteur modèle
  * (forge-apk), installe l'APK sur un émulateur et le fait jouer.
  *
- *   node --experimental-transform-types tests/android/make-game.ts <fichier.forgejeu> [formes|crayonne|matieres|recette|pieces|physique|concert|aventure|minijeux|musee|record]
+ *   node --experimental-transform-types tests/android/make-game.ts <fichier.forgejeu> [formes|crayonne|matieres|recette|pieces|physique|meute|concert|aventure|minijeux|musee|record]
  *
  * « formes » (par défaut, 14h) : le petit jeu de `shapes-game.ts`, regardé au pixel.
  * « crayonne » (14k-2) : le même, dessiné sur du papier, regardé au pixel aussi.
@@ -10,6 +10,7 @@
  * « recette » (14k-3b) : le même, le cube en damier, une matière faite soi-même, regardé au pixel aussi.
  * « pieces » (14i) : le jeu des trois pièces de `coins-game.ts`, gagné au doigt sur la croix.
  * « physique » (14j) : la scène de référence de `physics-game.ts`, qui finit avec son empreinte.
+ * « meute » (14p) : la scène de référence de `steer-game.ts` (poursuivre, fuir, faire sa ronde), même principe.
  * « concert » (14j) : le jeu des sons de `sound-game.ts`, ses sons décodés sur le téléphone.
  * « aventure », « minijeux », « musee » (14n-1) : les jeux à plusieurs niveaux de `levels-game.ts`.
  * « record » (14n-2) : l'aventure, avec un record (le plus grand Score).
@@ -20,6 +21,7 @@ import { levelsGame } from './levels-game.ts';
 import { physicsGame } from './physics-game.ts';
 import { shapesGame } from './shapes-game.ts';
 import { soundGame } from './sound-game.ts';
+import { steerGame } from './steer-game.ts';
 
 const GAMES: Record<string, () => Uint8Array> = {
   formes: () => shapesGame(),
@@ -28,6 +30,7 @@ const GAMES: Record<string, () => Uint8Array> = {
   recette: () => shapesGame(undefined, 'recipe'),
   pieces: coinsGame,
   physique: physicsGame,
+  meute: steerGame,
   concert: soundGame,
   aventure: () => levelsGame('aventure'),
   minijeux: () => levelsGame('minijeux'),

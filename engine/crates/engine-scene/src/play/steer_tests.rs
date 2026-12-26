@@ -727,3 +727,102 @@ fn cost_of_a_crowd() {
         );
     }
 }
+
+/// La scène de référence (packages/engine/test/steer.ts a la même) : un loup poursuit le héros, un
+/// lapin le fuit, un garde fait sa ronde, un ascenseur monte et descend avec un tonneau, une
+/// chauve-souris traverse le mur. Rien au clavier : la partie finit seule à 10 s.
+fn reference() -> (Vec<Object>, PlaySetup) {
+    let mut bat = cube(7, BodyKind::Ghost, [4000, 1500, -3000]);
+    bat.yaw = 90;
+    let mut barrel = block(6, BodyKind::Mobile, [-3000, 200, -3000], [400, 600, 400]);
+    barrel.kind = ObjectKind::Cylinder;
+    let objects = vec![
+        cube(1, BodyKind::Fixed, [0, 0, 0]),
+        cube(2, BodyKind::Fixed, [3000, 0, 3000]),
+        cube(3, BodyKind::Fixed, [1500, 0, -1000]),
+        cube(4, BodyKind::Fixed, [-3000, 0, 1500]),
+        block(5, BodyKind::Fixed, [-3000, 0, -3000], [1000, 200, 1000]),
+        barrel,
+        bat,
+        block(8, BodyKind::Fixed, [1500, 0, 1800], [1500, 800, 200]),
+        ground(),
+    ];
+    let one = |id| Target::Object(ObjectId(id));
+    let follow = |id, speed, away, range| Action::Follow {
+        target: one(id),
+        goal: Target::Hero,
+        speed,
+        away,
+        range,
+        turn: true,
+    };
+    let round = |id, by, speed, turn| Action::Patrol {
+        target: one(id),
+        by: IVec3::from(by),
+        speed,
+        turn,
+    };
+    let walk = |ms, x, z| Rule {
+        when: When::After { ms },
+        actions: vec![Action::Move {
+            target: Target::Hero,
+            velocity: IVec3::new(x, 0, z),
+        }],
+    };
+    let mut setup = game(
+        true,
+        vec![
+            follow(2, 1500, false, 0),
+            follow(3, 1200, true, 3000),
+            round(4, [2000, 0, 0], 1000, true),
+            round(5, [0, 1500, 0], 700, false),
+            follow(7, 900, false, 0),
+        ],
+    );
+    setup.hero.as_mut().unwrap().turn = true;
+    setup.rules[1].actions.push(Action::Return(foe()));
+    setup.rules.extend([
+        walk(500, 1500, 0),
+        walk(4000, 0, -1200),
+        walk(7000, 0, 0),
+        Rule {
+            when: When::After { ms: 10_000 },
+            actions: vec![Action::End {
+                win: true,
+                text: "Fin".into(),
+            }],
+        },
+    ]);
+    (objects, setup)
+}
+
+#[test]
+fn steering_ends_the_same_everywhere() {
+    let run_it = || {
+        let (objects, setup) = reference();
+        let mut p = play(objects, &setup);
+        while p.ending().is_none() && p.steps() < 700 {
+            p.step();
+        }
+        assert!(p.ending().is_some());
+        p
+    };
+    let end = run_it();
+    assert_eq!(end.fingerprint(), run_it().fingerprint());
+    // Chacun a fait ce qu'on lui demande : le loup a attrapé, le lapin est loin, le garde est sur sa ronde.
+    assert!(end.value(1).unwrap() > 0);
+    let [hero, rabbit, guard] = [1, 3, 4].map(|id| mm(&end, id));
+    assert!((hero[0] - rabbit[0]).hypot(hero[2] - rabbit[2]) > 2500.0);
+    assert!((-3000.0..=-1000.0).contains(&guard[0]) && guard[2] == 1500.0);
+    // Le même nombre partout : le navigateur et l'émulateur Android le retrouvent.
+    assert_eq!(
+        (end.value(1), end.fingerprint()),
+        (Some(REFERENCE_CAUGHT), REFERENCE_PRINT),
+        "{:#x}",
+        end.fingerprint()
+    );
+}
+
+/// Combien de fois le loup attrape le héros, et l'empreinte à la fin (10 s).
+const REFERENCE_CAUGHT: i64 = 1;
+const REFERENCE_PRINT: u64 = 0xfd1b_e826_385a_20ae;

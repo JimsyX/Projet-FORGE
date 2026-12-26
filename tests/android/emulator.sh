@@ -20,6 +20,8 @@
 # 7. 14j · critère de sortie : la scène de référence de la physique (mise à jour 1.4.0) se joue
 #    seule et finit avec la même empreinte qu'en Rust natif et que dans le navigateur ; puis le jeu
 #    des sons (1.5.0) décode ses sons sur le téléphone et va jusqu'au bout, sans erreur.
+#    7 ter. 14p : la scène de référence des ennemis (1.5.1 : poursuivre, fuir, faire sa ronde) finit elle
+#    aussi avec le même compte et la même empreinte.
 # 8. 14k-2 · critère de sortie : le jeu du début, avec le style « crayonné » choisi dans Forge (mise
 #    à jour 1.6.0), est dessiné sur du papier sur le téléphone aussi, à l'écran et en photo.
 # 9. 14k-3 · critère de sortie : le même jeu, le cube en lave et la boule en eau (mise à jour 1.7.0),
@@ -73,13 +75,16 @@ adb push "$ICONE" "$dev/icone.png" > /dev/null
 adb push "$LECTEUR_GOOGLE" "$dev/lecteur-google.bin" > /dev/null
 node --experimental-transform-types tests/android/make-game.ts "$OUT/pieces.forgejeu" pieces
 adb push "$OUT/pieces.forgejeu" "$dev/pieces.forgejeu" > /dev/null
-for game in physique concert crayonne matieres recette aventure record; do
+for game in physique meute concert crayonne matieres recette aventure record; do
   node --experimental-transform-types tests/android/make-game.ts "$OUT/$game.forgejeu" "$game"
   adb push "$OUT/$game.forgejeu" "$dev/$game.forgejeu" > /dev/null
 done
 # L'empreinte de la scène de référence (packages/engine/test/physics.ts, engine-scene : REFERENCE_PRINT).
 print="$(node --experimental-transform-types -e "import('./packages/engine/test/physics.ts').then((m) => console.log(m.PHYSICS_PRINT))")"
 [ -n "$print" ]
+# La même chose pour la scène de référence des ennemis (14p) : toute la ligne attendue.
+steered="$(node --experimental-transform-types -e "import('./tests/android/steer-game.ts').then((m) => console.log(m.STEER_END))")"
+[ -n "$steered" ]
 adb shell chmod 755 "$dev/publier"
 # La première fois qu'une application passe en plein écran, Android montre une fois le message
 # « Affichage en plein écran — balayez vers le bas pour quitter » (le joueur appuie sur « OK ») ; ici
@@ -641,6 +646,13 @@ adb shell pm install -r "$dev/jeu-1.5.0.apk"
 play_until "forge-lecteur: partie : sans compteur · fin : gagné (Fin)"
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-concert.txt"
 if grep -a -F "empreinte" "$OUT/journal-concert.txt" > /dev/null; then echo "Le jeu des sons n'a pas de physique : pas d'empreinte attendue."; exit 1; fi
+
+echo "== 7 ter. 14p : poursuivre, fuir, faire sa ronde (1.5.1) finissent comme dans le moteur natif"
+publish 1.5.1 "$dev/meute.forgejeu"
+adb shell pm install -r "$dev/jeu-1.5.1.apk"
+play_until "$steered"
+adb exec-out screencap -p > "$OUT/meute-fin.png"
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-meute.txt"
 
 echo "== 8. 14k-2 : le jeu en crayonné, mis à jour en 1.6.0, est dessiné sur du papier"
 publish 1.6.0 "$dev/crayonne.forgejeu"
