@@ -761,6 +761,22 @@ test('Code Studio sur écran tactile : CodeMirror', async ({ browser }) => {
   await context.close();
 });
 
+test('Code Studio sur un téléphone à stylet, qui se dit précis comme une souris : CodeMirror', async ({ browser }) => {
+  // Sans « hasTouch » ni « isMobile », ce navigateur annonce une souris : ce que disent ces téléphones (ADR-153, ADR-154).
+  const context = await browser.newContext({
+    viewport: { width: 412, height: 915 },
+    userAgent: 'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/113.0.0.0 Mobile Safari/537.36',
+  });
+  const page = await context.newPage();
+  const errors = watchErrors(page);
+  await createProject(page);
+  expect(await page.evaluate(() => matchMedia('(hover: none) and (pointer: coarse)').matches)).toBe(false);
+  await openCode(page, 'codemirror');
+  await expect(page.getByLabel('Éditeur', { exact: true })).toHaveValue('codemirror');
+  await context.close();
+  expect(errors).toEqual([]);
+});
+
 /** Crée un fichier dans le Code Studio et y écrit du texte. */
 async function writeFile(page: Page, path: string, text: string) {
   await page.getByLabel('Nouveau fichier').fill(path);

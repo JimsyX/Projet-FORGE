@@ -6,7 +6,7 @@ import { DiffView } from '../components/Diff.tsx';
 import { explain, ProposeCard, useDraftTree, useOpenWorkspace } from '../components/Draft.tsx';
 import { RunPanel } from '../components/RunPanel.tsx';
 import { Badge, Card } from '../components/ui.tsx';
-import { loadEngine, preferredEngine, type EditorDiagnostic, type EditorInstance, type EngineId } from '../editor/types.ts';
+import { EDITORS, loadEngine, preferredEngine, type EditorDiagnostic, type EditorInstance, type EngineId } from '../editor/types.ts';
 import { HUMAN_AUTHOR } from '../evolution.ts';
 
 const STATUS: Record<FileStatus, [string, string, 'ok' | 'warn' | 'danger' | 'info']> = {
@@ -133,7 +133,7 @@ export function Studio({ ws, name, projectId, project, readOnly, canRun = true, 
       <Card
         title="Code Studio"
         icon="💻"
-        actions={
+        actions={EDITORS.length > 1 && (
           <label className="inline-field">
             <span className="muted">Éditeur</span>
             <select aria-label="Éditeur" value={engineId} onChange={(e) => setEngineId(e.target.value as EngineId)}>
@@ -141,7 +141,7 @@ export function Studio({ ws, name, projectId, project, readOnly, canRun = true, 
               <option value="codemirror">CodeMirror (tactile)</option>
             </select>
           </label>
-        }
+        )}
       >
         {notice ?? (
           <p className="muted">
