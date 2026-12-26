@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { levelsGame } from '../android/levels-game.ts';
 import { TAP_GAME, tapGame } from '../android/tap-game.ts';
-import { androidBridge, androidEdges, withoutWebgpu } from './android.ts';
+import { androidBridge, androidEdges, inFrontOfGame, withoutWebgpu } from './android.ts';
 import { decodePng } from './png.ts';
 import { raceGame } from './race-game.ts';
 import { openPublish, adventure } from './web-page.ts';
@@ -226,6 +226,14 @@ test('14o-1 : dans Forge, ▶ Jouer essaie chaque forme d’écran sans relancer
   await expect.poll(ratio).toBeCloseTo(1, 1);
   await expect(page.getByTestId('player-full')).toHaveCount(0);
   await expect(counter(page, 2)).toHaveAttribute('data-value', '2');
+  // L'application Forge sur Android et l'iPhone ne savent pas donner tout l'écran : le jeu prend toute la page.
+  await page.evaluate(() => Object.defineProperty(document, 'fullscreenEnabled', { value: false }));
+  await page.getByTestId('player-fill').click();
+  for (const size of [page.viewportSize()!, SCREENS['téléphone debout']]) {
+    await page.setViewportSize(size);
+    await expect.poll(() => player(page).boundingBox()).toEqual({ x: 0, y: 0, ...size });
+    expect(await inFrontOfGame(page)).toEqual([]);
+  }
   expect(errors).toEqual([]);
 });
 
@@ -241,6 +249,7 @@ test('14o-1 : dans l’application Boreal, un jeu de la ludothèque prend toute 
   await page.getByRole('button', { name: `Jouer à « ${TAP_GAME} »` }).tap();
   await ready(page);
   expect(await player(page).boundingBox()).toEqual({ x: 0, y: 0, ...size });
+  expect(await inFrontOfGame(page)).toEqual([]);
   await page.getByTestId('player-full').tap();
   await expect.poll(async () => (await player(page).boundingBox())!.height).toBeLessThan(260);
   await expect(page.getByTestId('player-help')).toBeVisible();

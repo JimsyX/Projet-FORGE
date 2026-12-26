@@ -3,6 +3,7 @@ import { brotliCompressSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 import { packZip } from '../../packages/web-app/test/zip.ts';
 import { flashGame, loveGame, loveTrials } from '../../packages/web-app/test/played.ts';
+import { inFrontOfGame } from './android.ts';
 import { alertsOf, HOSTILE_RESULTS, hostileApp, neighbour, playSquares, trialApp, trialResults, zipFile } from './web-app.ts';
 
 // La boîte des jeux web (15-1) dans les trois familles de navigateurs : Chromium, Firefox et WebKit (Safari,
@@ -61,7 +62,7 @@ for (const engine of ENGINES) {
       await expect(box.locator('p')).toHaveText('moteur prêt');
     });
 
-    await test.step('le clavier reste au jeu', async () => {
+    await test.step('en plein écran, le doigt et le clavier vont au jeu', async () => {
       // Le plein écran dans la page, comme sur un appareil qui n'a pas le vrai : Firefox attend un vrai bureau pour l'autre.
       await page.addInitScript(() => Object.defineProperty(Document.prototype, 'fullscreenEnabled', { get: () => false }));
       // Comme beaucoup de moteurs : le jeu garde le geste pour lui, et le navigateur ne lui donne alors pas le clavier.
@@ -73,6 +74,7 @@ for (const engine of ENGINES) {
       await expect(box.locator('p')).toHaveText('?');
       await page.getByRole('button', { name: '⛶ Plein écran' }).click();
       await expect(page.getByRole('button', { name: 'Quitter le plein écran' })).toBeVisible();
+      expect(await inFrontOfGame(page)).toEqual([]);
       await page.keyboard.press('a');
       await expect(box.locator('p')).toHaveText('?a');
       await page.getByRole('button', { name: 'Quitter le plein écran' }).focus();

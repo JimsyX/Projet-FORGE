@@ -32,3 +32,16 @@ export const androidEdges = (page: Page, edges: string) =>
 
 /** Le bouton « retour » d'Android, comme MainActivity l'envoie à la page. */
 export const androidBack = (page: Page) => page.evaluate(() => (window as unknown as { forgeBack?: () => boolean }).forgeBack?.() ?? false);
+
+/** Ce qui se trouve devant le jeu en plein écran, et prendrait le doigt à sa place : rien, si tout va bien. */
+export const inFrontOfGame = (page: Page): Promise<string[]> =>
+  page.evaluate(() => {
+    const view = document.querySelector('.player-view')!;
+    const found = new Set<string>();
+    for (let x = 5; x < innerWidth; x += 20)
+      for (let y = 5; y < innerHeight; y += 20) {
+        const top = document.elementFromPoint(x, y);
+        if (!view.contains(top)) found.add(`${top?.tagName ?? 'rien'} en ${x},${y}`);
+      }
+    return [...found].slice(0, 5);
+  });

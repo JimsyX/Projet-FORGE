@@ -89,7 +89,10 @@ const sockets = [...new Set(adb('shell', 'cat /proc/net/unix').match(/webview_de
 if (!sockets.length) throw new Error('Aucune page à interroger.');
 for (const socket of sockets) {
   const port = adb('forward', 'tcp:0', `localabstract:${socket}`).trim();
-  const pages = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()) as { type: string; url: string; webSocketDebuggerUrl: string }[];
+  // Une application déjà fermée laisse parfois son nom, et ne répond plus.
+  const answer = await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(5000) }).catch(() => undefined);
+  if (!answer) continue;
+  const pages = (await answer.json()) as { type: string; url: string; webSocketDebuggerUrl: string }[];
   for (const page of pages.filter((p) => p.type === 'page')) await look(page.webSocketDebuggerUrl, page.url);
 }
 process.exit(0);
