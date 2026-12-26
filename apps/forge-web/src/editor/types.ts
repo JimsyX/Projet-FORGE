@@ -1,3 +1,5 @@
+import { mobileDevice } from '../engine.ts';
+
 /**
  * Interface commune des éditeurs de code (décision P-05) : Monaco sur ordinateur et navigateur,
  * CodeMirror 6 sur écran tactile. Le Code Studio ne connaît que cette interface.
@@ -38,12 +40,19 @@ export interface EditorEngine {
 
 export type EngineId = EditorEngine['id'];
 
-/** Écran tactile sans souris : CodeMirror ; sinon Monaco. */
+/** Les éditeurs de cette construction : l'application de téléphone n'emporte que le léger (ADR-154). */
+export const EDITORS: readonly EngineId[] = typeof __FORGE_PHONE__ === 'boolean' && __FORGE_PHONE__ ? ['codemirror'] : ['monaco', 'codemirror'];
+
+/**
+ * Téléphone, tablette ou écran tactile sans souris : CodeMirror ; sinon Monaco. L'appareil est regardé avant
+ * l'écran : un téléphone à stylet peut annoncer un pointeur précis, comme une souris.
+ */
 export function preferredEngine(): EngineId {
+  if (!EDITORS.includes('monaco') || mobileDevice) return 'codemirror';
   return typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches ? 'codemirror' : 'monaco';
 }
 
 /** Chargé à la demande : rien n'est ajouté au démarrage de Forge. */
 export function loadEngine(id: EngineId = preferredEngine()): Promise<EditorEngine> {
-  return id === 'monaco' ? import('./monaco.ts').then((m) => m.monacoEngine) : import('./codemirror.ts').then((m) => m.codemirrorEngine);
+  return id === 'monaco' && EDITORS.includes('monaco') ? import('./monaco.ts').then((m) => m.monacoEngine) : import('./codemirror.ts').then((m) => m.codemirrorEngine);
 }

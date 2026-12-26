@@ -62,6 +62,17 @@ describe('Constructions GitHub et branches de Forge (forge/…)', () => {
     });
   }
 
+  it('la CI tourne une seule fois par envoi, sur la demande de fusion que les protections de main regardent', () => {
+    const on = triggers(WORKFLOWS.find((w) => w.file === 'ci.yml')!.text);
+    // Une branche de travail dans « push » ferait tout tourner deux fois (ADR-154).
+    expect(pushBranches(on)).toEqual(['main']);
+    expect(on).toMatch(/^ {2}pull_request:\s*$/m);
+    // La Garde du noyau ne part que d'une CI lancée par une demande de fusion.
+    const guard = WORKFLOWS.find((w) => w.file === 'core-guard.yml')!.text;
+    expect(guard).toMatch(/workflows: \[CI\]/);
+    expect(guard).toContain("workflow_run.event == 'pull_request'");
+  });
+
   it('la construction Forge Lab : aucun secret, lecture seule, script de comparaison pris sur main', () => {
     const lab = WORKFLOWS.find((w) => w.file === 'forge-lab.yml')!.text;
     expect(lab).not.toMatch(/secrets\./);

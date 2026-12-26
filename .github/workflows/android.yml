@@ -321,6 +321,9 @@ jobs:
           for reader in modele.apk google.bin windows.bin linux.bin; do
             grep -a -q -F "lecteur/lecteur-$reader" "$RUNNER_TEMP/forge.so" || { echo "Forge n'emporte pas lecteur-$reader"; exit 1; }
           done
+          # ADR-154 : un seul éditeur de code, le léger ; celui d'ordinateur (15 Mo) n'a rien à faire sur un téléphone.
+          grep -a -q -F "assets/codemirror-" "$RUNNER_TEMP/forge.so" || { echo "Forge n'emporte pas son éditeur de code"; exit 1; }
+          if grep -a -q -E "assets/(monaco|ts\.worker)-" "$RUNNER_TEMP/forge.so"; then echo "Forge emporte l'éditeur de code d'ordinateur"; exit 1; fi
           dex="$RUNNER_TEMP/forge-dex"
           rm -rf "$dex" && mkdir -p "$dex"
           unzip -q -o dist/forge-android.apk 'classes*.dex' -d "$dex"

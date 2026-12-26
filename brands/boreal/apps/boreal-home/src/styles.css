@@ -27,9 +27,11 @@ body { margin: 0; background: var(--night); color: var(--ink); min-height: 100vh
     radial-gradient(40% 60% at 20% 40%, var(--aurora-1), transparent 70%),
     radial-gradient(35% 55% at 60% 30%, var(--aurora-2), transparent 70%),
     radial-gradient(30% 50% at 85% 50%, var(--aurora-3), transparent 70%);
-  animation: drift 18s ease-in-out infinite alternate;
+  animation: drift 8s ease-out;
 }
-@keyframes drift { from { transform: translateX(-4%) skewY(-2deg); } to { transform: translateX(4%) skewY(2deg); } }
+/* L'aurore se pose une fois, à l'ouverture, puis reste immobile (ADR-154) : un décor qui bouge sans fin fait
+   redessiner l'écran 60 fois par seconde, même quand personne n'y touche. Elle finit à sa place naturelle. */
+@keyframes drift { from { transform: translateX(-6%) skewY(-3deg); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .aurora { animation: none; } }
 /* Pendant un jeu, et pendant qu'un fichier est lu, l'aurore s'arrête : sans cela, l'appareil recompose toute la page
    60 fois par seconde (14m), et sans carte graphique la lecture attend son tour (15-3a). */

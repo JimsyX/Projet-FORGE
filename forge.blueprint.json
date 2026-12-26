@@ -10,7 +10,7 @@
     "description": "Plateforme modulaire de création (Forge), de bien-être (Hope) et de divertissement (Boreal), sur un cerveau commun.",
     "license": "UNLICENSED"
   },
-  "version": "0.52.0",
+  "version": "0.53.0",
   "goals": [
     { "id": "g.create", "text": "Créer tout type de projet sans avoir besoin de coder" },
     { "id": "g.safe", "text": "Aucune action sensible sans approbation humaine, tout est journalisé" },
@@ -221,5 +221,5 @@
     ]
   },
   "history": { "vcs": "git" },
-  "provenance": { "createdBy": "human", "updatedBy": "human", "updatedAt": "2026-12-26T18:12:00Z" }
+  "provenance": { "createdBy": "human", "updatedBy": "human", "updatedAt": "2026-12-26T21:32:00Z" }
 }

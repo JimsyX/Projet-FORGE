@@ -82,12 +82,26 @@ test('14m · un jeu immobile ne dessine plus rien, garde son image, et répond a
   await expect.poll(() => drawsInOneSecond(page), { timeout: 15_000 }).toBe(0);
   expect(changed(still, decodePng(await canvas.screenshot()))).toBeGreaterThan(0.02);
 
-  // Échap ouvre la pause (14n-3) : elle non plus ne dessine rien. De retour à la ludothèque, l'aurore reprend.
+  // Échap ouvre la pause (14n-3) : elle non plus ne dessine rien. De retour à la ludothèque, l'aurore finit de se poser.
   await page.keyboard.press('Escape');
   expect(await drawsInOneSecond(page)).toBe(0);
   await page.getByTestId('pause-quit').click();
   await expect(canvas).toHaveCount(0);
   expect(await aurora()).toBe('running');
+});
+
+test('ADR-154 · l’aurore de Boreal se pose en quelques secondes, puis plus rien ne bouge à l’écran', async ({ page }) => {
+  await page.goto(BOREAL);
+  const moving = () => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length);
+  expect(await moving(), 'elle bouge à l’ouverture').toBe(1);
+  await expect.poll(moving, { timeout: 12_000 }).toBe(0);
+  // À sa place naturelle : la même que pour une personne qui a demandé moins d'animations.
+  const place = () => page.evaluate(() => getComputedStyle(document.querySelector('.aurora')!).transform);
+  expect(await place()).toBe('none');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload();
+  expect(await moving()).toBe(0);
+  expect(await place()).toBe('none');
 });
 
 test('14m · au Laboratoire, le moteur dit quand il se repose, et ce qui bouge seul reste dessiné', async ({ page }) => {

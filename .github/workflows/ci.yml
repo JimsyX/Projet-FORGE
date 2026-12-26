@@ -1,11 +1,15 @@
-# Vérifications automatiques. Déclenchées sur la branche principale, les branches de travail
-# de Claude (« claude/… »), les demandes de fusion et à la main (onglet « Actions ») :
-# rien ne se lance sur les autres branches.
+# Vérifications automatiques : à chaque envoi sur une demande de fusion, sur la branche principale après
+# une fusion, et à la main (onglet « Actions »).
+#
+# Une seule fois par envoi (ADR-154) : une branche de travail n'est essayée que par sa demande de fusion.
+# C'est la version la plus sûre (GitHub essaie la branche déjà fusionnée avec main), et la seule sur laquelle
+# s'appuient les protections de main (« Web · … » et la Garde du noyau). Avant d'ouvrir la demande :
+# « Run workflow », en choisissant la branche.
 name: CI
 
 on:
   push:
-    branches: [main, 'claude/**']
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
