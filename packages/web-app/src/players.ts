@@ -193,6 +193,20 @@ game.setExtensionSecurityManager({ getSandboxMode: 'unsandboxed', canLoadExtensi
 game.addCloudProvider(new Scaffolding.CloudVariables.LocalStorageProvider('scratch'));
 const load = game.vm._loadExtensions;
 game.vm._loadExtensions = (ids, urls) => Promise.all([...ids].map((id) => load.call(game.vm, [id], urls).catch((why) => console.warn(String(why)))));
+// WebKit (Safari, iPhone) garde parfois à l'écran l'image d'avant la dernière. Quand plus rien ne bouge, la dernière
+// est donc dessinée une fois de plus ; un jeu qui bouge n'en dessine pas davantage.
+const screen = game.vm.renderer;
+const draw = screen.draw;
+let still;
+screen.draw = () => {
+  if (!screen.dirty) return;
+  draw.call(screen);
+  clearTimeout(still);
+  still = setTimeout(() => requestAnimationFrame(() => {
+    screen.dirty = true;
+    draw.call(screen);
+  }), 100);
+};
 // Un jeu qui attend une touche ne fait rien, puis repart : « Rejouer » ne vient que s'il reste arrêté.
 let rest;
 game.addEventListener('PROJECT_RUN_START', () => {
