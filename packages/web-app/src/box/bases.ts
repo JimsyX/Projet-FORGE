@@ -32,7 +32,7 @@ type RawTransaction = IDBTransaction & { _requests: { operation: () => unknown }
 type RawConnection = { _rawDatabase: RawBase; _createTransaction(...args: unknown[]): RawTransaction };
 type RawHandle = IDBObjectStore & { _rawObjectStore: RawStore; transaction: RawTransaction };
 
-/** Qui suit cette base : prévenu de chaque écriture qui commence, et de ce qu'elle ajoute. */
+/** Qui suit cette base : prévenu de chaque lecture ou écriture qui commence, et de ce qu'elle ajoute. */
 interface Follower {
   begun(transaction: IDBTransaction): void;
   added(weight: number): void;
@@ -44,7 +44,7 @@ const followers = new WeakMap<RawBase, Follower>();
   const create = connection._createTransaction;
   connection._createTransaction = function (...args) {
     const transaction = create.apply(this, args);
-    if (transaction.mode !== 'readonly') followers.get(this._rawDatabase)?.begun(transaction);
+    followers.get(this._rawDatabase)?.begun(transaction);
     return transaction;
   };
   const handle = library.IDBObjectStore.prototype as RawHandle;
@@ -75,6 +75,8 @@ const SEND_MS = 50;
 const SEND_MAX_MS = 2000;
 /** Copier ne prend pas plus d'un vingtième du temps. */
 const REST = 20;
+/** Le temps laissé, à la fermeture, à un projet qui se sert encore de ses bases. */
+const SETTLE_MS = 800;
 
 export interface Bases {
   /** Ce qu'il faut donner à la page : `indexedDB`, `IDBKeyRange`… */
@@ -83,7 +85,7 @@ export interface Bases {
   restore(kept: readonly KeptBase[]): Promise<void>;
   /** La page s'en va, ou passe derrière : ce qui n'est pas parti part tout de suite. */
   flush(): void;
-  /** On ferme : attend la fin des écritures en cours, puis envoie tout. */
+  /** On ferme : attend que le projet ait fini avec ses bases, puis envoie tout. */
   settle(): Promise<void>;
 }
 
@@ -98,6 +100,8 @@ export function makeBases(tell: (note: BoxNote) => void): Bases {
   const changed = new Set<string>();
   let restoring = false;
   let writing = 0;
+  /** Lectures et ouvertures comprises : beaucoup de jeux relisent ce qu'ils ont gardé avant d'écrire. */
+  let busy = 0;
   /** Au moins ce que pèsent les bases ; recompté quand il dépasse. */
   let used = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -116,6 +120,13 @@ export function makeBases(tell: (note: BoxNote) => void): Bases {
   }
   const databases = new Databases();
   const factory = Object.assign(new library.IDBFactory(), { _databases: databases });
+  const { open } = factory;
+  factory.open = (...args) => {
+    const asked = open.apply(factory, args);
+    busy++;
+    for (const end of ['success', 'error']) asked.addEventListener(end, () => busy--);
+    return asked;
+  };
 
   const copy = (name: string): KeptBase | null => {
     const base = databases.get(name);
@@ -141,8 +152,12 @@ export function makeBases(tell: (note: BoxNote) => void): Bases {
 
   function begun(name: string, transaction: IDBTransaction): void {
     if (restoring) return;
-    writing++;
+    const writes = transaction.mode !== 'readonly';
+    busy++;
+    if (writes) writing++;
     const ended = () => {
+      busy--;
+      if (!writes) return;
       writing--;
       touch(name);
     };
@@ -221,9 +236,10 @@ export function makeBases(tell: (note: BoxNote) => void): Bases {
       restoring = false;
     },
     async settle() {
-      if (!databases.size) return;
+      if (!databases.size && !busy) return;
+      const start = Date.now();
       do await new Promise((done) => wait(done, 5));
-      while (writing);
+      while (busy && Date.now() - start < SETTLE_MS);
       flush();
     },
   };

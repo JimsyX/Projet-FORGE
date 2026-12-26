@@ -4,6 +4,13 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  love.js>commander: '-'
+  love.js>fs-extra: '-'
+  love.js>klaw-sync: '-'
+  love.js>mustache: '-'
+  love.js>uuid: '-'
+
 importers:
 
   .:
@@ -391,6 +398,9 @@ importers:
         specifier: 6.2.9
         version: 6.2.9
     devDependencies:
+      '@ruffle-rs/ruffle':
+        specifier: 0.8.0
+        version: 0.8.0
       '@types/react':
         specifier: ^19.1.0
         version: 19.3.4
@@ -403,6 +413,9 @@ importers:
       esbuild:
         specifier: ^0.25.12
         version: 0.25.12
+      love.js:
+        specifier: 11.4.1
+        version: 11.4.1
       react:
         specifier: ^19.2.4
         version: 19.3.1
@@ -1095,6 +1108,9 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@ruffle-rs/ruffle@0.8.0':
+    resolution: {integrity: sha512-zN3i1HFjSrH0VhdUlz0c5Fd2aVqYz4pgQ4UlmmeJ/GdCcIdgIl4uWOdPwG+LoU/4JuuNAnPecjtoLbgiSTRCCw==}
+
   '@tauri-apps/api@2.13.0':
     resolution: {integrity: sha512-O0uLpOZcFxbHMtkSv8sE6WNTuoUu4pOHtKQn0R6GPAFNJaOgaFa+LrR3emw1jRWA9ebVC8PZUS3Q2p881yFNrA==}
 
@@ -1581,6 +1597,11 @@ packages:
 
   long@5.3.2:
     resolution: {integrity: sha512-mNAgZ1GmyNhD7AuqnTG3/VQ26o760+ZYBPKjPvugO8+nLbYfX6TVpJPseBvopbdY+qpZ/lKUnmEc1LeZYS3QAA==}
+
+  love.js@11.4.1:
+    resolution: {integrity: sha512-NLMD2GpIHOCsflgulr18p4+Crizfixgo5ZMbJmDrqVuR7jdketbUDL7X+LCR2o2uMkVU8ZwXnRwT86S7A75yhA==}
+    engines: {node: '>=7.10.0', npm: '>=4.2.0'}
+    hasBin: true
 
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
@@ -2490,6 +2511,8 @@ snapshots:
   '@rollup/rollup-win32-x64-msvc@4.71.0':
     optional: true
 
+  '@ruffle-rs/ruffle@0.8.0': {}
+
   '@tauri-apps/api@2.13.0': {}
 
   '@tauri-apps/cli-darwin-arm64@2.13.1':
@@ -2966,6 +2989,8 @@ snapshots:
   lines-and-columns@1.2.4: {}
 
   long@5.3.2: {}
+
+  love.js@11.4.1: {}
 
   lru-cache@5.1.1:
     dependencies:

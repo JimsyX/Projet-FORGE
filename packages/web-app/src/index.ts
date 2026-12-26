@@ -5,6 +5,7 @@ export type { KeptBase } from './box/protocol.ts';
 export { openWebApp, type KeepPlace, type Kept, type OpenOptions, type WebAppPlayer, type WebAppState } from './play.ts';
 export { WebAppShelf, type Drawer, type Saved, type StoredApp } from './shelf.ts';
 export { whatIs, type FileKind } from './recognize.ts';
-export { readWebApp, REMOVED_KEY, screenOf, WebAppError, type WebApp, type WebFile, type WebScreen } from './web-app.ts';
+export { readWebApp, REMOVED_KEY, screenOf, WebAppError, type ReadOptions, type WebApp, type WebFile, type WebScreen } from './web-app.ts';
+export type { PlayerKind } from './players.ts';
 export { problem, remarks } from './remarks.ts';
 export { playInWindow, PROJECT_PARAM } from './window.ts';

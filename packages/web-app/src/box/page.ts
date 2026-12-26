@@ -360,6 +360,9 @@ function open(message: OpenMessage, port: MessagePort): void {
 
   function listen(): void {
     window.addEventListener('load', () => tell({ kind: 'loaded' }), { once: true });
+    // Toucher le jeu lui donne le clavier, comme dans un onglet. Beaucoup de moteurs retiennent le geste, et la boîte ne
+    // l'aurait pas : il resterait au bouton touché juste avant, dehors.
+    window.addEventListener('pointerdown', () => window.focus(), { capture: true });
     // Le projet s'en va : rechargé, il redemandera ses fichiers ; ailleurs, il faudra le ramener.
     window.addEventListener('pagehide', (e) => {
       if (!e.isTrusted) return;

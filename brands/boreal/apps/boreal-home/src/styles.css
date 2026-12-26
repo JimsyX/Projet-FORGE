@@ -76,6 +76,8 @@ img.cover { width: 100%; object-fit: cover; display: block; }
 /* Tout l'écran (14o), quelle que soit sa forme. Les boutons du jeu restent hors de ce que l'appareil cache. */
 .player-view:fullscreen, .player-view[data-filled], .playing.single .player-view { border-radius: 0; border: 0; margin: 0; --game-top: var(--safe-top); --game-right: var(--safe-right); --game-bottom: var(--safe-bottom); --game-left: var(--safe-left); }
 .player-view[data-filled] { position: fixed; inset: 0; width: auto; aspect-ratio: auto; z-index: 20; }
+/* Sans cela, le pied de page s'écrit sur le jeu, et prend le doigt à sa place. */
+[data-page-filled] main { z-index: 20; }
 .player-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .player-wait { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--muted); }
 /* Un jeu seul dans son application Android (14h) ou sa page web : tout l'écran. */

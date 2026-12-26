@@ -56,7 +56,51 @@ Depuis B1 (ADR-148), sont aussi compris :
   sont décompressés à l'entrée.
 
 Tout autre fichier est refusé en disant **ce que c'est** (`src/recognize.ts`, d'après son contenu et pas son nom) :
-programme pour ordinateur, application Android ou iPhone, `.7z` ou `.rar`, et, « pas encore » : Flash, LÖVE, Scratch.
+programme pour ordinateur, application Android ou iPhone, `.7z` ou `.rar`, et, « pas encore » : Scratch.
+
+## Flash et LÖVE, dans Boreal (B2, ADR-150)
+
+Deux sortes de jeux ne sont pas du web, mais ont un **lecteur** libre qui, lui, en est. Boreal les ouvre directement :
+
+- **Flash** (`.swf`), avec [Ruffle](https://ruffle.rs) ; aussi un programme Flash pour Windows (`.exe`), un jeu Flash
+  en plusieurs fichiers dans un `.zip`, ou une ancienne page web qui n'affichait que du Flash ;
+- **LÖVE** (`.love`), avec [love.js](https://github.com/Davidobot/love.js) ; aussi un jeu LÖVE pour Windows (`.exe`), ou
+  un dossier LÖVE dans un `.zip`.
+
+```ts
+await readWebApp(file, 'jeu.swf', { players: true }); // seulement là où les lecteurs sont rangés (Boreal)
+webAppBox({ players: true }); // vite.config.ts : les range dans `lecteurs/`, une seule fois, avec leurs licences
+```
+
+Le jeu gardé dans la ludothèque ne contient que **son** fichier. Les lecteurs (≈ 5 et 2 Mo compressés) sont pris à
+côté de l'application au moment de jouer, et la page qui les réunit (`lecteur.html`) est refaite à chaque ouverture : une
+version plus récente de Boreal améliore donc aussi les jeux déjà ajoutés. Sans `players: true` (dans Forge), ces jeux
+sont refusés avec une phrase qui envoie vers Boreal.
+
+**Ce que la version web de LÖVE ne sait pas faire**, et que `players/love/conf.lua` comble, sans toucher à love.js :
+
+- elle ne rattrape pas ses propres erreurs : lire une partie qui n'existe pas encore arrêtait tout le jeu, en silence ;
+- elle a le Lua d'origine, et non LuaJIT : `bit` et quelques facilités sont ajoutés ;
+- elle ne fait qu'une chose à la fois : `love.thread` est imité, un pas par image ;
+- les couleurs des jeux d'avant LÖVE 11 (de 0 à 255) sont converties.
+
+**Ruffle et les cartes graphiques** : quand l'une d'elles refuse sa façon habituelle de dessiner, il s'arrête net, sur un
+écran noir (vu sur l'émulateur Android). La page se recharge alors avec `canvas`, plus simple : quelques effets en moins.
+Pas avec `webgl`, l'autre façon de Ruffle : sur ce même émulateur, elle n'affiche que le fond du jeu, sans rien signaler.
+
+**Firefox et Safari attendent un geste du joueur** avant de permettre le son, et Safari avant de donner le clavier. Ruffle
+couvrait alors le jeu d'un grand voile (« Click to unmute ») et n'attendait qu'un clic. Le voile est retiré, et la première
+touche suffit : elle apporte le son et le clavier, et compte dans le jeu.
+
+**L'alerte de LÖVE** (« An error occurred before the game window… ») est retirée : il l'ouvre avant sa première image même
+pour une erreur rattrapée, comme une partie qui n'existe pas encore. Les alertes du jeu lui-même restent.
+
+Quand un jeu LÖVE s'arrête quand même, la page le dit, avec ses derniers mots et « Rejouer ».
+
+**Limites, dites à l'ajout quand on peut les voir** : Flash d'après 2006 (ActionScript 3) n'est repris qu'en partie par
+Ruffle ; en LÖVE, `goto`, FFI et les programmes déjà compilés ne marchent pas. Au téléphone, un jeu fait pour le clavier
+demande un clavier ou une manette. Essayé avec de petits jeux écrits par nous (`test/played.ts`, et une trentaine d'essais
+LÖVE, une fonction à la fois) : **aucun vrai jeu Flash ou LÖVE du commerce n'a encore été essayé**.
 
 ## Ce qui marche
 
@@ -74,7 +118,7 @@ GameMaker ou PICO-8 n'a encore été essayé** : leurs formes de fichiers sont c
 | Son | `<audio>`, Web Audio, AudioWorklet |
 | Jouer | clavier, souris (viseur compris), doigts, manette |
 | Fichiers du projet | `fetch`, `XMLHttpRequest`, images, `srcset`, textures, modèles 3D |
-| Garder | `localStorage` (5 Mo de texte) et bases de données `IndexedDB` (50 Mo, 50 bases), rangés par l'application, projet par projet |
+| Garder | `localStorage` (5 Mo de texte) et bases de données `IndexedDB` (50 Mo, 50 bases), rangés par l'application, projet par projet ; à la fermeture, on attend que le jeu ait fini de lire et d’écrire (0,8 s au plus) |
 | Pages | plusieurs pages, formulaires, historique, rechargement |
 
 ## Ce qui ne marche pas, et que le bilan annonce
@@ -95,6 +139,9 @@ vers une autre page du projet ramène à l'accueil (un lien, lui, marche).
 | `src/brotli.ts` | Le décodeur des fichiers compressés de Unity, chargé à la première demande |
 | `src/recognize.ts` | Dit ce qu'est un fichier, et pourquoi il ne s'ouvre pas |
 | `src/web-app.ts` | Trouve l'accueil, le nom, l'image ; retire une clé d'accès oubliée dans le code |
+| `src/flash.ts`, `src/love.ts` | Reconnaître un jeu Flash ou LÖVE, même dans un programme, et dire ce qui manquera |
+| `src/players.ts` | Les réunir avec leur lecteur, au moment de jouer |
+| `players/love/conf.lua` | Ce qui manque à la version web de LÖVE |
 | `src/compatibility.ts` | Le bilan : technologies reconnues, ce qui manquera |
 | `src/address.ts`, `src/modules.ts` | Les adresses du projet, et ses programmes préparés pour la mémoire |
 | `src/play.ts` | Le cadre fermé, la progression, les échecs dits en clair |
@@ -106,4 +153,4 @@ vers une autre page du projet ramène à l'accueil (un lien, lui, marche).
 | `src/shelf.ts` | L'armoire (IndexedDB) : une base par application, un tiroir par projet |
 | `src/vite.ts` | Les pages (la boîte, la fenêtre du jeu, le jeu publié) et leurs règles de sécurité |
 
-Sécurité : [SECURITY §15](../../docs/SECURITY.md). Décisions : ADR-145, ADR-146, ADR-147, ADR-148.
+Sécurité : [SECURITY §15](../../docs/SECURITY.md). Décisions : ADR-145, ADR-146, ADR-147, ADR-148, ADR-150.

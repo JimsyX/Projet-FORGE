@@ -1,8 +1,11 @@
 import { build, type Plugin as BuildPlugin } from 'esbuild';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
+import { PLAYERS_FOLDER, RUFFLE_WASM } from './players.ts';
 
 /**
  * La page de la boîte, fabriquée avec l'application (Forge, Boreal) et rangée à côté d'elle.
@@ -114,6 +117,35 @@ export const ALONE_PAGE = 'jeu-web.html';
 export const alonePage = (): Promise<string> => screenPage(join(dirname(box), 'alone.ts'), ["connect-src 'self'"]);
 
 /**
+ * Les lecteurs Flash et LÖVE (B2, voir players.ts), chacun avec ses licences : ils ne sont pas à nous.
+ *
+ * De Ruffle, un seul des deux programmes est pris : celui des navigateurs d'aujourd'hui (l'autre, pour ceux d'avant
+ * 2023, pèse autant). De love.js, la version sans mémoire partagée, que la boîte ne peut pas donner.
+ */
+const PLAYERS: Record<string, () => Promise<Uint8Array>> = (() => {
+  const near = (path: string) => () => readFile(join(dirname(box), '..', path));
+  const from = (name: string, path: string | RegExp) => async () => {
+    const folder = dirname(createRequire(import.meta.url).resolve(`${name}/package.json`));
+    if (typeof path === 'string') return readFile(join(folder, path));
+    // Le nom de ce fichier change à chaque version : le programme qui l'appelle le connaît.
+    const found = path.exec(await readFile(join(folder, 'ruffle.js'), 'utf8'))?.[1];
+    if (!found) throw new Error('Ruffle a changé : son programme « ruffle_web_bg » est introuvable.');
+    return readFile(join(folder, found));
+  };
+  return {
+    'flash/ruffle.js': from('@ruffle-rs/ruffle', 'ruffle.js'),
+    'flash/ruffle.wasm': from('@ruffle-rs/ruffle', RUFFLE_WASM),
+    'flash/LICENCE.txt': from('@ruffle-rs/ruffle', 'LICENSE_MIT'),
+    'love/love.js': from('love.js', 'src/compat/love.js'),
+    'love/love.wasm': from('love.js', 'src/compat/love.wasm'),
+    'love/conf.lua': near('players/love/conf.lua'),
+    'love/LICENCE-love.js.txt': from('love.js', 'LICENSE'),
+    'love/LICENCES.txt': near('licences/love.txt'),
+  };
+})();
+const typeOfPlayer = (name: string) => (name.endsWith('.wasm') ? 'application/wasm' : `text/${name.endsWith('.js') ? 'javascript' : 'plain'}; charset=utf-8`);
+
+/**
  * À ajouter à la configuration Vite d'une application qui ouvre des projets web.
  *
  * Elle reçoit la page de la boîte, et un verrou : ses cadres ne s'ouvrent que sur elle-même. La boîte n'a
@@ -124,8 +156,9 @@ export const alonePage = (): Promise<string> => screenPage(join(dirname(box), 'a
  * `window` : le programme de la fenêtre à part, pour une application qui existe aussi installée.
  * `alone` : où ranger les pages d'un jeu publié (la sienne et la boîte), pour qui publie (Forge) ou lit (le
  * lecteur Android).
+ * `players` : emporter les lecteurs Flash et LÖVE, pour qui ouvre aussi ces jeux (Boreal).
  */
-export function webAppBox({ window, alone }: { window?: string; alone?: { page: string; box?: string } } = {}): Plugin {
+export function webAppBox({ window, alone, players }: { window?: string; alone?: { page: string; box?: string }; players?: boolean } = {}): Plugin {
   const pages: Record<string, () => Promise<string>> = {
     [BOX_PAGE]: boxPage,
     ...(window && { [WINDOW_PAGE]: () => windowPage(window) }),
@@ -138,10 +171,15 @@ export function webAppBox({ window, alone }: { window?: string; alone?: { page: 
     transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: "frame-src 'self'" }, injectTo: 'head-prepend' }],
     async generateBundle() {
       for (const [fileName, page] of Object.entries(pages)) this.emitFile({ type: 'asset', fileName, source: await page() });
+      if (players) for (const [name, read] of Object.entries(PLAYERS)) this.emitFile({ type: 'asset', fileName: `${PLAYERS_FOLDER}/${name}`, source: await read() });
     },
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
-        const page = Object.entries(pages).find(([name]) => request.url?.replace(/[?#].*$/, '') === `${server.config.base}${name}`)?.[1];
+        const asked = request.url?.replace(/[?#].*$/, '') ?? '';
+        const page = Object.entries(pages).find(([name]) => asked === `${server.config.base}${name}`)?.[1];
+        const folder = `${server.config.base}${PLAYERS_FOLDER}/`;
+        const player = players && asked.startsWith(folder) ? asked.slice(folder.length) : '';
+        if (PLAYERS[player]) return void PLAYERS[player]().then((bytes) => response.setHeader('content-type', typeOfPlayer(player)).end(bytes), next);
         if (!page) return next();
         page().then(
           (text) => response.setHeader('content-type', `text/${request.url!.includes('.txt') ? 'plain' : 'html'}; charset=utf-8`).end(text),

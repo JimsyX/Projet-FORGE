@@ -38,7 +38,10 @@ const schema = (db: IDBDatabase) => {
   db.createObjectStore('fichiers').createIndex('date', 'date', { unique: true });
 };
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe('les bases de données d’un projet', () => {
   it('se retrouvent telles quelles à l’ouverture suivante', async () => {
@@ -96,6 +99,22 @@ describe('les bases de données d’un projet', () => {
     store.put({ date: 1 }, 'un').onsuccess = () => (store.put({ date: 2 }, 'deux').onsuccess = () => store.put({ date: 3 }, 'trois'));
     await bases.settle();
     expect(rows(held()[0])).toEqual(['deux', 'trois', 'un']);
+  });
+
+  it('attend aussi un jeu qui relit ce qu’il a gardé avant d’écrire, même dans un navigateur lent', async () => {
+    // Comme LÖVE ou Unity (la réserve d'Emscripten) à la fermeture, dans WebKit : chaque étape prend son temps.
+    const { bases, indexedDB, held } = await box();
+    vi.stubGlobal('setImmediate', (step: () => void) => setTimeout(step, 20));
+    const asked = indexedDB.open('jeu', 1);
+    asked.onupgradeneeded = () => schema(asked.result);
+    asked.onsuccess = () => {
+      const db = asked.result;
+      db.transaction('fichiers').objectStore('fichiers').index('date').openKeyCursor().onsuccess = () => {
+        db.transaction('fichiers', 'readwrite').objectStore('fichiers').put({ date: 1 }, '/save/a');
+      };
+    };
+    await bases.settle();
+    expect(rows(held()[0])).toEqual(['/save/a']);
   });
 
   it('retire la copie d’une base supprimée ou vidée, et ne dit rien d’une base qui n’a jamais servi', async () => {

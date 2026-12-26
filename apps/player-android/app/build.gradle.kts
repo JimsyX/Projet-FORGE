@@ -29,6 +29,10 @@ abstract class CopyWeb : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val source: DirectoryProperty
 
+    // Les lecteurs Flash et LÖVE (7 Mo) ne servent qu'à Boreal : le lecteur modèle va dans chaque jeu publié.
+    @get:Input
+    abstract val players: Property<Boolean>
+
     @get:OutputDirectory
     abstract val output: DirectoryProperty
 
@@ -43,6 +47,7 @@ abstract class CopyWeb : DefaultTask() {
         }
         files.sync {
             from(from)
+            if (!players.get()) exclude("lecteurs/**")
             into(output.get().dir("web"))
         }
     }
@@ -50,6 +55,7 @@ abstract class CopyWeb : DefaultTask() {
 
 val copyWeb = tasks.register<CopyWeb>("copyWeb") {
     source.set(file(web))
+    players.set(prop("lecteur.id", modelId) != modelId)
     output.set(layout.buildDirectory.dir("lecteur-assets"))
 }
 

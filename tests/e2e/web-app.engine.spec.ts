@@ -2,10 +2,11 @@ import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { androidBack, androidBridge } from './android.ts';
 import { packZip } from '../../packages/web-app/test/zip.ts';
-import { HOSTILE_RESULTS, hostileApp, neighbour, outside, trialApp, trialResults, zipFile } from './web-app.ts';
+import { flashGame, flashProgram, loveGame, loveTrials } from '../../packages/web-app/test/played.ts';
+import { alertsOf, HOSTILE_RESULTS, hostileApp, neighbour, outside, playSquares, trialApp, trialResults, zipFile } from './web-app.ts';
 
 const BOREAL = 'http://localhost:4175/';
-const PICK = 'Jeu web (.zip, .html), jeu ou archive de Forge';
+const PICK = 'Jeu web (.zip, .html), Flash (.swf), LÖVE (.love), jeu ou archive de Forge';
 
 test.describe('Boreal joue un jeu web (15-1)', () => {
   test('ajouter le .zip, jouer, garder la progression, mettre à jour', async ({ page }) => {
@@ -131,7 +132,8 @@ test.describe('Boreal joue un jeu web (15-1)', () => {
     for (const [name, bytes, why] of [
       ['Setup.exe', 'MZ\0\0', 'programme pour ordinateur'],
       ['jeu.apk', packZip({ 'AndroidManifest.xml': 'x', 'classes.dex': 'x' }), 'application Android'],
-      ['jeu.swf', 'CWS\u0008', 'jeu Flash (.swf) : ce genre de jeu ne s’ouvre pas encore ici'],
+      ['jeu.swf', 'CWS\u0008', 'jeu Flash abîmé'],
+      ['jeu.sb3', packZip({ 'project.json': '{}' }), 'projet Scratch (.sb3) : ce genre de jeu ne s’ouvre pas encore ici'],
       ['jeu.rar', 'Rar!\u001a', 'refais un .zip'],
       ['photo.png', '\u0089PNG', 'ni un .zip, ni une page .html'],
     ] as const) {
@@ -139,6 +141,92 @@ test.describe('Boreal joue un jeu web (15-1)', () => {
       await expect(error, name).toContainText(why);
     }
     await expect(page.locator('.card')).toHaveCount(0);
+  });
+
+  test('un jeu Flash et un jeu LÖVE se jouent, et gardent leur partie (B2)', async ({ page }) => {
+    test.setTimeout(90_000);
+    const asked = outside(page);
+    const alerts = alertsOf(page);
+    for (const [file, name, credit] of [
+      [zipFile(flashProgram(), 'Carres.exe'), 'Carres', 'Ruffle'],
+      [zipFile(loveGame(), 'carres.love'), 'Carrés LÖVE', 'love.js'],
+    ] as const) {
+      await page.goto(BOREAL);
+      await page.getByLabel(PICK).setInputFiles(file);
+      await expect(page.getByRole('status')).toContainText(`« ${name} » rejoint la ludothèque`);
+      for (const times of [1, 2]) {
+        await page.getByRole('button', { name: `Jouer à « ${name} »` }).click();
+        await playSquares(page, times);
+        await expect(page.getByText(credit)).toBeVisible();
+        await page.getByRole('button', { name: '← Ludothèque' }).click();
+        await expect(page.getByTestId('web-player')).toHaveCount(0);
+        await page.reload();
+      }
+    }
+    expect(asked).toEqual([]);
+    expect(alerts).toEqual([]);
+  });
+
+  test('Flash sur un appareil difficile : une façon plus simple de dessiner, et le son au premier geste (B2)', async ({ page }) => {
+    // Comme l'émulateur Android de la CI : il compte les grands tableaux dans une limite de 256, et refuse le programme.
+    await page.addInitScript(() => {
+      const gl = WebGL2RenderingContext.prototype;
+      const { shaderSource, attachShader, getProgramParameter } = gl;
+      const large = new WeakSet<WebGLShader>();
+      const refused = new WeakSet<WebGLProgram>();
+      gl.shaderSource = function (shader, text) {
+        if (/uniform\s+\w+\s*\{[^}]*\[\d{3,}\]/.test(text)) large.add(shader);
+        shaderSource.call(this, shader, text);
+      };
+      gl.attachShader = function (program, shader) {
+        if (large.has(shader)) refused.add(program);
+        attachShader.call(this, program, shader);
+      };
+      gl.getProgramParameter = function (program, what) {
+        return what === this.LINK_STATUS && refused.has(program) ? false : getProgramParameter.call(this, program, what);
+      };
+      // Comme Firefox et Safari : pas de son avant un geste. On note lequel l'a permis.
+      const Sound = AudioContext;
+      window.AudioContext = class extends Sound {
+        allowed = false;
+        override get state() {
+          return this.allowed ? super.state : 'suspended';
+        }
+        override resume() {
+          if (!window.event) return new Promise<void>(() => {});
+          if (!this.allowed) console.log(`son permis : ${window.event.type}`);
+          this.allowed = true;
+          return super.resume();
+        }
+      };
+    });
+    const sound: string[] = [];
+    page.on('console', (m) => sound.push(.../^son permis : (.+)/.exec(m.text())?.slice(1) ?? []));
+    const renderers: string[] = [];
+    page.on('console', (m) => renderers.push(.../Used renderer: ([\w-]+)/.exec(m.text())?.slice(1) ?? []));
+    await page.goto(BOREAL);
+    await page.getByLabel(PICK).setInputFiles(zipFile(flashGame(), 'carres.swf'));
+    await page.getByRole('button', { name: 'Jouer à « carres »' }).click();
+    await playSquares(page, 1);
+    expect(renderers).toEqual(['canvas']);
+    expect(sound).toEqual(['keydown']);
+    await expect(page.getByTestId('web-error')).toHaveCount(0);
+  });
+
+  test('LÖVE : ce qui manque à son lecteur est comblé, et un jeu qui s’arrête le dit (B2)', async ({ page }) => {
+    const said: string[] = [];
+    page.on('console', (m) => /TOUT VA BIEN|RATÉ/.test(m.text()) && said.push(m.text()));
+    const alerts = alertsOf(page);
+    await page.goto(BOREAL);
+    await page.getByLabel(PICK).setInputFiles(zipFile(loveTrials(), 'essais.love'));
+    await expect(page.getByTestId('web-notes')).toContainText('plus ancienne de LÖVE (0.10)');
+    await page.getByRole('button', { name: 'Jouer à « Essais LÖVE »' }).click();
+    const box = page.frameLocator('[data-testid="web-player"] iframe');
+    await expect(box.getByText('Le jeu s’est arrêté.')).toBeVisible({ timeout: 20_000 });
+    expect(said).toEqual(['TOUT VA BIEN']);
+    await box.getByRole('button', { name: 'Rejouer' }).click();
+    await expect.poll(() => said, { timeout: 20_000 }).toEqual(['TOUT VA BIEN', 'TOUT VA BIEN']);
+    expect(alerts).toEqual([]);
   });
 
   test('un jeu qui part sans fin vers une autre adresse est arrêté, avec la raison', async ({ page }) => {

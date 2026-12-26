@@ -2,6 +2,7 @@ import { isPage, isScript, isStyle, type Root } from './address.ts';
 import { KEEP_LIMIT, LEAVING, MARK, type BoxNote, type KeptBase, type OpenMessage } from './box/protocol.ts';
 import { BASES_LIMIT, MAX_BASES, weigh } from './box/weight.ts';
 import { prepareModule, preparePage } from './modules.ts';
+import { withPlayer } from './players.ts';
 import type { WebApp } from './web-app.ts';
 
 /**
@@ -26,10 +27,8 @@ const ALLOW = ['autoplay', 'fullscreen', 'gamepad', 'screen-wake-lock', 'acceler
 const READY_MS = 15_000;
 /** Un jeu peut garder sa partie plusieurs fois par seconde : on écrit au plus tous les quarts de seconde. */
 const WRITE_MS = 250;
-/** Le temps laissé au projet pour garder sa partie quand on le ferme. */
-const LEAVE_MS = 400;
-/** Le même, pour un projet qui a une base de données : elle finit d'écrire, puis il faut la copier. */
-const LEAVE_BASES_MS = 1000;
+/** Le temps laissé au projet pour garder sa partie quand on le ferme. La plupart répondent aussitôt. */
+const LEAVE_MS = 1000;
 /** Le projet a quitté sa page : sans nouveau signe de la boîte après ce temps, il est ailleurs, et on le ramène. */
 const ASTRAY_MS = 3_000;
 /** Ramené autant de fois de suite, il repartirait sans fin : on le dit. */
@@ -75,15 +74,16 @@ export interface OpenOptions {
 }
 
 /** Tout ce que la boîte reçoit, sauf ce que le projet a gardé. */
-async function pack(app: WebApp, root: Root): Promise<Omit<OpenMessage, 'kept' | 'bases' | 'entry'>> {
-  const paths = new Set(app.files.map((f) => f.path));
+async function pack(app: WebApp, root: Root, page: URL): Promise<Omit<OpenMessage, 'kept' | 'bases' | 'entry'>> {
+  const all = app.player ? await withPlayer(app.files, app.player, page) : app.files;
+  const paths = new Set(all.map((f) => f.path));
   const has = (path: string) => paths.has(path);
-  const texts = await Promise.all(app.files.filter((f) => isScript(f.path) || isStyle(f.path) || isPage(f.path)).map(async (f) => [f.path, await f.blob.text()] as [string, string]));
+  const texts = await Promise.all(all.filter((f) => isScript(f.path) || isStyle(f.path) || isPage(f.path)).map(async (f) => [f.path, await f.blob.text()] as [string, string]));
   return {
     mark: MARK,
     kind: 'open',
     root,
-    files: app.files.map(({ path, blob }) => ({ path, blob })),
+    files: all.map(({ path, blob }) => ({ path, blob })),
     modules: texts.filter(([path]) => isScript(path)).map(([path, code]) => ({ path, ...prepareModule(code, path, root, has) })),
     texts: texts.filter(([path]) => !isScript(path)).map(([path, text]) => ({ path, text: isPage(path) ? preparePage(text, path, root, has) : text })),
   };
@@ -148,7 +148,7 @@ export function openWebApp(view: HTMLElement, app: WebApp, options: OpenOptions 
   doc.addEventListener('visibilitychange', hidden);
   win.addEventListener('pagehide', write);
 
-  const ready = Promise.all([pack(app, root), options.keep?.read(), options.keep?.readBases()]).then(([message, before, basesBefore]) => {
+  const ready = Promise.all([pack(app, root, page), options.keep?.read(), options.keep?.readBases()]).then(([message, before, basesBefore]) => {
     for (const [k, v] of Object.entries(before ?? {})) kept.set(k, v);
     for (const base of basesBefore ?? []) bases.set(base.name, base);
     return message;
@@ -167,7 +167,8 @@ export function openWebApp(view: HTMLElement, app: WebApp, options: OpenOptions 
       case 'gone':
         clearTimeout(astray);
         astray = setTimeout(bringBack, ASTRAY_MS);
-        return;
+        // Son erreur s'en va avec elle.
+        return state.stage === 'open' && state.error !== undefined && say({ error: undefined });
       case 'error':
         return state.error === undefined && say({ error: String(note.text).slice(0, 300) });
       case 'missing':
@@ -268,7 +269,7 @@ export function openWebApp(view: HTMLElement, app: WebApp, options: OpenOptions 
       if (port && frame.isConnected) {
         const gone = new Promise<void>((done) => (left = done));
         port.postMessage(LEAVING);
-        await Promise.race([gone, new Promise((done) => setTimeout(done, bases.size ? LEAVE_BASES_MS : LEAVE_MS))]);
+        await Promise.race([gone, new Promise((done) => setTimeout(done, LEAVE_MS))]);
       }
       stopped = true;
       clearTimeout(late);

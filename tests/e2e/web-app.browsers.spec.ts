@@ -2,7 +2,9 @@ import { existsSync } from 'node:fs';
 import { brotliCompressSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 import { packZip } from '../../packages/web-app/test/zip.ts';
-import { HOSTILE_RESULTS, hostileApp, neighbour, trialApp, trialResults, zipFile } from './web-app.ts';
+import { flashGame, loveGame, loveTrials } from '../../packages/web-app/test/played.ts';
+import { inFrontOfGame } from './android.ts';
+import { alertsOf, HOSTILE_RESULTS, hostileApp, neighbour, playSquares, trialApp, trialResults, zipFile } from './web-app.ts';
 
 // La boîte des jeux web (15-1) dans les trois familles de navigateurs : Chromium, Firefox et WebKit (Safari,
 // donc aussi tous les navigateurs d'un iPhone). Les mêmes essais de technologies, et le même jeu hostile : la
@@ -14,7 +16,7 @@ const ENGINES = ['chromium', 'firefox', 'webkit'] as const;
 
 for (const engine of ENGINES) {
   test(`15-1 · ${engine} : un jeu web se joue, garde sa progression, et ne sort pas de sa boîte`, async ({ playwright }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(180_000);
     test.skip(!process.env.CI && !existsSync(playwright[engine].executablePath()), `pas installé ici : ${engine}`);
     const browser = await playwright[engine].launch({
       headless: engine === 'chromium',
@@ -29,15 +31,17 @@ for (const engine of ENGINES) {
     page.on('request', (r) => !r.url().startsWith('blob:') && seen.push(`demande : ${r.url()}`));
     page.on('requestfinished', (r) => !r.url().startsWith('blob:') && seen.push(`reçu : ${r.url()}`));
     page.on('requestfailed', (r) => !r.url().startsWith('blob:') && seen.push(`refusé : ${r.url()} (${r.failure()?.errorText})`));
-    const add = async (zip: Uint8Array, name: string) => {
+    const explain = (e: Error) => {
+      throw new Error([e.message, 'La page a vu :', ...seen.slice(-25)].join('\n'));
+    };
+    const add = async (bytes: Uint8Array, name: string, file = 'essai.zip') => {
       await page.goto('http://localhost:4175/');
-      await page.getByLabel('Jeu web (.zip, .html), jeu ou archive de Forge').setInputFiles(zipFile(zip));
-      await expect(page.getByRole('status')).toContainText(`« ${name} » rejoint la ludothèque`).catch((e: Error) => {
-        throw new Error([e.message, 'La page a vu :', ...seen.slice(-25)].join('\n'));
-      });
+      await page.getByLabel('Jeu web (.zip, .html), Flash (.swf), LÖVE (.love), jeu ou archive de Forge').setInputFiles(zipFile(bytes, file));
+      await expect(page.getByRole('status')).toContainText(`« ${name} » rejoint la ludothèque`).catch(explain);
       await page.getByRole('button', { name: `Jouer à « ${name} »` }).click();
     };
     const box = page.frameLocator('[data-testid="web-player"] iframe');
+    const alerts = alertsOf(page);
 
     await test.step('le projet d’essai', async () => {
       await add((await trialApp()).zip, 'Essai & compagnie');
@@ -56,6 +60,51 @@ for (const engine of ENGINES) {
       const code = new Uint8Array(brotliCompressSync('document.querySelector("p").textContent = "moteur prêt"'));
       await add(packZip({ 'index.html': '<title>Compressé</title><p></p><script src="Build/a.loader.js"></script><script src="Build/a.framework.js.br"></script>', 'Build/a.loader.js': '1', 'Build/a.framework.js.br': code }), 'Compressé');
       await expect(box.locator('p')).toHaveText('moteur prêt');
+    });
+
+    await test.step('en plein écran, le doigt et le clavier vont au jeu', async () => {
+      // Le plein écran dans la page, comme sur un appareil qui n'a pas le vrai : Firefox attend un vrai bureau pour l'autre.
+      await page.addInitScript(() => Object.defineProperty(Document.prototype, 'fullscreenEnabled', { get: () => false }));
+      // Comme beaucoup de moteurs : le jeu garde le geste pour lui, et le navigateur ne lui donne alors pas le clavier.
+      await add(new TextEncoder().encode(`<title>Clavier</title><p>?</p><script>
+        const p = document.querySelector('p');
+        for (const kind of ['touchstart', 'mousedown']) addEventListener(kind, (e) => e.preventDefault(), { passive: false });
+        addEventListener('keydown', (e) => { p.textContent += e.key; });
+      </script>`), 'Clavier', 'clavier.html');
+      await expect(box.locator('p')).toHaveText('?');
+      await page.getByRole('button', { name: '⛶ Plein écran' }).click();
+      await expect(page.getByRole('button', { name: 'Quitter le plein écran' })).toBeVisible();
+      expect(await inFrontOfGame(page)).toEqual([]);
+      await page.keyboard.press('a');
+      await expect(box.locator('p')).toHaveText('?a');
+      await page.getByRole('button', { name: 'Quitter le plein écran' }).focus();
+      await page.getByTestId('web-player').click();
+      await page.keyboard.press('b');
+      await expect(box.locator('p')).toHaveText('?ab');
+    });
+
+    // Flash et LÖVE (B2) : leurs lecteurs dessinent, entendent le clavier et la souris, et gardent la partie.
+    for (const [file, bytes, name] of [
+      ['carres.swf', flashGame(), 'carres'],
+      ['carres.love', loveGame(), 'Carrés LÖVE'],
+    ] as const) {
+      await test.step(file, async () => {
+        await add(bytes, name, file);
+        await playSquares(page, 1).catch(explain);
+        await page.getByRole('button', { name: '← Ludothèque' }).click();
+        await expect(page.getByTestId('web-player')).toHaveCount(0);
+        await page.reload();
+        await page.getByRole('button', { name: `Jouer à « ${name} »` }).click();
+        await playSquares(page, 2).catch(explain);
+      });
+    }
+
+    await test.step('ce qui manque au lecteur LÖVE', async () => {
+      const said = page.waitForEvent('console', { predicate: (m) => /TOUT VA BIEN|RATÉ/.test(m.text()), timeout: 30_000 });
+      await add(loveTrials(), 'Essais LÖVE', 'essais.love');
+      expect((await said).text()).toBe('TOUT VA BIEN');
+      await expect(box.getByText('Le jeu s’est arrêté.')).toBeVisible({ timeout: 10_000 });
+      expect(alerts).toEqual([]);
     });
 
     await test.step('le jeu hostile', async () => {

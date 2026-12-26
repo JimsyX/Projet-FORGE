@@ -273,7 +273,7 @@ export class BorealLibrary {
   async importWebGame(zip: Blob, fileName: string): Promise<{ game: LibraryGame; status: 'added' | 'updated' | 'same'; notes: string[] }> {
     let app: WebApp;
     try {
-      app = await readWebApp(zip, fileName);
+      app = await readWebApp(zip, fileName, { players: true });
     } catch (e) {
       throw e instanceof WebAppError ? new ImportRefusedError(e.message) : e;
     }
