@@ -918,6 +918,7 @@ export const QUALITY_LABELS: Record<QualityProfile, string> = {
   'rt-low': 'Légère',
 };
 
+export * from './content-key.ts';
 export * from './editor.ts';
 export * from './look.ts';
 export * from './matter.ts';

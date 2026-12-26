@@ -1,7 +1,7 @@
-import { checkLibrary, DEFAULT_LIBRARY_FILE, defaultLibrary, LibraryError, LIBRARY_FORMAT, LIBRARY_LIMITS, LIBRARY_VERSION, normalize, stem, stemPhrase, type FamilyDef, type Library, type ShapeLibraryFile } from '@eco/architect';
+import { checkLibrary, DEFAULT_LIBRARY_FILE, defaultLibrary, GAME_FAMILIES, LibraryError, LIBRARY_FORMAT, LIBRARY_LIMITS, LIBRARY_VERSION, normalize, stem, stemPhrase, type FamilyDef, type Library, type ShapeLibraryFile } from '@eco/architect';
 
 /**
- * La bibliothèque de formes de la Conception 3D (14f-3) : les 12 familles de départ, plus
+ * La bibliothèque de formes de la Conception 3D (14f-3) : les familles de départ, plus
  * **les tiennes**, gardées sur cet appareil. Une famille à toi part toujours d'une copie (les
  * familles de départ ne changent pas) ; elle est relue et vérifiée comme un fichier importé.
  *
@@ -20,6 +20,9 @@ type Writer = Pick<Storage, 'setItem' | 'removeItem'> | undefined;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const BUILT_IN = new Set(DEFAULT_LIBRARY_FILE.families.map((f) => f.id));
+
+/** Les formes de jeu (14p) sont venues plus tard : elles laissent leurs mots à tes familles. */
+const GAME = new Set(GAME_FAMILIES.map((f) => f.id));
 
 /** Une famille de départ (elle ne se modifie pas : on la duplique). */
 export const isBuiltIn = (id: string): boolean => BUILT_IN.has(id);
@@ -82,12 +85,12 @@ export function libraryFile(families: readonly FamilyDef[]): ShapeLibraryFile {
   return { format: LIBRARY_FORMAT, version: LIBRARY_VERSION, families: families.map(tidyFamily) };
 }
 
-/** Les familles de départ, puis les tiennes qui sont acceptées. */
+/** Les familles de départ, puis les tiennes qui sont acceptées, puis les formes de jeu : à mot égal, la première passe. */
 export function mergeLibrary(mine: readonly MyFamily[]): Library {
   const accepted = mine.filter((f) => f.issues.length === 0).map((f) => f.def);
   if (accepted.length === 0) return defaultLibrary();
   try {
-    return checkLibrary({ format: LIBRARY_FORMAT, version: LIBRARY_VERSION, families: [...DEFAULT_LIBRARY_FILE.families, ...accepted] });
+    return checkLibrary({ format: LIBRARY_FORMAT, version: LIBRARY_VERSION, families: [...DEFAULT_LIBRARY_FILE.families.filter((f) => !GAME.has(f.id)), ...accepted, ...GAME_FAMILIES] });
   } catch {
     return defaultLibrary();
   }
@@ -139,7 +142,7 @@ export function wordClashes(def: FamilyDef, library: Library): { word: string; f
   const out: { word: string; family: string }[] = [];
   for (const raw of def.words ?? []) {
     const word = stem(stemPhrase(raw));
-    const other = library.families.find((f) => f.def.id !== def.id && (f.words.includes(word) || f.variants.some((v) => v.words.includes(word))));
+    const other = library.families.find((f) => f.def.id !== def.id && !GAME.has(f.def.id) && (f.words.includes(word) || f.variants.some((v) => v.words.includes(word))));
     if (other) out.push({ word: raw, family: other.def.name });
   }
   return out;

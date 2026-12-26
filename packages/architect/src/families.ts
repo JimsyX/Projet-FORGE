@@ -1,5 +1,6 @@
 /**
- * La première bibliothèque de formes (14f) : 12 familles d'objets, décrites comme des données.
+ * La première bibliothèque de formes (14f) : 12 familles d'objets, décrites comme des données, puis les
+ * personnages et les objets de jeu (14p, voir game-families.ts).
  * Toutes les cotes sont en centimètres. Repère : le milieu du sol sous l'objet est en (0, 0, 0),
  * Y monte, l'avant de l'objet regarde vers +Z ; une position de pièce est celle de son centre.
  *
@@ -7,6 +8,7 @@
  * par checkLibrary comme n'importe quel fichier importé.
  */
 
+import { GAME_FAMILIES } from './game-families.ts';
 import { LIBRARY_FORMAT, LIBRARY_VERSION, type FamilyDef, type ShapeLibraryFile } from './library.ts';
 
 const chaise: FamilyDef = {
@@ -456,5 +458,5 @@ const sapin: FamilyDef = {
 export const DEFAULT_LIBRARY_FILE: ShapeLibraryFile = {
   format: LIBRARY_FORMAT,
   version: LIBRARY_VERSION,
-  families: [chaise, tabouret, table, bureau, banc, etagere, lit, armoire, lampe, maison, arbre, sapin],
+  families: [chaise, tabouret, table, bureau, banc, etagere, lit, armoire, lampe, maison, arbre, sapin, ...GAME_FAMILIES],
 };
