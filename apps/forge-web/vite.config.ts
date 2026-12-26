@@ -53,12 +53,15 @@ function frozenPrototype(): Plugin {
  */
 export const forPhone = (platform = process.env.TAURI_ENV_PLATFORM ?? ''): boolean => /^(android|ios)/.test(platform);
 
-/** Laisse Monaco et ses quatre analyseurs hors de la construction : rien n'est lu, donc rien n'est rangé. */
+/**
+ * Laisse Monaco et ses quatre analyseurs hors de la construction : `editor/types.ts`, le seul à le demander, reçoit
+ * CodeMirror à sa place. Monaco n'est jamais lu, donc rien de lui n'est rangé, pas même un fichier vide à son nom.
+ */
 export function withoutMonaco(): Plugin {
   return {
     name: 'forge:without-monaco',
     enforce: 'pre',
-    load: (id) => (/[\\/]src[\\/]editor[\\/]monaco\.ts$/.test(id) ? 'export const monacoEngine = undefined;' : null),
+    resolveId: (source, importer = '') => (source === './monaco.ts' && /[\\/]src[\\/]editor[\\/]types\.ts$/.test(importer) ? importer.replace(/types\.ts$/, 'codemirror.ts') : null),
   };
 }
 

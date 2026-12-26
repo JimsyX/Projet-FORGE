@@ -43,10 +43,17 @@ describe('Construction pour téléphone', () => {
   });
 
   it('ne lit jamais Monaco, et laisse les autres fichiers tranquilles', () => {
-    const load = withoutMonaco().load as (id: string) => string | null;
-    expect(load('/x/apps/forge-web/src/editor/monaco.ts')).toBe('export const monacoEngine = undefined;');
-    expect(load('C:\\x\\apps\\forge-web\\src\\editor\\monaco.ts')).toBe('export const monacoEngine = undefined;');
-    expect(load('/x/apps/forge-web/src/editor/codemirror.ts')).toBeNull();
-    expect(load('/x/node_modules/monaco-editor/esm/vs/editor/monaco.ts')).toBeNull();
+    const resolve = withoutMonaco().resolveId as (source: string, importer?: string) => string | null;
+    expect(resolve('./monaco.ts', '/x/apps/forge-web/src/editor/types.ts')).toBe('/x/apps/forge-web/src/editor/codemirror.ts');
+    expect(resolve('./monaco.ts', 'C:\\x\\apps\\forge-web\\src\\editor\\types.ts')).toBe('C:\\x\\apps\\forge-web\\src\\editor\\codemirror.ts');
+    expect(resolve('./codemirror.ts', '/x/apps/forge-web/src/editor/types.ts')).toBeNull();
+    expect(resolve('./monaco.ts', '/x/node_modules/autre/types.ts')).toBeNull();
+    expect(resolve('./monaco.ts')).toBeNull();
+  });
+
+  it('un seul fichier demande Monaco : celui où il est remplacé', () => {
+    const sources = import.meta.glob<string>('../src/**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true });
+    const asking = Object.entries(sources).filter(([, text]) => /['"][^'"]*(\/monaco\.ts|monaco-editor)/.test(text)).map(([file]) => file);
+    expect(asking.sort()).toEqual(['../src/editor/monaco.ts', '../src/editor/types.ts']);
   });
 });
