@@ -64,13 +64,13 @@ const player = RufflePlayer.newest().createPlayer();
 // Son avis sur la carte graphique cacherait le jeu, et son lien n'irait nulle part.
 player.shadowRoot.getElementById('hardware-acceleration-modal')?.remove();
 document.body.append(player);
-// Une carte graphique qui refuse sa façon de dessiner l'arrête net, et pour de bon. Il en a deux autres, plus
-// simples : la page se recharge pour essayer la suivante (« name » est la seule chose qu'elle retrouve ensuite).
-const next = { '': 'webgl', webgl: 'canvas' }[name];
+// Une carte graphique qui refuse sa façon de dessiner l'arrête net, et pour de bon. La page se recharge alors avec
+// « canvas », qui se passe d'elle (« name » est la seule chose que la page retrouve ensuite). Pas « webgl », entre les
+// deux : sur l'émulateur Android, il ne dessine que le fond, sans rien dire.
 let drawn = false;
 addEventListener('error', () => {
-  if (drawn || !next) return;
-  name = next;
+  if (drawn || name) return;
+  name = 'canvas';
   location.reload();
 });
 player.ruffle().load({ url: ${json(encodeURIComponent(file))}, preferredRenderer: name || null }).then(() => {

@@ -39,7 +39,14 @@ export function WebGamePlayer({ app, keep, version, onClose }: WebGame & { onClo
     });
     player.current = opened;
     // Dans l'application Android, tout l'écran tout de suite ; « retour » ferme le jeu.
-    const screen = attachFill(view.current, { inPage: Boolean(android), onChange: setFilled });
+    const screen = attachFill(view.current, {
+      inPage: Boolean(android),
+      onChange: (now) => {
+        setFilled(now);
+        // Le bouton touché ne garde pas le clavier.
+        opened.frame.focus({ preventScroll: true });
+      },
+    });
     whole.current = screen;
     if (android) screen.toggle();
     return () => {

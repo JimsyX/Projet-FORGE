@@ -30,6 +30,9 @@ if (what === 'ecrire' && path) {
   const wrong = right <= left ? ['image du jeu absente'] : Object.entries(seen).filter(([name, point]) => !near(...at(point), name === 'lancement' || asked.includes(name) ? TRIAL.square : TRIAL.background)).map(([name]) => name);
   if (wrong.length) {
     console.error(`Pas comme attendu : ${wrong.join(', ')} (écran ${shot.width}×${shot.height}, jeu de ${left},${top} à ${right},${bottom}).`);
+    // L'écran en petit, pour le journal : « # » le fond du jeu, « O » un carré, « . » du noir, « ? » autre chose.
+    const letter = (x: number, y: number) => (near(x, y, TRIAL.background) ? '#' : near(x, y, TRIAL.square) ? 'O' : near(x, y, [0, 0, 0]) ? '.' : '?');
+    for (let y = 0; y < 40; y++) console.error(Array.from({ length: 40 }, (_, x) => letter(((x + 0.5) * shot.width) / 40, ((y + 0.5) * shot.height) / 40)).join(''));
     process.exit(1);
   }
   console.log(at([100, 250]).map(Math.round).join(' '));

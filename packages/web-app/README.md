@@ -85,7 +85,8 @@ sont refusés avec une phrase qui envoie vers Boreal.
 - les couleurs des jeux d'avant LÖVE 11 (de 0 à 255) sont converties.
 
 **Ruffle et les cartes graphiques** : quand l'une d'elles refuse sa façon habituelle de dessiner, il s'arrête net, sur un
-écran noir (vu sur l'émulateur Android). La page se recharge alors avec une façon plus simple (`webgl`, puis `canvas`).
+écran noir (vu sur l'émulateur Android). La page se recharge alors avec `canvas`, plus simple : quelques effets en moins.
+Pas avec `webgl`, l'autre façon de Ruffle : sur ce même émulateur, elle n'affiche que le fond du jeu, sans rien signaler.
 
 **Firefox et Safari attendent un geste du joueur** avant de permettre le son, et Safari avant de donner le clavier. Ruffle
 couvrait alors le jeu d'un grand voile (« Click to unmute ») et n'attendait qu'un clic. Le voile est retiré, et la première
@@ -117,7 +118,7 @@ GameMaker ou PICO-8 n'a encore été essayé** : leurs formes de fichiers sont c
 | Son | `<audio>`, Web Audio, AudioWorklet |
 | Jouer | clavier, souris (viseur compris), doigts, manette |
 | Fichiers du projet | `fetch`, `XMLHttpRequest`, images, `srcset`, textures, modèles 3D |
-| Garder | `localStorage` (5 Mo de texte) et bases de données `IndexedDB` (50 Mo, 50 bases), rangés par l'application, projet par projet |
+| Garder | `localStorage` (5 Mo de texte) et bases de données `IndexedDB` (50 Mo, 50 bases), rangés par l'application, projet par projet ; à la fermeture, on attend que le jeu ait fini de lire et d’écrire (0,8 s au plus) |
 | Pages | plusieurs pages, formulaires, historique, rechargement |
 
 ## Ce qui ne marche pas, et que le bilan annonce

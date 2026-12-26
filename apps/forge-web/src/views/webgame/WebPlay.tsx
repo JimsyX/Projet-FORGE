@@ -100,7 +100,13 @@ function Box({ project, app, back }: { project: Project; app: WebApp; back: stri
   useEffect(() => {
     if (!view.current) return;
     const player = openWebApp(view.current, app, { keep: webGames().keep(project.id), onState: setState, onKeepFailed: () => setKeepFailed(true) });
-    const screen = attachFill(view.current, { onChange: setFilled });
+    const screen = attachFill(view.current, {
+      onChange: (now) => {
+        setFilled(now);
+        // Le bouton touché ne garde pas le clavier.
+        player.frame.focus({ preventScroll: true });
+      },
+    });
     fill.current = screen;
     return () => {
       screen.detach();

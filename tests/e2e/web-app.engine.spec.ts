@@ -208,7 +208,7 @@ test.describe('Boreal joue un jeu web (15-1)', () => {
     await page.getByLabel(PICK).setInputFiles(zipFile(flashGame(), 'carres.swf'));
     await page.getByRole('button', { name: 'Jouer à « carres »' }).click();
     await playSquares(page, 1);
-    expect(renderers).toEqual(['webgl']);
+    expect(renderers).toEqual(['canvas']);
     expect(sound).toEqual(['keydown']);
     await expect(page.getByTestId('web-error')).toHaveCount(0);
   });

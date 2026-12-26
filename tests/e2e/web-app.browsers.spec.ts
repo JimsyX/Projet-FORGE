@@ -61,6 +61,26 @@ for (const engine of ENGINES) {
       await expect(box.locator('p')).toHaveText('moteur prêt');
     });
 
+    await test.step('le clavier reste au jeu', async () => {
+      // Le plein écran dans la page, comme sur un appareil qui n'a pas le vrai : Firefox attend un vrai bureau pour l'autre.
+      await page.addInitScript(() => Object.defineProperty(Document.prototype, 'fullscreenEnabled', { get: () => false }));
+      // Comme beaucoup de moteurs : le jeu garde le geste pour lui, et le navigateur ne lui donne alors pas le clavier.
+      await add(new TextEncoder().encode(`<title>Clavier</title><p>?</p><script>
+        const p = document.querySelector('p');
+        for (const kind of ['touchstart', 'mousedown']) addEventListener(kind, (e) => e.preventDefault(), { passive: false });
+        addEventListener('keydown', (e) => { p.textContent += e.key; });
+      </script>`), 'Clavier', 'clavier.html');
+      await expect(box.locator('p')).toHaveText('?');
+      await page.getByRole('button', { name: '⛶ Plein écran' }).click();
+      await expect(page.getByRole('button', { name: 'Quitter le plein écran' })).toBeVisible();
+      await page.keyboard.press('a');
+      await expect(box.locator('p')).toHaveText('?a');
+      await page.getByRole('button', { name: 'Quitter le plein écran' }).focus();
+      await page.getByTestId('web-player').click();
+      await page.keyboard.press('b');
+      await expect(box.locator('p')).toHaveText('?ab');
+    });
+
     // Flash et LÖVE (B2) : leurs lecteurs dessinent, entendent le clavier et la souris, et gardent la partie.
     for (const [file, bytes, name] of [
       ['carres.swf', flashGame(), 'carres'],

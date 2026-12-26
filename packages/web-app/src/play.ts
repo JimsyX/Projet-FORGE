@@ -27,10 +27,8 @@ const ALLOW = ['autoplay', 'fullscreen', 'gamepad', 'screen-wake-lock', 'acceler
 const READY_MS = 15_000;
 /** Un jeu peut garder sa partie plusieurs fois par seconde : on écrit au plus tous les quarts de seconde. */
 const WRITE_MS = 250;
-/** Le temps laissé au projet pour garder sa partie quand on le ferme. */
-const LEAVE_MS = 400;
-/** Le même, pour un projet qui a une base de données : elle finit d'écrire, puis il faut la copier. */
-const LEAVE_BASES_MS = 1000;
+/** Le temps laissé au projet pour garder sa partie quand on le ferme. La plupart répondent aussitôt. */
+const LEAVE_MS = 1000;
 /** Le projet a quitté sa page : sans nouveau signe de la boîte après ce temps, il est ailleurs, et on le ramène. */
 const ASTRAY_MS = 3_000;
 /** Ramené autant de fois de suite, il repartirait sans fin : on le dit. */
@@ -271,7 +269,7 @@ export function openWebApp(view: HTMLElement, app: WebApp, options: OpenOptions 
       if (port && frame.isConnected) {
         const gone = new Promise<void>((done) => (left = done));
         port.postMessage(LEAVING);
-        await Promise.race([gone, new Promise((done) => setTimeout(done, bases.size ? LEAVE_BASES_MS : LEAVE_MS))]);
+        await Promise.race([gone, new Promise((done) => setTimeout(done, LEAVE_MS))]);
       }
       stopped = true;
       clearTimeout(late);
