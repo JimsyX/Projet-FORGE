@@ -47,6 +47,22 @@ function frozenPrototype(): Plugin {
 }
 
 /**
+ * L'application pour téléphone (Android, iPhone), construite par Tauri, qui annonce sa cible ainsi : « android »,
+ * « androideabi » (téléphones 32 bits) ou « ios ». Monaco n'est pas prévu pour elle : elle n'emporte que
+ * CodeMirror, et ses pages le savent par `__FORGE_PHONE__` (ADR-154). Le web et l'ordinateur gardent les deux.
+ */
+export const forPhone = (platform = process.env.TAURI_ENV_PLATFORM ?? ''): boolean => /^(android|ios)/.test(platform);
+
+/** Laisse Monaco et ses quatre analyseurs hors de la construction : rien n'est lu, donc rien n'est rangé. */
+export function withoutMonaco(): Plugin {
+  return {
+    name: 'forge:without-monaco',
+    enforce: 'pre',
+    load: (id) => (/[\\/]src[\\/]editor[\\/]monaco\.ts$/.test(id) ? 'export const monacoEngine = undefined;' : null),
+  };
+}
+
+/**
  * Commit de cette construction (12e, ADR-110) : sur GitHub, celui de la construction ; ailleurs, celui
  * du dépôt local. Il permet de savoir si une amélioration fusionnée est « installée ». Jamais de secret.
  */
@@ -65,6 +81,7 @@ export default defineConfig({
   plugins: [
     react(),
     frozenPrototype(),
+    ...(forPhone() ? [withoutMonaco()] : []),
     webAppBox({
       // La fenêtre à part des jeux web, dans Forge installé (15-1).
       window: fileURLToPath(new URL('./src/views/webgame/window.ts', import.meta.url)),
@@ -73,7 +90,7 @@ export default defineConfig({
       alone: { page: 'lecteur/jeu-web.txt', box: 'lecteur/boite.txt' },
     }),
   ],
-  define: { __FORGE_COMMIT__: JSON.stringify(buildCommit()) },
+  define: { __FORGE_COMMIT__: JSON.stringify(buildCommit()), __FORGE_PHONE__: JSON.stringify(forPhone()) },
   server: { port: 3001, host: '0.0.0.0' },
   optimizeDeps: {
     esbuildOptions: {

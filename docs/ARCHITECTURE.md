@@ -347,7 +347,7 @@ Les deux studios manipulent le **même projet** : le Visual Studio modifie le Bl
 - Le brouillon ne touche **jamais** la version stable : « Proposer » prépare une proposition dans Evolution (mêmes contrôles qu'une proposition d'agent), puis l'intégration se fait dans l'onglet Blueprint, avec Control (supprimer un fichier demande une approbation).
 - Si la version stable a changé entre-temps, les fichiers concernés sont signalés en **conflit** : rien n'est écrasé, l'humain choisit « garder ma version » ou « prendre la version stable ».
 - Chemins sûrs uniquement (relatifs, sans `..`, ni `.git`, `node_modules`, `.forge`), 1 Mo par fichier, 2 000 fichiers.
-- L'interface (`apps/forge-web/src/editor`) choisit le moteur : Monaco sur ordinateur, CodeMirror 6 sur écran tactile (`EditorEngine`, même contrat). Les deux sont chargés seulement à l'ouverture de l'onglet Code.
+- L'interface (`apps/forge-web/src/editor`) choisit le moteur : Monaco sur ordinateur, CodeMirror 6 sur téléphone et sur écran tactile (`EditorEngine`, même contrat). Les deux sont chargés seulement à l'ouverture de l'onglet Code. L'application de téléphone n'emporte que CodeMirror (ADR-154).
 - « Tester » : contrôles d'Evolution + erreurs de syntaxe de l'éditeur, et depuis la phase 9 l'onglet « ▶ Exécuter » lance les tests dans le Runtime isolé (§4.5), avec approbation.
 
 **Visual Studio en place (phase 8).**
