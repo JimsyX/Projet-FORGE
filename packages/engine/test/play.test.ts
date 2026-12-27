@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { checkPlay, countCopies, counterText, countWalkers, GRAVITIES, hasPlay, gamepadHelp, isModel, playerHelp, playProblems, keysDirection, padDirection, PAD_DEAD_ZONE, PlayError, playGestures, PLAY_LIMITS, playSoundKeys, playSummary, soundKeyOk, toPlayError, usesButton, usesLuck, shownAround, upIsAction, usesPhysicsOrSound, usesSteering, type EditorObject, type PlayAction, type PlayRule, type PlaySetup } from '../src/index.ts';
+import { checkPlay, countCopies, counterText, countWalkers, GRAVITIES, hasPlay, gamepadHelp, isModel, playerHelp, playProblems, keysDirection, padDirection, PAD_DEAD_ZONE, PlayError, playGestures, PLAY_GESTURES, PLAY_LIMITS, playSoundKeys, playSummary, soundKeyOk, toPlayError, usesButton, usesLife, usesLuck, shownAround, upIsAction, usesPhysicsOrSound, usesSteering, type EditorObject, type PlayAction, type PlayRule, type PlaySetup } from '../src/index.ts';
 import { APPEAR_OBJECTS, APPEAR_PLAY } from './appear.ts';
+import { LIVELY_OBJECTS, LIVELY_PLAY } from './lively.ts';
 import { SIDE_OBJECTS, SIDE_PLAY } from './side.ts';
 import { COIN_OBJECTS, COIN_PLAY, SOUND_PLAY } from './coins.ts';
 import { PHYSICS_OBJECTS, PHYSICS_PLAY } from './physics.ts';
@@ -522,5 +523,38 @@ describe('vues de côté et de dessus (14p-3)', () => {
     expect(shownAround({ ...SIDE_PLAY, view: 'scene' })).toBeUndefined();
     expect(shownAround({ ...SIDE_PLAY, hero: undefined })).toBeUndefined();
     expect(shownAround(undefined)).toBeUndefined();
+  });
+});
+
+describe('les personnages bougent (14p-4)', () => {
+  const code = (change: object, strict = true) => {
+    try {
+      checkPlay({ ...clone(LIVELY_PLAY), ...change }, LIVELY_OBJECTS, { strict });
+      return 'accepté';
+    } catch (e) {
+      return (e as PlayError).code;
+    }
+  };
+  const act = (target: unknown, gesture: unknown, when: object = { kind: 'start' }) => code({ rules: [{ when, actions: [{ kind: 'gesture', target, gesture }] }] });
+
+  it('la scène de référence passe telle quelle', () => {
+    expect(checkPlay(clone(LIVELY_PLAY), LIVELY_OBJECTS)).toEqual(LIVELY_PLAY);
+    expect(playProblems(LIVELY_PLAY, LIVELY_OBJECTS)).toEqual([]);
+    expect(usesLife(LIVELY_PLAY)).toBe(true);
+    expect(usesLife(SIDE_PLAY)).toBe(false);
+  });
+
+  it('l’interrupteur est vrai ou faux ; éteint, il ne s’écrit pas', () => {
+    for (const lively of ['oui', 1, null]) expect(code({ lively }), String(lively)).toBe('invalid-rules');
+    expect(checkPlay({ ...clone(LIVELY_PLAY), lively: false }, LIVELY_OBJECTS)).not.toHaveProperty('lively');
+  });
+
+  it('un geste vise le héros, un objet, un groupe ou « celui-ci », et il est connu', () => {
+    for (const { id } of PLAY_GESTURES) expect(act({ kind: 'hero' }, id)).toBe('accepté');
+    for (const gesture of ['danser', '', undefined, 3]) expect(act({ kind: 'hero' }, gesture), String(gesture)).toBe('invalid-rules');
+    expect(act({ kind: 'group', name: 'Monstre' }, 'cheer')).toBe('accepté');
+    expect(act({ kind: 'it' }, 'cheer')).toBe('it-outside-trigger');
+    expect(act({ kind: 'it' }, 'cheer', { kind: 'tap', target: { kind: 'object', id: 7 } })).toBe('accepté');
+    expect(act({ kind: 'object', id: 99 }, 'cheer')).toBe('unknown-object');
   });
 });

@@ -1,7 +1,7 @@
 import { GAME_LIMITS, memoryStore, projectSceneKey, readGame, SCENE_STORAGE_KEY, writeSceneFile, type EditorObject, type Game, type PlaySetup } from '@eco/engine';
 import { describe, expect, it } from 'vitest';
 import { exportGame, exportLevels, importGame, levelProblem } from '../src/views/engine/game-export.ts';
-import { addLevel, joinLevels, levelFacts, LevelShelf, LEVELS_NOTE, MAIN_SCENE, MAX_LEVELS, moveLevel, newLevelId, readBook, recordHint, removeLevel, renameLevel, type LevelBook, type LevelFacts } from '../src/views/engine/levels.ts';
+import { addLevel, joinLevels, levelFacts, othersGlide, LevelShelf, LEVELS_NOTE, MAIN_SCENE, MAX_LEVELS, moveLevel, newLevelId, readBook, recordHint, removeLevel, renameLevel, type LevelBook, type LevelFacts } from '../src/views/engine/levels.ts';
 import { ModelShelf, type KeptModel } from '../src/views/engine/models.ts';
 
 /** Un localStorage en mémoire ; `limit` : au-delà, il refuse d'écrire, comme un appareil plein. */
@@ -86,9 +86,18 @@ describe('ranger les niveaux d’un jeu (14n-1)', () => {
 
   it('dit comment finit un niveau, et ses compteurs', () => {
     expect(levelFacts({ objects: [cube(1)] })).toEqual({ objects: 1, counters: [], ends: 'visit' });
-    expect(levelFacts({ objects: [], play: play(null, ['Score', 'Score', 'Vies']) })).toEqual({ objects: 0, counters: ['Score', 'Vies'], ends: 'never' });
+    expect(levelFacts({ objects: [], play: play(null, ['Score', 'Score', 'Vies']) })).toEqual({ objects: 0, counters: ['Score', 'Vies'], ends: 'never', lively: false });
     expect(levelFacts({ objects: [], play: play(false) }).ends).toBe('lose');
     expect(levelFacts({ objects: [], play: play(true) }).ends).toBe('win');
+  });
+
+  it('un niveau neuf fait comme les autres : ses personnages bougent, ou glissent (14p-4)', () => {
+    const facts = (lively?: boolean) => levelFacts({ objects: [], ...(lively === undefined ? {} : { play: { ...play(true), ...(lively ? { lively } : {}) } }) });
+    const book = { levels: ['a', 'b', 'neuf'].map((id) => ({ id, name: id })) };
+    expect(othersGlide(book, 'neuf', { a: facts(false), b: facts(), neuf: facts() })).toBe(true);
+    expect(othersGlide(book, 'neuf', { a: facts(false), b: facts(true) })).toBe(false);
+    // Aucun autre jeu : il est vraiment neuf, ses personnages bougent.
+    expect(othersGlide(book, 'neuf', { a: facts(), neuf: facts(false) })).toBe(false);
   });
 });
 

@@ -260,6 +260,8 @@ export function toGlb(model: Model): Uint8Array {
     const node: Record<string, unknown> = { name: p.name, mesh, translation: p.at.map((v) => fix(v / 100)) };
     if (p.rotate.some((r) => r !== 0)) node.rotation = quaternion(p.rotate);
     node.scale = p.size.map((v) => fix(v / 100));
+    // Le moteur trouve lui-même où sont la hanche, l'épaule, l'axe (engine-assets : limbs.rs).
+    if (p.move) node.extras = { forgeMove: p.move };
     nodes.push(node);
   }
 

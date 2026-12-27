@@ -1,7 +1,10 @@
 /**
  * Les personnages et les objets de jeu (14p) : héros, fantôme, coffre au trésor, pièce d'or,
- * champignon, rocher, fruit, panier, bombe, drapeau, petit monstre, nuage. Ils servent aux jeux prêts à
+ * champignon, rocher, fruit, panier, bombe, drapeau, petit monstre, nuage, oiseau, voiture, chien. Ils servent aux jeux prêts à
  * modifier, et se demandent aussi dans la Conception 3D (« un héros au chapeau bleu », « un petit fantôme rouge », « une pomme verte »).
+ *
+ * 14p-4 : `move` dit ce qui bouge dans une forme. Les personnages d'avant (héros, fantôme, monstre) n'en ont pas
+ * besoin : le moteur connaît le nom de leurs pièces, et les modèles déjà faits bougent aussi.
  *
  * Mêmes règles que les autres familles : cotes en centimètres, milieu du sol en (0, 0, 0), l'avant vers
  * +Z. Leurs identifiants commencent par « jeu- » : une famille que quelqu'un aurait déjà faite sous
@@ -386,4 +389,130 @@ const nuage: FamilyDef = {
   ],
 };
 
-export const GAME_FAMILIES: readonly FamilyDef[] = [heros, fantome, coffre, piece, champignon, rocher, fruit, panier, bombe, drapeau, monstre, nuage];
+const oiseau: FamilyDef = {
+  id: 'jeu-oiseau',
+  name: 'Oiseau',
+  icon: '🐦',
+  words: ['oiseau', 'moineau', 'perroquet'],
+  axes: { hauteur: 'hauteur' },
+  main: 'hauteur',
+  params: [
+    { id: 'hauteur', label: 'Hauteur', kind: 'length', default: 50, min: 5, max: 400 },
+    { id: 'huppe', label: 'Huppe', kind: 'toggle', default: 1, min: 0, max: 1, words: ['huppe', 'crete'] },
+  ],
+  lets: [{ id: 'u', expr: 'hauteur / 50' }],
+  roles: [
+    { id: 'plumes', label: 'Plumes', words: ['plume', 'corps'], material: 'plastique', color: '#2f8fe0', main: true },
+    { id: 'ailes', label: 'Ailes et queue', words: ['aile', 'queue'], material: 'plastique', color: '#1b5fb0' },
+    { id: 'ventre', label: 'Ventre', words: ['ventre'], material: 'plastique', color: '#fff3d6' },
+    { id: 'bec', label: 'Bec et pattes', words: ['bec', 'patte'], material: 'plastique', color: '#ff9a2e' },
+    { id: 'blanc', label: 'Blanc des yeux', words: ['blanc'], material: 'plastique', color: '#ffffff' },
+    { id: 'yeux', label: 'Yeux', words: ['oeil', 'yeux'], material: 'plastique', color: '#1b1d28' },
+  ],
+  parts: [
+    { name: 'Patte', shape: 'cylinder', role: 'bec', at: ['5 * u', '4.5 * u', 0], size: ['2.4 * u', '9 * u', '2.4 * u'], mirror: 'x', move: 'leg' },
+    { name: 'Doigts', shape: 'sphere', role: 'bec', at: ['5 * u', '1.5 * u', '2.5 * u'], size: ['7 * u', '3 * u', '10 * u'], mirror: 'x', move: 'leg' },
+    { name: 'Corps', shape: 'sphere', role: 'plumes', at: [0, '20 * u', '-1 * u'], size: ['27 * u', '27 * u', '36 * u'], rotate: [-14, 0, 0] },
+    { name: 'Ventre', shape: 'sphere', role: 'ventre', at: [0, '17.5 * u', '4 * u'], size: ['22 * u', '22 * u', '28 * u'], rotate: [-14, 0, 0] },
+    { name: 'Tête', shape: 'sphere', role: 'plumes', at: [0, '36 * u', '10 * u'], size: ['25 * u', '24 * u', '24 * u'] },
+    { name: 'Blanc de l’œil', shape: 'sphere', role: 'blanc', at: ['7.5 * u', '38 * u', '18 * u'], size: ['8.5 * u', '9.5 * u', '7 * u'], mirror: 'x' },
+    { name: 'Œil', shape: 'sphere', role: 'yeux', at: ['8.2 * u', '38 * u', '20.5 * u'], size: ['4.6 * u', '5.4 * u', '4 * u'], mirror: 'x' },
+    { name: 'Bec', shape: 'cone', role: 'bec', at: [0, '33.5 * u', '26 * u'], size: ['8 * u', '12 * u', '7 * u'], rotate: [90, 0, 0] },
+    { name: 'Huppe', shape: 'cone', role: 'ailes', when: 'huppe', repeat: 3, at: [0, '(48 - i * 1.2) * u', '(9 - i * 4) * u'], size: ['4.5 * u', '9 * u', '5 * u'], rotate: ['-18 - i * 24', 0, 0] },
+    // Repliées le long du corps : elles s'ouvrent en vol, autour de l'épaule.
+    { name: 'Aile', shape: 'sphere', role: 'ailes', at: ['14 * u', '20 * u', '-3 * u'], size: ['5 * u', '20 * u', '27 * u'], rotate: [-20, 0, 10], mirror: 'x', move: 'wing' },
+    { name: 'Bout de l’aile', shape: 'sphere', role: 'ailes', at: ['15 * u', '15.5 * u', '-13 * u'], size: ['3.6 * u', '9 * u', '20 * u'], rotate: [-28, 0, 10], mirror: 'x', move: 'wing' },
+    { name: 'Queue', shape: 'box', role: 'ailes', repeat: 3, at: ['(i - 1) * 4 * u', '15 * u', '-23 * u'], size: ['6 * u', '2 * u', '17 * u'], rotate: [-16, '(i - 1) * -14', 0], move: 'tail' },
+  ],
+};
+
+const voiture: FamilyDef = {
+  id: 'jeu-voiture',
+  name: 'Voiture',
+  icon: '🚗',
+  words: ['voiture', 'auto', 'bolide'],
+  axes: { longueur: 'longueur', largeur: 'largeur', hauteur: 'hauteur' },
+  main: 'longueur',
+  params: [
+    { id: 'longueur', label: 'Longueur', kind: 'length', default: 180, min: 15, max: 1200 },
+    { id: 'largeur', label: 'Largeur', kind: 'length', default: 96, min: 8, max: 600, follows: 'longueur' },
+    { id: 'hauteur', label: 'Hauteur', kind: 'length', default: 84, min: 7, max: 500, follows: 'longueur' },
+    { id: 'aileron', label: 'Aileron', kind: 'toggle', default: 0, min: 0, max: 1, words: ['aileron'] },
+  ],
+  lets: [
+    { id: 'l', expr: 'longueur' },
+    { id: 'w', expr: 'largeur' },
+    { id: 'h', expr: 'hauteur' },
+    { id: 'roue', expr: 'min(l * 0.21, h * 0.46)' },
+    { id: 'pneu', expr: 'w * 0.17' },
+    { id: 'bas', expr: 'roue * 0.4' },
+  ],
+  roles: [
+    { id: 'carrosserie', label: 'Carrosserie', words: ['carrosserie', 'corps', 'capot'], material: 'plastique', color: '#e23b34', main: true },
+    { id: 'vitres', label: 'Vitres', words: ['vitre', 'fenetre'], material: 'plastique', color: '#26364f' },
+    { id: 'pneus', label: 'Pneus', words: ['pneu'], material: 'tissu', color: '#23242c' },
+    { id: 'jantes', label: 'Jantes et pare-chocs', words: ['jante', 'pare choc'], material: 'metal', color: '#d6dbe4' },
+    { id: 'phares', label: 'Phares', words: ['phare', 'lumiere'], material: 'lumiere', color: '#fff2b8' },
+    { id: 'feux', label: 'Feux arrière', words: ['feu'], material: 'lumiere', color: '#ff4a3d' },
+  ],
+  parts: [
+    { name: 'Bas de caisse', shape: 'box', role: 'carrosserie', at: [0, 'bas + h * 0.17', 0], size: ['w * 0.86', 'h * 0.34', 'l * 0.94'] },
+    { name: 'Capot arrondi', shape: 'cylinder', role: 'carrosserie', at: [0, 'bas + h * 0.3', 0], size: ['h * 0.3', 'w * 0.86', 'l * 0.96'], rotate: [0, 0, 90] },
+    { name: 'Vitres', shape: 'cylinder', role: 'vitres', at: [0, 'h * 0.66', '-l * 0.05'], size: ['h * 0.58', 'w * 0.74', 'l * 0.52'], rotate: [0, 0, 90] },
+    { name: 'Toit', shape: 'box', role: 'carrosserie', at: [0, 'h * 0.965', '-l * 0.05'], size: ['w * 0.66', 'h * 0.07', 'l * 0.26'] },
+    { name: 'Montant', shape: 'box', role: 'carrosserie', at: [0, 'h * 0.7', '-l * 0.05'], size: ['w * 0.76', 'h * 0.52', 'l * 0.05'] },
+    { name: 'Pare-chocs', shape: 'box', role: 'jantes', at: [0, 'bas + h * 0.07', 'l * 0.47'], size: ['w * 0.9', 'h * 0.09', 'l * 0.06'], mirror: 'z' },
+    { name: 'Phare', shape: 'sphere', role: 'phares', at: ['w * 0.29', 'bas + h * 0.24', 'l * 0.462'], size: ['min(w * 0.19, h * 0.22)', 'min(w * 0.17, h * 0.2)', 'l * 0.05'], mirror: 'x' },
+    { name: 'Feu arrière', shape: 'box', role: 'feux', at: ['w * 0.31', 'bas + h * 0.24', '-l * 0.468'], size: ['w * 0.16', 'h * 0.1', 'l * 0.03'], mirror: 'x' },
+    { name: 'Aileron', shape: 'box', role: 'carrosserie', when: 'aileron', at: [0, 'h * 0.79', '-l * 0.44'], size: ['w * 0.86', 'h * 0.05', 'l * 0.11'], rotate: [8, 0, 0] },
+    { name: 'Pied de l’aileron', shape: 'box', role: 'jantes', when: 'aileron', at: ['w * 0.27', 'h * 0.66', '-l * 0.43'], size: ['w * 0.04', 'h * 0.24', 'l * 0.05'], mirror: 'x' },
+    { name: 'Pneu', shape: 'cylinder', role: 'pneus', at: ['w / 2 - pneu / 2', 'roue / 2', 'l * 0.29'], size: ['roue', 'pneu', 'roue'], rotate: [0, 0, 90], mirror: 'xz', move: 'wheel' },
+    // Trois branches claires sur chaque jante : on voit la roue tourner.
+    { name: 'Moyeu', shape: 'cylinder', role: 'jantes', at: ['w / 2 - pneu * 0.44', 'roue / 2', 'l * 0.29'], size: ['roue * 0.34', 'pneu', 'roue * 0.34'], rotate: [0, 0, 90], mirror: 'xz', move: 'wheel' },
+    { name: 'Branche de la jante', shape: 'box', role: 'jantes', repeat: 3, at: ['w / 2 - pneu * 0.46', 'roue / 2', 'l * 0.29'], size: ['pneu', 'roue * 0.74', 'roue * 0.13'], rotate: ['i * 60', 0, 0], mirror: 'xz', move: 'wheel' },
+  ],
+  variants: [{ words: ['voiture de course', 'voiture de sport'], name: 'Voiture de course', params: { aileron: 1, hauteur: 66 } }],
+};
+
+const chien: FamilyDef = {
+  id: 'jeu-chien',
+  name: 'Chien',
+  icon: '🐶',
+  words: ['chien', 'chiot'],
+  axes: { hauteur: 'hauteur' },
+  main: 'hauteur',
+  params: [
+    { id: 'hauteur', label: 'Hauteur', kind: 'length', default: 70, min: 8, max: 400 },
+    { id: 'taches', label: 'Tache sur le dos', kind: 'toggle', default: 1, min: 0, max: 1, words: ['tache'] },
+    { id: 'collier', label: 'Collier', kind: 'toggle', default: 1, min: 0, max: 1, words: ['collier'] },
+  ],
+  lets: [{ id: 'u', expr: 'hauteur / 70' }],
+  roles: [
+    { id: 'poil', label: 'Poil', words: ['poil', 'corps'], material: 'tissu', color: '#d79a55', main: true },
+    { id: 'oreilles', label: 'Oreilles et tache', words: ['oreille', 'tache'], material: 'tissu', color: '#7a4a26' },
+    { id: 'museau', label: 'Museau et pattes', words: ['museau', 'patte'], material: 'tissu', color: '#fbeedb' },
+    { id: 'nez', label: 'Nez et yeux', words: ['nez', 'truffe', 'oeil', 'yeux'], material: 'plastique', color: '#1b1d28' },
+    { id: 'collier', label: 'Collier', words: ['collier'], material: 'cuir', color: '#e23b34' },
+    { id: 'medaille', label: 'Médaille', words: ['medaille'], material: 'or', color: '#ffc933' },
+  ],
+  parts: [
+    // Quatre pattes, deux rangs : en marchant, elles vont en diagonale.
+    { name: 'Patte', shape: 'cylinder', role: 'poil', at: ['8.5 * u', '14 * u', '17 * u'], size: ['9 * u', '20 * u', '9 * u'], mirror: 'xz', move: 'leg' },
+    { name: 'Bout de la patte', shape: 'sphere', role: 'museau', at: ['8.5 * u', '4 * u', '18.5 * u'], size: ['11 * u', '8 * u', '14 * u'], mirror: 'x', move: 'leg' },
+    { name: 'Bout de la patte arrière', shape: 'sphere', role: 'museau', at: ['8.5 * u', '4 * u', '-15.5 * u'], size: ['11 * u', '8 * u', '14 * u'], mirror: 'x', move: 'leg' },
+    { name: 'Corps', shape: 'sphere', role: 'poil', at: [0, '29 * u', '-1 * u'], size: ['29 * u', '27 * u', '56 * u'] },
+    { name: 'Tache', shape: 'sphere', role: 'oreilles', when: 'taches', at: ['4 * u', '35 * u', '-10 * u'], size: ['20 * u', '16 * u', '22 * u'] },
+    { name: 'Cou', shape: 'cylinder', role: 'poil', at: [0, '37 * u', '20 * u'], size: ['17 * u', '18 * u', '17 * u'], rotate: [28, 0, 0] },
+    { name: 'Collier', shape: 'cylinder', role: 'collier', when: 'collier', at: [0, '40 * u', '21.6 * u'], size: ['19.5 * u', '4 * u', '19.5 * u'], rotate: [28, 0, 0] },
+    { name: 'Médaille', shape: 'sphere', role: 'medaille', when: 'collier', at: [0, '34 * u', '30.5 * u'], size: ['5 * u', '6 * u', '3 * u'] },
+    { name: 'Tête', shape: 'sphere', role: 'poil', at: [0, '54 * u', '27 * u'], size: ['31 * u', '30 * u', '29 * u'] },
+    { name: 'Museau', shape: 'sphere', role: 'museau', at: [0, '49 * u', '41 * u'], size: ['17 * u', '14 * u', '20 * u'] },
+    { name: 'Truffe', shape: 'sphere', role: 'nez', at: [0, '53 * u', '50 * u'], size: ['8 * u', '6 * u', '5 * u'] },
+    { name: 'Œil', shape: 'sphere', role: 'nez', at: ['8 * u', '58 * u', '39 * u'], size: ['5 * u', '7 * u', '4 * u'], mirror: 'x' },
+    { name: 'Oreille', shape: 'sphere', role: 'oreilles', at: ['15.5 * u', '54 * u', '24 * u'], size: ['8 * u', '25 * u', '15 * u'], rotate: [0, 0, 14], mirror: 'x' },
+    { name: 'Queue', shape: 'sphere', role: 'poil', at: [0, '42 * u', '-32 * u'], size: ['7 * u', '22 * u', '7 * u'], rotate: [-38, 0, 0], move: 'tail' },
+    { name: 'Bout de la queue', shape: 'sphere', role: 'museau', at: [0, '50 * u', '-38 * u'], size: ['7 * u', '9 * u', '7 * u'], rotate: [-38, 0, 0], move: 'tail' },
+  ],
+};
+
+export const GAME_FAMILIES: readonly FamilyDef[] = [heros, fantome, coffre, piece, champignon, rocher, fruit, panier, bombe, drapeau, monstre, nuage, oiseau, voiture, chien];

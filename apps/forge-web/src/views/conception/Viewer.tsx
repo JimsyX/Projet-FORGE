@@ -16,6 +16,8 @@ export function Viewer({ file, effect, intensity }: { file: AssetFile | null; ef
   const [engine, setEngine] = useState<EngineHandle>();
   const [problem, setProblem] = useState<string>(() => (engineBuilt ? '' : ENGINE_MESSAGES['not-built']));
   const [state, setState] = useState<PreviewState>('empty');
+  /** L'objet montré a des morceaux qui bougent (14p-4). */
+  const [lively, setLively] = useState(false);
   const preview = useRef<ModelPreview>(undefined);
   const started = useRef(false);
   const alive = useRef(true);
@@ -47,7 +49,10 @@ export function Viewer({ file, effect, intensity }: { file: AssetFile | null; ef
     const unorbit = attachOrbit(engine, target);
     const shown = new ModelPreview(engine);
     preview.current = shown;
-    const timer = setInterval(() => setState(shown.settle()), 150);
+    const timer = setInterval(() => {
+      setState(shown.settle());
+      setLively(shown.lively);
+    }, 150);
     return () => {
       clearInterval(timer);
       unorbit();
@@ -80,6 +85,11 @@ export function Viewer({ file, effect, intensity }: { file: AssetFile | null; ef
     <div className="engine-view conception-view" data-preview={state} data-testid="conception-view">
       <canvas ref={canvas} className="engine-canvas engine-orbit" aria-label="Vue 3D de l’objet : glisser pour tourner, pincer ou molette pour zoomer" data-engine-api={engine?.info.api ?? ''} />
       {overlay && <div className="engine-overlay">{overlay}</div>}
+      {engine && lively && !overlay && (
+        <button type="button" className="btn btn-small conception-move" onClick={() => engine.moveAsset()} title="Il marche sur place, saute et salue, comme dans un jeu" data-testid="conception-move">
+          ▶ Voir bouger
+        </button>
+      )}
       {problem && (
         <div className="engine-overlay conception-problem" role="status">
           <p>

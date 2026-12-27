@@ -55,6 +55,12 @@ export class ModelPreview {
     return state;
   }
 
+  /** Ce qu'on voit a-t-il des morceaux qui bougent (14p-4) ? */
+  get lively(): boolean {
+    const shown = this.engine.stats().shownAsset;
+    return shown >= 0 && this.engine.assetInfo(shown)?.lively === true;
+  }
+
   /** Rend tout au moteur (la page se ferme). */
   clear(): void {
     for (const id of this.loads) this.engine.releaseAsset(id);

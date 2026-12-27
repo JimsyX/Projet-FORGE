@@ -31,11 +31,16 @@
 //! Un jeu peut se regarder **de côté** (14p-3) : le héros garde alors sa profondeur, une plateforme
 //! qui avance le porte, et le saut pardonne une petite erreur ([`JUMP_GRACE`]). Rien de tout cela ne
 //! change une partie vue de biais.
+//!
+//! Les personnages peuvent bouger (14p-4, [`crate::Pose`]) : à la fin de l'étape 2, chacun avance dans sa
+//! foulée d'après le chemin qu'il a parcouru lui-même. La partie n'en dépend pas, son empreinte non plus.
 
 mod appear;
 #[cfg(test)]
 mod appear_tests;
 mod follow;
+#[cfg(test)]
+mod lively_tests;
 mod physics;
 #[cfg(test)]
 mod physics_tests;
@@ -66,8 +71,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use engine_core::camera::Ray;
 use glam::{DVec2, DVec3, I64Vec3, IVec3, Mat4, Quat, Vec3};
 
-use crate::Angle;
 use crate::editor::{BodyKind, MAX_POSITION_MM, Object, ObjectId, SceneDoc, hit_placed};
+use crate::{Angle, Gesture, Motion, Pose};
 use appear::{Luck, Spawn};
 use physics::{Cast, World};
 use shape::Footprint;
@@ -92,6 +97,11 @@ pub const MAX_SOUND_CUES: usize = 32;
 pub const JUMP_GRACE: u8 = 6;
 const FULL_TURN: i64 = 360 * FINE;
 const LIMIT: i64 = MAX_POSITION_MM as i64 * FINE;
+
+/// Vers où regarde un corps tourné de cet angle, vu de dessus : (x, z).
+pub(crate) fn forward(yaw: i64) -> (f64, f64) {
+    physics::sin_cos(yaw_radians(yaw))
+}
 
 /// Un angle en 1/60 de degré, en radians.
 pub(crate) fn yaw_radians(yaw: i64) -> f64 {
@@ -127,6 +137,10 @@ pub struct Body {
     home: (I64Vec3, i64),
     /// Hors de la partie (14p-2) : un modèle, ou une copie dans la réserve.
     idle: bool,
+    /// Où il en est de sa foulée et de ses gestes (14p-4) : seulement ce qu'on voit.
+    pub pose: Pose,
+    /// D'où il est parti à ce pas, déplacé par la plateforme qui le porte.
+    from: I64Vec3,
 }
 
 impl Body {
@@ -148,6 +162,8 @@ impl Body {
             grounded: false,
             home: (position, yaw),
             idle: false,
+            pose: Pose::default(),
+            from: position,
         }
     }
 
@@ -275,6 +291,8 @@ enum Effect {
     },
     /// Sort une copie de la réserve (14p-2).
     Appear(Spawn),
+    /// Fait un geste (14p-4).
+    Gesture(Sel, Gesture),
 }
 
 /// Ce qu'il faut en plus du déclencheur (14p-2).
@@ -343,6 +361,8 @@ struct Tables {
     /// Une plateforme qui avance porte ce qui est posé dessus : dans les jeux vus de côté ou de dessus
     /// (14p-3). Vus de biais, ils gardent leur façon d'avant.
     carries: bool,
+    /// Les personnages bougent (14p-4).
+    lively: bool,
 }
 
 impl Tables {
@@ -685,6 +705,9 @@ impl Play {
                         Action::Say { text, ms } => Effect::Say(text.clone(), *ms),
                         Action::End { win, text } => Effect::End(*win, text.clone()),
                         Action::Restart => Effect::Restart,
+                        Action::Gesture { target, gesture } => {
+                            Effect::Gesture(sel(target), *gesture)
+                        }
                         Action::Jump { target, height } => Effect::Jump(sel(target), *height),
                         Action::Sound { sound: key, at } => {
                             Effect::Sound(sound(key), at.as_ref().map(sel))
@@ -764,6 +787,7 @@ impl Play {
             spun: Vec::new(),
             side,
             carries: setup.angle != Angle::Slant,
+            lively: setup.lively,
             sounds,
             first_copy,
             floor: 0,
@@ -922,11 +946,12 @@ impl Play {
         self.hud_revision += 1;
     }
 
-    /// Un pas fixe de la partie. Une partie finie ne bouge plus.
+    /// Un pas fixe de la partie. Une partie finie ne bouge plus, sauf un geste ou un pas à terminer.
     pub fn step(&mut self) {
         if self.state.ended.is_some() {
             self.presses = 0;
             self.taps.clear();
+            self.settle();
             return;
         }
         let t = &self.tables;
@@ -940,6 +965,12 @@ impl Play {
             let b = &s.bodies[h];
             (t.walkers[h] && b.visible && !b.grounded && b.rise < 0).then_some((h, b.position.y))
         });
+
+        if t.lively {
+            for b in &mut s.bodies {
+                b.from = b.position;
+            }
+        }
 
         // 1. Le héros et les objets lancés.
         let hero_move = t.moves[move_index(self.input.0, self.input.1)];
@@ -962,6 +993,11 @@ impl Play {
             // 2. Les contacts qui commencent.
             touches(t, s)
         };
+
+        // Chacun avance dans sa foulée et ses gestes (14p-4).
+        for (i, b) in s.bodies.iter_mut().enumerate() {
+            visual |= live(t, i, b, false) && b.visible;
+        }
 
         // Ce sur quoi il retombe : ses pieds étaient plus haut que le milieu de l'objet.
         let landed: Vec<(usize, usize)> = falling.map_or_else(Vec::new, |(h, feet)| {
@@ -1121,6 +1157,7 @@ impl Play {
                     | Effect::Resume(sel, _)
                     | Effect::Color(sel, _)
                     | Effect::Jump(sel, _)
+                    | Effect::Gesture(sel, _)
                     | Effect::Follow { sel, .. }
                     | Effect::Patrol { sel, .. } => t.targets(*sel, it),
                     _ => &[],
@@ -1161,6 +1198,7 @@ impl Play {
                                     | Effect::Return(_)
                                     | Effect::Resume(..)
                                     | Effect::Jump(..)
+                                    | Effect::Gesture(..)
                             )
                         {
                             continue;
@@ -1258,6 +1296,7 @@ impl Play {
                             b.home.0 = within(I64Vec3::new(spot.x, spot.y, z));
                         }
                         (Effect::Color(_, c), _) => b.color = *c,
+                        (Effect::Gesture(_, gesture), _) => b.pose.start(*gesture),
                         (Effect::Jump(_, height), Some(w)) => {
                             if t.walkers[i] {
                                 let hero = t.hero == Some(i);
@@ -1347,6 +1386,23 @@ impl Play {
         if hud {
             self.hud_revision += 1;
         }
+    }
+
+    /// La partie est finie : chacun termine son geste et s'arrête de marcher. Rien d'autre ne change.
+    fn settle(&mut self) {
+        let acting = self.acting();
+        let mut visual = false;
+        for (i, b) in self.state.bodies.iter_mut().enumerate() {
+            visual |= live(&self.tables, i, b, true) && b.visible;
+        }
+        self.revision += u64::from(visual);
+        self.hud_revision += u64::from(acting && !self.acting());
+    }
+
+    /// Quelqu'un fait-il un geste en ce moment ? À la fin de la partie, on attend qu'il ait fini avant
+    /// de montrer l'écran de fin.
+    pub fn acting(&self) -> bool {
+        (self.state.bodies.iter()).any(|b| b.visible && !b.idle && b.pose.acting())
     }
 
     /// Pas joués depuis le départ (ou depuis « recommencer »).
@@ -1466,6 +1522,28 @@ impl Play {
 /// Une place dans la zone permise (500 m sur chaque axe).
 fn within(p: I64Vec3) -> I64Vec3 {
     p.clamp(I64Vec3::splat(-LIMIT), I64Vec3::splat(LIMIT))
+}
+
+/// Fait avancer la pose d'un corps (14p-4). `over` : la partie est finie, plus personne n'avance. Renvoie si
+/// elle a changé.
+fn live(t: &Tables, i: usize, b: &mut Body, over: bool) -> bool {
+    if b.idle {
+        return false;
+    }
+    let motion = t.lively.then(|| Motion {
+        went: if over {
+            I64Vec3::ZERO
+        } else {
+            b.position - b.from
+        },
+        yaw: b.yaw,
+        height: i64::from(b.object.size.y) * FINE,
+        aloft: t.walkers[i] && !b.grounded && t.gravity.is_some_and(|g| g > 0),
+        rising: b.rise > 0,
+    });
+    let before = b.pose;
+    b.pose.advance(motion.as_ref(), over);
+    b.pose != before
 }
 
 /// Un corps avance d'un pas sans que rien ne l'arrête : sans physique, tous les corps ; avec elle,
@@ -1593,6 +1671,7 @@ fn walk(
     let mut changed = false;
     if step.moved + step.carried != I64Vec3::ZERO {
         b.position = within(b.position + step.moved + step.carried);
+        b.from += step.carried;
         changed = true;
     }
     // Arrivé au bout, ou arrêté par un obstacle (moins de la moitié du pas) : demi-tour.

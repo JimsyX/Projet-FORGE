@@ -66,6 +66,7 @@ fn game(physics: bool, actions: Vec<Action>) -> PlaySetup {
     PlaySetup {
         seed: None,
         angle: Angle::Slant,
+        lively: false,
         hero: Some(Hero {
             object: ObjectId(HERO),
             speed: 2000,
@@ -740,7 +741,7 @@ fn cost_of_a_crowd() {
 /// La scène de référence (packages/engine/test/steer.ts a la même) : un loup poursuit le héros, un
 /// lapin le fuit, un garde fait sa ronde, un ascenseur monte et descend avec un tonneau, une
 /// chauve-souris traverse le mur. Rien au clavier : la partie finit seule à 10 s.
-fn reference() -> (Vec<Object>, PlaySetup) {
+pub(super) fn reference() -> (Vec<Object>, PlaySetup) {
     let mut bat = cube(7, BodyKind::Ghost, [4000, 1500, -3000]);
     bat.yaw = 90;
     let mut barrel = block(6, BodyKind::Mobile, [-3000, 200, -3000], [400, 600, 400]);
@@ -836,4 +837,4 @@ fn steering_ends_the_same_everywhere() {
 
 /// Combien de fois le loup attrape le héros, et l'empreinte à la fin (10 s).
 const REFERENCE_CAUGHT: i64 = 1;
-const REFERENCE_PRINT: u64 = 0xfd1b_e826_385a_20ae;
+pub(super) const REFERENCE_PRINT: u64 = 0xfd1b_e826_385a_20ae;

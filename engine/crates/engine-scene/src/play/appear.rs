@@ -16,6 +16,7 @@ use glam::{I64Vec3, IVec3};
 use super::physics::{World, sin_cos};
 use super::steer::Steer;
 use super::{Body, FINE, FULL_TURN, LIMIT, Sel, State, Tables, within, yaw_radians};
+use crate::Pose;
 use crate::editor::ObjectKind;
 
 /// Une copie tombée à tant de millimètres sous l'objet le plus bas de la scène est rangée.
@@ -175,6 +176,8 @@ pub(super) fn appear(
     b.tilt = None;
     b.rise = 0;
     b.grounded = false;
+    b.pose = Pose::default();
+    b.from = position;
     (b.velocity, b.steer) = if thrown {
         (spawn.velocity, None)
     } else {

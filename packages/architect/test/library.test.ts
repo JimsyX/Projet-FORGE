@@ -27,12 +27,12 @@ const issues = (raw: unknown): string[] => {
 };
 
 describe('bibliothèque de formes', () => {
-  it('la bibliothèque de départ est valide : 12 familles d’objets, puis 12 de jeu', () => {
+  it('la bibliothèque de départ est valide : 12 familles d’objets, puis 15 de jeu', () => {
     const library = defaultLibrary();
-    expect(library.families.map((f) => f.def.id)).toEqual(['chaise', 'tabouret', 'table', 'bureau', 'banc', 'etagere', 'lit', 'armoire', 'lampe', 'maison', 'arbre', 'sapin', 'jeu-heros', 'jeu-fantome', 'jeu-coffre', 'jeu-piece', 'jeu-champignon', 'jeu-rocher', 'jeu-fruit', 'jeu-panier', 'jeu-bombe', 'jeu-drapeau', 'jeu-monstre', 'jeu-nuage']);
+    expect(library.families.map((f) => f.def.id)).toEqual(['chaise', 'tabouret', 'table', 'bureau', 'banc', 'etagere', 'lit', 'armoire', 'lampe', 'maison', 'arbre', 'sapin', 'jeu-heros', 'jeu-fantome', 'jeu-coffre', 'jeu-piece', 'jeu-champignon', 'jeu-rocher', 'jeu-fruit', 'jeu-panier', 'jeu-bombe', 'jeu-drapeau', 'jeu-monstre', 'jeu-nuage', 'jeu-oiseau', 'jeu-voiture', 'jeu-chien']);
     expect(defaultLibrary()).toBe(library);
     // Elle passe aussi par JSON, comme un fichier importé.
-    expect(checkLibrary(JSON.parse(JSON.stringify(DEFAULT_LIBRARY_FILE))).families).toHaveLength(24);
+    expect(checkLibrary(JSON.parse(JSON.stringify(DEFAULT_LIBRARY_FILE))).families).toHaveLength(27);
     for (const f of library.families) {
       expect(f.def.roles.some((r) => r.main), f.def.id).toBe(true);
       for (const r of f.def.roles) expect(MATERIAL_IDS.has(r.material)).toBe(true);
@@ -99,6 +99,17 @@ describe('bibliothèque de formes', () => {
       expect(found.join(' / '), what).toMatch(message);
       expect(found.every((i) => i.startsWith('famille')), what).toBe(true);
     }
+  });
+
+  it('une pièce dit comment elle bouge, parmi les mouvements connus (14p-4)', () => {
+    const f = cube();
+    f.parts[0]!.move = 'wheel';
+    expect(checkLibrary(file(f)).families[0]!.def.parts[0]!.move).toBe('wheel');
+    (f.parts[0] as { move: unknown }).move = 'fusée';
+    expect(issues(file(f)).join()).toMatch(/mouvement inconnu/);
+    // L'oiseau, la voiture et le chien le disent ; les personnages d'avant se reconnaissent au nom de leurs pièces.
+    const moves = Object.fromEntries(defaultLibrary().families.map((x) => [x.def.id, [...new Set(x.def.parts.flatMap((p) => (p.move ? [p.move] : [])))]]).filter(([, m]) => m!.length));
+    expect(moves).toEqual({ 'jeu-oiseau': ['leg', 'wing', 'tail'], 'jeu-voiture': ['wheel'], 'jeu-chien': ['leg', 'tail'] });
   });
 
   it('refuse deux familles du même nom', () => {

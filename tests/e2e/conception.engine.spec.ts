@@ -115,7 +115,7 @@ test('Conception 3D : un mot inconnu est appris, et des réglages deviennent ceu
   await expect(missed).toContainText('Voulais-tu dire');
   await expect(missed.locator('[data-testid^="suggestion-"]')).toHaveText(['📚 Étagère', '🏠 Maison', 'Autre objet…']);
   await missed.getByTestId('suggestion-all').click();
-  await expect(missed.locator('[data-testid^="suggestion-"]')).toHaveCount(24);
+  await expect(missed.locator('[data-testid^="suggestion-"]')).toHaveCount(27);
 
   await page.getByTestId('conception-phrase').fill('un pouf en cuir');
   await page.getByTestId('conception-go').click();
@@ -172,7 +172,7 @@ test('Bibliothèque de formes : dupliquer la chaise, la modifier avec l’aperç
   await open(page);
   await page.getByTestId('conception-library').click();
   await expect(page.getByRole('heading', { name: 'Bibliothèque de formes' })).toBeVisible();
-  await expect(page.getByTestId('shape-built-in').getByTestId('shape-card')).toHaveCount(24);
+  await expect(page.getByTestId('shape-built-in').getByTestId('shape-card')).toHaveCount(27);
 
   // Dupliquer : le nom sert aussi de mot pour la demander.
   await page.getByTestId('shape-built-in').locator('[data-family="chaise"]').getByTestId('shape-duplicate').click();

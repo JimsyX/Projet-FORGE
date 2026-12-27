@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { APPEAR_OBJECTS, APPEAR_PLAY } from './appear.ts';
+import { LIVELY_OBJECTS, LIVELY_PLAY } from './lively.ts';
 import { SIDE_OBJECTS, SIDE_PLAY } from './side.ts';
 import { COIN_OBJECTS, COIN_PLAY, SOUND_PLAY } from './coins.ts';
 import { PHYSICS_OBJECTS, PHYSICS_PLAY } from './physics.ts';
@@ -262,6 +263,29 @@ describe('fichier de scène v9 (14p-3) : de côté, de dessus, tomber sur, repre
   });
 });
 
+describe('fichier de scène v10 (14p-4) : les personnages bougent, faire un geste', () => {
+  it('chacune de ces nouveautés passe en version 10 et se relit à l’identique', () => {
+    const text = writeSceneFile(LIVELY_OBJECTS, LIVELY_PLAY);
+    expect(JSON.parse(text).version).toBe(10);
+    expect(readScene(text)).toEqual({ objects: LIVELY_OBJECTS, play: LIVELY_PLAY, version: 10 });
+    const { lively: _lively, ...gliding } = LIVELY_PLAY;
+    expect(sceneFileVersion(LIVELY_OBJECTS, gliding)).toBe(10);
+    const rules = gliding.rules.map((r) => ({ ...r, actions: r.actions.filter((a) => a.kind !== 'gesture') }));
+    expect(sceneFileVersion(LIVELY_OBJECTS, { ...gliding, rules })).toBe(8);
+    expect(sceneFileVersion(COIN_OBJECTS, { ...COIN_PLAY, lively: true })).toBe(10);
+  });
+
+  it('elles sont refusées dans une version plus ancienne', () => {
+    const old = { ...JSON.parse(writeSceneFile(LIVELY_OBJECTS, LIVELY_PLAY)), version: 9 };
+    expect(() => readScene(JSON.stringify(old))).toThrow(/version 10 dans un fichier de version 9/);
+  });
+
+  it('l’interrupteur seul n’en fait pas un jeu', () => {
+    const text = writeSceneFile(COIN_OBJECTS, { counters: [], rules: [], lively: true });
+    expect(text).toBe(writeSceneFile(COIN_OBJECTS));
+  });
+});
+
 describe('fichier de scène', () => {
   it('s’écrit et se relit à l’identique, rangé par numéro', () => {
     const objects = [cube(4, { name: 'Table', position: [1200, 0, -300] }), cube(1), { ...cube(2), kind: 'asset' as const, asset: '00ff-12', color: '#FFFFFF' }];
@@ -286,7 +310,7 @@ describe('fichier de scène', () => {
     };
     expect(refused('{')).toBe('bad-file');
     expect(refused(JSON.stringify({ format: 'autre', version: 1, objects: [] }))).toBe('bad-file');
-    expect(refused(JSON.stringify({ format: 'forge-scene', version: 10, objects: [] }))).toBe('bad-file');
+    expect(refused(JSON.stringify({ format: 'forge-scene', version: 11, objects: [] }))).toBe('bad-file');
     expect(refused(wrap([cube(1), cube(1)]))).toBe('duplicate-id');
     expect(refused(wrap(Array.from({ length: EDITOR_LIMITS.maxObjects + 1 }, (_, i) => cube(i))))).toBe('too-many-objects');
     for (const bad of [

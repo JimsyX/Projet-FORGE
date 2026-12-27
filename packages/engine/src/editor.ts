@@ -11,7 +11,7 @@
 import { checkLook, type SceneLook } from './look.ts';
 import { checkMatter, type Matter } from './matter.ts';
 import { checkRecipes, type Recipe } from './recipe.ts';
-import { checkPlay, cleanName, hasPlay, playSoundKeys, usesAppearing, usesPhysicsOrSound, usesSteering, usesViews, type CheckPlayOptions, type PlaySetup } from './play.ts';
+import { checkPlay, cleanName, hasPlay, playSoundKeys, usesAppearing, usesLife, usesPhysicsOrSound, usesSteering, usesViews, type CheckPlayOptions, type PlaySetup } from './play.ts';
 
 /** Les formes de base (engine-scene : ObjectKind). */
 export type EditorShape = 'cube' | 'sphere' | 'cylinder' | 'plane';
@@ -138,14 +138,16 @@ export function toEditorError(error: unknown): EditorError {
  * Version 3 (14j) : la physique (le corps et le rebond des objets, la gravité). Version 4 (14k-2) :
  * le style graphique de la scène. Version 5 (14k-3) : les matières vivantes des objets. Version 6
  * (14k-3b) : les recettes des matières faites soi-même. Version 7 (14p) : les objets qui se conduisent
- * tout seuls (poursuivre, fuir, aller-retour), et se tourner vers où l'on va. Une scène s'écrit toujours dans la plus petite
+ * tout seuls (poursuivre, fuir, aller-retour), et se tourner vers où l'on va. Version 8 (14p-2) : les
+ * apparitions et le hasard. Version 9 (14p-3) : les vues de côté et de dessus. Version 10 (14p-4) : les
+ * personnages qui bougent et leurs gestes. Une scène s'écrit toujours dans la plus petite
  * version qui lui suffit (une version plus ancienne de Forge ou de Boreal la lit encore).
  */
 export const SCENE_FILE_FORMAT = 'forge-scene';
 /** Toutes les versions lues. */
-export const SCENE_FILE_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+export const SCENE_FILE_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 export type SceneFileVersion = (typeof SCENE_FILE_VERSIONS)[number];
-export const SCENE_FILE_VERSION: SceneFileVersion = 9;
+export const SCENE_FILE_VERSION: SceneFileVersion = 10;
 export const SCENE_FILE_EXTENSION = '.forge-scene.json';
 /** Où la scène est gardée sur l'appareil (jamais synchronisée). */
 export const SCENE_STORAGE_KEY = 'forge.engine.scene.v1';
@@ -240,7 +242,7 @@ export function withKnownMatters(objects: readonly EditorObject[], matters: read
 }
 
 /**
- * La version de fichier qu'il faut pour cette scène : 9 si elle se joue de côté ou de dessus, ou si une règle dit
+ * La version de fichier qu'il faut pour cette scène : 10 si ses personnages bougent ou font des gestes, 9 si elle se joue de côté ou de dessus, ou si une règle dit
  * « tomber sur » ou « reprendre d'ici », 8 si des objets apparaissent, si le hasard s'en mêle ou
  * si la caméra reste fixe, 7 si un objet se
  * conduit tout seul, 6 avec une matière faite soi-même, 5 avec une matière vivante, 4 avec un style
@@ -248,6 +250,7 @@ export function withKnownMatters(objects: readonly EditorObject[], matters: read
  * son, musique), 2 avec des groupes ou des règles, 1 sinon.
  */
 export function sceneFileVersion(objects: readonly EditorObject[], play?: PlaySetup, look?: SceneLook, matters?: readonly Recipe[]): SceneFileVersion {
+  if (usesLife(keptPlay(play))) return 10;
   if (usesViews(keptPlay(play))) return 9;
   if (usesAppearing(keptPlay(play))) return 8;
   if (usesSteering(play)) return 7;
@@ -274,7 +277,7 @@ export function writeSceneFile(objects: readonly EditorObject[], play?: PlaySetu
 }
 
 /**
- * Lit un fichier de scène (version 1 à 9) : tout est vérifié, règles, style et matières compris, ou rien
+ * Lit un fichier de scène (version 1 à 10) : tout est vérifié, règles, style et matières compris, ou rien
  * n'est pris. `strict: false` : les règles sont lues comme un brouillon (voir {@link CheckPlayOptions}), pour
  * l'éditeur, qui montre ce qu'il faut y reprendre au lieu de refuser toute la scène ; un style
  * illisible y laisse l'image normale, et des matières illisibles la couleur des objets.
@@ -337,10 +340,11 @@ export function readScene(text: string, options: CheckPlayOptions = {}): SceneDa
   if (version < 7 && usesSteering(play)) throw bad(`des actions de la version 7 dans un fichier de version ${version}`);
   if (version < 8 && usesAppearing(play)) throw bad(`des actions de la version 8 dans un fichier de version ${version}`);
   if (version < 9 && usesViews(play)) throw bad(`des vues ou des actions de la version 9 dans un fichier de version ${version}`);
+  if (version < 10 && usesLife(play)) throw bad(`des personnages de la version 10 dans un fichier de version ${version}`);
   return { objects, version, ...(hasPlay(play) ? { play } : {}), ...styled };
 }
 
-/** Lit les objets d’un fichier de scène (version 1 à 9) ; voir {@link readScene}. */
+/** Lit les objets d’un fichier de scène (version 1 à 10) ; voir {@link readScene}. */
 export function readSceneFile(text: string): EditorObject[] {
   return readScene(text).objects;
 }

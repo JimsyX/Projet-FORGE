@@ -5,7 +5,7 @@
  */
 
 import { evaluate, FormulaError } from './formula.ts';
-import type { Library, ShapeId } from './library.ts';
+import type { Library, PartMove, ShapeId } from './library.ts';
 import { materialById } from './materials.ts';
 import { checkPlan, type Plan } from './plan.ts';
 
@@ -38,6 +38,8 @@ export interface BuiltPart {
   rotate: Vec3;
   /** Indice dans `materials`. */
   material: number;
+  /** Comment elle bouge (14p-4). */
+  move?: PartMove;
 }
 
 export interface Model {
@@ -109,7 +111,7 @@ export function build(raw: Plan, library: Library): Model {
       // Une pièce sans épaisseur n'existe pas (par exemple une fenêtre d'étage quand il n'y en a qu'un).
       if (size.some((s) => !(s > 0.01))) continue;
       const material = roleMaterial(def.role);
-      const base = { name: def.name, role: def.role, shape: def.shape, material };
+      const base = { name: def.name, role: def.role, shape: def.shape, material, ...(def.move ? { move: def.move } : {}) };
       const add = (sx: number, sz: number) => {
         // Symétrie : la position change de côté ; une rotation autour de l'axe retourné garde
         // son sens, les deux autres changent de signe.

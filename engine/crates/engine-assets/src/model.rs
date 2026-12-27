@@ -7,12 +7,14 @@
 
 use std::collections::HashMap;
 
+use engine_core::frame::Limb;
 use engine_core::glam::{Mat4, Vec3};
 use gltf::Gltf;
 use gltf::accessor::{DataType, Dimensions};
 use gltf::mesh::{Mode, Semantic};
 
 use crate::image::ImageData;
+use crate::limbs::{self, Label};
 use crate::{AssetError, Bundle, Limits};
 
 /// Profondeur maximale de l'arbre des objets d'un modèle.
@@ -93,6 +95,8 @@ impl Default for MaterialInfo {
 pub struct Instance {
     pub part: usize,
     pub transform: Mat4,
+    /// Ce morceau bouge (14p-4) : voir [`Limb`].
+    pub limb: Option<Limb>,
 }
 
 /// La boîte qui contient tout le modèle.
@@ -144,6 +148,11 @@ impl ModelData {
 
     pub fn triangles(&self) -> usize {
         self.parts.iter().map(MeshPart::triangles).sum()
+    }
+
+    /// Quelque chose bouge-t-il dans ce modèle (14p-4) ?
+    pub fn lively(&self) -> bool {
+        self.instances.iter().any(|i| i.limb.is_some())
     }
 }
 
@@ -431,6 +440,7 @@ impl ModelJob {
             return Err(AssetError::corrupt("le modèle ne contient aucune forme"));
         }
         let mut instances = Vec::new();
+        let mut labels = Vec::new();
         let roots: Vec<usize> = match self
             .gltf
             .default_scene()
@@ -473,7 +483,12 @@ impl ModelJob {
                     instances.push(Instance {
                         part,
                         transform: world,
+                        limb: None,
                     });
+                    labels.push(Label::of(
+                        node.name(),
+                        node.extras().as_ref().map(|raw| raw.get()),
+                    ));
                 }
                 if instances.len() > MAX_INSTANCES {
                     return Err(AssetError::ModelTooLarge {
@@ -493,11 +508,13 @@ impl ModelJob {
                 .map(|part| Instance {
                     part,
                     transform: Mat4::IDENTITY,
+                    limb: None,
                 })
                 .collect();
         }
         let mut model = std::mem::take(&mut self.model);
         model.bounds = bounds(&model.parts, &instances);
+        limbs::find(&labels, &model.parts, model.bounds, &mut instances);
         model.instances = instances;
         Ok(model)
     }

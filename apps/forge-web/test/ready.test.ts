@@ -76,6 +76,20 @@ describe('les jeux prêts à modifier (14p)', () => {
     expect(readyGame(undefined)).toBeUndefined();
   });
 
+  it('les personnages bougent : le héros saute de joie quand il gagne, et tombe quand il perd (14p-4)', () => {
+    for (const game of [treasureHunt(), platformGame()])
+      for (const { name, play } of game.scenes) {
+        expect(play!.lively, name).toBe(true);
+        const endings = play!.rules.flatMap((r) => r.actions.flatMap((a) => (a.kind === 'end' ? [[a.win, r.actions.find((x) => x.kind === 'gesture')]] : [])));
+        expect(endings, name).toEqual([
+          [true, { kind: 'gesture', target: { kind: 'hero' }, gesture: 'cheer' }],
+          [false, { kind: 'gesture', target: { kind: 'hero' }, gesture: 'fall' }],
+        ]);
+      }
+    // Rien n'a de jambes dans la pluie de fruits : elle s'ouvre encore dans un Boreal plus ancien.
+    expect(fruitRain().scenes[0]!.play!.lively).toBeUndefined();
+  });
+
   it('la chasse au trésor : tout se ramasse, on ne sort pas du jardin, et l’on a trois vies', () => {
     const game = treasureHunt();
     expect(game.scenes.map((s) => s.name)).toEqual(['La clairière', 'La forêt', 'Les ruines']);

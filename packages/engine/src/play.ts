@@ -80,7 +80,19 @@ export type PlayAction =
    * Il reprendra d'ici (14p-3) : « remettre à sa place » le ramènera là où est `at` (le héros, un objet ou
    * « celui-ci », jamais un groupe), jusqu'à ce que la partie recommence. Sur lui, s'il est plein.
    */
-  | { kind: 'resume'; target: PlayTarget; at: PlayTarget };
+  | { kind: 'resume'; target: PlayTarget; at: PlayTarget }
+  /** Fait un geste (14p-4), pour le regarder seulement : ce sont les autres actions qui en décident l'effet. */
+  | { kind: 'gesture'; target: PlayTarget; gesture: PlayGesture };
+
+/** Un geste (14p-4, engine-scene : pose::Gesture) : `fall`, il tombe puis se relève, sauf à la fin de la partie. */
+export type PlayGesture = 'wave' | 'cheer' | 'strike' | 'fall';
+/** Leur nom dans une liste (`label`), et ce que fait celui qu'on regarde (`does`). */
+export const PLAY_GESTURES: readonly { id: PlayGesture; label: string; does: string }[] = [
+  { id: 'wave', label: 'saluer', does: 'salue' },
+  { id: 'cheer', label: 'sauter de joie', does: 'saute de joie' },
+  { id: 'strike', label: 'frapper', does: 'frappe' },
+  { id: 'fall', label: 'tomber', does: 'tombe' },
+];
 
 export interface PlayRule {
   when: PlayWhen;
@@ -129,6 +141,8 @@ export interface PlaySetup {
   angle?: PlayAngle;
   /** Combien on voit de large autour du héros que la caméra suit (14p-3), en mm ; absent : toute la scène. */
   around?: number;
+  /** Les personnages bougent (14p-4) : jambes, bras, ailes, roues… suivent ce qu'ils font ; absent : ils glissent. */
+  lively?: boolean;
 }
 
 export type PlayViewpoint = 'scene';
@@ -173,6 +187,8 @@ export interface PlayState {
   counters: { id: number; name: string; value: number; shown: boolean }[];
   message: string | null;
   ended: { win: boolean; text: string } | null;
+  /** Quelqu'un fait un geste (14p-4) : la partie finie, on attend qu'il ait terminé pour montrer l'écran de fin. */
+  acting: boolean;
   /** Un pas a dû laisser des actions de côté (trop d'objets visés à la fois). */
   overloaded: boolean;
   hero: boolean;
@@ -342,6 +358,9 @@ export const usesAppearing = (setup: PlaySetup | undefined) => usesLuck(setup) |
 export const usesViews = (setup: PlaySetup | undefined) =>
   setup?.angle !== undefined || setup?.around !== undefined || (setup?.rules ?? []).some((r) => r.when.kind === 'land' || r.actions.some((a) => a.kind === 'resume'));
 
+/** Ce qui est venu avec 14p-4 (les personnages bougent, « faire un geste ») : une scène qui en a s'écrit en version 10. */
+export const usesLife = (setup: PlaySetup | undefined) => setup?.lively === true || (setup?.rules ?? []).some((r) => r.actions.some((a) => a.kind === 'gesture'));
+
 /** Le jeu tire au sort, ou fait apparaître des copies (14p-2) : faire apparaître, « seulement si… », un temps au hasard, un tirage fixe. */
 export const usesLuck = (setup: PlaySetup | undefined) =>
   setup?.seed !== undefined || (setup?.rules ?? []).some((r) => (r.if?.length ?? 0) > 0 || (r.when.kind === 'every' && r.when.to !== undefined) || r.actions.some((a) => a.kind === 'spawn'));
@@ -435,11 +454,12 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
     for (const k of Object.keys(o)) if (!keys.includes(k)) throw unreadable(`${what} : « ${k} » inconnu`);
   };
   if (!isRecord(value)) throw unreadable('pas un objet');
-  only(value, ['hero', 'physics', 'counters', 'rules', 'seed', 'view', 'angle', 'around'], 'les règles');
+  only(value, ['hero', 'physics', 'counters', 'rules', 'seed', 'view', 'angle', 'around', 'lively'], 'les règles');
   if (value.seed !== undefined && !isInt(value.seed, 0, L.maxSeed)) throw unreadable('le tirage');
   if (value.view !== undefined && value.view !== 'scene') throw unreadable('la caméra');
   if (value.angle !== undefined && value.angle !== 'side' && value.angle !== 'top') throw unreadable('la vue');
   if (value.around !== undefined && !isInt(value.around, L.minAroundMm, L.maxAroundMm)) throw unreadable('ce qu’on voit autour du héros');
+  if (value.lively !== undefined && typeof value.lively !== 'boolean') throw unreadable('les personnages bougent');
   const ids = new Set(objects.map((o) => o.id));
   const groups = new Set(objects.flatMap((o) => (o.group ? [o.group] : [])));
 
@@ -684,6 +704,13 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
           if (isRecord(a.at) && a.at.kind === 'group') throw fail('invalid-place');
           return { kind: 'resume', target: t, at: target(a.at, itAllowed) };
         }
+        case 'gesture': {
+          only(a, ['kind', 'target', 'gesture'], 'une action');
+          const t = target(a.target, itAllowed);
+          const gesture = PLAY_GESTURES.find((g) => g.id === a.gesture)?.id;
+          if (!gesture) throw unreadable(`règle ${index + 1} : geste`);
+          return { kind: 'gesture', target: t, gesture };
+        }
         case 'spawn': {
           only(a, ['kind', 'what', 'at', 'spread', 'velocity', 'most'], 'une action');
           if (isRecord(a.what) && (a.what.kind === 'hero' || a.what.kind === 'it')) throw fail('invalid-spawn');
@@ -702,7 +729,7 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
     });
     return { when, ...(conditions.length > 0 ? { if: conditions } : {}), actions };
   });
-  const setup: PlaySetup = { ...(hero ? { hero } : {}), ...(physics ? { physics } : {}), counters, rules, ...(value.seed !== undefined ? { seed: value.seed } : {}), ...(value.view !== undefined ? { view: value.view } : {}), ...(value.angle !== undefined ? { angle: value.angle } : {}), ...(value.around !== undefined ? { around: value.around } : {}) };
+  const setup: PlaySetup = { ...(hero ? { hero } : {}), ...(physics ? { physics } : {}), counters, rules, ...(value.seed !== undefined ? { seed: value.seed } : {}), ...(value.view !== undefined ? { view: value.view } : {}), ...(value.angle !== undefined ? { angle: value.angle } : {}), ...(value.around !== undefined ? { around: value.around } : {}), ...(value.lively ? { lively: true } : {}) };
   if (strict) for (const error of wholeGame(setup, objects)) throw error;
   return setup;
 }

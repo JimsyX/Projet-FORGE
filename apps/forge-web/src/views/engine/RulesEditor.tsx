@@ -1,4 +1,4 @@
-import { cleanName, PLAY_LIMITS, usesLuck, type EditorObject, type PlayAction, type PlayCondition, type PlayCounter, type PlayError, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
+import { cleanName, PLAY_GESTURES, PLAY_LIMITS, usesLuck, type EditorObject, type PlayAction, type PlayCondition, type PlayCounter, type PlayError, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
 import { useRef, useState } from 'react';
 import {
   ACTION_KINDS,
@@ -44,6 +44,7 @@ import {
   withAround,
   withConditions,
   withGravity,
+  withLife,
   type SoundChoice,
 } from './rules.ts';
 
@@ -464,6 +465,20 @@ function ActionFields({ action, when, objects, setup, sounds, onChange }: { acti
           <ThousandthsField label="Hauteur" unit="m" value={action.height} min={L.minJumpMm} max={L.maxJumpMm} onChange={(height) => onChange({ ...action, height })} testId="action-height" />
         </>
       );
+    case 'gesture':
+      return (
+        <>
+          {target(action)}
+          <Choose label="Geste" value={action.gesture} options={PLAY_GESTURES} onChange={(gesture) => onChange({ ...action, gesture })} testId="action-gesture" />
+          <small className="muted">
+            {action.gesture === 'strike'
+              ? 'Il donne un coup, c’est tout : l’effet du coup (cacher, compter…) se dit avec une autre action.'
+              : action.gesture === 'fall'
+                ? 'Il tombe, puis se relève ; si la partie finit, il reste par terre.'
+                : 'Si la partie finit en même temps, l’écran de fin attend que le geste soit terminé.'}
+          </small>
+        </>
+      );
     case 'sound': {
       // D'où vient le son : partout pareil, ou depuis un objet (on l'entend de son côté).
       const from = action.target ? targetKey(action.target) : '';
@@ -740,6 +755,10 @@ export default function RulesEditor({
           onChange={(choice) => onChange(withGravity(setup, choice))}
           testId="rules-gravity"
         />
+        <label className="check" title="Dans un jeu fait avant, ils glissent : coche pour les faire bouger.">
+          <input type="checkbox" checked={setup.lively === true} onChange={(e) => onChange(withLife(setup, e.target.checked))} data-testid="rules-lively" />
+          <span>les personnages bougent (jambes, bras, ailes, roues…)</span>
+        </label>
       </div>
       {setup.angle === 'side' && hero && (
         <p className="muted" data-testid="rules-side-hint">

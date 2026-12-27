@@ -10,6 +10,8 @@ use glam::{Mat4, Quat, Vec3};
 use super::Editor;
 use super::doc::{Object, ObjectId, ObjectKind};
 use crate::components::{Material, Shape, Transform};
+use crate::model::piece_place;
+use crate::pose::Pose;
 use crate::{EntityDesc, EntityId, Scene};
 
 /// Un modèle importé, prêt à être dessiné : ses morceaux et sa boîte (dans ses propres unités).
@@ -152,6 +154,7 @@ fn spawn(scene: &mut Scene, object: &Object, assets: &dyn AssetSource) -> Shown 
             matter: object.matter,
         },
         assets,
+        &Pose::default(),
     );
     Shown {
         object: object.clone(),
@@ -169,7 +172,8 @@ pub(crate) struct Paint {
 
 /// Ce qu'il faut ajouter à la scène pour montrer un objet de cette forme, à cette place
 /// (`placement` : voir [`Object::placement`]), tourné de `rotation`, de ces dimensions (en mètres)
-/// et peint ainsi. Le booléen dit si c'est la boîte grise d'un modèle encore absent. Sert à l'éditeur et au mode jeu.
+/// et peint ainsi. Le booléen dit si c'est la boîte grise d'un modèle encore absent. Sert à l'éditeur et
+/// au mode jeu, où il peut bouger (`pose`, 14p-4).
 pub(crate) fn object_entities(
     kind: &ObjectKind,
     placement: Mat4,
@@ -177,10 +181,12 @@ pub(crate) fn object_entities(
     size_m: Vec3,
     paint: Paint,
     assets: &dyn AssetSource,
+    pose: &Pose,
 ) -> (Vec<EntityDesc>, bool) {
     let tint = Vec3::from(paint.color.map(super::srgb_to_linear));
     let mut descs = Vec::new();
     let mut placeholder = false;
+    let position = placement.w_axis.truncate();
     let builtin = match kind {
         ObjectKind::Cube => Some(Shape::Cube),
         ObjectKind::Sphere => Some(Shape::Sphere),
@@ -190,12 +196,14 @@ pub(crate) fn object_entities(
         ObjectKind::Asset { key } => match assets.shape(key) {
             Some(shape) => {
                 let fit = placement * unit_fit(shape.min, shape.max);
+                let stance = pose.stance(shape.pieces, position, rotation, size_m);
                 for piece in shape.pieces {
-                    let (scale, rotation, translation) =
-                        (fit * piece.transform).to_scale_rotation_translation();
-                    if !(scale.is_finite() && rotation.is_finite() && translation.is_finite()) {
+                    let Some(rest) = piece_place(fit * piece.transform) else {
                         continue;
-                    }
+                    };
+                    let transform = (stance.as_ref())
+                        .and_then(|s| piece_place(s.piece(piece, shape.min, shape.max)))
+                        .unwrap_or(rest);
                     let mut material = piece.material;
                     material.matter = paint.matter;
                     // Un métal ou une matière faite soi-même gardent les couleurs du modèle
@@ -210,11 +218,7 @@ pub(crate) fn object_entities(
                     }
                     descs.push(EntityDesc::shape(
                         Shape::Loaded(piece.mesh),
-                        Transform {
-                            translation,
-                            rotation: rotation.normalize(),
-                            scale,
-                        },
+                        transform,
                         Material(material),
                     ));
                 }
@@ -228,10 +232,20 @@ pub(crate) fn object_entities(
     };
     if let Some(shape) = builtin {
         // Les formes de base sont centrées sur leur milieu : on les remonte d'une demi-hauteur.
-        let transform = Transform {
-            translation: placement.transform_point3(Vec3::new(0.0, 0.5, 0.0)),
-            rotation,
-            scale: size_m,
+        let transform = match pose.stance(&[], position, rotation, size_m) {
+            None => Transform {
+                translation: placement.transform_point3(Vec3::new(0.0, 0.5, 0.0)),
+                rotation,
+                scale: size_m,
+            },
+            Some(stance) => {
+                let (place, size) = stance.plain();
+                Transform {
+                    translation: place.transform_point3(Vec3::Y * 0.5 * size.y),
+                    rotation: Quat::from_mat4(&place).normalize(),
+                    scale: size,
+                }
+            }
         };
         let color = if placeholder {
             Vec3::from(PLACEHOLDER.map(super::srgb_to_linear))

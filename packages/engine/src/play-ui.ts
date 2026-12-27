@@ -333,6 +333,8 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
   // Ce qu'il faut afficher, relu à chaque image (seulement redessiné quand il change).
   let last = -1;
   const render = (state: PlayState) => {
+    // Un geste commencé avant la fin se termine d'abord (14p-4) : on le voit sauter de joie, puis l'écran de fin.
+    const ended = state.acting ? null : state.ended;
     counters.replaceChildren(
       ...state.counters
         .filter((c) => c.shown)
@@ -347,18 +349,18 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
     placeMessage();
     message.textContent = state.message ?? '';
     message.style.display = state.message ? '' : 'none';
-    end.style.display = state.ended ? 'flex' : 'none';
-    end.dataset.win = state.ended ? String(state.ended.win) : '';
+    end.style.display = ended ? 'flex' : 'none';
+    end.dataset.win = ended ? String(ended.win) : '';
     // L'empreinte de la partie finie : deux appareils qui ont joué la même partie ont la même.
-    end.dataset.fingerprint = state.ended ? state.fingerprint : '';
-    endText.textContent = state.ended ? state.ended.text || (state.ended.win ? 'Gagné !' : 'Perdu…') : '';
-    const { next, over } = (state.ended && levels?.outcome(state)) || { next: null, over: false };
+    end.dataset.fingerprint = ended ? state.fingerprint : '';
+    endText.textContent = ended ? ended.text || (ended.win ? 'Gagné !' : 'Perdu…') : '';
+    const { next, over } = (ended && levels?.outcome(state)) || { next: null, over: false };
     forward.style.display = next ? '' : 'none';
     forward.textContent = next ? `Suivant ▶ ${next.name}` : '';
     again.style.display = finale.style.display = over ? '' : 'none';
     const { padding } = replay.style;
     Object.assign(replay.style, next || over ? SECONDARY : PRIMARY, { padding });
-    if (state.ended && endedAt === null) {
+    if (ended && endedAt === null) {
       const line = options.record?.(state) ?? null;
       record.textContent = line?.text ?? '';
       record.dataset.beaten = String(line?.beaten ?? false);
@@ -366,7 +368,7 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
       if (erase) erase.style.display = line ? '' : 'none';
       endedAt = win.performance.now();
       (next ? forward : over ? again : replay).focus({ preventScroll: true });
-    } else if (!state.ended) {
+    } else if (!ended) {
       endedAt = null;
       if (endPanel.contains(doc.activeElement)) (doc.activeElement as HTMLElement).blur();
     }

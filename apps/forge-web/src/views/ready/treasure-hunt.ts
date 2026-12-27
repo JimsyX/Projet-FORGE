@@ -77,8 +77,8 @@ export function treasureHunt(): Game {
           { kind: 'return', target: { kind: 'group', name: 'Fantôme' } },
         ],
       },
-      { when: { kind: 'counter', counter: COINS, cmp: 'atLeast', value: treasures }, actions: [{ kind: 'sound', sound: bravo }, { kind: 'end', win: true, text: 'Tous les trésors sont à toi !' }] },
-      { when: { kind: 'counter', counter: LIVES, cmp: 'atMost', value: 0 }, actions: [{ kind: 'end', win: false, text: 'Les fantômes ont gagné…' }] },
+      { when: { kind: 'counter', counter: COINS, cmp: 'atLeast', value: treasures }, actions: [{ kind: 'gesture', target: { kind: 'hero' }, gesture: 'cheer' }, { kind: 'sound', sound: bravo }, { kind: 'end', win: true, text: 'Tous les trésors sont à toi !' }] },
+      { when: { kind: 'counter', counter: LIVES, cmp: 'atMost', value: 0 }, actions: [{ kind: 'gesture', target: { kind: 'hero' }, gesture: 'fall' }, { kind: 'end', win: false, text: 'Les fantômes ont gagné…' }] },
       { when: { kind: 'every', ms: 1000 }, actions: [{ kind: 'count', counter: TIME, op: 'add', value: 1 }] },
     ];
     return {
@@ -90,6 +90,8 @@ export function treasureHunt(): Game {
         { id: TIME, name: 'Secondes', start: 0, shown: true },
       ],
       rules: list,
+      // Il marche, saute de joie, et les fantômes ondulent (14p-4).
+      lively: true,
     };
   };
   /** Le héros en premier (il est le numéro 1), puis le jardin, puis les pièces, qui tournent en l'air. */

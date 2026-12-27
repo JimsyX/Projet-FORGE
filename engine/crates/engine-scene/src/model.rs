@@ -4,6 +4,7 @@ pub use engine_core::frame::ModelPiece;
 use glam::{Mat4, Vec3};
 
 use crate::components::{Material, Shape, Transform};
+use crate::pose::Rehearsal;
 use crate::{EntityDesc, EntityId, Scene};
 
 /// La matrice qui pose un modèle (sa boîte va de `min` à `max`) au centre, sur le sol (y = 0),
@@ -20,6 +21,16 @@ pub fn fit_on_floor(min: Vec3, max: Vec3, size: f32) -> Mat4 {
     Mat4::from_scale(Vec3::splat(scale)) * Mat4::from_translation(-base)
 }
 
+/// La place d'un morceau, si elle est valide.
+pub(crate) fn piece_place(m: Mat4) -> Option<Transform> {
+    let (scale, rotation, translation) = m.to_scale_rotation_translation();
+    (scale.is_finite() && rotation.is_finite() && translation.is_finite()).then(|| Transform {
+        translation,
+        rotation: rotation.normalize(),
+        scale,
+    })
+}
+
 impl Scene {
     /// Ajoute les morceaux d'un modèle, tous déplacés par `placement`. Renvoie les objets créés
     /// (un morceau dont la place est invalide est ignoré).
@@ -27,16 +38,7 @@ impl Scene {
         pieces
             .iter()
             .filter_map(|piece| {
-                let (scale, rotation, translation) =
-                    (placement * piece.transform).to_scale_rotation_translation();
-                if !(scale.is_finite() && rotation.is_finite() && translation.is_finite()) {
-                    return None;
-                }
-                let transform = Transform {
-                    translation,
-                    rotation: rotation.normalize(),
-                    scale,
-                };
+                let transform = piece_place(placement * piece.transform)?;
                 self.spawn(EntityDesc::shape(
                     Shape::Loaded(piece.mesh),
                     transform,
@@ -44,6 +46,30 @@ impl Scene {
                 ))
             })
             .collect()
+    }
+
+    /// Fait bouger un modèle posé par [`Scene::spawn_model`] (14p-4, « Voir bouger ») : `entities`,
+    /// ce qu'elle a renvoyé ; `min` et `max`, la boîte du modèle.
+    pub fn move_model(
+        &mut self,
+        entities: &[EntityId],
+        pieces: &[ModelPiece],
+        (min, max): (Vec3, Vec3),
+        placement: Mat4,
+        moves: &Rehearsal,
+    ) {
+        let size = placement.transform_vector3(max - min);
+        let stance = moves.stance(pieces, size);
+        let shown = (pieces.iter()).filter_map(|p| {
+            let rest = piece_place(placement * p.transform)?;
+            Some(match &stance {
+                Some(s) => piece_place(s.piece(p, min, max)).unwrap_or(rest),
+                None => rest,
+            })
+        });
+        for (entity, transform) in entities.iter().zip(shown) {
+            self.set_transform(*entity, transform);
+        }
     }
 }
 
@@ -71,6 +97,7 @@ mod tests {
             mesh: MeshId(id),
             material: MaterialData::default(),
             transform: Mat4::from_translation(Vec3::new(x, 0.0, 0.0)),
+            limb: None,
         };
         let bad = ModelPiece {
             transform: Mat4::from_cols_array(&[f32::NAN; 16]),
