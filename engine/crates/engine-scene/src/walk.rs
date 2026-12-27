@@ -33,10 +33,11 @@ pub(crate) struct Alive {
 
 /// Une courbe qui revient à chaque foulée : sa valeur moyenne, puis des ondes de plus en plus serrées.
 fn curve(f: f32, waves: &[f32]) -> f32 {
-    let (Some(mean), pairs) = (waves.first(), waves[1..].chunks_exact(2)) else {
+    let Some((mean, waves)) = waves.split_first() else {
         return 0.0;
     };
-    pairs.enumerate().fold(*mean, |sum, (n, wave)| {
+    let pairs = waves.as_chunks::<2>().0;
+    pairs.iter().enumerate().fold(*mean, |sum, (n, wave)| {
         let (s, c) = ((n + 1) as f32 * TAU * f).sin_cos();
         sum + wave[0] * c + wave[1] * s
     })

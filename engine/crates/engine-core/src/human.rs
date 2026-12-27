@@ -653,9 +653,9 @@ mod tests {
         ] {
             let (names, rig) = body(names, 90.0, 0.0);
             let human = find(&names, &rig).unwrap_or_else(|| panic!("{who}"));
-            for p in 0..PARTS {
+            for (p, &found) in human.found.iter().enumerate() {
                 let extra = p == part(TWIST, true) || p == part(TWIST, false);
-                assert_eq!(human.found[p], !extra, "{who} : partie {p}");
+                assert_eq!(found, !extra, "{who} : partie {p}");
             }
             // Chaque os suit la bonne partie : les doigts suivent la main.
             let finger = names.len() - 1;
