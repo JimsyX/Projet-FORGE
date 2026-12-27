@@ -99,6 +99,8 @@ pub struct MaterialInfo {
     pub roughness: f32,
     pub emissive: [f32; 3],
     pub double_sided: bool,
+    /// Sa couleur ne dépend pas de la lumière (`KHR_materials_unlit`) : le fond d'une bouche, un écran.
+    pub unlit: bool,
     pub alpha: AlphaMode,
 }
 
@@ -111,6 +113,7 @@ impl Default for MaterialInfo {
             roughness: 1.0,
             emissive: [0.0; 3],
             double_sided: false,
+            unlit: false,
             alpha: AlphaMode::Opaque,
         }
     }
@@ -265,6 +268,7 @@ impl ModelJob {
                 roughness: pbr.roughness_factor(),
                 emissive: material.emissive_factor(),
                 double_sided: material.double_sided(),
+                unlit: material.unlit(),
                 alpha: match material.alpha_mode() {
                     gltf::material::AlphaMode::Opaque => AlphaMode::Opaque,
                     gltf::material::AlphaMode::Mask => {

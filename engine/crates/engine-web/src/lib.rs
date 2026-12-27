@@ -27,7 +27,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use engine_assets::{Asset, AssetId, AssetInfo, Assets, Bundle, Limits, Status};
+use engine_assets::{Asset, AssetId, AssetInfo, Assets, Bundle, Limits, Status, decode_model};
 use engine_core::caps::{self, Device, GraphicsApi, Quality};
 use engine_core::clock::FrameClock;
 use engine_core::demo::cube_model;
@@ -39,7 +39,8 @@ use engine_core::step::{FixedStep, Smoothed};
 use engine_render::{PostEffect, Renderer, supported_sample_count};
 use engine_scene::{
     EntityDesc, EntityId, MAX_ENTITIES, Material, Rehearsal, Scene, SceneCamera, Shape, Transform,
-    Voice, close_to_face, demo,
+    Voice, close_to_face, demo, follow_body, natural_size, raise_to_face, show_size, shown_ray,
+    whole_body,
 };
 use js_sys::{Array, Object, Promise, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
@@ -318,6 +319,7 @@ pub async fn start_engine(
         assets: Assets::new(Limits::for_quality(quality)),
         shown: None,
         wanted: None,
+        real: false,
         show_error: None,
         asset_ms: Smoothed::default(),
         editor: engine_scene::editor::Editor::new(),
@@ -470,6 +472,8 @@ enum Shown {
         model: editor::EditorModel,
         /// Ses morceaux dans la scène : de quoi le faire bouger (14p-4).
         entities: Vec<EntityId>,
+        /// Sa plus grande mesure dans la scène.
+        size: f32,
     },
     /// Une image, sur un panneau debout.
     Image {
@@ -484,6 +488,17 @@ impl Shown {
         match self {
             Shown::Model { asset, .. } | Shown::Image { asset, .. } => *asset,
         }
+    }
+}
+
+/// La taille donnée à un modèle : la même pour tous, ou la sienne (`real`, 14q-3b), dans des limites où on le
+/// voit encore en entier.
+fn shown_size(model: &editor::EditorModel, real: bool) -> f32 {
+    let own = natural_size(&model.shape()) * demo::SHOWCASE_METER;
+    if real && own > 0.0 {
+        own.clamp(0.2, 1.4 * demo::SHOWCASE_SIZE)
+    } else {
+        demo::SHOWCASE_SIZE
     }
 }
 
@@ -522,6 +537,12 @@ fn asset_object(info: &AssetInfo, asset: Option<&Asset>) -> JsValue {
             set(&o, "triangles", model.triangles() as u32);
             set(&o, "images", model.images.len() as u32);
             set(&o, "lively", model.lively());
+            let (min, max) = (model.skeleton.as_ref())
+                .map_or((model.bounds.min, model.bounds.max), |s| {
+                    (s.bounds.min, s.bounds.max)
+                });
+            let extent = (max - min).to_array().map(JsValue::from);
+            set(&o, "extent", extent.into_iter().collect::<Array>());
             set(&o, "face", model.face.is_some());
             // Un personnage à squelette (14q) : ses mouvements, et si Forge y reconnaît un corps humain. Un
             // squelette que Forge ne sait pas faire bouger dit pourquoi (`stiff`).
@@ -596,6 +617,9 @@ pub struct Engine {
     shown: Option<Shown>,
     /// Ressource à montrer dès qu'elle sera prête.
     wanted: Option<AssetId>,
+    /// La ressource demandée est montrée à sa vraie taille, et prend la place de l'autre sans que la vue ni le
+    /// mouvement changent (14q-3b).
+    real: bool,
     /// Pourquoi la dernière ressource demandée n'a pas pu être montrée.
     show_error: Option<(String, String)>,
     asset_ms: Smoothed,
@@ -692,9 +716,12 @@ impl Engine {
     fn spawn_shown(&mut self) {
         match &mut self.shown {
             Some(Shown::Model {
-                model, entities, ..
+                model,
+                entities,
+                size,
+                ..
             }) => {
-                *entities = (self.scene).show_model(&model.shape(), demo::SHOWCASE_SIZE);
+                *entities = (self.scene).show_model(&model.shape(), *size);
             }
             Some(Shown::Image { texture, size, .. }) => {
                 // Le plan de base, relevé face à la caméra : l'image garde ses proportions.
@@ -722,7 +749,10 @@ impl Engine {
         let (
             Some(moving),
             Some(Shown::Model {
-                model, entities, ..
+                model,
+                entities,
+                size,
+                ..
             }),
         ) = (&mut self.moving, &self.shown)
         else {
@@ -732,10 +762,51 @@ impl Engine {
         for _ in 0..steps {
             going = going && moving.advance(&model.uploaded.pieces);
         }
-        (self.scene).move_model(entities, &model.shape(), demo::SHOWCASE_SIZE, moving);
+        (self.scene).move_model(entities, &model.shape(), *size, moving);
         if !going {
             self.moving = None;
         }
+    }
+
+    /// S'approche du visage du modèle montré, en retenant d'où on le regardait.
+    fn approach(&mut self) {
+        if let Some(Shown::Model { model, size, .. }) = &self.shown
+            && let SceneCamera::Orbit(mut orbit) = self.scene.camera()
+        {
+            self.far = Some(SceneCamera::Orbit(orbit));
+            close_to_face(&model.shape(), *size, &mut orbit);
+            // Dans « Mes personnages », on le modèle du doigt : son visage est plus grand.
+            if self.real {
+                orbit.distance *= 0.8;
+            }
+            self.scene.set_camera(SceneCamera::Orbit(orbit));
+        }
+    }
+
+    /// La hauteur du modèle montré, dans la scène.
+    fn shown_height(&self) -> Option<f32> {
+        match &self.shown {
+            Some(Shown::Model { model, size, .. }) => Some(show_size(&model.shape(), *size).y),
+            _ => None,
+        }
+    }
+
+    /// Il a peut-être grandi ou rapetissé depuis qu'il mesurait `before` (14q-3b) : on le voit toujours en entier, et
+    /// son visage, vu de près, reste au milieu de l'image.
+    fn follow_person(&mut self, before: Option<f32>) {
+        let (Some(before), Some(after)) = (before, self.shown_height()) else {
+            return;
+        };
+        let SceneCamera::Orbit(mut near) = self.scene.camera() else {
+            return;
+        };
+        if let Some(SceneCamera::Orbit(far)) = &mut self.far {
+            follow_body(before, after, far);
+            raise_to_face(after, &mut near);
+        } else {
+            follow_body(before, after, &mut near);
+        }
+        self.scene.set_camera(SceneCamera::Orbit(near));
     }
 
     /// Ne montre plus rien : libère les copies sur la carte graphique.
@@ -778,16 +849,19 @@ impl Engine {
             .ok_or_else(|| error("unknown-asset", "ressource inconnue".into()))?;
         let upload = |e: engine_render::UploadError| error("upload-failed", e.to_string());
         let shown = match asset {
-            Asset::Model(model) => Shown::Model {
-                asset: id,
-                model: editor::EditorModel::new(
-                    self.renderer
-                        .upload_model(&self.device, &self.queue, &model)
-                        .map_err(upload)?,
-                    &model,
-                ),
-                entities: Vec::new(),
-            },
+            Asset::Model(model) => {
+                let uploaded = self
+                    .renderer
+                    .upload_model(&self.device, &self.queue, &model)
+                    .map_err(upload)?;
+                let model = editor::EditorModel::new(uploaded, &model);
+                Shown::Model {
+                    asset: id,
+                    size: shown_size(&model, self.real),
+                    model,
+                    entities: Vec::new(),
+                }
+            }
             Asset::Image(image) => {
                 let texture = self
                     .renderer
@@ -815,16 +889,35 @@ impl Engine {
                 ));
             }
         };
+        let before = self.shown_height();
         self.hide();
         self.assets.retain(id);
         self.shown = Some(shown);
         // Un modèle en remplace un autre (une cote corrigée dans la Conception 3D) : on garde
         // le point de vue choisi au doigt ou à la souris.
-        let view = (self.demo == demo::Demo::Showcase)
-            .then(|| self.far.take().unwrap_or(self.scene.camera()));
+        let same = self.demo == demo::Demo::Showcase;
+        let (far, moving) = (self.far.take(), self.moving.take());
+        let view = self.scene.camera();
         self.load(demo::Demo::Showcase);
-        if let Some(view) = view {
+        if self.real {
+            self.scene.set_environment(demo::studio());
+        }
+        if same && self.real && before.is_some() {
             self.scene.set_camera(view);
+            (self.far, self.moving) = (far, moving);
+            self.follow_person(before);
+            self.rehearse(0);
+            self.collect();
+        } else if self.real {
+            if let (Some(height), SceneCamera::Orbit(mut orbit)) =
+                (self.shown_height(), self.scene.camera())
+            {
+                whole_body(height, &mut orbit);
+                self.scene.set_camera(SceneCamera::Orbit(orbit));
+            }
+            self.collect();
+        } else if same {
+            self.scene.set_camera(far.unwrap_or(view));
         }
         Ok(true)
     }
@@ -1188,9 +1281,13 @@ impl Engine {
 
     /// Montre une ressource dans la scène « ressources » : tout de suite si elle est prête
     /// (`true`), sinon dès qu'elle le sera (`false`).
+    ///
+    /// `real` (14q-3b, « Mes personnages ») : à sa vraie taille, et il prend la place du précédent sans que la
+    /// vue ni le mouvement changent.
     #[wasm_bindgen(js_name = showAsset)]
-    pub fn show_asset(&mut self, id: u32) -> Result<bool, JsError> {
+    pub fn show_asset(&mut self, id: u32, real: bool) -> Result<bool, JsError> {
         self.show_error = None;
+        self.real = real;
         self.try_show(AssetId(id))
             .map_err(|(code, message)| fail(&code, message))
     }
@@ -1223,16 +1320,97 @@ impl Engine {
             }
             _ => None,
         };
-        if self.moving.is_some()
-            && self.far.is_none()
-            && let Some(Shown::Model { model, .. }) = &self.shown
-            && let SceneCamera::Orbit(mut orbit) = self.scene.camera()
-        {
-            self.far = Some(SceneCamera::Orbit(orbit));
-            close_to_face(&model.shape(), demo::SHOWCASE_SIZE, &mut orbit);
-            self.scene.set_camera(SceneCamera::Orbit(orbit));
+        if self.moving.is_some() && self.far.is_none() {
+            self.approach();
         }
         self.moving.is_some()
+    }
+
+    /// S'approche du visage du modèle montré, ou reprend la vue d'avant (14q-3b). Sans effet si c'est déjà le
+    /// cas.
+    #[wasm_bindgen(js_name = closeAsset)]
+    pub fn close_asset(&mut self, close: bool) {
+        if self.demo != demo::Demo::Showcase {
+            return;
+        }
+        if close && self.far.is_none() {
+            self.approach();
+        } else if !close && let Some(view) = self.far.take() {
+            self.scene.set_camera(view);
+        }
+        self.collect();
+    }
+
+    /// Une petite photo carrée du visage du modèle montré (14q-3b), de face, `side` pixels de côté : comme
+    /// [`Engine::capture`], sans déranger la vue.
+    #[wasm_bindgen(js_name = portraitAsset)]
+    pub fn portrait_asset(&mut self, side: u32) -> Promise {
+        let (view, far) = (self.scene.camera(), self.far.take());
+        self.approach();
+        // Une petite image : son visage la remplit.
+        if let SceneCamera::Orbit(mut orbit) = self.scene.camera() {
+            orbit.distance *= 0.75;
+            self.scene.set_camera(SceneCamera::Orbit(orbit));
+        }
+        self.collect();
+        let photo = self.capture(side, side);
+        self.scene.set_camera(view);
+        self.far = far;
+        self.collect();
+        photo
+    }
+
+    /// Donne tout de suite une nouvelle forme au modèle montré (14q-3b, « Mes personnages ») : `bytes`, le même
+    /// personnage dans un fichier `.glb`, avec d'autres mesures ou d'autres couleurs. Un morceau qui n'a pas d'image
+    /// dans ce fichier garde la sienne ; la vue et son mouvement ne changent pas. Refusé (`code: message`) si ce
+    /// n'est pas le même modèle : il faut alors le recharger en entier.
+    #[wasm_bindgen(js_name = reshapeAsset)]
+    pub fn reshape_asset(&mut self, bytes: &[u8]) -> Result<(), JsError> {
+        let limits = *self.assets.limits();
+        if bytes.len() as u64 > limits.max_file_bytes {
+            return Err(fail("file-too-large", "fichier trop lourd"));
+        }
+        let Some(Shown::Model {
+            model,
+            entities,
+            size,
+            ..
+        }) = &mut self.shown
+        else {
+            return Err(fail("not-shown", "aucun modèle n'est montré"));
+        };
+        let data = decode_model(bytes, Bundle::new(), limits).map_err(|e| fail(e.code(), e))?;
+        let before = show_size(&model.shape(), *size).y;
+        self.renderer
+            .reshape_model(&self.device, &self.queue, &mut model.uploaded, &data)
+            .map_err(|e| fail("other-model", e))?;
+        *model = editor::EditorModel::new(std::mem::take(&mut model.uploaded), &data);
+        *size = shown_size(model, self.real);
+        if self.demo == demo::Demo::Showcase {
+            for entity in entities.drain(..) {
+                self.scene.despawn(entity);
+            }
+            self.follow_person(Some(before));
+            self.spawn_shown();
+            self.rehearse(0);
+            self.collect();
+        }
+        Ok(())
+    }
+
+    /// Ce que désigne ce point de l'écran sur le modèle montré (14q-3b) : une demi-droite dans l'unité et les
+    /// axes de son fichier (départ puis direction, six nombres). Vide s'il n'y a pas de modèle.
+    #[wasm_bindgen(js_name = aimAsset)]
+    pub fn aim_asset(&self, x: f32, y: f32) -> Vec<f32> {
+        let aimed = match &self.shown {
+            Some(Shown::Model { model, size, .. }) if self.demo == demo::Demo::Showcase => self
+                .ray(x, y)
+                .and_then(|ray| shown_ray(&model.shape(), *size, &ray)),
+            _ => None,
+        };
+        aimed.map_or_else(Vec::new, |ray| {
+            [ray.origin.to_array(), ray.direction.to_array()].concat()
+        })
     }
 
     /// Le modèle montré est-il en train de bouger ?

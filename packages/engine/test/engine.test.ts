@@ -37,11 +37,18 @@ function fakeRaw(overrides: Partial<RawEngine> = {}) {
     sampleModelBytes: () => new Uint8Array([103, 108, 84, 70]),
     assetInfo: (id) => (id === 42 ? ASSET : null),
     assetList: () => [ASSET],
-    showAsset: (id) => {
+    showAsset: (id, real) => {
       if (id === 13) throw new Error('not-visual: un son ne s’affiche pas');
-      calls.shown.push(id);
+      calls.shown.push(real ? -id : id);
       return id === 42;
     },
+    reshapeAsset: (bytes) => {
+      if (bytes.length > 10) throw new Error('other-model: ce n’est pas le même modèle');
+      calls.moves.push(`forme ${bytes.length}`);
+    },
+    closeAsset: (close) => void calls.moves.push(close ? 'de près' : 'de loin'),
+    portraitAsset: async (side) => new Uint8Array(side * side * 4).fill(9),
+    aimAsset: (x) => (x > 1 ? new Float32Array() : new Float32Array([1, 2, 3, 0, 0, -1])),
     releaseAsset: (id) => void calls.released.push(id),
     editorPick: (x) => (x < 0 ? 3 : -1),
     editorSelect: (id) => (calls.editor.push(`select ${id}`), true),
@@ -578,6 +585,36 @@ describe('ressources importées', () => {
     expect(() => handle.loadSampleAsset()).toThrow(AssetLoadError);
     handle.releaseAsset(42);
     expect(calls.released).toEqual([42]);
+  });
+
+  it('modèle un personnage sans le recharger, s’approche, vise et photographie son visage (14q-3b)', async () => {
+    const { raw, calls } = fakeRaw();
+    const handle = await startEngine(canvas, { load: async () => moduleWith(raw), scheduler: manualScheduler().scheduler });
+    expect(handle.showAsset(42, { real: true })).toBe(true);
+    expect(calls.shown).toEqual([-42]);
+    handle.reshapeAsset(new Uint8Array(4));
+    handle.closeAsset(true);
+    handle.closeAsset(false);
+    expect(calls.moves).toEqual(['forme 4', 'de près', 'de loin']);
+    // Un autre personnage : refusé clairement, le moteur continue.
+    let refused: unknown;
+    try {
+      handle.reshapeAsset(new Uint8Array(11));
+    } catch (e) {
+      refused = e;
+    }
+    expect(refused).toBeInstanceOf(AssetLoadError);
+    expect((refused as AssetLoadError).code).toBe('other-model');
+    expect(handle.aimAsset(0, 0)).toEqual({ from: [1, 2, 3], toward: [0, 0, -1] });
+    expect(handle.aimAsset(2, 0)).toBeNull();
+    const photo = await handle.portraitAsset(16);
+    expect([photo.width, photo.height, photo.data.length, photo.data[0]]).toEqual([16, 16, 1024, 9]);
+    handle.stop();
+    handle.closeAsset(true);
+    expect(calls.moves).toHaveLength(3);
+    expect(handle.aimAsset(0, 0)).toBeNull();
+    expect(() => handle.reshapeAsset(new Uint8Array(4))).toThrow(AssetLoadError);
+    await expect(handle.portraitAsset(16)).rejects.toThrow(EngineError);
   });
 
   it('connaît la scène « ressources »', () => {

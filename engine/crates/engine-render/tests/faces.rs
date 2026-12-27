@@ -404,3 +404,65 @@ fn only_images_that_really_have_holes_are_cut() {
     assert_eq!(cuts(&|m| m.materials[5].base_color[3] = 0.8), [0.625]);
     assert!(cuts(&|m| m.images[0].pixels.fill(255)).is_empty());
 }
+
+/// « Mes personnages » (14q-3b) : le corps change pendant qu'on glisse un curseur, sans relire ses images.
+#[test]
+fn a_new_shape_keeps_the_images_and_looks_like_the_whole_file() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let before = mannequin();
+    assert!(
+        !before.images.is_empty(),
+        "le mannequin a des cils découpés"
+    );
+    let mut after = before.clone();
+    for part in &mut after.parts {
+        part.positions.iter_mut().for_each(|p| p[0] *= 1.4);
+    }
+    // Ce que Forge envoie : la nouvelle forme, sans images.
+    let mut light = after.clone();
+    light.images.clear();
+    (light.materials.iter_mut()).for_each(|m| m.base_color_image = None);
+
+    let options = options(PostEffect::None, 4);
+    let mut renderer = renderer(&gpu, &options);
+    let (device, queue) = (&gpu.device, &gpu.queue);
+    let mut live = renderer.upload_model(device, queue, &before).expect("un");
+    let whole = renderer.upload_model(device, queue, &after).expect("deux");
+    let held = renderer.loaded_stats();
+    let standing = before.skeleton.as_ref().unwrap().standing.to_vec();
+    let draw = |renderer: &mut Renderer, pieces: &[ModelPiece]| {
+        let all = items(pieces, Mat4::from_rotation_y(0.2), None);
+        let frame = frame(all, standing.clone(), Vec::new());
+        capture(&gpu, &options, renderer, &frame)
+    };
+    let first = draw(&mut renderer, &live.pieces);
+    let wanted = draw(&mut renderer, &whole.pieces);
+    assert!(apart(&first, &wanted) > 0.02, "les deux formes diffèrent");
+    for _ in 0..3 {
+        (renderer.reshape_model(device, queue, &mut live, &light)).expect("la nouvelle forme");
+    }
+    assert_eq!(apart(&draw(&mut renderer, &live.pieces), &wanted), 0.0);
+    // Rien ne s'accumule sur la carte graphique.
+    assert_eq!(renderer.loaded_stats(), held);
+
+    // Une image qui vient avec la forme prend la place de l'ancienne, qui est libérée.
+    (renderer.reshape_model(device, queue, &mut live, &after)).expect("avec ses images");
+    assert_eq!(renderer.loaded_stats(), held);
+
+    // Sans ses expressions, la peau n'est plus coupée en deux : le nombre de morceaux change, pas les images.
+    let mut cut = light.clone();
+    cut.instances.insert(0, light.instances[0]);
+    (renderer.reshape_model(device, queue, &mut live, &cut)).expect("un morceau de plus");
+    assert_eq!(live.pieces.len(), whole.pieces.len() + 1);
+    assert_eq!(apart(&draw(&mut renderer, &live.pieces), &wanted), 0.0);
+    (renderer.reshape_model(device, queue, &mut live, &light)).expect("un de moins");
+
+    // Un autre modèle : refusé, et ce qu'on voyait reste.
+    let mut other = light.clone();
+    other.materials.pop();
+    assert!((renderer.reshape_model(device, queue, &mut live, &other)).is_err());
+    assert_eq!(apart(&draw(&mut renderer, &live.pieces), &wanted), 0.0);
+    assert_eq!(renderer.loaded_stats(), held);
+}

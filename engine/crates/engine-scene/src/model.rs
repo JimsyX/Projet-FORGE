@@ -1,10 +1,11 @@
 //! Poser un modèle chargé (phase 14d) dans la scène : chaque morceau devient un objet.
 
-use engine_core::camera::Orbit;
+use engine_core::camera::{Orbit, Ray};
 pub use engine_core::frame::ModelPiece;
 use glam::{Mat4, Quat, Vec3};
 
 use crate::components::{Material, Shape, Transform};
+use crate::demo::SHOWCASE_METER;
 use crate::editor::{AssetShape, Life, pieces_of};
 use crate::pose::{Pose, Rehearsal};
 use crate::{EntityDesc, EntityId, Scene};
@@ -51,12 +52,61 @@ pub fn show_size(shape: &AssetShape, size: f32) -> Vec3 {
 /// côté, sa tête au milieu de l'image.
 pub fn close_to_face(shape: &AssetShape, size: f32, orbit: &mut Orbit) {
     let height = show_size(shape, size).y;
-    orbit.target = Vec3::new(0.0, height * 0.925, 0.0);
+    raise_to_face(height, orbit);
     // La hauteur vue : deux fois et demie celle de sa tête.
     let half = (orbit.fov_y_degrees.to_radians() * 0.5).tan();
     orbit.distance = height * 0.33 / (2.0 * half);
     orbit.min_distance = orbit.min_distance.min(orbit.distance * 0.6);
     (orbit.yaw, orbit.pitch) = (0.2, 0.04);
+}
+
+/// Garde sa tête au milieu de l'image quand il grandit ou rapetisse (14q-3b), sans tourner ni s'approcher.
+pub fn raise_to_face(height: f32, orbit: &mut Orbit) {
+    orbit.target = Vec3::new(0.0, height * 0.925, 0.0);
+}
+
+/// Le milieu et la hauteur de ce qu'on voit quand on montre un personnage en entier. Le même cadre jusqu'à un mètre
+/// quatre-vingt-dix : on voit que l'un est plus petit que l'autre. Un plus grand y tient aussi.
+fn body_frame(height: f32) -> (f32, f32) {
+    let top = (height + 0.07 * SHOWCASE_METER).max(1.9 * SHOWCASE_METER);
+    let bottom = -0.1 * SHOWCASE_METER;
+    ((top + bottom) * 0.5, top - bottom)
+}
+
+/// Montre un personnage de cette hauteur en entier (14q-3b), presque de face.
+pub fn whole_body(height: f32, orbit: &mut Orbit) {
+    let (middle, seen) = body_frame(height);
+    orbit.target = Vec3::new(0.0, middle, 0.0);
+    orbit.distance = seen / (2.0 * (orbit.fov_y_degrees.to_radians() * 0.5).tan());
+    (orbit.yaw, orbit.pitch) = (0.35, 0.05);
+}
+
+/// Il vient de grandir ou de rapetisser : on le voit toujours en entier, sous le même angle et avec le même zoom.
+pub fn follow_body(before: f32, after: f32, orbit: &mut Orbit) {
+    let ((old, was), (new, seen)) = (body_frame(before), body_frame(after));
+    orbit.target.y += new - old;
+    orbit.distance *= seen / was;
+}
+
+/// La plus grande mesure du modèle tel qu'on le montre, dans son unité (des mètres pour un personnage).
+pub fn natural_size(shape: &AssetShape) -> f32 {
+    let (min, max) = boxed(shape);
+    let long = (max - min).max_element();
+    if long.is_finite() { long } else { 0.0 }
+}
+
+/// Une demi-droite de la scène, vue dans l'unité et les axes du fichier d'un modèle montré debout, au centre, à
+/// cette taille : pour savoir quelle partie de son visage on touche (14q-3b). `None` : un modèle sans taille.
+pub fn shown_ray(shape: &AssetShape, size: f32, ray: &Ray) -> Option<Ray> {
+    let (min, max) = boxed(shape);
+    let place = fit_on_floor(min, max, size);
+    if place.determinant().abs() < 1e-12 {
+        return None;
+    }
+    let back = place.inverse();
+    let origin = back.transform_point3(ray.origin);
+    let direction = back.transform_vector3(ray.direction).try_normalize()?;
+    origin.is_finite().then_some(Ray { origin, direction })
 }
 
 /// La boîte du modèle tel qu'on le montre : debout s'il a un squelette.
@@ -140,6 +190,60 @@ mod tests {
         );
         // Un modèle sans épaisseur ne fait pas d'erreur.
         assert!(fit_on_floor(Vec3::ONE, Vec3::ONE, 2.0).is_finite());
+    }
+
+    #[test]
+    fn a_small_and_a_tall_person_both_fit_in_the_whole_body_view() {
+        let mut orbit = Orbit::looking_at(Vec3::new(2.0, 1.6, 2.8), Vec3::Y, 45.0);
+        let seen = |orbit: &Orbit| {
+            let half = orbit.distance * (45.0_f32.to_radians() * 0.5).tan();
+            (orbit.target.y - half, orbit.target.y + half)
+        };
+        // De l'adulte le plus petit au plus grand : du sol au-dessus de la tête.
+        for metres in [1.42, 1.75, 2.07] {
+            let height = metres * SHOWCASE_METER;
+            whole_body(height, &mut orbit);
+            let (low, high) = seen(&orbit);
+            assert!(
+                low < 0.0 && high > height + 0.05,
+                "{metres} m : {low} à {high}"
+            );
+        }
+        // Il rapetisse pendant qu'on le regarde de plus près, de côté : l'angle et le zoom restent.
+        (orbit.yaw, orbit.distance) = (1.0, orbit.distance * 0.5);
+        follow_body(2.07 * SHOWCASE_METER, 1.42 * SHOWCASE_METER, &mut orbit);
+        let mut fresh = orbit;
+        whole_body(1.42 * SHOWCASE_METER, &mut fresh);
+        assert!((orbit.target - fresh.target).length() < 1e-4);
+        assert!((orbit.distance * 2.0 - fresh.distance).abs() < 1e-4);
+        assert_eq!(orbit.yaw, 1.0);
+        // Et de tout près, sa tête reste au milieu.
+        raise_to_face(1.5, &mut orbit);
+        let low = orbit.target.y;
+        raise_to_face(2.0, &mut orbit);
+        assert!(orbit.target.y > low + 0.4 && orbit.yaw == 1.0);
+    }
+
+    #[test]
+    fn what_is_touched_on_the_screen_is_found_in_the_file() {
+        let shape = AssetShape {
+            pieces: &[],
+            min: Vec3::new(9.0, 2.0, -1.0),
+            max: Vec3::new(11.0, 6.0, 1.0),
+            rig: None,
+            face: None,
+        };
+        assert_eq!(natural_size(&shape), 4.0);
+        // Montré deux fois plus petit : le haut du crâne est à deux mètres.
+        let ray = Ray {
+            origin: Vec3::new(0.0, 2.0, 5.0),
+            direction: Vec3::NEG_Z,
+        };
+        let seen = shown_ray(&shape, 2.0, &ray).unwrap();
+        assert!((seen.origin - Vec3::new(10.0, 6.0, 10.0)).length() < 1e-4);
+        assert!((seen.direction - Vec3::NEG_Z).length() < 1e-5);
+        // Sans taille, on ne désigne rien.
+        assert!(shown_ray(&shape, 0.0, &ray).is_none());
     }
 
     #[test]
