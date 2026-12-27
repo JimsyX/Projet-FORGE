@@ -73,6 +73,8 @@ pub const EDITOR_FLOOR_HEIGHT: f32 = -0.008;
 /// D'où l'éditeur regarde au départ.
 pub const EDITOR_EYE: Vec3 = Vec3::new(4.5, 4.5, 7.0);
 pub const EDITOR_TARGET: Vec3 = Vec3::new(0.0, 0.3, 0.0);
+/// Son ouverture, en degrés de haut en bas.
+pub const EDITOR_FOV: f32 = 45.0;
 
 /// La scène de l'éditeur : le sol en damier, le soleil, une lampe, la caméra en orbite. Les
 /// objets que l'on place sont ajoutés par la vue de l'éditeur.
@@ -86,7 +88,7 @@ pub fn editor(scene: &mut Scene) -> usize {
     scene.set_camera(SceneCamera::Orbit(Orbit::looking_at(
         EDITOR_EYE,
         EDITOR_TARGET,
-        45.0,
+        EDITOR_FOV,
     )));
     let half = EDITOR_FLOOR_TILES / 2;
     let (dark, light) = (srgb(52, 58, 72), srgb(66, 73, 90));

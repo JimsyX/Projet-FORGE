@@ -85,6 +85,8 @@ struct Gesture {
     anchor: Option<Vec3>,
     /// Le plan vertical du geste « hauteur » (perpendiculaire au regard).
     lift_normal: Vec3,
+    /// Vu de côté (14p-3) : tous les gestes se font dans le plan debout, face à nous.
+    upright: bool,
 }
 
 /// L'éditeur : le document, la sélection, l'historique et le geste en cours.
@@ -97,6 +99,7 @@ pub struct Editor {
     redo: Vec<Change>,
     gesture: Option<Gesture>,
     revision: u64,
+    upright: bool,
 }
 
 /// Les couleurs données tour à tour aux nouvelles formes.
@@ -137,6 +140,9 @@ fn floor_angle(center: Vec3, point: Vec3) -> Option<f32> {
     let v = point - center;
     (v.x * v.x + v.z * v.z > 0.05 * 0.05).then(|| (-v.z).atan2(v.x))
 }
+
+/// Vu de côté : glisser d'un mètre vers la droite tourne un objet d'un quart de tour.
+const UPRIGHT_TURN_PER_M: f32 = 90.0;
 
 fn floor_distance(center: Vec3, point: Vec3) -> f32 {
     let v = point - center;
@@ -350,6 +356,7 @@ impl Editor {
             lift_normal: Vec3::new(-ray.direction.x, 0.0, -ray.direction.z)
                 .try_normalize()
                 .unwrap_or(Vec3::Z),
+            upright: self.upright,
             start,
         };
         gesture.anchor = self.plane_hit(&gesture, ray);
@@ -360,6 +367,9 @@ impl Editor {
     /// Le point du plan du geste sous le rayon.
     fn plane_hit(&self, gesture: &Gesture, ray: &Ray) -> Option<Vec3> {
         let base = gesture.start.position_m();
+        if gesture.upright {
+            return ray.hit_plane(base, Vec3::Z);
+        }
         match gesture.tool {
             Tool::Lift => {
                 let through = gesture.anchor.unwrap_or(base);
@@ -391,6 +401,17 @@ impl Editor {
         let center = start.position_m();
         let mut next = start.clone();
         match gesture.tool {
+            Tool::Move if gesture.upright => {
+                let delta = point - anchor;
+                let mut p = start.position + IVec3::new(to_mm(delta.x), to_mm(delta.y), 0);
+                if self.snap {
+                    p.x = snap_to(p.x, GRID_MM);
+                    p.y = snap_to(p.y, GRID_MM);
+                }
+                // Pas sous le sol, sauf ce qui y était déjà (l'eau au fond d'un trou).
+                p.y = p.y.max(start.position.y.min(0));
+                next.position = clamp_position(p);
+            }
             Tool::Move => {
                 let delta = point - anchor;
                 let mut p = start.position + IVec3::new(to_mm(delta.x), 0, to_mm(delta.z));
@@ -405,7 +426,15 @@ impl Editor {
                 if self.snap {
                     y = snap_to(y, GRID_MM);
                 }
-                next.position.y = y.clamp(0, MAX_POSITION_MM);
+                next.position.y = y.clamp(start.position.y.min(0), MAX_POSITION_MM);
+            }
+            Tool::Turn if gesture.upright => {
+                let by = (point.x - anchor.x) * UPRIGHT_TURN_PER_M;
+                let mut yaw = start.yaw + (by.round() as i32).clamp(-36_000, 36_000);
+                if self.snap {
+                    yaw = snap_to(yaw, ANGLE_STEP);
+                }
+                next.yaw = yaw.rem_euclid(360);
             }
             Tool::Turn => {
                 let (Some(a0), Some(a)) = (floor_angle(center, anchor), floor_angle(center, point))
@@ -422,12 +451,22 @@ impl Editor {
                 next.yaw = yaw.rem_euclid(360);
             }
             Tool::Resize => {
-                let r0 = floor_distance(center, anchor);
+                // Du milieu de l'objet : vu de dessus, ou de face si le plan est debout.
+                let middle = center + Vec3::Y * (start.size.y as f32 / 2000.0);
+                let reach = |p: Vec3| {
+                    if gesture.upright {
+                        (p - middle).truncate().length()
+                    } else {
+                        floor_distance(center, p)
+                    }
+                };
+                let r0 = reach(anchor);
                 if r0 < 0.05 {
                     gesture.anchor = Some(point);
                     return false;
                 }
-                return self.preview_resize(gesture, floor_distance(center, point) / r0);
+                let factor = reach(point) / r0;
+                return self.preview_resize(gesture, factor);
             }
         }
         self.preview(next)
@@ -556,6 +595,53 @@ impl Editor {
                 IVec3::new(x as i32, at.y, z as i32)
             })
             .find(|c| free(*c))
+            .unwrap_or(at)
+    }
+
+    /// Vu de côté (14p-3), les gestes se font dans le plan debout : à droite, à gauche, en haut, en
+    /// bas. Un geste en cours se termine.
+    pub fn set_upright(&mut self, upright: bool) {
+        if self.upright != upright {
+            self.finish();
+            self.upright = upright;
+        }
+    }
+
+    pub fn upright(&self) -> bool {
+        self.upright
+    }
+
+    /// Vu de côté (14p-3), la place libre la plus proche pour un nouvel objet de taille `size` au milieu
+    /// de l'image (`middle`, le point visé) : à la même profondeur que ce point, jamais sous le sol. Les
+    /// objets d'une autre profondeur (un décor derrière) ne comptent pas.
+    pub fn upright_spot(&self, middle: Vec3, size: IVec3) -> IVec3 {
+        let at = IVec3::new(
+            to_mm(middle.x),
+            (to_mm(middle.y) - size.y / 2).max(0),
+            to_mm(middle.z),
+        );
+        let at = clamp_position(if self.snap { self.snapped(at) } else { at });
+        let apart =
+            |a: i32, b: i32, room: i32| 2 * (i64::from(a) - i64::from(b)).abs() >= i64::from(room);
+        let free = |c: IVec3| {
+            self.doc.objects().iter().all(|o| {
+                let room = o.size + size;
+                let (low, mine) = (o.position.y + o.size.y / 2, c.y + size.y / 2);
+                apart(o.position.x, c.x, room.x)
+                    || apart(o.position.z, c.z, room.z)
+                    || apart(low, mine, room.y)
+            })
+        };
+        let step = |mm: i32| (mm + 2 * GRID_MM - 1) / GRID_MM * GRID_MM;
+        let mut cells: Vec<(i32, i32)> = (-FREE_SPOT_RINGS..=FREE_SPOT_RINGS)
+            .flat_map(|j| (-FREE_SPOT_RINGS..=FREE_SPOT_RINGS).map(move |i| (i as i32, j as i32)))
+            .collect();
+        // Les plus proches d'abord ; à égalité, vers la droite puis vers le haut.
+        cells.sort_by_key(|&(i, j)| (i * i + j * j, j.abs(), -i, -j));
+        cells
+            .into_iter()
+            .map(|(i, j)| clamp_position(at + IVec3::new(i * step(size.x), j * step(size.y), 0)))
+            .find(|&c| c.y >= 0 && free(c))
             .unwrap_or(at)
     }
 

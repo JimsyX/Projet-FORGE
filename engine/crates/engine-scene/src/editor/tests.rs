@@ -576,3 +576,66 @@ fn new_objects_are_placed_beside_the_ones_already_there() {
     let spot = edge.free_spot(far, IVec3::splat(1000));
     assert!(spot.x.abs() <= MAX_POSITION_MM && spot != far, "{spot}");
 }
+
+/// Vu de côté (14p-3) : tout se fait dans le plan debout, à la profondeur de l'objet.
+#[test]
+fn from_the_side_gestures_stay_in_the_upright_plane() {
+    let (mut e, id) = with_cube();
+    let mut o = obj(&e, id);
+    o.position = IVec3::new(0, 0, 700);
+    e.update(o).unwrap();
+    e.set_upright(true);
+    assert!(e.upright());
+    // Déplacer : à droite et en haut, sur la grille ; la profondeur ne bouge pas.
+    e.begin(id, Tool::Move, &front(0.0, 0.5));
+    assert!(e.drag(&front(1.23, 1.52)));
+    e.end();
+    assert_eq!(obj(&e, id).position, IVec3::new(1200, 1000, 700));
+    // Pas sous le sol.
+    e.begin(id, Tool::Move, &front(1.2, 1.5));
+    e.drag(&front(1.2, -4.0));
+    e.end();
+    assert_eq!(obj(&e, id).position, IVec3::new(1200, 0, 700));
+    // Sauf ce qui y était déjà.
+    let mut water = obj(&e, id);
+    water.position.y = -3000;
+    e.update(water).unwrap();
+    e.begin(id, Tool::Move, &front(1.2, -2.5));
+    e.drag(&front(1.7, -2.5));
+    e.end();
+    assert_eq!(obj(&e, id).position, IVec3::new(1700, -3000, 700));
+    // Tourner : un mètre, un quart de tour. Agrandir : en s'éloignant du milieu.
+    e.begin(id, Tool::Turn, &front(1.7, -2.5));
+    e.drag(&front(2.7, -2.5));
+    e.end();
+    assert_eq!(obj(&e, id).yaw, 90);
+    e.begin(id, Tool::Resize, &front(2.1, -2.5));
+    e.drag(&front(2.5, -2.5));
+    e.end();
+    assert_eq!(obj(&e, id).size, IVec3::splat(2000));
+    // De biais, l'objet glisse de nouveau sur son plan horizontal.
+    e.set_upright(false);
+    e.begin(id, Tool::Move, &down(0.0, 0.0));
+    e.drag(&down(1.0, 1.0));
+    e.end();
+    assert_eq!(obj(&e, id).position, IVec3::new(2700, -3000, 1700));
+}
+
+#[test]
+fn from_the_side_new_objects_arrive_in_the_plane() {
+    let mut e = Editor::new();
+    e.set_upright(true);
+    let size = Editor::default_size(&ObjectKind::Cube);
+    let middle = Vec3::new(4.02, 2.0, 0.3);
+    let first = e.upright_spot(middle, size);
+    assert_eq!(first, IVec3::new(4000, 1500, 300));
+    e.add(ObjectKind::Cube, first).unwrap();
+    // Le suivant, juste à côté ; un décor derrière ne gêne pas.
+    let mut sky = e.doc().objects()[0].clone();
+    sky.position = IVec3::new(4000, 0, -9000);
+    sky.size = IVec3::new(40_000, 20_000, 200);
+    e.add_object(sky).unwrap();
+    assert_eq!(e.upright_spot(middle, size), IVec3::new(5100, 1500, 300));
+    // Près du sol : posé dessus, pas dedans.
+    assert_eq!(e.upright_spot(Vec3::new(-3.0, 0.1, 0.3), size).y, 0);
+}

@@ -27,15 +27,22 @@
 //! Des copies d'un objet peuvent apparaître en cours de partie, au hasard ([`appear`], 14p-2). Une
 //! règle peut attendre un temps au hasard, et ne s'appliquer que « seulement si… » : les conditions
 //! sont lues à l'étape 3, avec les compteurs d'avant les actions de ce pas.
+//!
+//! Un jeu peut se regarder **de côté** (14p-3) : le héros garde alors sa profondeur, une plateforme
+//! qui avance le porte, et le saut pardonne une petite erreur ([`JUMP_GRACE`]). Rien de tout cela ne
+//! change une partie vue de biais.
 
 mod appear;
 #[cfg(test)]
 mod appear_tests;
+mod follow;
 mod physics;
 #[cfg(test)]
 mod physics_tests;
 mod rules;
 mod shape;
+#[cfg(test)]
+mod side_tests;
 mod steer;
 #[cfg(test)]
 mod steer_tests;
@@ -43,6 +50,7 @@ mod steer_tests;
 mod tests;
 mod view;
 
+pub use follow::Follow;
 pub use rules::{
     Action, Compare, Condition, CountOp, Counter, EARTH_GRAVITY, Hero, MAX_ACTIONS, MAX_ALIVE,
     MAX_CONDITIONS, MAX_COPIES, MAX_COUNT, MAX_COUNTER_NAME_CHARS, MAX_COUNTERS, MAX_GRAVITY,
@@ -58,9 +66,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use engine_core::camera::Ray;
 use glam::{DVec2, DVec3, I64Vec3, IVec3, Mat4, Quat, Vec3};
 
-use crate::editor::{MAX_POSITION_MM, Object, ObjectId, SceneDoc, hit_placed};
+use crate::Angle;
+use crate::editor::{BodyKind, MAX_POSITION_MM, Object, ObjectId, SceneDoc, hit_placed};
 use appear::{Luck, Spawn};
-use physics::World;
+use physics::{Cast, World};
 use shape::Footprint;
 use steer::{Steer, Way, turned};
 
@@ -78,6 +87,9 @@ const MAX_QUEUED: usize = 8;
 /// Sons gardés en attente que la page les prenne (au-delà, les suivants sont oubliés : la page
 /// les prend à chaque image, il n'y en a jamais autant).
 pub const MAX_SOUND_CUES: usize = 32;
+/// Vu de côté (14p-3), on peut encore sauter tant de pas après avoir quitté le bord, et un appui tant
+/// de pas trop tôt compte à l'arrivée au sol : un dixième de seconde, ce que l'œil ne voit pas.
+pub const JUMP_GRACE: u8 = 6;
 const FULL_TURN: i64 = 360 * FINE;
 const LIMIT: i64 = MAX_POSITION_MM as i64 * FINE;
 
@@ -111,7 +123,7 @@ pub struct Body {
     rise: i64,
     grounded: bool,
     /// Sa place et son angle de départ, où « revenir » le remet. Pour une copie (14p-2), là où elle
-    /// est apparue.
+    /// est apparue ; après « reprendre d'ici » (14p-3), la place choisie.
     home: (I64Vec3, i64),
     /// Hors de la partie (14p-2) : un modèle, ou une copie dans la réserve.
     idle: bool,
@@ -139,9 +151,10 @@ impl Body {
         }
     }
 
-    /// Se tourne vers où il va, d'un cran. Renvoie `true` si son angle a changé.
-    fn face(&mut self, way: I64Vec3) -> bool {
-        let yaw = turned(self.yaw, way);
+    /// Se tourne vers où il va, d'un cran (vu de côté : en passant de face). Renvoie `true` si son
+    /// angle a changé.
+    fn face(&mut self, way: I64Vec3, side: bool) -> bool {
+        let yaw = turned(self.yaw, way, side);
         std::mem::replace(&mut self.yaw, yaw) != yaw
     }
 
@@ -149,6 +162,16 @@ impl Body {
     fn whirl(&mut self) -> bool {
         self.yaw = (self.yaw + i64::from(self.spin)).rem_euclid(FULL_TURN);
         self.spin != 0
+    }
+
+    /// Prend son élan pour sauter de `height` mm, sous cette gravité (mm/s²).
+    fn take_off(&mut self, gravity: i32, height: i32) {
+        // La vitesse qui monte à cette hauteur : v² = 2 g h, plus g·dt/2 pour le calcul pas à pas
+        // (sans quoi chaque saut serait trop court de v·dt/2, 4 cm pour 1 m).
+        let g = f64::from(gravity);
+        let up = (2.0 * g * f64::from(height)).sqrt() + g / (2.0 * STEPS_PER_SECOND as f64);
+        self.rise = (up * 1000.0).round() as i64;
+        self.grounded = false;
     }
 
     /// Position (le milieu du dessous) en mètres.
@@ -205,6 +228,8 @@ enum Trigger {
     Button,
     Tap(Sel),
     Touch(Sel, Sel),
+    /// Le héros retombe dessus (14p-3).
+    Land(Sel),
     Counter {
         counter: usize,
         cmp: Compare,
@@ -219,6 +244,8 @@ enum Effect {
     Move(Sel, IVec3),
     Spin(Sel, i32),
     Return(Sel),
+    /// Ceux-là reprendront à la place de celui-ci (14p-3).
+    Resume(Sel, Sel),
     Color(Sel, [u8; 3]),
     Count(usize, CountOp, i64),
     Say(String, u32),
@@ -293,6 +320,8 @@ struct Tables {
     /// Ceux d'entre eux qui se tournent vers où ils vont : leur forme devient ronde, sinon un coin
     /// entrerait dans les murs.
     round: Vec<bool>,
+    /// Ceux qu'une règle fait tourner sur eux-mêmes.
+    spun: Vec<bool>,
     /// Les clés des sons que les règles jouent (14j), rangées.
     sounds: Vec<String>,
     /// Pour chaque corps, le modèle dont il est la copie (14p-2) ; un objet de la scène : lui-même.
@@ -309,6 +338,11 @@ struct Tables {
     lucky: bool,
     /// Toujours le même tirage.
     seed: Option<u32>,
+    /// Vu de côté (14p-3).
+    side: bool,
+    /// Une plateforme qui avance porte ce qui est posé dessus : dans les jeux vus de côté ou de dessus
+    /// (14p-3). Vus de biais, ils gardent leur façon d'avant.
+    carries: bool,
 }
 
 impl Tables {
@@ -354,6 +388,13 @@ struct State {
     luck: Luck,
     /// Pour chaque règle à temps irrégulier : le pas où elle sonnera (14p-2).
     rings: Vec<u64>,
+    /// Vu de côté (14p-3) : les pas du héros en l'air depuis qu'il a quitté le sol sans sauter (au-delà
+    /// de [`JUMP_GRACE`], il ne peut plus), et le saut demandé un peu trop tôt (sa hauteur, et les pas
+    /// qu'il lui reste).
+    air: u8,
+    early: Option<(i32, u8)>,
+    /// L'élan que le héros garde de la plateforme qu'il vient de quitter, par pas.
+    drift: I64Vec3,
 }
 
 impl State {
@@ -377,6 +418,9 @@ impl State {
             music: None,
             luck,
             rings,
+            air: JUMP_GRACE + 1,
+            early: None,
+            drift: I64Vec3::ZERO,
         }
     }
 }
@@ -413,7 +457,10 @@ pub struct SoundCue {
 
 /// Le déplacement du héros par pas pour chaque position de la manette (`dx`, `dy` de -1 à 1 ;
 /// `dy` = 1 : vers le haut de l'écran), d'après l'angle de la caméra (en degrés entiers).
-fn hero_moves(speed: i32, camera_yaw_deg: i32) -> [I64Vec3; 9] {
+///
+/// Vu de côté (14p-3), il va seulement à gauche et à droite ; sans pesanteur (`floats`), il monte et
+/// descend aussi.
+fn hero_moves(speed: i32, camera_yaw_deg: i32, side: bool, floats: bool) -> [I64Vec3; 9] {
     let (sin, cos) = f64::from(camera_yaw_deg.rem_euclid(360))
         .to_radians()
         .sin_cos();
@@ -423,12 +470,20 @@ fn hero_moves(speed: i32, camera_yaw_deg: i32) -> [I64Vec3; 9] {
     let mut moves = [I64Vec3::ZERO; 9];
     for dx in -1i8..=1 {
         for dy in -1i8..=1 {
+            if side && !floats {
+                moves[move_index(dx, dy)] = I64Vec3::X * i64::from(speed) * i64::from(dx);
+                continue;
+            }
             let mut d = right * f64::from(dx) + forward * f64::from(dy);
             if dx != 0 && dy != 0 {
                 d *= std::f64::consts::FRAC_1_SQRT_2;
             }
             let m = (d * f64::from(speed)).round();
-            moves[move_index(dx, dy)] = I64Vec3::new(m.x as i64, 0, m.y as i64);
+            moves[move_index(dx, dy)] = if side {
+                I64Vec3::new(m.x as i64, -m.y as i64, 0)
+            } else {
+                I64Vec3::new(m.x as i64, 0, m.y as i64)
+            };
         }
     }
     moves
@@ -544,6 +599,11 @@ impl Play {
                 Target::It => Sel::It,
             }
         };
+        // Un endroit : un modèle y veut dire lui-même, là où il est posé dans la scène.
+        let place = |t: &Target| match t {
+            Target::Object(id) => Sel::Body(body(*id)),
+            other => sel(other),
+        };
         // Les sons que les règles jouent, chacun une fois, rangés.
         let sounds: Vec<String> = setup
             .rules
@@ -582,6 +642,7 @@ impl Play {
                     When::Button => Trigger::Button,
                     When::Tap { target } => Trigger::Tap(sel(target)),
                     When::Touch { a, b } => Trigger::Touch(sel(a), sel(b)),
+                    When::Land { target } => Trigger::Land(sel(target)),
                     When::Counter {
                         counter: c,
                         cmp,
@@ -613,6 +674,8 @@ impl Play {
                         Action::Move { target, velocity } => Effect::Move(sel(target), *velocity),
                         Action::Spin { target, speed } => Effect::Spin(sel(target), *speed),
                         Action::Return(t) => Effect::Return(sel(t)),
+                        // « À la place d'un modèle » : là où il est posé dans la scène.
+                        Action::Resume { target, at } => Effect::Resume(sel(target), place(at)),
                         Action::Color { target, color } => Effect::Color(sel(target), *color),
                         Action::Count {
                             counter: c,
@@ -661,11 +724,7 @@ impl Play {
                             most,
                         } => Effect::Appear(Spawn {
                             models: sel(what),
-                            // « À la place d'un modèle » : là où il est posé dans la scène.
-                            at: match at {
-                                Target::Object(id) => Sel::Body(body(*id)),
-                                other => sel(other),
-                            },
+                            at: place(at),
                             spread: *spread,
                             velocity: *velocity,
                             most: *most as usize,
@@ -679,6 +738,14 @@ impl Play {
                 || r.only.iter().any(|c| matches!(c, Condition::Chance { .. }))
                 || r.actions.iter().any(|a| matches!(a, Action::Spawn { .. }))
         });
+        let side = setup.angle == Angle::Side;
+        // Vu de côté ou de dessus, la caméra est toujours face à l'axe Z.
+        let camera_yaw_deg = match setup.angle {
+            Angle::Slant => camera_yaw_deg,
+            Angle::Side | Angle::Top => 0,
+        };
+        let floats = setup.physics.is_none_or(|p| p.gravity == 0);
+        let speed = setup.hero.map_or(0, |h| h.speed);
         let mut tables = Tables {
             counters: setup.counters.clone(),
             indices: (0..start.len()).collect(),
@@ -687,13 +754,16 @@ impl Play {
             groups,
             hero,
             hero_turns: setup.hero.is_some_and(|h| h.turn),
-            moves: hero_moves(setup.hero.map_or(0, |h| h.speed), camera_yaw_deg),
+            moves: hero_moves(speed, camera_yaw_deg, side, floats),
             rules,
             gravity: setup.physics.map(|p| p.gravity),
             movable: Vec::new(),
             walkers: Vec::new(),
             foes: Vec::new(),
             round: Vec::new(),
+            spun: Vec::new(),
+            side,
+            carries: setup.angle != Angle::Slant,
             sounds,
             first_copy,
             floor: 0,
@@ -718,6 +788,11 @@ impl Play {
                         || tables.member(&tables.start, b, i, None);
                 }
             }
+            if let Trigger::Land(target) = rule.trigger {
+                for (i, w) in watched.iter_mut().enumerate() {
+                    *w |= hero == Some(i) || tables.member(&tables.start, target, i, None);
+                }
+            }
         }
         tables.watched = watched;
         // Ce qu'une règle peut faire bouger : « celui-ci » est un objet de la cible du déclencheur
@@ -725,10 +800,11 @@ impl Play {
         // Une copie arrive toujours quelque part : elle bouge.
         let mut movable: Vec<bool> = (0..tables.start.len()).map(|i| i >= first_copy).collect();
         let mut round = vec![false; tables.start.len()];
+        let mut spun = vec![false; tables.start.len()];
         for rule in &tables.rules {
             let it = match rule.trigger {
                 Trigger::Touch(_, b) => Some(b),
-                Trigger::Tap(t) => Some(t),
+                Trigger::Tap(t) | Trigger::Land(t) => Some(t),
                 _ => None,
             };
             for effect in &rule.effects {
@@ -751,6 +827,7 @@ impl Play {
                         if tables.member(&tables.start, sel, i, None) {
                             movable[i] = true;
                             round[i] |= turns && hero != Some(i);
+                            spun[i] |= matches!(effect, Effect::Spin(..));
                         }
                     }
                 }
@@ -761,6 +838,7 @@ impl Play {
             round[h] = tables.hero_turns;
         }
         tables.round = round;
+        tables.spun = spun;
         let state = State::initial(&tables, tables.seed.map_or(luck, u64::from));
         let world = Self::world(&tables);
         Ok(Self {
@@ -812,8 +890,18 @@ impl Play {
 
     /// Le monde de Rapier au départ, si la physique est allumée.
     fn world(t: &Tables) -> Option<World> {
-        t.gravity
-            .map(|g| World::new(&t.start, &t.movable, &t.watched, &t.walkers, &t.round, g))
+        t.gravity.map(|gravity| {
+            World::new(&Cast {
+                bodies: &t.start,
+                movable: &t.movable,
+                watched: &t.watched,
+                walkers: &t.walkers,
+                round: &t.round,
+                spun: &t.spun,
+                gravity,
+                side: t.side,
+            })
+        })
     }
 
     /// La physique est-elle allumée ?
@@ -847,6 +935,12 @@ impl Play {
         let mut visual = false;
         let mut hud = false;
 
+        // Le héros tombe-t-il déjà (14p-3) ? D'où : la hauteur de ses pieds avant ce pas.
+        let falling = t.hero.and_then(|h| {
+            let b = &s.bodies[h];
+            (t.walkers[h] && b.visible && !b.grounded && b.rise < 0).then_some((h, b.position.y))
+        });
+
         // 1. Le héros et les objets lancés.
         let hero_move = t.moves[move_index(self.input.0, self.input.1)];
         let fresh = if let Some(world) = &mut self.world {
@@ -868,6 +962,22 @@ impl Play {
             // 2. Les contacts qui commencent.
             touches(t, s)
         };
+
+        // Ce sur quoi il retombe : ses pieds étaient plus haut que le milieu de l'objet.
+        let landed: Vec<(usize, usize)> = falling.map_or_else(Vec::new, |(h, feet)| {
+            let under = |j: usize| {
+                let b = &s.bodies[j];
+                let half = i64::from(b.object.size.y) * FINE / 2;
+                let wanted = (t.rules.iter())
+                    .any(|r| matches!(r.trigger, Trigger::Land(sel) if t.member(&s.bodies, sel, j, None)));
+                j != h && wanted && feet >= b.position.y + half
+            };
+            fresh
+                .iter()
+                .filter(|&&(i, j)| i == h && under(j) || j == h && under(i))
+                .copied()
+                .collect()
+        });
 
         // 3. Les règles déclenchées, toutes relevées avant d'agir.
         let presses = std::mem::take(&mut self.presses);
@@ -920,11 +1030,23 @@ impl Play {
                 }
                 Trigger::Touch(a, b) => {
                     for &(i, j) in &fresh {
+                        // Retomber dessus n'est pas le toucher.
+                        if landed.contains(&(i, j)) {
+                            continue;
+                        }
                         if t.member(&s.bodies, a, i, None) && t.member(&s.bodies, b, j, None) {
                             full |= !push(&mut firings, r, Some(j));
                         }
                         if t.member(&s.bodies, a, j, None) && t.member(&s.bodies, b, i, None) {
                             full |= !push(&mut firings, r, Some(i));
+                        }
+                    }
+                }
+                Trigger::Land(target) => {
+                    for &(i, j) in &landed {
+                        let j = if t.hero == Some(i) { j } else { i };
+                        if t.member(&s.bodies, target, j, None) {
+                            full |= !push(&mut firings, r, Some(j));
                         }
                     }
                 }
@@ -996,6 +1118,7 @@ impl Play {
                     | Effect::Move(sel, _)
                     | Effect::Spin(sel, _)
                     | Effect::Return(sel)
+                    | Effect::Resume(sel, _)
                     | Effect::Color(sel, _)
                     | Effect::Jump(sel, _)
                     | Effect::Follow { sel, .. }
@@ -1007,11 +1130,25 @@ impl Play {
                     s.overloaded = true;
                     break 'firings;
                 }
-                // Celui qu'on poursuit ou qu'on fuit (14p).
+                // Celui qu'on poursuit ou qu'on fuit (14p), ou à la place de qui on reprendra (14p-3).
                 let goal = match effect {
                     Effect::Follow { goal, .. } => t.targets(*goal, it).first().copied(),
+                    Effect::Resume(_, at) => t.targets(*at, it).first().copied(),
                     _ => None,
                 };
+                // Sur un objet plein, on reprend dessus, pas dedans.
+                let spot = goal.map(|g| {
+                    let b = &s.bodies[g];
+                    let solid =
+                        self.world.is_some() && !t.walkers[g] && b.object.body != BodyKind::Ghost;
+                    let top = i64::from(b.object.size.y) * FINE;
+                    b.position
+                        + if solid {
+                            I64Vec3::Y * top
+                        } else {
+                            I64Vec3::ZERO
+                        }
+                });
                 for &i in targets {
                     let mut world = self.world.as_mut();
                     // Hors de la partie (14p-2) : un modèle retient les ordres pour ses copies à
@@ -1020,7 +1157,10 @@ impl Play {
                         if !t.mould(i)
                             || matches!(
                                 effect,
-                                Effect::Show(_) | Effect::Return(_) | Effect::Jump(..)
+                                Effect::Show(_)
+                                    | Effect::Return(_)
+                                    | Effect::Resume(..)
+                                    | Effect::Jump(..)
                             )
                         {
                             continue;
@@ -1105,19 +1245,34 @@ impl Play {
                             if let Some(w) = w {
                                 w.place(i, b);
                             }
+                            if t.hero == Some(i) {
+                                s.air = JUMP_GRACE + 1;
+                                s.early = None;
+                                s.drift = I64Vec3::ZERO;
+                            }
+                        }
+                        (Effect::Resume(..), _) => {
+                            let Some(spot) = spot else { continue };
+                            // Vu de côté, chacun garde sa profondeur.
+                            let z = if t.side { b.home.0.z } else { spot.z };
+                            b.home.0 = within(I64Vec3::new(spot.x, spot.y, z));
                         }
                         (Effect::Color(_, c), _) => b.color = *c,
                         (Effect::Jump(_, height), Some(w)) => {
                             if t.walkers[i] {
-                                if b.grounded {
-                                    // La vitesse qui monte à cette hauteur : v² = 2 g h, plus
-                                    // g·dt/2 pour le calcul pas à pas (sans quoi chaque saut
-                                    // serait trop court de v·dt/2, 4 cm pour 1 m).
-                                    let g = f64::from(t.gravity.unwrap_or(0));
-                                    let up = (2.0 * g * f64::from(*height)).sqrt()
-                                        + g / (2.0 * STEPS_PER_SECOND as f64);
-                                    b.rise = (up * 1000.0).round() as i64;
-                                    b.grounded = false;
+                                let hero = t.hero == Some(i);
+                                // Il vient de retomber sur quelque chose, ou de quitter le bord.
+                                let sprung = hero
+                                    && (matches!(t.rules[r].trigger, Trigger::Land(_))
+                                        || t.side && s.air <= JUMP_GRACE);
+                                if b.grounded || sprung {
+                                    b.take_off(t.gravity.unwrap_or(0), *height);
+                                    if hero {
+                                        s.air = JUMP_GRACE + 1;
+                                        s.early = None;
+                                    }
+                                } else if hero && t.side {
+                                    s.early = Some((*height, JUMP_GRACE));
                                 }
                             } else if mobile {
                                 w.hop(i, *height);
@@ -1209,6 +1364,11 @@ impl Play {
 
     pub fn hero(&self) -> Option<&Body> {
         self.tables.hero.map(|i| &self.state.bodies[i])
+    }
+
+    /// Le héros est-il posé ? Sans pesanteur, il l'est toujours.
+    pub fn hero_rests(&self) -> bool {
+        self.tables.gravity.is_none_or(|g| g == 0) || self.hero().is_some_and(|h| h.grounded)
     }
 
     /// Les compteurs et leur valeur actuelle.
@@ -1328,7 +1488,7 @@ fn glide(t: &Tables, s: &mut State, i: usize, hero_move: I64Vec3, way: Way) -> b
         steer::turn_back(b);
     }
     if if hero { t.hero_turns } else { pace.turn } {
-        changed |= b.face(own);
+        changed |= b.face(own, t.side);
     } else {
         changed |= b.whirl();
     }
@@ -1346,7 +1506,24 @@ fn physics_step(
 ) -> (bool, Vec<(usize, usize)>) {
     let mut visual = false;
     let mut hits = Vec::new();
-    for i in 0..s.bodies.len() {
+    // Ce qui porte (14p-3) avance d'abord : ce qui marche dessus sait de combien.
+    let before: Vec<I64Vec3> = if t.carries {
+        s.bodies.iter().map(|b| b.position).collect()
+    } else {
+        Vec::new()
+    };
+    let mut rides: Option<Vec<I64Vec3>> = None;
+    let n = s.bodies.len();
+    let turns = if t.carries { 2 * n } else { n };
+    for i in 0..turns {
+        if i == n {
+            let went = s.bodies.iter().zip(&before);
+            rides = Some(went.map(|(b, from)| b.position - *from).collect());
+        }
+        if t.carries && t.walkers[i % n] != (i >= n) {
+            continue;
+        }
+        let i = i % n;
         if world.is_mobile(i) {
             // Un objet mobile qui poursuit ou fuit roule dans cette direction ; il tombe toujours.
             if s.bodies[i].steer.is_some() && s.bodies[i].visible {
@@ -1359,7 +1536,7 @@ fn physics_step(
                 }
             }
         } else if t.walkers[i] {
-            visual |= walk(t, s, world, i, hero_move, &mut hits);
+            visual |= walk(t, s, world, i, hero_move, rides.as_deref(), &mut hits);
         } else if glide(t, s, i, hero_move, Way::Fly) {
             visual = true;
             world.drive(i, &s.bodies[i]);
@@ -1378,6 +1555,7 @@ fn walk(
     world: &mut World,
     i: usize,
     hero_move: I64Vec3,
+    rides: Option<&[I64Vec3]>,
     hits: &mut Vec<(usize, usize)>,
 ) -> bool {
     let hero = t.hero == Some(i);
@@ -1396,15 +1574,25 @@ fn walk(
     // La gravité, en µm/s par pas.
     b.rise -= i64::from(t.gravity.unwrap_or(0)) * 1000 / STEPS_PER_SECOND as i64;
     let v = b.velocity.as_dvec3();
+    // En l'air, le héros garde l'élan de la plateforme qu'il a quittée (14p-3).
+    let drift = if hero && !b.grounded {
+        s.drift
+    } else {
+        I64Vec3::ZERO
+    };
     let wanted = DVec3::new(
-        (own.x + aside.x) as f64 + v.x,
-        b.rise as f64 / 1000.0 + v.y,
-        (own.z + aside.z) as f64 + v.z,
+        (own.x + aside.x + drift.x) as f64 + v.x,
+        own.y as f64 + b.rise as f64 / 1000.0 + v.y,
+        (own.z + aside.z + drift.z) as f64 + v.z,
     );
-    let step = world.walk(i, b, wanted);
+    let mut step = world.walk(i, b, wanted, rides);
+    if drift != I64Vec3::ZERO && step.carried.with_y(0) == drift {
+        // Il retombe sur la plateforme d'où il vient : son élan l'a déjà fait avancer avec elle.
+        step.carried = step.carried.with_x(0).with_z(0);
+    }
     let mut changed = false;
-    if step.moved != I64Vec3::ZERO {
-        b.position = within(b.position + step.moved);
+    if step.moved + step.carried != I64Vec3::ZERO {
+        b.position = within(b.position + step.moved + step.carried);
         changed = true;
     }
     // Arrivé au bout, ou arrêté par un obstacle (moins de la moitié du pas) : demi-tour.
@@ -1418,7 +1606,7 @@ fn walk(
     if if hero { t.hero_turns } else { pace.turn } {
         // Coincé entre deux murs, un aller-retour ne tournoie pas sur place.
         if !(blocked && matches!(b.steer, Some(Steer::Patrol { .. }))) {
-            changed |= b.face(own);
+            changed |= b.face(own, t.side);
         }
     } else {
         changed |= b.whirl();
@@ -1427,6 +1615,22 @@ fn walk(
     if (b.grounded && b.rise < 0) || (b.rise > 0 && (step.moved.y as f64) < wanted.y - 1.0) {
         // Posé, ou la tête a heurté un plafond.
         b.rise = 0;
+    }
+    if hero {
+        if let Some(ground) = step.ground {
+            let went = rides.map_or(I64Vec3::ZERO, |r| r[ground]);
+            s.drift = I64Vec3::new(went.x, 0, if t.side { 0 } else { went.z });
+        }
+        if b.grounded {
+            s.air = 0;
+            if let Some((height, _)) = s.early.take() {
+                b.take_off(t.gravity.unwrap_or(0), height);
+                s.air = JUMP_GRACE + 1;
+            }
+        } else {
+            s.air = s.air.saturating_add(1);
+            s.early = (s.early).and_then(|(h, left)| (left > 1).then_some((h, left - 1)));
+        }
     }
     world.drive(i, b);
     if t.watched[i] && b.visible {

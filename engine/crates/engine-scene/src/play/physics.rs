@@ -22,7 +22,8 @@ use rapier3d::math::{Pose, Rotation, Vector};
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::{
     ActiveCollisionTypes, CoefficientCombineRule, Collider, ColliderBuilder, ColliderHandle,
-    PhysicsWorld, QueryFilter, RigidBodyBuilder, RigidBodyHandle, SharedShape,
+    LockedAxes, PhysicsWorld, QueryFilter, RigidBodyBuilder, RigidBodyHandle, ShapeType,
+    SharedShape,
 };
 
 use super::{Body, FINE, LIMIT};
@@ -40,6 +41,11 @@ const WALK_GAP: f32 = 0.005;
 const WALK_STEP: f32 = 0.2;
 /// Posé, il suit un sol qui descend d'au plus 5 cm par pas.
 const WALK_SNAP: f32 = 0.05;
+/// Vu de côté (14p-3), ce qui marche peut dévier de tant (en mètres) avant que l'obstacle ne l'arrête :
+/// bien moins que l'écart qu'il garde.
+const LANE_SLIP: f32 = 0.001;
+/// Un corps enfoncé d'au plus tant (en mètres) dans la plateforme qui monte est remis dessus.
+const RIDE_LIFT: f32 = 0.25;
 /// Une forme ronde « écrasée » (largeur, hauteur et profondeur différentes) est faite de tant de
 /// côtés.
 const SIDES: u32 = 16;
@@ -198,12 +204,35 @@ enum Role {
     Walker,
 }
 
+/// Ce qu'il faut savoir de chaque corps pour préparer son monde.
+pub(crate) struct Cast<'a> {
+    pub bodies: &'a [Body],
+    /// Les objets fixes qu'une règle peut faire bouger.
+    pub movable: &'a [bool],
+    /// Ceux dont les contacts comptent pour une règle.
+    pub watched: &'a [bool],
+    /// Ceux qui marchent.
+    pub walkers: &'a [bool],
+    /// Ceux qui se tournent vers où ils vont.
+    pub round: &'a [bool],
+    /// Ceux qu'une règle fait tourner sur eux-mêmes.
+    pub spun: &'a [bool],
+    /// En mm/s².
+    pub gravity: i32,
+    /// Vu de côté (14p-3) : chacun garde sa profondeur (Z).
+    pub side: bool,
+}
+
 /// Ce qui s'est passé pour un corps qui marche pendant un pas.
 pub(crate) struct Walked {
     /// Son déplacement, en 1/60 de millimètre.
     pub moved: I64Vec3,
+    /// De combien le sol l'a porté en plus (14p-3).
+    pub carried: I64Vec3,
     /// Posé sur quelque chose (il peut sauter).
     pub grounded: bool,
+    /// Le corps sur lequel il est posé.
+    pub ground: Option<usize>,
     /// Les corps qu'il a heurtés.
     pub hit: Vec<usize>,
 }
@@ -214,8 +243,9 @@ pub(crate) struct World {
     handles: Vec<(RigidBodyHandle, ColliderHandle)>,
     roles: Vec<Role>,
     controller: KinematicCharacterController,
-    /// Ce qui marche était-il posé à la fin du pas d'avant ?
-    grounded: Vec<bool>,
+    /// Sur quoi ce qui marche était posé à la fin du pas d'avant.
+    ground: Vec<Option<ColliderHandle>>,
+    side: bool,
 }
 
 impl std::fmt::Debug for World {
@@ -227,17 +257,18 @@ impl std::fmt::Debug for World {
 }
 
 impl World {
-    /// Un corps pour chaque objet. `movable` : les objets fixes qu'une règle peut faire bouger ;
-    /// `watched` : ceux dont les contacts comptent pour une règle ; `walkers` : ceux qui marchent ;
-    /// `round` : ceux qui se tournent vers où ils vont ; `gravity` : en mm/s².
-    pub(crate) fn new(
-        bodies: &[Body],
-        movable: &[bool],
-        watched: &[bool],
-        walkers: &[bool],
-        round: &[bool],
-        gravity: i32,
-    ) -> Self {
+    /// Un corps pour chaque objet.
+    pub(crate) fn new(cast: &Cast<'_>) -> Self {
+        let Cast {
+            bodies,
+            movable,
+            watched,
+            walkers,
+            round,
+            spun,
+            gravity,
+            side,
+        } = *cast;
         let mut world = PhysicsWorld {
             gravity: Vector::new(0.0, -(gravity as f32) / 1000.0, 0.0),
             ..Default::default()
@@ -264,6 +295,16 @@ impl World {
             let builder = match role {
                 Role::Fixed => RigidBodyBuilder::fixed(),
                 Role::Moving | Role::Walker => RigidBodyBuilder::kinematic_position_based(),
+                // Vu de côté, il tombe et roule dans le plan du jeu, sans partir vers le fond.
+                Role::Mobile if side => RigidBodyBuilder::dynamic().locked_axes(
+                    LockedAxes::TRANSLATION_LOCKED_Z
+                        | LockedAxes::ROTATION_LOCKED_X
+                        | if spun[i] {
+                            LockedAxes::empty()
+                        } else {
+                            LockedAxes::ROTATION_LOCKED_Y
+                        },
+                ),
                 Role::Mobile => RigidBodyBuilder::dynamic(),
             };
             let mut collider =
@@ -316,7 +357,8 @@ impl World {
             handles,
             roles,
             controller,
-            grounded: vec![false; bodies.len()],
+            ground: vec![None; bodies.len()],
+            side,
         }
     }
 
@@ -325,8 +367,15 @@ impl World {
         self.roles[i] == Role::Mobile
     }
 
-    /// Ce corps qui marche essaie de se déplacer de `wanted` (en 1/60 de mm, pour ce pas).
-    pub(crate) fn walk(&mut self, i: usize, body: &Body, wanted: DVec3) -> Walked {
+    /// Ce corps qui marche essaie de se déplacer de `wanted` (en 1/60 de mm, pour ce pas). `rides` :
+    /// de combien chaque corps vient d'avancer à ce pas ; posé sur l'un d'eux, il est porté (14p-3).
+    pub(crate) fn walk(
+        &mut self,
+        i: usize,
+        body: &Body,
+        wanted: DVec3,
+        rides: Option<&[I64Vec3]>,
+    ) -> Walked {
         let (handle, collider) = self.handles[i];
         let shape = self.world.colliders[collider].shared_shape().clone();
         let pose = pose_for(Role::Walker, body);
@@ -348,13 +397,36 @@ impl World {
         let (walk, fall) = {
             let queries = self.world.query_pipeline_with_filter(filter);
             let flat = Vector::new(desired.x, 0.0, desired.z);
-            let walk = self
-                .controller
-                .move_shape(DT, &queries, &*shape, &pose, flat, |c| collisions.push(c));
+            // Une plateforme le portera ensuite (voir `ride`) : sans cela, le contrôleur de Rapier y
+            // ajoute parfois son propre entraînement.
+            let floor = self.ground[i].filter(|&g| rides.is_some() && self.carries(g));
+            let walls = match floor {
+                Some(g) => filter.exclude_collider(g),
+                None => filter,
+            };
+            let mut walk = self.controller.move_shape(
+                DT,
+                &self.world.query_pipeline_with_filter(walls),
+                &*shape,
+                &pose,
+                flat,
+                |c| collisions.push(c),
+            );
+            // Vu de côté (14p-3), un obstacle tourné ne le fait pas glisser vers le fond : il s'arrête
+            // là où il était encore sur son chemin.
+            if self.side && desired.z == 0.0 && walk.translation.z != 0.0 {
+                if walk.translation.z.abs() > LANE_SLIP {
+                    walk.translation = (collisions.iter().rev())
+                        .map(|c| c.translation_applied)
+                        .find(|t| t.z.abs() <= LANE_SLIP)
+                        .unwrap_or(Vector::ZERO);
+                }
+                walk.translation.z = 0.0;
+            }
             let after = Pose::from_translation(walk.translation) * pose;
             let dy = desired.y;
             // Posé au pas d'avant, il suit le sol qui descend doucement (jusqu'à 5 cm par pas).
-            let reach = if dy < 0.0 && self.grounded[i] {
+            let reach = if dy < 0.0 && self.ground[i].is_some() {
                 (-dy).max(WALK_SNAP)
             } else {
                 dy.abs()
@@ -383,7 +455,8 @@ impl World {
             }
         };
         let (fall, grounded) = fall;
-        self.grounded[i] = grounded;
+        let ground = blocked.first().copied().filter(|_| grounded);
+        self.ground[i] = ground;
         // Il pousse les objets mobiles qu'il rencontre.
         let mass = self.world.colliders[collider].volume() * DENSITY;
         {
@@ -402,10 +475,21 @@ impl World {
                 &collisions,
             );
         }
+        let fine = |t: Vector| {
+            (DVec3::new(f64::from(t.x), f64::from(t.y), f64::from(t.z)) * FINE_PER_M)
+                .round()
+                .as_i64vec3()
+        };
         let t = walk + fall;
-        let moved = (DVec3::new(f64::from(t.x), f64::from(t.y), f64::from(t.z)) * FINE_PER_M)
-            .round()
-            .as_i64vec3();
+        let carried = match (ground, rides) {
+            (Some(ground), Some(rides)) => {
+                let at = Pose::from_translation(t) * pose;
+                fine(self.ride(handle, &*shape, at, ground, rides))
+            }
+            _ => I64Vec3::ZERO,
+        };
+        let ground = ground.map(|g| self.world.colliders[g].user_data as usize);
+        let moved = fine(t);
         let mut hit: Vec<usize> = collisions
             .iter()
             .map(|c| c.handle)
@@ -417,8 +501,72 @@ impl World {
         hit.dedup();
         Walked {
             moved,
+            carried,
             grounded,
+            ground,
             hit,
+        }
+    }
+
+    /// Est-ce une plateforme : un objet qu'une règle fait avancer, au dessus plat ?
+    fn carries(&self, ground: ColliderHandle) -> bool {
+        self.world.colliders.get(ground).is_some_and(|c| {
+            self.roles[c.user_data as usize] == Role::Moving
+                && c.shape().shape_type() != ShapeType::Ball
+        })
+    }
+
+    /// De combien le sol `ground` porte celui qui est posé dessus en `at` (14p-3) : il avance avec
+    /// lui, tant que rien d'autre ne l'arrête.
+    fn ride(
+        &self,
+        rider: RigidBodyHandle,
+        shape: &dyn rapier3d::parry::shape::Shape,
+        at: Pose,
+        ground: ColliderHandle,
+        rides: &[I64Vec3],
+    ) -> Vector {
+        let collider = &self.world.colliders[ground];
+        let g = collider.user_data as usize;
+        let ride = rides[g].as_dvec3() / FINE_PER_M;
+        let mut ride = Vector::new(ride.x as f32, ride.y as f32, ride.z as f32);
+        if self.side {
+            ride.z = 0.0;
+        }
+        // Une plateforme qui monte l'a rattrapé en l'air : ses pieds y sont un peu entrés.
+        if self.carries(ground) {
+            let top = collider.compute_aabb().maxs.y + WALK_GAP;
+            let feet = shape.compute_aabb(&at).mins.y;
+            let lift = top - feet;
+            // Au millimètre : en dessous, c'est l'arrondi des calculs.
+            if lift > 0.001 && lift <= RIDE_LIFT {
+                ride.y += lift;
+            }
+        }
+        let far = ride.length();
+        if far == 0.0 {
+            return Vector::ZERO;
+        }
+        let roles = &self.roles;
+        let solid = |_: ColliderHandle, c: &Collider| roles[c.user_data as usize] != Role::Walker;
+        let filter = QueryFilter::default()
+            .exclude_sensors()
+            .exclude_rigid_body(rider)
+            .exclude_collider(ground)
+            .predicate(&solid);
+        let options = ShapeCastOptions {
+            target_distance: 0.0,
+            max_time_of_impact: far + WALK_GAP,
+            stop_at_penetration: false,
+            compute_impact_geometry_on_penetration: false,
+        };
+        let dir = ride / far;
+        let queries = self.world.query_pipeline_with_filter(filter);
+        match queries.cast_shape(&at, dir, shape, options) {
+            Some((_, hit)) if hit.time_of_impact - WALK_GAP <= far => {
+                dir * (hit.time_of_impact - WALK_GAP).max(0.0)
+            }
+            _ => ride,
         }
     }
 
@@ -442,7 +590,7 @@ impl World {
     /// Un corps sort de la réserve (14p-2) à cette place.
     pub(crate) fn arrive(&mut self, i: usize, body: &Body) {
         self.place(i, body);
-        self.grounded[i] = false;
+        self.ground[i] = None;
         self.show(i, true);
     }
 
@@ -459,7 +607,8 @@ impl World {
         } else {
             v.y as f32
         };
-        rb.set_linvel(Vector::new(v.x as f32, up, v.z as f32), true);
+        let away = if self.side { 0.0 } else { v.z as f32 };
+        rb.set_linvel(Vector::new(v.x as f32, up, away), true);
     }
 
     /// Un objet mobile tourne sur lui-même à cette vitesse (degrés par seconde).

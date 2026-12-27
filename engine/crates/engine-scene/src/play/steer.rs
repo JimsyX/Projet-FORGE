@@ -231,10 +231,18 @@ pub(super) fn heading(way: I64Vec3) -> i64 {
 
 /// L'angle après un pas, en se tournant vers `way` par le plus court côté. Sans direction (vu de
 /// dessus), l'angle ne change pas.
-pub(super) fn turned(yaw: i64, way: I64Vec3) -> i64 {
+///
+/// `side` : vu de côté (14p-3), il se retourne toujours en passant de face, jamais de dos.
+pub(super) fn turned(yaw: i64, way: I64Vec3, side: bool) -> i64 {
     if way.x == 0 && way.z == 0 {
         return yaw;
     }
-    let left = (heading(way) - yaw + FULL_TURN / 2).rem_euclid(FULL_TURN) - FULL_TURN / 2;
+    // De -180° (compris) à 180° : la face est à 0°, le dos aux deux bouts.
+    let signed = |a: i64| (a + FULL_TURN / 2).rem_euclid(FULL_TURN) - FULL_TURN / 2;
+    let left = if side {
+        signed(heading(way)) - signed(yaw)
+    } else {
+        signed(heading(way) - yaw)
+    };
     (yaw + left.clamp(-TURN_PER_STEP, TURN_PER_STEP)).rem_euclid(FULL_TURN)
 }
