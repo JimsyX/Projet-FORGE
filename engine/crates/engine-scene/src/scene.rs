@@ -3,14 +3,14 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use engine_core::camera::{Camera, Orbit};
 use engine_core::frame::{
-    DrawItem, Environment, FrameData, MAX_POINT_LIGHTS, PointLightData, Quad, QuadKind,
+    DrawItem, Environment, FaceData, FrameData, MAX_POINT_LIGHTS, PointLightData, Quad, QuadKind,
 };
 use engine_core::rig::BoneRows;
 use engine_core::step::FIXED_DT;
 use glam::{Quat, Vec2, Vec3};
 
 use crate::components::{
-    Bones, Light, Material, Shape, Spin, Sprite, SpriteShape, Text, Transform, simplify,
+    Bones, Expression, Light, Material, Shape, Spin, Sprite, SpriteShape, Text, Transform, simplify,
 };
 
 /// Garde-fou : au-delà, la scène refuse de nouveaux objets (mémoire d'un téléphone).
@@ -36,6 +36,8 @@ pub struct EntityDesc {
     pub material: Option<Material>,
     /// La forme est une peau qui se plie : ses os.
     pub bones: Option<Bones>,
+    /// Son visage exprime quelque chose.
+    pub face: Option<FaceData>,
     pub light: Option<Light>,
     pub sprite: Option<Sprite>,
     pub text: Option<Text>,
@@ -145,6 +147,8 @@ pub struct Scene {
     quads: Vec<Quad>,
     /// Les os de chaque personnage, et où ils commencent dans l'image.
     bones: Vec<(Arc<[BoneRows]>, u32)>,
+    /// Les visages qui expriment quelque chose, un par personnage.
+    faces: Vec<FaceData>,
 }
 
 impl Default for Scene {
@@ -172,6 +176,7 @@ impl Scene {
             overlay_area: engine_core::frame::DEFAULT_OVERLAY_AREA,
             quads: Vec::new(),
             bones: Vec::new(),
+            faces: Vec::new(),
         }
     }
 
@@ -191,6 +196,9 @@ impl Scene {
         }
         if let Some(bones) = desc.bones {
             entity.insert(bones);
+        }
+        if let Some(face) = desc.face {
+            entity.insert(Expression(face));
         }
         if let Some(light) = desc.light {
             entity.insert(light);
@@ -268,6 +276,25 @@ impl Scene {
             return false;
         };
         self.world.entity_mut(entity).insert(bones);
+        true
+    }
+
+    /// Change ce qu'exprime un visage ; `None` : il est au repos. Renvoie `false` si l'objet n'existe pas.
+    pub fn set_face(&mut self, id: EntityId, face: Option<FaceData>) -> bool {
+        let Some(entity) = self.entity(id) else {
+            return false;
+        };
+        let mut e = self.world.entity_mut(entity);
+        match face {
+            Some(face) => {
+                e.insert(Expression(face));
+            }
+            // Un personnage au repos ne change rien : la plupart n'ont pas de visage.
+            None if e.contains::<Expression>() => {
+                e.remove::<Expression>();
+            }
+            None => {}
+        }
         true
     }
 
@@ -399,9 +426,29 @@ impl Scene {
         let rows = all.iter().flat_map(|(b, _)| b.iter().copied());
         changed |= refill(&mut out.bones, rows);
 
-        type Drawn<'a> = (&'a Transform, &'a Shape, &'a Material, Option<&'a Bones>);
+        // Les visages, de même.
+        self.faces.clear();
+        let mut faces = self.world.query::<&Expression>();
+        for Expression(face) in faces.iter(&self.world) {
+            if !self.faces.iter().any(|f| f.who == face.who) {
+                self.faces.push(face.clone());
+            }
+        }
+        if self.faces != out.faces {
+            out.faces.clone_from(&self.faces);
+            changed = true;
+        }
+        let faces = &self.faces;
+
+        type Drawn<'a> = (
+            &'a Transform,
+            &'a Shape,
+            &'a Material,
+            Option<&'a Bones>,
+            Option<&'a Expression>,
+        );
         let mut last = 0;
-        let mut item = |(t, shape, material, bones): Drawn| DrawItem {
+        let mut item = |(t, shape, material, bones, face): Drawn| DrawItem {
             model: t.matrix(),
             mesh: shape.mesh(),
             material: material.0,
@@ -411,6 +458,10 @@ impl Scene {
                     .filter(same)
                     .or_else(|| (0..all.len()).find(same))?;
                 Some(all[last].1)
+            }),
+            face: face.and_then(|Expression(f)| {
+                let at = faces.iter().position(|other| other.who == f.who)?;
+                Some(at as u32)
             }),
         };
         let mut shapes = self.world.query::<Drawn>();

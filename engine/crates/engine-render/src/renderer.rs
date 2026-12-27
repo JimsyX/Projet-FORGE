@@ -1,8 +1,10 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
+use engine_core::face::Morph;
 use engine_core::frame::{
     DrawItem, FrameData, MAX_POINT_LIGHTS, MeshId, MeshKind, QuadKind, TextureId,
 };
@@ -12,6 +14,7 @@ use engine_core::recipe::{MAX_RECIPES, MAX_VALUES, Recipe, RecipeProblem, check_
 use engine_core::rig::{BoneRows, Grip};
 
 use crate::bend::{self, BendKit, Skin};
+use crate::face::{self, Faces, Shape};
 use crate::font;
 use crate::mesh::{self, Vertex};
 use crate::recipe::Prepared;
@@ -87,6 +90,13 @@ pub(crate) fn object_source(plain: &str, bent: bool) -> Cow<'_, str> {
     } else {
         plain.into()
     }
+}
+
+/// Le texte d'un programme dont les deux étapes posent exactement les mêmes points : la seconde ne
+/// dessine que là où la première est passée.
+fn same_place(source: &str) -> String {
+    let place = "@builtin(position) clip";
+    source.replacen(place, &format!("@invariant {place}"), 1)
 }
 
 /// Un rectangle de la couche 2D tel que le shader le reçoit.
@@ -215,6 +225,8 @@ struct GpuMesh {
     bounds: Option<Bounds>,
     /// Les os qui tiennent ses sommets, si c'est une peau (14q).
     skin: Option<Skin>,
+    /// Les expressions qui la font bouger, si c'est un visage (14q-2).
+    shape: Option<Shape>,
 }
 
 /// Une image de surface envoyée à la carte graphique.
@@ -252,6 +264,8 @@ impl std::error::Error for UploadError {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Turn {
     Plain,
+    /// Une image découpée (14q-2) : cils, cheveux, feuilles.
+    Cut,
     Living,
     Glass,
 }
@@ -267,13 +281,24 @@ struct Draw {
     recipe: u8,
     /// Des peaux qui se plient (14q).
     bent: bool,
+    /// Le personnage dont c'est le visage (14q-2) : sa peau n'est qu'à lui.
+    face: Option<u64>,
     range: Range<u32>,
 }
 
 /// La clé de tri d'un objet : les objets semblables se suivent. Le nombre ne sert qu'aux objets
 /// qu'on voit à travers : le plus lointain d'abord ([`far_first`]). Viennent ensuite la recette, puis
-/// les peaux qui se plient.
-type BatchKey = (Turn, u32, u8, bool, bool, MeshKind, Option<TextureId>);
+/// les peaux qui se plient ; à la fin, le personnage dont c'est le visage.
+type BatchKey = (
+    Turn,
+    u32,
+    u8,
+    bool,
+    bool,
+    MeshKind,
+    Option<TextureId>,
+    Option<u64>,
+);
 
 /// Plus `distance` est grande, plus le nombre est petit. (Les bits d'un nombre à virgule positif
 /// se rangent dans le même ordre que lui.)
@@ -304,7 +329,9 @@ fn matter_code(kind: MatterKind, see_through: bool) -> f32 {
 /// est inconnue passe avec les surfaces simples.
 fn instance(item: &DrawItem, turn: Turn, time: f64) -> Instance {
     let m = item.material;
-    let (force, params) = match m.matter.as_ref().filter(|_| turn != Turn::Plain) {
+    let living = matches!(turn, Turn::Living | Turn::Glass);
+    let cut = if turn == Turn::Cut { m.cut } else { 0.0 };
+    let (force, params) = match m.matter.as_ref().filter(|_| living) {
         Some(matter) => {
             let [a, b, c] = matter.amounts();
             let code = matter_code(matter.kind, turn == Turn::Glass);
@@ -312,7 +339,7 @@ fn instance(item: &DrawItem, turn: Turn, time: f64) -> Instance {
         }
         None => (
             m.specular,
-            [m.shininess, m.emissive, f32::from(u8::from(m.unlit)), 0.0],
+            [m.shininess, m.emissive, f32::from(u8::from(m.unlit)), cut],
         ),
     };
     Instance {
@@ -351,6 +378,17 @@ impl Made {
     }
 }
 
+impl CutKey {
+    fn of(draw: &Draw, step: CutStep, styled: bool) -> Self {
+        Self {
+            styled,
+            step,
+            double_sided: draw.double_sided,
+            bent: draw.bent,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum LivingStep {
     /// Les matières opaques.
@@ -360,6 +398,28 @@ enum LivingStep {
     Light,
     /// La couleur de ce qu'on voit à travers, mélangée à ce qu'il y a derrière.
     Glass,
+}
+
+/// Un programme de dessin des images découpées (14q-2) ; chacun est créé à son premier usage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct CutKey {
+    styled: bool,
+    step: CutStep,
+    double_sided: bool,
+    bent: bool,
+}
+
+/// Les moments où une image découpée est dessinée.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum CutStep {
+    Shadow,
+    Forms,
+    /// La couleur. Avec l'anticrénelage, l'opacité de l'image choisit combien d'échantillons de chaque
+    /// point sont couverts : des bords doux, sans rien trier.
+    Color,
+    /// Avec un style et l'anticrénelage, l'opacité ne peut pas dire à la fois « couvert » et « éclairé »
+    /// (style/surface.wgsl) : la lumière est écrite à part, aux mêmes endroits.
+    Light,
 }
 
 /// Les niveaux réduits d'une image (moitié, quart…), pour qu'une image vue de loin reste nette
@@ -468,6 +528,10 @@ pub struct Renderer {
     scene: ScenePipelines,
     /// De quoi plier les peaux (14q) ; rien tant qu'aucun objet n'a de squelette.
     bend: Option<BendKit>,
+    /// Les visages qui expriment quelque chose (14q-2).
+    faces: Faces,
+    /// Les programmes des images découpées ; aucun tant que la scène n'en contient pas.
+    cut: HashMap<CutKey, wgpu::RenderPipeline>,
     /// Les programmes des matières vivantes ; aucun tant que la scène n'en contient pas.
     living: HashMap<LivingKey, wgpu::RenderPipeline>,
     /// Les matières faites soi-même, par numéro de recette.
@@ -511,8 +575,9 @@ pub struct Renderer {
     batch: Vec<Instance>,
     order: Vec<(BatchKey, u32)>,
     draws: Vec<Draw>,
-    /// Les contours : une forme, la place de son instance, et si elle se plie.
-    outlines: Vec<(MeshKind, u32, bool)>,
+    /// Les contours : une forme (et de qui c'est le visage), la place de son instance, et si elle se
+    /// plie.
+    outlines: Vec<((MeshKind, Option<u64>), u32, bool)>,
     quad_data: Vec<QuadInstance>,
 }
 
@@ -568,6 +633,8 @@ pub(crate) struct PipelineDesc<'a> {
     pub format: Option<wgpu::TextureFormat>,
     pub mask: wgpu::ColorWrites,
     pub samples: u32,
+    /// L'opacité écrite choisit combien d'échantillons sont couverts (images découpées).
+    pub soft: bool,
     pub blend: wgpu::BlendState,
     pub cull: Option<wgpu::Face>,
     pub depth: Option<wgpu::DepthStencilState>,
@@ -591,6 +658,7 @@ impl<'a> PipelineDesc<'a> {
             format: Some(SCENE_FORMAT),
             mask: wgpu::ColorWrites::ALL,
             samples: 1,
+            soft: false,
             blend: wgpu::BlendState::REPLACE,
             cull: None,
             depth: None,
@@ -633,6 +701,7 @@ pub(crate) fn pipeline(device: &wgpu::Device, d: PipelineDesc) -> wgpu::RenderPi
         depth_stencil: d.depth,
         multisample: wgpu::MultisampleState {
             count: d.samples,
+            alpha_to_coverage_enabled: d.soft,
             ..Default::default()
         },
         fragment: Some(wgpu::FragmentState {
@@ -719,6 +788,7 @@ impl Renderer {
                     bytes: 0,
                     bounds: Bounds::of(vertices.iter().map(|v| v.position.into())),
                     skin: None,
+                    shape: None,
                 }
             })
             .collect();
@@ -886,6 +956,8 @@ impl Renderer {
                 false,
             ),
             bend: None,
+            faces: Faces::default(),
+            cut: HashMap::new(),
             living: HashMap::new(),
             made: HashMap::new(),
             made_layout,
@@ -1043,6 +1115,7 @@ impl Renderer {
             bytes: (vertex_bytes.len() + index_bytes.len()) as u64,
             bounds: Bounds::of(positions.iter().map(|&p| p.into())),
             skin: None,
+            shape: None,
         };
         let id = MeshId(self.take_id());
         self.loaded.insert(id, gpu);
@@ -1068,6 +1141,25 @@ impl Renderer {
         let skin = Skin::new(device, queue, positions, grips)?;
         mesh.bytes += skin.bytes;
         mesh.skin = Some(skin);
+        self.redraw = true;
+        Ok(())
+    }
+
+    /// Dit comment les expressions déplacent une forme chargée (14q-2) : elle suivra le visage de chaque
+    /// personnage ([`DrawItem::face`]).
+    pub fn upload_shape(
+        &mut self,
+        id: MeshId,
+        uvs: &[[f32; 2]],
+        morph: Arc<Morph>,
+    ) -> Result<(), UploadError> {
+        let mesh = (self.loaded.get_mut(&id)).ok_or(UploadError::Invalid("forme inconnue"))?;
+        let vertices = mesh.vertices.size() as usize / std::mem::size_of::<Vertex>();
+        if morph.count() != vertices {
+            return Err(UploadError::Invalid("expressions d'une autre forme"));
+        }
+        let uvs = uvs.into();
+        mesh.shape = Some(Shape { morph, uvs });
         self.redraw = true;
         Ok(())
     }
@@ -1110,6 +1202,7 @@ impl Renderer {
     /// Libère une forme chargée (les objets qui la montrent ne sont plus dessinés).
     pub fn remove_mesh(&mut self, id: MeshId) -> bool {
         self.redraw = true;
+        self.faces.forget(id);
         self.loaded.remove(&id).is_some()
     }
 
@@ -1122,6 +1215,7 @@ impl Renderer {
     /// Formes et images chargées, et la mémoire de carte graphique qu'elles occupent.
     pub fn loaded_stats(&self) -> (usize, usize, u64) {
         let bytes = self.loaded.values().map(|m| m.bytes).sum::<u64>()
+            + self.faces.bytes()
             + self.textures.values().map(|t| t.bytes).sum::<u64>();
         (self.loaded.len(), self.textures.len(), bytes)
     }
@@ -1315,6 +1409,7 @@ impl Renderer {
                 shadow_size,
             ));
             self.living.retain(|key, _| !key.styled);
+            self.cut.retain(|key, _| !key.styled);
             if let Some(bend) = &mut self.bend {
                 bend.style = None;
             }
@@ -1340,7 +1435,9 @@ impl Renderer {
         pass.set_bind_group(0, self.globals_for(bent), &[]);
         pass.set_vertex_buffer(1, self.instances.buffer.slice(..));
         for draw in self.draws.iter().filter(|d| d.bent == bent) {
-            self.draw_mesh(pass, draw.mesh, bent, draw.range.clone());
+            if draw.turn != Turn::Cut {
+                self.draw_mesh(pass, (draw.mesh, draw.face), bent, draw.range.clone());
+            }
         }
     }
 
@@ -1355,14 +1452,15 @@ impl Renderer {
     fn draw_mesh(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
-        kind: MeshKind,
+        (kind, face): (MeshKind, Option<u64>),
         bent: bool,
         instances: Range<u32>,
     ) {
         let Some(mesh) = self.gpu_mesh(kind) else {
             return;
         };
-        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+        let own = face.and_then(|who| self.faces.get((who, kind.loaded()?)));
+        pass.set_vertex_buffer(0, own.unwrap_or(&mesh.vertices).slice(..));
         if let Some(skin) = mesh.skin.as_ref().filter(|_| bent) {
             pass.set_vertex_buffer(2, skin.buffer.slice(..));
         }
@@ -1407,7 +1505,10 @@ impl Renderer {
                 .texture
                 .filter(|t| self.textures.contains_key(t));
             // (Numéro de recette, voit-on à travers ?) ; rien pour une surface simple.
-            let living = item.material.matter.and_then(|m| match m.kind {
+            let cut = item.material.cut > 0.0;
+            // Une image découpée garde sa façon d'être peinte : une matière la rendrait pleine.
+            let living = item.material.matter.filter(|_| !cut);
+            let living = living.and_then(|m| match m.kind {
                 MatterKind::Custom(id) => self
                     .made
                     .get(&id)
@@ -1415,6 +1516,7 @@ impl Renderer {
                 kind => Some((0, kind.see_through())),
             });
             let (turn, rank, recipe) = match living {
+                None if cut => (Turn::Cut, 0, 0),
                 None => (Turn::Plain, 0, 0),
                 Some((recipe, true)) => {
                     (Turn::Glass, far_first(self.distance(item, frame)), recipe)
@@ -1429,6 +1531,7 @@ impl Renderer {
                 item.material.double_sided,
                 item.mesh,
                 texture,
+                self.face(item, frame),
             );
             self.order.push((key, i as u32));
         }
@@ -1436,7 +1539,7 @@ impl Renderer {
         self.order.sort_unstable();
         self.batch.clear();
         self.draws.clear();
-        for (n, &((turn, _, recipe, bent, double_sided, mesh, texture), i)) in
+        for (n, &((turn, _, recipe, bent, double_sided, mesh, texture, face), i)) in
             self.order.iter().enumerate()
         {
             self.batch
@@ -1444,8 +1547,9 @@ impl Renderer {
             let n = n as u32;
             match self.draws.last_mut() {
                 Some(d)
-                    if (d.turn, d.recipe, d.bent, d.mesh, d.texture, d.double_sided)
-                        == (turn, recipe, bent, mesh, texture, double_sided) =>
+                    if (d.turn, d.recipe, d.bent, d.mesh, d.texture)
+                        == (turn, recipe, bent, mesh, texture)
+                        && (d.double_sided, d.face) == (double_sided, face) =>
                 {
                     d.range.end = n + 1;
                 }
@@ -1456,19 +1560,25 @@ impl Renderer {
                     double_sided,
                     recipe,
                     bent,
+                    face,
                     range: n..n + 1,
                 }),
             }
         }
         // Les contours viennent après, dans le même tampon d'instances.
         self.outlines.clear();
+        // Les cheveux ou les cils découpés n'ont pas de contour : ce serait celui de leur support.
+        let solid = frame.outlined.iter().any(|i| i.material.cut <= 0.0);
         for item in &frame.outlined {
-            if self.gpu_mesh(item.mesh).is_none() || !item.model.is_finite() {
+            if self.gpu_mesh(item.mesh).is_none()
+                || !item.model.is_finite()
+                || (solid && item.material.cut > 0.0)
+            {
                 continue;
             }
             let bent = self.bones(item, frame).is_some();
-            self.outlines
-                .push((item.mesh, self.batch.len() as u32, bent));
+            let shape = (item.mesh, self.face(item, frame));
+            self.outlines.push((shape, self.batch.len() as u32, bent));
             let [r, g, b] = OUTLINE_COLOR;
             self.batch.push(Instance {
                 model: item.model.to_cols_array_2d(),
@@ -1477,6 +1587,53 @@ impl Renderer {
                 bones: item.bones.unwrap_or(0),
             });
         }
+    }
+
+    /// Prépare les visages qui expriment quelque chose, s'ils sont assez grands à l'écran ; s'il y en a
+    /// trop, les plus grands.
+    fn prepare_faces(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &FrameData) {
+        self.faces.next();
+        if frame.faces.is_empty() {
+            return;
+        }
+        let (_, _, unit, perspective) = style::camera_data(&frame.camera, self.width, self.height);
+        let mut wanted: Vec<(f32, (u64, MeshId), u32)> = Vec::new();
+        for item in &frame.items {
+            let (Some(at), Some(id)) = (item.face, item.mesh.loaded()) else {
+                continue;
+            };
+            let known = (self.loaded.get(&id)).is_some_and(|m| m.shape.is_some());
+            let Some(face) = frame.faces.get(at as usize).filter(|_| known) else {
+                continue;
+            };
+            let Some(place) = self.placed(item, frame) else {
+                continue;
+            };
+            let away = (frame.camera.eye - place.center).length() - place.half.length();
+            let away = if perspective > 0.5 {
+                away.max(0.01)
+            } else {
+                1.0
+            };
+            let size = 2.0 * place.half.max_element() * unit / away;
+            if size >= face::SMALLEST {
+                wanted.push((size, (face.who, id), at));
+            }
+        }
+        wanted.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        for (_, key, at) in wanted.into_iter().take(face::MOST) {
+            let shape = self.loaded.get(&key.1).and_then(|m| m.shape.as_ref());
+            if let Some(shape) = shape {
+                let weights = &frame.faces[at as usize].weights;
+                self.faces.show(device, queue, key, shape, weights);
+            }
+        }
+    }
+
+    /// Le personnage dont cet objet est le visage, s'il exprime quelque chose à cette image.
+    fn face(&self, item: &DrawItem, frame: &FrameData) -> Option<u64> {
+        let who = frame.faces.get(item.face? as usize)?.who;
+        self.faces.get((who, item.mesh.loaded()?)).map(|_| who)
     }
 
     /// Distance de l'œil au point le plus proche de la boîte d'un objet : un objet posé sur une
@@ -1491,7 +1648,7 @@ impl Renderer {
     /// Les étapes de dessin des matières vivantes d'un paquet, dans l'ordre.
     fn living_steps(turn: Turn, styled: bool) -> &'static [LivingStep] {
         match (turn, styled) {
-            (Turn::Plain, _) => &[],
+            (Turn::Plain | Turn::Cut, _) => &[],
             (Turn::Living, _) => &[LivingStep::Solid],
             (Turn::Glass, true) => &[LivingStep::Light, LivingStep::Glass],
             (Turn::Glass, false) => &[LivingStep::Glass],
@@ -1670,6 +1827,109 @@ impl Renderer {
         }
     }
 
+    /// Les étapes de dessin des images découpées.
+    fn cut_steps(&self, styled: bool) -> &'static [CutStep] {
+        match (styled, self.sample_count > 1) {
+            (false, _) => &[CutStep::Color],
+            (true, false) => &[CutStep::Shadow, CutStep::Forms, CutStep::Color],
+            (true, true) => &[
+                CutStep::Shadow,
+                CutStep::Forms,
+                CutStep::Color,
+                CutStep::Light,
+            ],
+        }
+    }
+
+    /// Crée les programmes des images découpées dont cette image a besoin.
+    fn prepare_cut(&mut self, device: &wgpu::Device, styled: bool) {
+        let kit = self.style.as_ref().filter(|_| styled);
+        let soft = self.sample_count > 1;
+        for draw in self.draws.iter().filter(|d| d.turn == Turn::Cut) {
+            for &step in self.cut_steps(styled) {
+                let key = CutKey::of(draw, step, styled);
+                if self.cut.contains_key(&key) {
+                    continue;
+                }
+                let bones = self.bend.as_ref().filter(|_| draw.bent);
+                let globals = bones.map_or(&self.globals_layout, |b| &b.layout);
+                let texture = &self.texture_layout;
+                let made = match (kit, step) {
+                    (Some(kit), CutStep::Shadow | CutStep::Forms) => {
+                        kit.cut_before(device, globals, texture, step, draw.bent)
+                    }
+                    _ => {
+                        let mut layouts = vec![globals, texture];
+                        layouts.extend(kit.map(|k| &k.surface_layout));
+                        let source = match kit {
+                            Some(_) => same_place(crate::SURFACE_CUT_SHADER),
+                            None => crate::SCENE_CUT_SHADER.to_owned(),
+                        };
+                        let light = step == CutStep::Light;
+                        let mut depth = style::depth_state(Default::default());
+                        if light {
+                            // Seulement là où la couleur vient d'être posée.
+                            depth.depth_compare = Some(wgpu::CompareFunction::Equal);
+                            depth.depth_write_enabled = Some(false);
+                        }
+                        pipeline(
+                            device,
+                            PipelineDesc {
+                                fragment: if light { "fs_main" } else { "fs_cut" },
+                                mask: match (light, soft) {
+                                    (true, _) => wgpu::ColorWrites::ALPHA,
+                                    (false, true) => wgpu::ColorWrites::COLOR,
+                                    (false, false) => wgpu::ColorWrites::ALL,
+                                },
+                                samples: self.sample_count,
+                                soft: soft && !light,
+                                cull: (!key.double_sided).then_some(wgpu::Face::Back),
+                                depth: Some(depth),
+                                ..PipelineDesc::new(
+                                    "image decoupee",
+                                    &object_source(&source, key.bent),
+                                    &layouts,
+                                    &object_layouts(key.bent),
+                                )
+                            },
+                        )
+                    }
+                };
+                self.cut.insert(key, made);
+            }
+        }
+    }
+
+    /// Dessine les images découpées à cette étape. Les passes « ombres » et « formes » ont déjà les
+    /// réglages du style dans le groupe 1 : l'image va dans le groupe 2.
+    fn draw_cut(&self, pass: &mut wgpu::RenderPass<'_>, step: CutStep, styled: bool) {
+        if !self.cut_steps(styled).contains(&step) {
+            return;
+        }
+        let slot = match step {
+            CutStep::Shadow | CutStep::Forms => 2,
+            CutStep::Color | CutStep::Light => 1,
+        };
+        let mut started = false;
+        for draw in self.draws.iter().filter(|d| d.turn == Turn::Cut) {
+            let Some(pipeline) = self.cut.get(&CutKey::of(draw, step, styled)) else {
+                continue;
+            };
+            if !std::mem::replace(&mut started, true) {
+                pass.set_vertex_buffer(1, self.instances.buffer.slice(..));
+            }
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, self.globals_for(draw.bent), &[]);
+            pass.set_bind_group(slot, self.image(draw), &[]);
+            self.draw_mesh(pass, (draw.mesh, draw.face), draw.bent, draw.range.clone());
+        }
+    }
+
+    /// L'image de surface d'un paquet.
+    fn image(&self, draw: &Draw) -> &wgpu::BindGroup {
+        (draw.texture.and_then(|t| self.textures.get(&t))).map_or(&self.white, |t| &t.group)
+    }
+
     /// Le programme d'un paquet de surfaces simples.
     fn surface_pipeline<'a>(
         &'a self,
@@ -1694,12 +1954,8 @@ impl Renderer {
 
     /// Dessine un paquet avec le programme déjà choisi.
     fn draw_batch(&self, pass: &mut wgpu::RenderPass<'_>, draw: &Draw) {
-        let group = draw
-            .texture
-            .and_then(|t| self.textures.get(&t))
-            .map_or(&self.white, |t| &t.group);
-        pass.set_bind_group(1, group, &[]);
-        self.draw_mesh(pass, draw.mesh, draw.bent, draw.range.clone());
+        pass.set_bind_group(1, self.image(draw), &[]);
+        self.draw_mesh(pass, (draw.mesh, draw.face), draw.bent, draw.range.clone());
     }
 
     /// Dessine les matières vivantes, après les surfaces simples.
@@ -1731,6 +1987,11 @@ impl Renderer {
     /// Nombre de contours dessinés à la dernière image.
     pub fn outline_calls(&self) -> usize {
         self.outlines.len()
+    }
+
+    /// Nombre de visages qui expriment quelque chose à la dernière image.
+    pub fn faces_shown(&self) -> usize {
+        self.faces.shown()
     }
 
     /// Nombre d'appels de dessin de la dernière image (3D).
@@ -1780,6 +2041,7 @@ impl Renderer {
         g.counts[0] = lights.len() as f32;
         g.counts[1] = self.width as f32;
         g.counts[2] = self.height as f32;
+        g.counts[3] = self.sample_count as f32;
         g
     }
 
@@ -1793,6 +2055,7 @@ impl Renderer {
     ) {
         self.redraw = false;
         self.drawn_at = frame.time;
+        self.prepare_faces(device, queue, frame);
         self.batch(frame);
         self.overlay(frame);
         self.instances
@@ -1818,6 +2081,7 @@ impl Renderer {
         self.prepare_bend(device, queue, frame, styled);
         self.prepare_made(device, queue);
         self.prepare_living(device, styled);
+        self.prepare_cut(device, styled);
         let kit = self.style.as_ref().filter(|_| styled);
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1827,9 +2091,9 @@ impl Renderer {
             let bends = self.draws.iter().any(|d| d.bent);
             let bent = self.bend.as_ref().filter(|_| bends);
             let bent = bent.and_then(|b| b.style.as_ref());
-            kit.before_scene(&mut encoder, shadows, bent, |pass, bent| {
-                self.draw_shapes(pass, bent)
-            });
+            let shapes = |pass: &mut wgpu::RenderPass<'_>, bent| self.draw_shapes(pass, bent);
+            let cut = |pass: &mut wgpu::RenderPass<'_>, step| self.draw_cut(pass, step, true);
+            kit.before_scene(&mut encoder, shadows, bent, shapes, cut);
         }
         {
             let t = &self.targets;
@@ -1878,13 +2142,15 @@ impl Renderer {
                     }
                     self.draw_batch(&mut pass, draw);
                 }
+                self.draw_cut(&mut pass, CutStep::Color, styled);
+                self.draw_cut(&mut pass, CutStep::Light, styled);
                 self.draw_living(&mut pass, styled);
-                for &(kind, at, bent) in &self.outlines {
+                for &(shape, at, bent) in &self.outlines {
                     let bend = self.bend.as_ref().filter(|_| bent);
                     let scene = bend.map_or(&self.scene, |b| &b.scene);
                     pass.set_pipeline(&scene.outline);
                     pass.set_bind_group(0, self.globals_for(bent), &[]);
-                    self.draw_mesh(&mut pass, kind, bent, at..at + 1);
+                    self.draw_mesh(&mut pass, shape, bent, at..at + 1);
                 }
             }
             if !self.quad_data.is_empty() {
@@ -1946,6 +2212,19 @@ mod tests {
         // Sans squelette, les programmes ne reçoivent rien de plus qu'avant.
         let plain = object_layouts(false);
         assert_eq!((plain.len(), plain[1].attributes.len()), (2, 6));
+    }
+
+    #[test]
+    fn the_light_of_a_cut_image_lands_on_its_color() {
+        let source = same_place(crate::SURFACE_CUT_SHADER);
+        assert_eq!(source.matches("@invariant").count(), 1);
+        for bent in [false, true] {
+            let source = object_source(&source, bent);
+            let (module, _) = crate::tests::parse("découpe", &source);
+            let names: Vec<_> = module.entry_points.iter().map(|e| &e.name[..]).collect();
+            assert_eq!(names, ["vs_main", "fs_main", "fs_cut"]);
+            crate::tests::translate_to_webgl2("découpe", &source);
+        }
     }
 
     #[test]

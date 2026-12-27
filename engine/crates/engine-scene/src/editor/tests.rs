@@ -445,6 +445,7 @@ fn the_view_follows_the_document_and_the_selection() {
         transform: glam::Mat4::IDENTITY,
         limb: None,
         bend: Default::default(),
+        morph: false,
     };
     // D'abord sans le modèle : une boîte grise le remplace.
     view.sync(&e, &mut scene, &NoAssets, false);
@@ -514,6 +515,7 @@ fn a_matter_covers_the_whole_object() {
         transform: glam::Mat4::IDENTITY,
         limb: None,
         bend: Default::default(),
+        morph: false,
     }]);
     let mut materials = |e: &Editor| {
         view.sync(e, &mut scene, &model, false);

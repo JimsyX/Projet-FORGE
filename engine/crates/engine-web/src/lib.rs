@@ -133,6 +133,7 @@ pub async fn webgpu_self_test(
                 ..Default::default()
             },
             bones: None,
+            face: None,
         }],
         ..Default::default()
     };

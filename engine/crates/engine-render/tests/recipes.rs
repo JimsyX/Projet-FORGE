@@ -65,6 +65,7 @@ fn cube(matter: Option<MatterKind>, settings: [u8; 3]) -> DrawItem {
             ..Default::default()
         },
         bones: None,
+        face: None,
     }
 }
 

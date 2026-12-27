@@ -254,7 +254,7 @@ mod tests {
             translate_to_webgl2(name, &bent);
             assert_eq!(mixed_logic(&bent), None, "{name}");
         }
-        assert_eq!(count, 7);
+        assert_eq!(count, 11);
     }
 
     #[test]

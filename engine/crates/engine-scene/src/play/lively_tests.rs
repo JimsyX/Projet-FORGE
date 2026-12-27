@@ -96,6 +96,7 @@ fn pieces() -> Vec<ModelPiece> {
             fold: None,
         }),
         bend: Default::default(),
+        morph: false,
     };
     let leg = |s: f32| {
         let hip = Vec3::new(0.2 * s, 0.25, 0.0);

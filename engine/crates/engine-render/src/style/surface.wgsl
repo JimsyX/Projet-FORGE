@@ -10,7 +10,8 @@ struct VertexOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) world: vec3<f32>,
     @location(1) normal: vec3<f32>,
-    @location(2) color: vec3<f32>,
+    // rgb : couleur, a : opacité sous laquelle une image découpée n'est pas dessinée (cut.wgsl).
+    @location(2) color: vec4<f32>,
     @location(3) material: vec4<f32>,
     @location(4) uv: vec2<f32>,
 };
@@ -22,16 +23,15 @@ fn vs_main(v: VertexIn, i: InstanceIn) -> VertexOut {
     out.clip = g.view_proj * world;
     out.world = world.xyz;
     out.normal = world_normal(v, i);
-    out.color = v.color * i.color.rgb;
+    out.color = vec4<f32>(v.color * i.color.rgb, i.params.w);
     out.material = vec4<f32>(i.color.a, i.params.x, i.params.y, i.params.z);
     out.uv = v.uv;
     return out;
 }
 
-@fragment
-fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    // Lue avant tout choix : la lecture d'une image doit se faire pour tous les points.
-    let color = in.color * textureSample(base_color, base_sampler, in.uv).rgb;
+// La couleur d'un point ; `texel` : celle de l'image à cet endroit.
+fn paint(in: VertexOut, front: bool, texel: vec3<f32>) -> vec4<f32> {
+    let color = in.color.rgb * texel;
     let shininess = max(in.material.y, 1.0);
     let emissive = in.material.z;
     if (in.material.w > 0.5) {
@@ -63,4 +63,9 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) ve
         rgb = mix(rgb, lighter + shine, amount);
     }
     return vec4<f32>(rgb, 0.5 + 0.5 * light);
+}
+
+@fragment
+fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return paint(in, front, textureSample(base_color, base_sampler, in.uv).rgb);
 }

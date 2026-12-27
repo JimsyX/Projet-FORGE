@@ -99,6 +99,7 @@ fn frame(items: Vec<DrawItem>, outlined: Vec<DrawItem>, bones: Vec<BoneRows>) ->
             ..Default::default()
         },
         bones: None,
+        face: None,
     }];
     all.extend(items);
     FrameData {
@@ -127,6 +128,7 @@ fn items(pieces: &[ModelPiece], place: Mat4, bones: Option<u32>) -> Vec<DrawItem
             mesh: MeshKind::Loaded(p.mesh),
             material: p.material,
             bones,
+            face: None,
         })
         .collect()
 }

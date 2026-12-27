@@ -49,6 +49,7 @@ fn item(mesh: MeshKind, model: Mat4, color: Vec3) -> DrawItem {
             ..Default::default()
         },
         bones: None,
+        face: None,
     }
 }
 

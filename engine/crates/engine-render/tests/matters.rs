@@ -44,6 +44,7 @@ fn plain(position: Vec3, size: Vec3, color: Vec3) -> DrawItem {
             ..Default::default()
         },
         bones: None,
+        face: None,
     }
 }
 

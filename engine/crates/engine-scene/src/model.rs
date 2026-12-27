@@ -136,6 +136,7 @@ mod tests {
             transform: Mat4::from_translation(Vec3::new(x, 0.0, 0.0)),
             limb: None,
             bend: Default::default(),
+            morph: false,
         };
         let bad = ModelPiece {
             transform: Mat4::from_cols_array(&[f32::NAN; 16]),

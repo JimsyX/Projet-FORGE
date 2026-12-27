@@ -30,6 +30,7 @@ impl Ready {
                 transform: i.transform,
                 limb: i.limb,
                 bend: i.bend,
+                morph: false,
             })
             .collect();
         Self(model, pieces)

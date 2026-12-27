@@ -1,7 +1,7 @@
 //! Envoyer un modèle chargé (phase 14d, `engine-assets`) à la carte graphique : ses formes, ses
 //! images, et des matériaux traduits pour notre éclairage.
 
-use engine_assets::{MaterialInfo, ModelData};
+use engine_assets::{AlphaMode, ImageData, MaterialInfo, ModelData};
 use engine_core::frame::{MaterialData, MeshId, ModelPiece, TextureId};
 use engine_core::glam::Vec3;
 
@@ -41,7 +41,26 @@ pub fn material(info: &MaterialInfo, texture: Option<TextureId>) -> MaterialData
         texture,
         double_sided: info.double_sided,
         matter: None,
+        cut: 0.0,
     }
+}
+
+/// L'opacité sous laquelle l'image d'une surface n'est pas dessinée ; 0 : une surface pleine. Seulement si
+/// l'image a vraiment des points transparents.
+fn cut(info: &MaterialInfo, image: &ImageData) -> f32 {
+    /// Une image « mélangée » n'a pas de seuil : celui-ci garde les mèches fines.
+    const BLENDED: f32 = 0.25;
+    let least = match info.alpha {
+        AlphaMode::Opaque => return 0.0,
+        AlphaMode::Mask(least) if least.is_finite() => least,
+        AlphaMode::Mask(_) => 0.5,
+        AlphaMode::Blend => BLENDED,
+    };
+    let own = info.base_color[3];
+    let least = if own > 0.0 { least / own } else { least };
+    let least = least.clamp(1.0 / 255.0, 1.0);
+    let clear = (image.pixels.as_chunks::<4>().0.iter()).any(|p| f32::from(p[3]) < least * 255.0);
+    if clear { least } else { 0.0 }
 }
 
 impl Renderer {
@@ -92,7 +111,16 @@ impl Renderer {
             if !part.grips.is_empty() {
                 self.upload_skin(device, queue, id, &part.positions, &part.grips)?;
             }
+            if let Some(morph) = &part.morph {
+                self.upload_shape(id, &part.uvs, morph.clone())?;
+            }
         }
+        let cuts: Vec<f32> = (model.materials.iter())
+            .map(|m| {
+                let image = m.base_color_image.and_then(|i| model.images.get(i));
+                image.map_or(0.0, |image| cut(m, image))
+            })
+            .collect();
         for instance in &model.instances {
             let (Some(&mesh), Some(part)) = (
                 out.meshes.get(instance.part),
@@ -106,16 +134,19 @@ impl Renderer {
                 .copied()
                 .unwrap_or_default();
             // Sans coordonnées d'image, une image ne peut pas être posée.
-            let texture = info
-                .base_color_image
-                .filter(|_| !part.uvs.is_empty())
-                .and_then(|i| out.textures.get(i).copied());
+            let image = info.base_color_image.filter(|_| !part.uvs.is_empty());
+            let texture = image.and_then(|i| out.textures.get(i).copied());
+            let cut = (image.and(part.material)).and_then(|m| cuts.get(m).copied());
             out.pieces.push(ModelPiece {
                 mesh,
-                material: material(&info, texture),
+                material: MaterialData {
+                    cut: cut.unwrap_or(0.0),
+                    ..material(&info, texture)
+                },
                 transform: instance.transform,
                 limb: instance.limb,
                 bend: instance.bend,
+                morph: part.morph.is_some(),
             });
         }
         Ok(())

@@ -499,6 +499,11 @@ impl Morph {
         Some(out)
     }
 
+    /// Combien de sommets a cette forme.
+    pub fn count(&self) -> usize {
+        self.positions.len()
+    }
+
     pub fn shifts(&self) -> &[Shift] {
         &self.shifts
     }
