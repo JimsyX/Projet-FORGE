@@ -42,7 +42,7 @@ _Statut : **phases 14a à 14j terminées** (fondations, ECS et boucle de jeu, re
 - **Des personnages qui bougent** (14p-4) : ils marchent, courent, sautent, retombent ; les ailes battent, les roues tournent ; une règle leur fait **faire un geste** ; dans la Conception 3D, **« ▶ Voir bouger »** (§6 quindecies).
 - **De vrais corps** (14q-1) : un personnage à **squelette**, avec une peau qui se plie aux genoux, aux coudes, aux poignets, au dos et au cou ; **Léa**, une femme réaliste prête à placer ; les personnages animés faits dans Blender, avec leurs propres mouvements (§6 sexdecies).
 - **Des visages qui vivent** (14q-2) : un personnage **sourit, rit, se fâche ou s'étonne** quand une règle le demande, **dit une phrase** dans sa bulle avec la bouche qui suit, cligne des yeux, respire et regarde le héros tout proche ; **Léa** a maintenant un visage, et **Malik** arrive (§6 septdecies).
-- **« Mes personnages »** (14q-3b) : on **crée un personnage réaliste au doigt**, au téléphone comme sur ordinateur, puis on le met dans le jeu de son choix, où il garde sa version (§6 octodecies). Sa **peau se règle de près** (14q-3c-1) : rides, veines, taches, poils, ongles, barbes.
+- **« Mes personnages »** (14q-3b) : on **crée un personnage réaliste au doigt**, au téléphone comme sur ordinateur, puis on le met dans le jeu de son choix, où il garde sa version (§6 octodecies). Sa **peau se règle de près** (14q-3c-1) : rides, veines, taches, poils, ongles, barbes ; barbes fournies, cheveux crépus et bouclés ont leurs **mèches en volume** (14q-3c-2).
 - **Plusieurs niveaux** (scène d'un projet, 14n-1) : ajouter, copier, renommer, ranger, supprimer (et annuler) ; choisir **comment on avance** (gagner, à la suite, ou au choix du joueur) et les compteurs qui continuent (§6 quater).
 - **Progression et records** (14n-2) : un jeu fermé se reprend où l'on en était (« Continuer » ou « Recommencer ») ; le record du jeu, choisi dans Forge parmi ses compteurs, se montre à la fin et dans la ludothèque de Boreal ; tout reste sur l'appareil et s'efface (§6 quinquies).
 - **Manette et pause** (14n-3) : chaque jeu se joue à la manette, sans rien régler dans Forge, et se met en pause au clavier, au doigt, à la manette, ou tout seul quand la page passe derrière (§6 sexies).
@@ -625,21 +625,21 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 | **Visage** | Tirer sur le nez, les joues, le menton… ; à côté du visage, le doigt tourne autour ; deux doigts zooment. Un ou deux curseurs par partie, les autres sous « Réglages fins » |
 | **Corps** | Silhouette, taille, corpulence, muscles, âge adulte ; il porte alors une tenue de sport ajustée (ou un short), pour voir sa silhouette. Sa vraie tenue ne change pas |
 | **Peau** (14q-3c-1) | La vue s'approche du visage, de la main ou du pied, et ne montre que les réglages qui s'y voient : teint, rides et relief, taches de rousseur, rougeurs, veines, poils, ongles naturels ou vernis |
-| **Cheveux**, **Tenue** | Neuf coiffures, cinq barbes, douze tenues, la tenue de sport, le short seul (silhouette masculine), six paires de chaussures, un chapeau, toutes les couleurs |
+| **Cheveux**, **Tenue** | Onze coiffures, dont les cheveux crépus et bouclés ; sept barbes, dont la pleine et la longue ; douze tenues, la tenue de sport, le short seul (silhouette masculine), six paires de chaussures, un chapeau, toutes les couleurs |
 | **Jeu** | Son nom, « Le placer » dans le projet choisi, les jeux où il est déjà, « Exporter en fichier .glb » |
 
 - **Annuler, refaire, au hasard** : un glissement entier s'annule d'un coup. « Sourire » et « ▶ Marcher » le montrent vivant.
 - **Chaque jeu garde sa version** : le modifier ici ne change aucun jeu. « Mettre à jour dans ce jeu » remplace sa version dans tous les niveaux du projet, à la même place, agrandie ou rapetissée comme lui. L'ancienne version rend sa place quand plus aucune scène ne s'en sert.
 - **Dans l'éditeur de scène** : « 🧍 Mes personnages… » le pose ; « ✏️ Modifier ce personnage » y revient. Ajouter quelque chose relance l'image si elle était en pause : avant, un modèle ajouté pendant la pause n'arrivait jamais.
-- **Ce qui est gardé** : sa **recette**, quelques centaines d'octets sur l'appareil (200 personnages au plus), et une petite photo. La liste est rangée deux fois : Android n'écrit localStorage sur le disque que quelques secondes plus tard, et Forge fermé d'un coup perdait les derniers gestes ; la base de l'appareil les enregistre aussitôt, et l'exemplaire le plus récent l'emporte. Le fichier 3D est refait à partir d'elle, à l'identique : 15 000 à 22 000 triangles, 69 os, 25 mouvements du visage, 1,1 à 1,4 Mo. Tout ce que font Léa et Malik (marcher, saluer, exprimer, parler), il le fait.
+- **Ce qui est gardé** : sa **recette**, quelques centaines d'octets sur l'appareil (200 personnages au plus), et une petite photo. La liste est rangée deux fois : Android n'écrit localStorage sur le disque que quelques secondes plus tard, et Forge fermé d'un coup perdait les derniers gestes ; la base de l'appareil les enregistre aussitôt, et l'exemplaire le plus récent l'emporte. Le fichier 3D est refait à partir d'elle, à l'identique : 15 000 à 25 000 triangles, 69 os, 25 mouvements du visage, 1,1 à 1,4 Mo. Tout ce que font Léa et Malik (marcher, saluer, exprimer, parler), il le fait.
 - **La limite** : des **adultes seulement, toujours habillés**. Une recette abîmée ou écrite à la main donne la tenue de sport, jamais « rien ». Un jeu peut être pour adultes par son histoire ; le créateur, lui, ne montre ni nudité ni contenu sexuel.
 - **Comment c'est rapide** : un curseur ne recharge rien. `@eco/characters` refait le corps en quelques millisecondes, et le moteur donne au modèle montré ses nouvelles mesures sans relire une image (`reshape_model`, `reshapeAsset`) ; il ne le recharge que si un morceau s'ajoute ou s'en va (un chapeau). Quand l'image ne change plus, plus rien n'est dessiné.
-- **La bibliothèque** : moins de 8 Mo rangés dans l'application, la même sur toutes les versions, lue seulement quand on ouvre cet écran. Tout vient de MakeHuman, **libre de droits** (CC0) : origine, changements et façon de la refaire dans `packages/characters/data/README.md`.
+- **La bibliothèque** : moins de 9 Mo rangés dans l'application, la même sur toutes les versions, lue seulement quand on ouvre cet écran. Tout vient de MakeHuman, **libre de droits** (CC0) : origine, changements et façon de la refaire dans `packages/characters/data/README.md`.
 - **Vérifié** (critère de sortie) :
   - **au téléphone** : dans Forge installé, l'émulateur Android de la CI crée un personnage, modèle son visage d'un vrai doigt, le fait grandir sans rechargement, rouvre Forge et le retrouve (étape 5 ter bis) ;
   - **dans le navigateur**, au format téléphone : le même parcours avec annuler, refaire, tenue, nom et export ; puis Tom placé dans un projet, joué dans Forge et dans Boreal, grandi, mis à jour dans ce jeu, supprimé et remis ;
   - **toujours habillé** : tous les choix, 60 personnages au hasard et des recettes forcées ; la peau sous la tenue ajustée n'est jamais dessinée.
-- **Pas encore** : barbe longue, cheveux crépus et bouclés (14q-3c-2) ; tenue de soldat américain de 1944 (14q-3c-3) ; des cheveux et des vêtements qui bougent.
+- **Pas encore** : tenue de soldat américain de 1944 (14q-3c-3) ; des cheveux et des vêtements qui bougent.
 
 ### La peau de près (14q-3c-1)
 
@@ -654,6 +654,18 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 - **Au bord des vêtements** : par un col, une manche ou une ceinture, on voit un peu de peau en plus. Une tenue qui s'arrête trop court laisse voir la tenue ajustée dessous, jamais la peau qu'elle cache.
 - **Sous la tenue ajustée**, la couleur et le relief sont unis dans toutes les images, comme la peau y était déjà absente du corps.
 - **Vérifié** : relief éclairé du bon côté dans les cinq styles, surface plate identique au pixel (`tests/relief.rs`) ; chaque réglage change la peau et rien d'autre (`skin.test.ts`) ; au format téléphone, les quatre vues, le vernis posé puis retiré (retour à la même image), une barbe, l'export et la réouverture ; sur l'émulateur Android, veines et ongles réglés dans Forge installé puis retrouvés.
+
+### Barbes et cheveux en volume (14q-3c-2)
+
+> **En clair** : une barbe peinte sur la peau suffit pour trois jours sans se raser. Une vraie barbe et des cheveux crépus ont de l'épaisseur : ils cachent la joue, débordent du contour et prennent la lumière mèche par mèche.
+
+- **Comment c'est fait** : comme dans les grands jeux, avec des **centaines de petites touffes découpées**, pas avec des cheveux un par un. Une barbe a environ 3 200 triangles, une coiffure 4 300 à 4 800. Sous les touffes, une couche plus sombre bouche les trous. Une **lisière** de petites touffes inégales finit le bord : sans elle, on dirait un bonnet.
+- **Calculées, pas copiées** : les données libres n'ont ni barbe ni cheveux bouclés convaincants. `packages/characters/tools/strands.py` les fabrique : il pose les touffes sur la peau et dessine leurs mèches et leurs boucles. Aucune photo, aucune IA.
+- **Elles suivent la tête** : chaque point tient à trois points de la peau. Les mêmes mèches vont à tous les visages, à tout âge et de toute corpulence. La barbe descend avec la mâchoire quand le personnage parle ou sourit. Sous un chapeau, les cheveux qui le traverseraient sont retirés.
+- **La lumière** : chaque point garde la direction de lumière d'une forme pleine. Sans cela, la moitié des touffes, vues de dos, seraient noires.
+- **Des cheveux noirs qui restent noirs** : le moteur ajoutait à tout un petit reflet blanc, et le noir devenait gris. Il lit maintenant un réglage standard de glTF, `KHR_materials_specular`, qui dit **combien une surface brille** ; ce qui reste du reflet suit les mèches (`sheen`, dans `relief.wgsl`). Cela vaut pour tout modèle importé. Un modèle qui n'en parle pas donne exactement la même image qu'avant.
+- **Vérifié** : cinq têtes très différentes, sans mèche qui s'éloigne de la peau, ni devant les yeux ou la bouche ; la barbe qui s'ouvre avec la mâchoire (`characters.test.ts`) ; la force des reflets lue dans un fichier (`tests/models.rs`) et toutes les images de référence du moteur identiques ; le parcours au format téléphone.
+- **Pas encore** : les mèches ne bougent pas au vent ni quand on court ; cela vient avec les animations (14q-4).
 
 ## 6 quater. Plusieurs niveaux (14n-1)
 
