@@ -135,6 +135,8 @@ export const ENTITY_COUNTS = [1, 100, 1000, 10000] as const;
 export const UPDATE_BUDGET_MS = 4;
 
 /** Les sortes de ressources (engine-assets : AssetKind). */
+/** Ce que l'on regarde de près sur un personnage : son visage, une main, un pied. */
+export type NearPart = 'face' | 'hand' | 'foot';
 export type AssetKind = 'image' | 'model' | 'sound';
 export const ASSET_KIND_LABELS: Record<AssetKind, string> = { image: 'Image', model: 'Modèle 3D', sound: 'Son' };
 /** Où en est une ressource (engine-assets : Status). */
@@ -315,7 +317,7 @@ export interface RawEngine {
   showAsset(id: number, real: boolean): boolean;
   moveAsset(clip?: string): boolean;
   faceAsset(mood: string, text: string): boolean;
-  closeAsset(close: boolean): void;
+  closeAsset(part: string): void;
   portraitAsset(side: number): Promise<Uint8Array>;
   reshapeAsset(bytes: Uint8Array): void;
   aimAsset(x: number, y: number): Float32Array;
@@ -515,8 +517,8 @@ export interface EngineHandle {
    * Lève {@link AssetLoadError} si ce n'est pas le même modèle : il faut alors le recharger en entier.
    */
   reshapeAsset(bytes: Uint8Array): void;
-  /** S'approche du visage du modèle montré, ou reprend la vue d'avant (14q-3b). */
-  closeAsset(close: boolean): void;
+  /** S'approche de cette partie du modèle montré (14q-3b) ; `null` : reprend la vue d'avant. */
+  closeAsset(part: NearPart | null): void;
   /** Une petite photo carrée de son visage, de face (14q-3b), sans déranger la vue. */
   portraitAsset(side: number): Promise<EnginePhoto>;
   /**
@@ -963,8 +965,8 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
         throw toAssetLoadError(e);
       }
     },
-    closeAsset(close) {
-      if (!stopped) raw.closeAsset(close);
+    closeAsset(part) {
+      if (!stopped) raw.closeAsset(part ?? '');
     },
     portraitAsset(side) {
       return photograph(side, side, () => raw.portraitAsset(side));

@@ -46,7 +46,7 @@ function fakeRaw(overrides: Partial<RawEngine> = {}) {
       if (bytes.length > 10) throw new Error('other-model: ce n’est pas le même modèle');
       calls.moves.push(`forme ${bytes.length}`);
     },
-    closeAsset: (close) => void calls.moves.push(close ? 'de près' : 'de loin'),
+    closeAsset: (part) => void calls.moves.push(part ? `de près ${part}` : 'de loin'),
     portraitAsset: async (side) => new Uint8Array(side * side * 4).fill(9),
     aimAsset: (x) => (x > 1 ? new Float32Array() : new Float32Array([1, 2, 3, 0, 0, -1])),
     releaseAsset: (id) => void calls.released.push(id),
@@ -593,9 +593,10 @@ describe('ressources importées', () => {
     expect(handle.showAsset(42, { real: true })).toBe(true);
     expect(calls.shown).toEqual([-42]);
     handle.reshapeAsset(new Uint8Array(4));
-    handle.closeAsset(true);
-    handle.closeAsset(false);
-    expect(calls.moves).toEqual(['forme 4', 'de près', 'de loin']);
+    handle.closeAsset('face');
+    handle.closeAsset('hand');
+    handle.closeAsset(null);
+    expect(calls.moves).toEqual(['forme 4', 'de près face', 'de près hand', 'de loin']);
     // Un autre personnage : refusé clairement, le moteur continue.
     let refused: unknown;
     try {
@@ -610,8 +611,8 @@ describe('ressources importées', () => {
     const photo = await handle.portraitAsset(16);
     expect([photo.width, photo.height, photo.data.length, photo.data[0]]).toEqual([16, 16, 1024, 9]);
     handle.stop();
-    handle.closeAsset(true);
-    expect(calls.moves).toHaveLength(3);
+    handle.closeAsset('face');
+    expect(calls.moves).toHaveLength(4);
     expect(handle.aimAsset(0, 0)).toBeNull();
     expect(() => handle.reshapeAsset(new Uint8Array(4))).toThrow(AssetLoadError);
     await expect(handle.portraitAsset(16)).rejects.toThrow(EngineError);

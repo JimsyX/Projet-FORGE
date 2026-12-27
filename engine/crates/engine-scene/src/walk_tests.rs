@@ -2,6 +2,7 @@
 
 use engine_assets::mannequin::mannequin_glb;
 use engine_assets::{Bundle, Limits, ModelData, Skeleton, decode_model};
+use engine_core::camera::Orbit;
 use engine_core::frame::{FrameData, MaterialData, MeshId, ModelPiece};
 use engine_core::human::{FOREARM, HAND, HEAD};
 use engine_core::rig::from_rows;
@@ -497,4 +498,52 @@ fn see_it_move_always_comes_back_to_rest() {
             "{own} {clip:?} : pas revenu au repos"
         );
     }
+}
+
+/// On regarde sa main ou son pied de près (14q-3c) : la vue s'en approche là où ils sont vraiment, debout.
+#[test]
+fn a_close_view_goes_to_the_real_hand_and_foot() {
+    use crate::Near;
+    let asset = Ready::new(mannequin(false));
+    let shape = asset.shape("").unwrap();
+    let mut scene = Scene::new();
+    scene.show_model(&shape, 2.0);
+    let mut frame = FrameData::default();
+    scene.frame(&mut frame);
+    let (hand, head) = (asset.joint(&frame, HAND + 1), asset.joint(&frame, HEAD));
+    let (other, height) = (asset.joint(&frame, HAND), crate::show_size(&shape, 2.0).y);
+    let view = |near: Near| {
+        let mut orbit = Orbit::looking_at(Vec3::new(2.0, 1.6, 2.8), Vec3::Y, 45.0);
+        near.approach(&shape, 2.0, &mut orbit);
+        let half = orbit.distance * (45.0_f32.to_radians() * 0.5).tan();
+        (orbit, half)
+    };
+    let hands = [hand, other];
+    let nearest = |at: Vec3| {
+        hands
+            .iter()
+            .map(|h| h.distance(at))
+            .fold(f32::MAX, f32::min)
+    };
+
+    let (face, seen) = view(Near::Face);
+    assert!((face.target.y - head.y).abs() < seen, "{face:?} {head}");
+    let (palm, seen) = view(Near::Hand);
+    assert!(nearest(palm.target) < seen, "{palm:?} {hands:?}");
+    assert!(palm.target.y < head.y * 0.7 && palm.target.x.abs() > 0.1);
+    let (foot, _) = view(Near::Foot);
+    assert!(foot.target.y < height * 0.08, "{foot:?}");
+    // Le même côté du corps, et chacun vu de bien plus près que le corps entier.
+    assert_eq!(foot.target.x > 0.0, palm.target.x > 0.0);
+    for (orbit, half) in [view(Near::Face), view(Near::Hand), view(Near::Foot)] {
+        assert!(half < height * 0.2 && orbit.min_distance < orbit.distance);
+    }
+
+    // Sans squelette, ni main ni pied : son visage.
+    let still = AssetShape { rig: None, ..shape };
+    let mut orbit = face;
+    Near::Foot.follow(&still, 2.0, &mut orbit);
+    assert!(orbit.target.y > crate::show_size(&still, 2.0).y * 0.9);
+    assert_eq!(Near::parse("hand"), Some(Near::Hand));
+    assert_eq!(Near::parse("genou"), None);
 }

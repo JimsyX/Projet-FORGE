@@ -31,15 +31,18 @@ fn vs_main(v: VertexIn, i: InstanceIn) -> VertexOut {
 
 // La couleur d'un point ; `texel` : celle de l'image à cet endroit.
 fn paint(in: VertexOut, front: bool, texel: vec3<f32>) -> vec4<f32> {
+    // Une surface vue de dos (double face) est éclairée comme son côté visible.
+    smooth_normal = normalize(select(-in.normal, in.normal, front));
+    let n = bumped(in.world, in.uv, smooth_normal);
     let color = in.color.rgb * texel;
     let shininess = max(in.material.y, 1.0);
     let emissive = in.material.z;
     if (in.material.w > 0.5) {
         return vec4<f32>(color, 1.0);
     }
+    skin = step(0.1, in.material.w);
     let amount = style.params.y;
     let real = select(0.0, amount, is_real());
-    let n = normalize(select(-in.normal, in.normal, front));
     let v = normalize(g.eye.xyz - in.world);
     let lit = gather(in.world, n, v, shininess);
     let diffuse = lit.diffuse + vec3<f32>(emissive);
@@ -51,7 +54,13 @@ fn paint(in: VertexOut, front: bool, texel: vec3<f32>) -> vec4<f32> {
     let glaze = g.ambient.rgb * vec3<f32>(1.0, 1.15, 1.4) * rim * real * (0.4 + specular);
     let shine = spec * specular;
     var rgb = color * diffuse + shine + glaze;
-    rgb = mix(rgb, filmic(rgb), real);
+    var film = filmic(rgb);
+    if (skin > 0.5) {
+        // La courbe, appliquée à la clarté seule, garde le teint : une peau claire ne devient pas blanche.
+        let clear = max(luminance(rgb), 0.0001);
+        film = mix(film, rgb * (filmic(vec3<f32>(clear * 0.72)).x / clear), 0.75);
+    }
+    rgb = mix(rgb, film, real);
 
     // À quel point ce point est éclairé, de 0 (ombre) à 1 (pleine lumière).
     let full = max(luminance(g.ambient.rgb + g.sun_color.rgb), 0.5);

@@ -46,11 +46,27 @@ struct Lit {
     spec: vec3<f32>,
 };
 
+// La peau laisse passer un peu de lumière : le bord de l'ombre y est plus doux et plus
+// rouge, et les petits creux s'y remplissent de rouge. `smooth_normal` : la surface sans son relief.
+var<private> skin: f32 = 0.0;
+var<private> smooth_normal: vec3<f32> = vec3<f32>(0.0);
+
+// Ce que reçoit une surface tournée comme `n` d'une lumière venant de `l`, pour chaque couleur.
+fn lambert(n: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
+    let direct = dot(n, l);
+    if (skin < 0.5) {
+        return vec3<f32>(max(direct, 0.0));
+    }
+    let through = vec3<f32>(0.3, 0.1, 0.05);
+    let ndl = mix(vec3<f32>(direct), vec3<f32>(dot(smooth_normal, l)), through * 2.0);
+    return max((ndl + through) / (1.0 + through), vec3<f32>(0.0));
+}
+
 // Diffus et reflet d'une lumière venant de `l` ; `seen` : la part qui arrive (ombre).
 fn shade(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, color: vec3<f32>, shininess: f32, seen: f32) -> Lit {
     let ndl = max(dot(n, l), 0.0);
     let ndh = max(dot(n, normalize(l + v)), 0.0);
-    var light = ndl * seen;
+    var light = lambert(n, l) * seen;
     var glint = select(0.0, pow(ndh, shininess), ndl > 0.0) * seen;
     let amount = style.params.y;
     if (is_real()) {
@@ -62,7 +78,7 @@ fn shade(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, color: vec3<f32>, shininess: 
         let visible = 0.25 / ((ndl * (1.0 - k) + k) * (ndv * (1.0 - k) + k));
         glint = mix(glint, a2 / (PI * d * d) * visible * ndl * seen, amount);
     } else if (is_anime() || is_comics()) {
-        light = mix(light, bands(light), amount);
+        light = mix(light, vec3<f32>(bands(light.y)), amount);
         glint = mix(glint, smoothstep(0.45, 0.55, glint), amount);
     }
     return Lit(color * light, color * glint);

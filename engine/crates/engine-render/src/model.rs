@@ -5,7 +5,7 @@ use engine_assets::{AlphaMode, ImageData, MaterialInfo, ModelData};
 use engine_core::frame::{MaterialData, MeshId, ModelPiece, TextureId};
 use engine_core::glam::Vec3;
 
-use crate::{Renderer, UploadError};
+use crate::{Relief, Renderer, UploadError};
 
 /// Un modèle envoyé à la carte graphique.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -42,6 +42,7 @@ pub fn material(info: &MaterialInfo, texture: Option<TextureId>) -> MaterialData
         shininess: 8.0 + 120.0 * smooth * smooth,
         emissive: emissive.into_iter().fold(0.0, f32::max),
         unlit: info.unlit,
+        skin: info.skin,
         texture,
         double_sided: info.double_sided,
         matter: None,
@@ -66,6 +67,9 @@ fn cut(info: &MaterialInfo, image: &ImageData) -> f32 {
     let clear = (image.pixels.as_chunks::<4>().0.iter()).any(|p| f32::from(p[3]) < least * 255.0);
     if clear { least } else { 0.0 }
 }
+
+/// Ce qui distingue l'aspect de deux surfaces : l'image, le relief et sa force.
+type SurfaceKey = (Option<usize>, Option<usize>, Option<u32>);
 
 impl Renderer {
     /// Envoie toutes les formes et images d'un modèle. En cas d'échec, rien ne reste chargé.
@@ -96,11 +100,6 @@ impl Renderer {
         model: &ModelData,
         out: &mut UploadedModel,
     ) -> Result<(), UploadError> {
-        for image in &model.images {
-            let id =
-                self.upload_texture(device, queue, image.width, image.height, &image.pixels)?;
-            out.textures.push(id);
-        }
         for part in &model.parts {
             let id = self.upload_mesh(
                 device,
@@ -118,6 +117,8 @@ impl Renderer {
                 self.upload_shape(id, &part.uvs, morph.clone())?;
             }
         }
+        // Deux matériaux qui montrent la même image et le même relief les partagent.
+        let mut surfaces: Vec<(SurfaceKey, TextureId)> = Vec::new();
         let cuts: Vec<f32> = (model.materials.iter())
             .map(|m| {
                 let image = m.base_color_image.and_then(|i| model.images.get(i));
@@ -137,8 +138,33 @@ impl Renderer {
                 .copied()
                 .unwrap_or_default();
             // Sans coordonnées d'image, une image ne peut pas être posée.
-            let image = info.base_color_image.filter(|_| !part.uvs.is_empty());
-            let texture = image.and_then(|i| out.textures.get(i).copied());
+            let placed = |image: Option<usize>| {
+                image.filter(|&i| !part.uvs.is_empty() && i < model.images.len())
+            };
+            let image = placed(info.base_color_image);
+            let relief = placed(info.relief_image);
+            let key = (image, relief, relief.map(|_| info.relief.to_bits()));
+            let known = surfaces.iter().find(|(k, _)| *k == key).map(|(_, id)| *id);
+            let texture = if known.is_some() || (image.is_none() && relief.is_none()) {
+                known
+            } else {
+                let base = image.map(|i| &model.images[i]);
+                let relief = relief.map(|i| &model.images[i]).map(|r| Relief {
+                    width: r.width,
+                    height: r.height,
+                    rgba: &r.pixels,
+                    strength: info.relief,
+                });
+                let id = self.upload_surface(
+                    device,
+                    queue,
+                    base.map(|b| (b.width, b.height, b.pixels.as_slice())),
+                    relief,
+                )?;
+                out.textures.push(id);
+                surfaces.push((key, id));
+                Some(id)
+            };
             let cut = (image.and(part.material)).and_then(|m| cuts.get(m).copied());
             out.sources.push(part.material);
             out.pieces.push(ModelPiece {

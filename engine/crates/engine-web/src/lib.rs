@@ -38,9 +38,8 @@ use engine_core::sharpness::Sharpness;
 use engine_core::step::{FixedStep, Smoothed};
 use engine_render::{PostEffect, Renderer, supported_sample_count};
 use engine_scene::{
-    EntityDesc, EntityId, MAX_ENTITIES, Material, Rehearsal, Scene, SceneCamera, Shape, Transform,
-    Voice, close_to_face, demo, follow_body, natural_size, raise_to_face, show_size, shown_ray,
-    whole_body,
+    EntityDesc, EntityId, MAX_ENTITIES, Material, Near, Rehearsal, Scene, SceneCamera, Shape,
+    Transform, Voice, demo, follow_body, natural_size, show_size, shown_ray, whole_body,
 };
 use js_sys::{Array, Object, Promise, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
@@ -638,8 +637,8 @@ pub struct Engine {
     moving: Option<Rehearsal>,
     /// Les voix enregistrées (14q-2), par clé de son : quand la bouche s'ouvre.
     voices: BTreeMap<String, Voice>,
-    /// D'où l'on regardait le modèle avant de s'approcher de son visage (14q-2).
-    far: Option<SceneCamera>,
+    /// Ce qu'on regarde de près sur le modèle montré, et d'où on le regardait avant (14q-2).
+    far: Option<(Near, SceneCamera)>,
 }
 
 impl Engine {
@@ -768,15 +767,16 @@ impl Engine {
         }
     }
 
-    /// S'approche du visage du modèle montré, en retenant d'où on le regardait.
-    fn approach(&mut self) {
+    /// S'approche du modèle montré, en retenant d'où on le regardait en entier.
+    fn approach(&mut self, near: Near) {
         if let Some(Shown::Model { model, size, .. }) = &self.shown
             && let SceneCamera::Orbit(mut orbit) = self.scene.camera()
         {
-            self.far = Some(SceneCamera::Orbit(orbit));
-            close_to_face(&model.shape(), *size, &mut orbit);
+            let far = self.far.take().map_or(SceneCamera::Orbit(orbit), |f| f.1);
+            self.far = Some((near, far));
+            near.approach(&model.shape(), *size, &mut orbit);
             // Dans « Mes personnages », on le modèle du doigt : son visage est plus grand.
-            if self.real {
+            if self.real && near == Near::Face {
                 orbit.distance *= 0.8;
             }
             self.scene.set_camera(SceneCamera::Orbit(orbit));
@@ -792,7 +792,7 @@ impl Engine {
     }
 
     /// Il a peut-être grandi ou rapetissé depuis qu'il mesurait `before` (14q-3b) : on le voit toujours en entier, et
-    /// son visage, vu de près, reste au milieu de l'image.
+    /// ce qu'on regarde de près reste au milieu de l'image.
     fn follow_person(&mut self, before: Option<f32>) {
         let (Some(before), Some(after)) = (before, self.shown_height()) else {
             return;
@@ -800,9 +800,11 @@ impl Engine {
         let SceneCamera::Orbit(mut near) = self.scene.camera() else {
             return;
         };
-        if let Some(SceneCamera::Orbit(far)) = &mut self.far {
+        if let Some((part, SceneCamera::Orbit(far))) = &mut self.far
+            && let Some(Shown::Model { model, size, .. }) = &self.shown
+        {
             follow_body(before, after, far);
-            raise_to_face(after, &mut near);
+            part.follow(&model.shape(), *size, &mut near);
         } else {
             follow_body(before, after, &mut near);
         }
@@ -917,7 +919,7 @@ impl Engine {
             }
             self.collect();
         } else if same {
-            self.scene.set_camera(far.unwrap_or(view));
+            self.scene.set_camera(far.map_or(view, |f| f.1));
         }
         Ok(true)
     }
@@ -1297,7 +1299,7 @@ impl Engine {
     /// démonstration. Renvoie `false` si rien ne bouge en lui.
     #[wasm_bindgen(js_name = moveAsset)]
     pub fn move_asset(&mut self, clip: Option<String>) -> bool {
-        if let Some(view) = self.far.take() {
+        if let Some((_, view)) = self.far.take() {
             self.scene.set_camera(view);
         }
         self.moving = match &self.shown {
@@ -1320,23 +1322,27 @@ impl Engine {
             }
             _ => None,
         };
-        if self.moving.is_some() && self.far.is_none() {
-            self.approach();
+        if self.moving.is_some() && self.far.is_none_or(|f| f.0 != Near::Face) {
+            self.approach(Near::Face);
         }
         self.moving.is_some()
     }
 
-    /// S'approche du visage du modèle montré, ou reprend la vue d'avant (14q-3b). Sans effet si c'est déjà le
-    /// cas.
+    /// S'approche du modèle montré : `face`, `hand` ou `foot` ; vide, reprend la vue d'avant (14q-3b). Sans effet
+    /// si c'est déjà le cas.
     #[wasm_bindgen(js_name = closeAsset)]
-    pub fn close_asset(&mut self, close: bool) {
+    pub fn close_asset(&mut self, part: &str) {
         if self.demo != demo::Demo::Showcase {
             return;
         }
-        if close && self.far.is_none() {
-            self.approach();
-        } else if !close && let Some(view) = self.far.take() {
-            self.scene.set_camera(view);
+        match Near::parse(part) {
+            Some(near) if self.far.is_none_or(|f| f.0 != near) => self.approach(near),
+            Some(_) => {}
+            None => {
+                if let Some((_, view)) = self.far.take() {
+                    self.scene.set_camera(view);
+                }
+            }
         }
         self.collect();
     }
@@ -1346,7 +1352,7 @@ impl Engine {
     #[wasm_bindgen(js_name = portraitAsset)]
     pub fn portrait_asset(&mut self, side: u32) -> Promise {
         let (view, far) = (self.scene.camera(), self.far.take());
-        self.approach();
+        self.approach(Near::Face);
         // Une petite image : son visage la remplit.
         if let SceneCamera::Orbit(mut orbit) = self.scene.camera() {
             orbit.distance *= 0.75;
