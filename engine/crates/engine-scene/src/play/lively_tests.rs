@@ -514,3 +514,156 @@ fn moving_characters_never_change_a_game() {
         );
     }
 }
+
+fn asset(id: u32, key: &str, position: [i32; 3], size: [i32; 3]) -> Object {
+    Object {
+        kind: ObjectKind::Asset { key: key.into() },
+        ..thing(id, position, size)
+    }
+}
+
+/// La partie de référence des personnages animés (14p-4), la même que dans la page
+/// (`packages/engine/test/lively.ts`) : une parade. Un chien, une voiture et un oiseau vont et viennent,
+/// des monstres apparaissent et poursuivent le héros, qui saute tout seul ; un ami salue, tombe et se
+/// relève. Le même tirage : la partie finit à 10 s avec la même empreinte sur chaque appareil, et le héros
+/// saute de joie avant l'écran de fin.
+pub(super) fn reference() -> (Vec<Object>, PlaySetup) {
+    let mut ground = thing(2, [0, -200, 0], [20_000, 200, 16_000]);
+    ground.color = [126, 200, 80];
+    let mut bird = asset(5, "oiseau", [-3000, 2500, -1000], [800, 400, 600]);
+    bird.body = BodyKind::Ghost;
+    let mut monster = asset(6, "monstre", [4500, 0, 2500], [600, 600, 500]);
+    monster.group = "Monstre".into();
+    let mut ball = thing(8, [-1000, 2000, -2500], [500, 500, 500]);
+    ball.kind = ObjectKind::Sphere;
+    ball.body = BodyKind::Mobile;
+    ball.bounce = 60;
+    let objects = vec![
+        asset(HERO, "heros", [0, 0, 0], [700, 1200, 450]),
+        ground,
+        asset(3, "chien", [-3500, 0, 3000], [400, 700, 1000]),
+        asset(4, "voiture", [-4000, 0, -2500], [900, 800, 1800]),
+        bird,
+        monster,
+        asset(7, "heros", [-2000, 0, 800], [700, 1200, 450]),
+        ball,
+    ];
+    let one = |id| Target::Object(ObjectId(id));
+    let parade = |id, by: [i32; 3], speed| Action::Patrol {
+        target: one(id),
+        by: IVec3::from(by),
+        speed,
+        turn: true,
+    };
+    let count = |counter| Action::Count {
+        counter,
+        op: CountOp::Add,
+        value: 1,
+    };
+    let after = |ms, actions| rule(When::After { ms }, actions);
+    let act = |target, gesture| Action::Gesture { target, gesture };
+    let rules = vec![
+        rule(
+            When::Start,
+            vec![
+                parade(3, [7000, 0, 0], 1800),
+                parade(4, [8000, 0, 0], 3500),
+                parade(5, [6000, 500, 1500], 2600),
+                Action::Follow {
+                    target: Target::Group("Monstre".into()),
+                    goal: Target::Hero,
+                    speed: 900,
+                    away: false,
+                    range: 0,
+                    turn: true,
+                },
+            ],
+        ),
+        rule(
+            When::Every {
+                ms: 1300,
+                to: Some(2100),
+            },
+            vec![
+                Action::Jump {
+                    target: Target::Hero,
+                    height: 900,
+                },
+                count(1),
+            ],
+        ),
+        rule(
+            When::Every { ms: 2600, to: None },
+            vec![act(one(7), Gesture::Wave), count(2)],
+        ),
+        rule(
+            When::Every {
+                ms: 1500,
+                to: Some(2500),
+            },
+            vec![Action::Spawn {
+                what: one(6),
+                at: one(6),
+                spread: false,
+                velocity: IVec3::ZERO,
+                most: 3,
+            }],
+        ),
+        rule(
+            When::Touch {
+                a: Target::Hero,
+                b: Target::Group("Monstre".into()),
+            },
+            vec![act(Target::It, Gesture::Strike), count(3)],
+        ),
+        after(4000, vec![act(one(7), Gesture::Fall)]),
+        after(10_000, vec![act(Target::Hero, Gesture::Cheer), end(true)]),
+    ];
+    let counter = |id, name: &str| Counter {
+        id,
+        name: name.into(),
+        start: 0,
+        shown: true,
+    };
+    let setup = PlaySetup {
+        counters: vec![
+            counter(1, "Sauts"),
+            counter(2, "Saluts"),
+            counter(3, "Coups"),
+        ],
+        physics: Some(Physics {
+            gravity: EARTH_GRAVITY,
+        }),
+        seed: Some(2026),
+        ..game(rules)
+    };
+    (objects, setup)
+}
+
+const REFERENCE_COUNTS: [i64; 3] = [5, 3, 3];
+const REFERENCE_PRINT: u64 = 0x56b8_6a52_7714_e7dc;
+
+#[test]
+fn the_parade_ends_the_same_everywhere() {
+    let (objects, setup) = reference();
+    // Que les personnages bougent ou qu'ils glissent, c'est la même partie.
+    let gliding = PlaySetup {
+        lively: false,
+        ..setup.clone()
+    };
+    for setup in [setup, gliding] {
+        let mut p = play(objects.clone(), &setup);
+        while p.ending().is_none() {
+            p.step();
+        }
+        assert!(p.acting(), "le héros saute de joie");
+        run(&mut p, 96);
+        assert!(!p.acting());
+        let counts = [1, 2, 3].map(|c| p.value(c).unwrap());
+        assert_eq!(
+            (counts, format!("{:016x}", p.fingerprint())),
+            (REFERENCE_COUNTS, format!("{REFERENCE_PRINT:016x}"))
+        );
+        p.restart();
+    }
+}

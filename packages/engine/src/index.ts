@@ -174,6 +174,8 @@ export interface AssetInfo {
   vertices?: number;
   triangles?: number;
   images?: number;
+  /** Des morceaux bougent (14p-4) : jambes, ailes, roues… ; {@link EngineHandle.moveAsset} les montre. */
+  lively?: boolean;
   // Son
   seconds?: number;
   channels?: number;
@@ -292,6 +294,8 @@ export interface RawEngine {
   assetSound(id: number): SoundSamples | null;
   assetList(): AssetInfo[];
   showAsset(id: number): boolean;
+  moveAsset(): boolean;
+  assetMoving(): boolean;
   releaseAsset(id: number): void;
   free(): void;
 }
@@ -379,7 +383,7 @@ export const REST_MS = 250;
 /** Ce qui lit le moteur sans rien y changer : tout autre appel réveille la boucle au repos. */
 const READS: ReadonlySet<PropertyKey> = new Set<keyof RawEngine>([
   'info', 'stats', 'capture', 'editorPick', 'editorState', 'editorProject', 'playState', 'playSounds',
-  'sampleModelBytes', 'assetInfo', 'assetSound', 'assetList', 'free',
+  'sampleModelBytes', 'assetInfo', 'assetSound', 'assetList', 'assetMoving', 'free',
 ]);
 
 /** Le même moteur, qui appelle `wake` à chaque ordre. */
@@ -478,6 +482,13 @@ export interface EngineHandle {
    * sera prête. Lève {@link AssetLoadError} si elle ne peut pas être montrée (refusée, son).
    */
   showAsset(id: number): boolean;
+  /**
+   * Fait bouger le modèle montré (14p-4, « Voir bouger ») : il marche sur place, saute, salue, puis s'arrête
+   * tout seul. `false` si rien ne bouge en lui.
+   */
+  moveAsset(): boolean;
+  /** Le modèle montré est-il en train de bouger ? */
+  readonly assetMoving: boolean;
   /** Oublie une ressource (et la retire de la scène). */
   releaseAsset(id: number): void;
   /** L'éditeur de scène (scène « editeur »). Les ordres refusés lèvent {@link EditorError}. */
@@ -892,6 +903,12 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
       } catch (e) {
         throw toAssetLoadError(e);
       }
+    },
+    moveAsset() {
+      return !stopped && raw.moveAsset();
+    },
+    get assetMoving() {
+      return !stopped && raw.assetMoving();
     },
     releaseAsset(id) {
       if (!stopped) raw.releaseAsset(id);
