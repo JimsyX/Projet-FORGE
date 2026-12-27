@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { APPEAR_OBJECTS, APPEAR_PLAY } from './appear.ts';
 import { COIN_OBJECTS, COIN_PLAY, SOUND_PLAY } from './coins.ts';
 import { PHYSICS_OBJECTS, PHYSICS_PLAY } from './physics.ts';
 import { applyLook, checkMatter, checkObject, isMatterId, matterLabel, MATTERS, usualMatter, EDITOR_LIMITS, loadLocalSceneData, lookLabel, lookOf, readScene, sceneFileVersion, EditorError, EditorGestures, loadLocalScene, projectSceneKey, readSceneFile, saveLocalScene, sceneModelKeys, SCENE_STORAGE_KEY, TAP_SLOP_PX, toEditorError, writeSceneFile, type EditorObject, type EditorTool, type GestureTarget, type NdcPoint, type PlaySetup } from '../src/index.ts';
@@ -219,6 +220,25 @@ describe('fichier de scène v7 (14p) : se conduire tout seul', () => {
   });
 });
 
+describe('fichier de scène v8 (14p-2) : apparitions et hasard', () => {
+  it('faire apparaître, « seulement si », un temps au hasard ou un tirage fixe passent en version 8 et se relisent à l’identique', () => {
+    const text = writeSceneFile(APPEAR_OBJECTS, APPEAR_PLAY);
+    expect(JSON.parse(text).version).toBe(8);
+    expect(readScene(text)).toEqual({ objects: APPEAR_OBJECTS, play: APPEAR_PLAY, version: 8 });
+    expect(sceneFileVersion(COIN_OBJECTS, { ...COIN_PLAY, seed: 0 })).toBe(8);
+    expect(sceneFileVersion(COIN_OBJECTS, { ...COIN_PLAY, view: 'scene' })).toBe(8);
+    const every = (when: object, more: object = {}) => sceneFileVersion(COIN_OBJECTS, { ...COIN_PLAY, rules: [{ when, actions: [{ kind: 'restart' }], ...more }] } as PlaySetup);
+    expect(every({ kind: 'every', ms: 500, to: 900 })).toBe(8);
+    expect(every({ kind: 'button' }, { if: [{ kind: 'chance', of: 2 }] })).toBe(8);
+    expect(every({ kind: 'every', ms: 500 })).toBe(2);
+  });
+
+  it('elles sont refusées dans une version plus ancienne', () => {
+    const old = { ...JSON.parse(writeSceneFile(APPEAR_OBJECTS, APPEAR_PLAY)), version: 7 };
+    expect(() => readScene(JSON.stringify(old))).toThrow(/actions de la version 8 dans un fichier de version 7/);
+  });
+});
+
 describe('fichier de scène', () => {
   it('s’écrit et se relit à l’identique, rangé par numéro', () => {
     const objects = [cube(4, { name: 'Table', position: [1200, 0, -300] }), cube(1), { ...cube(2), kind: 'asset' as const, asset: '00ff-12', color: '#FFFFFF' }];
@@ -243,7 +263,7 @@ describe('fichier de scène', () => {
     };
     expect(refused('{')).toBe('bad-file');
     expect(refused(JSON.stringify({ format: 'autre', version: 1, objects: [] }))).toBe('bad-file');
-    expect(refused(JSON.stringify({ format: 'forge-scene', version: 8, objects: [] }))).toBe('bad-file');
+    expect(refused(JSON.stringify({ format: 'forge-scene', version: 9, objects: [] }))).toBe('bad-file');
     expect(refused(wrap([cube(1), cube(1)]))).toBe('duplicate-id');
     expect(refused(wrap(Array.from({ length: EDITOR_LIMITS.maxObjects + 1 }, (_, i) => cube(i))))).toBe('too-many-objects');
     for (const bad of [

@@ -281,9 +281,14 @@ impl World {
                 // ne sont cherchés que s'ils comptent pour une règle.
                 collider = collider.active_collision_types(ActiveCollisionTypes::all());
             }
-            let handle = world
-                .bodies
-                .insert(builder.pose(pose_for(role, body)).user_data(i as u128));
+            // Les modèles et leurs copies en réserve (14p-2) naissent éteints. Les éteindre après
+            // coup planterait Rapier 0.36 : son premier pas renumérote les groupes de corps, mais lit
+            // encore les anciens numéros, qui comptaient toute la réserve.
+            let builder = builder
+                .pose(pose_for(role, body))
+                .enabled(body.visible)
+                .user_data(i as u128);
+            let handle = world.bodies.insert(builder);
             let collider = world
                 .colliders
                 .insert_with_parent(collider, handle, &mut world.bodies);
@@ -432,6 +437,13 @@ impl World {
             rb.set_linvel(Vector::ZERO, true);
             rb.set_angvel(Vector::ZERO, true);
         }
+    }
+
+    /// Un corps sort de la réserve (14p-2) à cette place.
+    pub(crate) fn arrive(&mut self, i: usize, body: &Body) {
+        self.place(i, body);
+        self.grounded[i] = false;
+        self.show(i, true);
     }
 
     /// Un objet mobile est lancé à cette vitesse (mm/s, sur chaque axe).

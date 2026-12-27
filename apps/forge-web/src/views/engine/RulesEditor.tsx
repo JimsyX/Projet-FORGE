@@ -1,17 +1,22 @@
-import { cleanName, PLAY_LIMITS, type EditorObject, type PlayAction, type PlayCounter, type PlayError, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
+import { cleanName, PLAY_LIMITS, usesLuck, type EditorObject, type PlayAction, type PlayCondition, type PlayCounter, type PlayError, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
 import { useRef, useState } from 'react';
 import {
   ACTION_KINDS,
   COMPARES,
+  CONDITION_KINDS,
   DEFAULT_HERO_SPEED,
+  DEFAULT_RHYTHM,
   GRAVITY_CHOICES,
   gravityChoice,
+  HOLDS,
   itAllowed,
+  LAUNCH_DIRECTIONS,
   MOVE_DIRECTIONS,
   moveAt,
   moveParts,
   moveVelocity,
   newAction,
+  newCondition,
   newCounterName,
   newRule,
   newWhen,
@@ -22,14 +27,17 @@ import {
   removeAt,
   replaceAt,
   ruleSentence,
+  sceneModels,
   single,
   soundName,
+  spawnable,
   steerable,
   targetFromKey,
   targetKey,
   targetOptions,
   thousandths,
   WHEN_KINDS,
+  withConditions,
   withGravity,
   type SoundChoice,
 } from './rules.ts';
@@ -202,7 +210,19 @@ function WhenFields({ when, objects, setup, onChange }: { when: PlayWhen; object
     case 'start':
     case 'button':
       return null;
-    case 'every':
+    case 'every': {
+      const { to, ...regular } = when;
+      return (
+        <>
+          <ThousandthsField label={to === undefined ? 'Durée' : 'Au moins'} unit="s" value={when.ms} min={L.minTimerMs} max={L.maxTimerMs} onChange={(ms) => onChange({ ...when, ms })} testId="rule-when-ms" />
+          {to !== undefined && <ThousandthsField label="Au plus" unit="s" value={to} min={L.minTimerMs} max={L.maxTimerMs} onChange={(n) => onChange({ ...when, to: n })} testId="rule-when-to" />}
+          <label className="check" title="À chaque fois, le jeu tire une durée entre les deux.">
+            <input type="checkbox" checked={to !== undefined} onChange={(e) => onChange(e.target.checked ? { ...regular, to: Math.min(L.maxTimerMs, when.ms + DEFAULT_RHYTHM) } : regular)} data-testid="rule-when-random" />
+            <span>un temps au hasard</span>
+          </label>
+        </>
+      );
+    }
     case 'after':
       return <ThousandthsField label="Durée" unit="s" value={when.ms} min={L.minTimerMs} max={L.maxTimerMs} onChange={(ms) => onChange({ ...when, ms })} testId="rule-when-ms" />;
     case 'tap':
@@ -223,6 +243,18 @@ function WhenFields({ when, objects, setup, onChange }: { when: PlayWhen; object
         </>
       );
   }
+}
+
+/** Les réglages d'un « seulement si… » (14p-2). */
+function ConditionFields({ condition, setup, onChange }: { condition: PlayCondition; setup: PlaySetup; onChange: (c: PlayCondition) => void }) {
+  if (condition.kind === 'chance') return <IntegerField label="Une fois sur" value={condition.of} min={2} max={L.maxOdds} onChange={(of) => onChange({ ...condition, of })} testId="condition-odds" />;
+  return (
+    <>
+      <CounterChoice label="Compteur" counter={condition.counter} setup={setup} onChange={(counter) => onChange({ ...condition, counter })} testId="condition-counter" />
+      <Choose label="S’il" value={condition.cmp} options={HOLDS} onChange={(cmp) => onChange({ ...condition, cmp })} testId="condition-cmp" />
+      <IntegerField label="Valeur" value={condition.value} min={-L.maxCount} max={L.maxCount} onChange={(value) => onChange({ ...condition, value })} testId="condition-value" />
+    </>
+  );
 }
 
 /** Le choix d'un son du jeu ; un son qui n'y est plus reste montré, avec ⚠. */
@@ -325,6 +357,33 @@ function ActionFields({ action, when, objects, setup, sounds, onChange }: { acti
           <Choose label="Direction" value={direction} options={directions} onChange={(d) => onChange({ ...action, by: moveVelocity(d, far) })} testId="action-direction" />
           {direction !== 'other' && <ThousandthsField label="Jusqu’à" unit="m" value={far} min={L.minRangeMm} max={L.maxPathMm} onChange={(n) => onChange({ ...action, by: moveVelocity(direction, n) })} testId="action-path" />}
           {pace(action)}
+        </>
+      );
+    }
+    case 'spawn': {
+      const { direction, speed } = moveParts(action.velocity ?? [0, 0, 0]);
+      const directions = direction === 'other' ? [...LAUNCH_DIRECTIONS, { id: 'other', label: 'en biais (gardé tel quel)' }] : LAUNCH_DIRECTIONS;
+      const launch = (d: string, n: number) => {
+        const { velocity: _before, ...rest } = action;
+        onChange(d === 'stop' ? rest : { ...rest, velocity: moveVelocity(d, n) });
+      };
+      return (
+        <>
+          <TargetChoice label="Quoi (le modèle)" target={action.what} objects={objects} setup={setup} withIt={false} fits={spawnable(objects)} onChange={(what) => onChange({ ...action, what })} testId="action-what" />
+          <Choose
+            label="Comment"
+            value={action.spread ? 'spread' : 'place'}
+            options={[{ id: 'spread', label: 'quelque part sur, au hasard' }, { id: 'place', label: 'exactement à la place de' }] as const}
+            onChange={(how) => {
+              const { spread: _before, ...rest } = action;
+              onChange(how === 'spread' ? { ...rest, spread: true } : rest);
+            }}
+            testId="action-spread"
+          />
+          <TargetChoice label="Où" target={action.at} objects={objects} setup={setup} withIt={withIt} onChange={(at) => onChange({ ...action, at })} testId="action-at" />
+          <Choose label="Ensuite, il part" value={direction} options={directions} onChange={(d) => d !== 'other' && launch(d, speed || 1000)} testId="action-direction" />
+          {direction !== 'stop' && direction !== 'other' && <ThousandthsField label="Vitesse" unit="m/s" value={speed} min={1} max={L.maxVelocity} onChange={(n) => launch(direction, n)} testId="action-speed" />}
+          <IntegerField label="À la fois, au plus" value={action.most} min={1} max={L.maxAlive} onChange={(most) => onChange({ ...action, most })} testId="action-most" />
         </>
       );
     }
@@ -443,6 +502,8 @@ function RuleCard({
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
 }) {
+  const conditions = rule.if ?? [];
+  const setCondition = (j: number, c: PlayCondition) => onChange(withConditions(rule, replaceAt(conditions, j, c)));
   const setAction = (j: number, a: PlayAction) => onChange({ ...rule, actions: replaceAt(rule.actions, j, a) });
   return (
     <li className={problem ? 'rule rule-problem' : 'rule'} data-testid="rule" data-rule={index} aria-label={`Règle ${index + 1}`}>
@@ -453,6 +514,19 @@ function RuleCard({
         <Choose label="Quand" value={rule.when.kind} options={WHEN_KINDS} onChange={(kind) => onChange({ ...rule, when: newWhen(kind, objects, setup) })} testId="rule-when" />
         <WhenFields when={rule.when} objects={objects} setup={setup} onChange={(when) => onChange({ ...rule, when })} />
       </div>
+      {conditions.length > 0 && (
+        <ul className="rule-actions">
+          {conditions.map((c, j) => (
+            <li key={j} className="rules-row" data-testid="rule-condition" data-condition={j}>
+              <Choose label={j === 0 ? 'Seulement si' : 'Et si'} value={c.kind} options={CONDITION_KINDS} onChange={(kind) => setCondition(j, newCondition(kind, setup))} testId="condition-kind" />
+              <ConditionFields condition={c} setup={setup} onChange={(next) => setCondition(j, next)} />
+              <button className="btn btn-small btn-ghost" onClick={() => onChange(withConditions(rule, removeAt(conditions, j)))} aria-label="Retirer ce « seulement si »" title="Retirer ce « seulement si »" data-testid="condition-remove">
+                ✕
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <ul className="rule-actions">
         {rule.actions.map((a, j) => (
           <li key={j} className="rules-row" data-testid="rule-action" data-action={j}>
@@ -467,6 +541,15 @@ function RuleCard({
       <div className="row rule-tools">
         <button className="btn btn-small" onClick={() => onChange({ ...rule, actions: [...rule.actions, newAction('hide', objects, setup, rule.when)] })} disabled={rule.actions.length >= L.maxActions} data-testid="rule-add-action">
           + Action
+        </button>
+        <button
+          className="btn btn-small"
+          onClick={() => onChange(withConditions(rule, [...conditions, newCondition(setup.counters.length > 0 ? 'counter' : 'chance', setup)]))}
+          disabled={conditions.length >= L.maxConditions}
+          title="Ce qu’il faut en plus : un compteur à la bonne valeur, ou un coup de chance"
+          data-testid="rule-add-condition"
+        >
+          + Seulement si…
         </button>
         <button className="btn btn-small btn-ghost" onClick={() => onMove(-1)} disabled={index === 0} aria-label="Monter la règle" title="Les règles s’appliquent dans l’ordre" data-testid="rule-up">
           ↑
@@ -586,6 +669,7 @@ export default function RulesEditor({
   const hero = setup.hero;
   const heroLost = hero !== undefined && !objects.some((o) => o.id === hero.object);
   const general = problems.filter((p) => p.rule === undefined);
+  const models = sceneModels(objects, setup);
   const setHero = (value: string) => {
     if (value === '') {
       const { hero: _gone, ...rest } = setup;
@@ -617,6 +701,19 @@ export default function RulesEditor({
         {hero && <ThousandthsField label="Vitesse du héros" unit="m/s" value={hero.speed} min={L.minHeroSpeed} max={L.maxHeroSpeed} onChange={(speed) => onChange({ ...setup, hero: { ...hero, speed } })} testId="rules-hero-speed" />}
         {hero && <TurnCheck turn={hero.turn === true} onChange={(turn) => onChange({ ...setup, hero: turned(hero, turn) })} testId="rules-hero-turn" />}
         <Choose
+          label="Caméra"
+          value={setup.view ?? ''}
+          options={[
+            { id: '', label: hero ? 'elle suit le héros' : 'elle tourne au doigt ou à la souris' },
+            { id: 'scene', label: 'elle reste fixe et montre toute la scène' },
+          ]}
+          onChange={(choice) => {
+            const { view: _before, ...rest } = setup;
+            onChange(choice === 'scene' ? { ...rest, view: 'scene' } : rest);
+          }}
+          testId="rules-view"
+        />
+        <Choose
           label="Gravité (physique)"
           value={gravityChoice(setup)}
           options={GRAVITY_CHOICES.some((g) => g.id === gravityChoice(setup)) ? GRAVITY_CHOICES : [...GRAVITY_CHOICES, { id: gravityChoice(setup), label: `${thousandths(setup.physics!.gravity)} m/s²` }]}
@@ -637,6 +734,31 @@ export default function RulesEditor({
               : 'Sans physique, un objet qui poursuit ou qui fuit va tout droit et traverse les murs. Allume la gravité pour que les murs l’arrêtent.'}
           </small>
         </p>
+      )}
+      {models.length > 0 && (
+        <p className="muted" data-testid="rules-models-hint">
+          <small>
+            {models.length === 1 ? `« ${models[0]!.name} » sert de modèle` : `${models.slice(0, 4).map((o) => `« ${o.name} »`).join(', ')}${models.length > 4 ? '…' : ''} servent de modèles`} : pendant la partie, on ne voit que
+            {models.length === 1 ? ' ses' : ' leurs'} copies, qui suivent les mêmes règles. Une copie cachée est rangée, et pourra resservir.
+          </small>
+        </p>
+      )}
+      {usesLuck(setup) && (
+        <div className="rules-row">
+          <label className="check" title="Sans cela, chaque partie est différente.">
+            <input
+              type="checkbox"
+              checked={setup.seed !== undefined}
+              onChange={(e) => {
+                const { seed: _before, ...rest } = setup;
+                onChange(e.target.checked ? { ...rest, seed: 1 } : rest);
+              }}
+              data-testid="rules-seed"
+            />
+            <span>même tirage à chaque partie</span>
+          </label>
+          {setup.seed !== undefined && <IntegerField label="Tirage n°" value={setup.seed} min={0} max={L.maxSeed} onChange={(seed) => onChange({ ...setup, seed })} testId="rules-seed-number" />}
+        </div>
       )}
       <Counters setup={setup} onChange={(counters) => onChange({ ...setup, counters })} />
       <Sounds sounds={sounds} onImport={onImportSounds} onListen={onListen} />

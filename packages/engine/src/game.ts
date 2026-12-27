@@ -29,8 +29,10 @@ import { sha256Hex } from './sha256.ts';
 import { isSafePath, readZip, writeZip, ZipError, type ZipEntry } from './zip.ts';
 
 export const GAME_FORMAT = 'forge-game';
-/** La version la plus récente : un jeu où des objets se conduisent tout seuls (14p), avec ou sans record, d'un ou plusieurs niveaux. */
-export const GAME_VERSION = 10;
+/** La version la plus récente : un jeu où des objets apparaissent, ou qui tire au sort (14p-2), avec ou sans record, d'un ou plusieurs niveaux. */
+export const GAME_VERSION = 11;
+/** La version d'un jeu où des objets se conduisent tout seuls (14p), avec ou sans record, d'un ou plusieurs niveaux, toujours lue. */
+export const GAME_VERSION_STEERING = 10;
 /** La version d'un jeu avec un record (14n-2), d'un ou plusieurs niveaux, toujours lue. */
 export const GAME_VERSION_RECORD = 9;
 /** La version d'un jeu à plusieurs niveaux sans record (14n-1), toujours lue. */
@@ -48,14 +50,16 @@ export const GAME_VERSION_RULES = 3;
 /** La version d'un jeu sans règle ni groupe (14g), toujours lue. */
 export const GAME_VERSION_PLAIN = 2;
 /** Les versions lues, et la plus récente version de scène que chacune peut contenir. */
-const SCENES_IN_GAME: Record<number, SceneFileVersion> = { [GAME_VERSION_PLAIN]: 1, [GAME_VERSION_RULES]: 2, [GAME_VERSION_PHYSICS]: 3, [GAME_VERSION_LOOK]: 4, [GAME_VERSION_MATTER]: 5, [GAME_VERSION_RECIPE]: 6, [GAME_VERSION_LEVELS]: 6, [GAME_VERSION_RECORD]: 6, [GAME_VERSION]: 7 };
+const SCENES_IN_GAME: Record<number, SceneFileVersion> = { [GAME_VERSION_PLAIN]: 1, [GAME_VERSION_RULES]: 2, [GAME_VERSION_PHYSICS]: 3, [GAME_VERSION_LOOK]: 4, [GAME_VERSION_MATTER]: 5, [GAME_VERSION_RECIPE]: 6, [GAME_VERSION_LEVELS]: 6, [GAME_VERSION_RECORD]: 6, [GAME_VERSION_STEERING]: 7, [GAME_VERSION]: 8 };
 /** Dans l'autre sens : la version de jeu qu'il faut pour chaque version de scène. */
-const GAME_FOR_SCENE: Record<SceneFileVersion, number> = { 1: GAME_VERSION_PLAIN, 2: GAME_VERSION_RULES, 3: GAME_VERSION_PHYSICS, 4: GAME_VERSION_LOOK, 5: GAME_VERSION_MATTER, 6: GAME_VERSION_RECIPE, 7: GAME_VERSION };
+const GAME_FOR_SCENE: Record<SceneFileVersion, number> = { 1: GAME_VERSION_PLAIN, 2: GAME_VERSION_RULES, 3: GAME_VERSION_PHYSICS, 4: GAME_VERSION_LOOK, 5: GAME_VERSION_MATTER, 6: GAME_VERSION_RECIPE, 7: GAME_VERSION_STEERING, 8: GAME_VERSION };
+/** Celles qui peuvent avoir un record, et un ou plusieurs niveaux. */
+const withRecord = (version: unknown) => version === GAME_VERSION_RECORD || version === GAME_VERSION_STEERING || version === GAME_VERSION;
 
 /** La version de jeu qu'il faut pour ces scènes, avec ou sans record. */
 export function gameVersion(scenes: readonly Pick<GameScene, 'objects' | 'play' | 'look' | 'matters'>[], record?: GameRecord): number {
   const forScenes = Math.max(GAME_VERSION_PLAIN, ...scenes.map((s) => GAME_FOR_SCENE[sceneFileVersion(s.objects, s.play, s.look, s.matters)]));
-  if (forScenes === GAME_VERSION) return GAME_VERSION;
+  if (forScenes >= GAME_VERSION_STEERING) return forScenes;
   if (record) return GAME_VERSION_RECORD;
   return scenes.length > 1 ? GAME_VERSION_LEVELS : forScenes;
 }
@@ -351,7 +355,7 @@ export function readGame(bytes: Uint8Array): Game {
   if (newestScene === undefined) {
     throw new GameFileError('bad-file', `${NOT_A_GAME} que cette version sait lire (format ${String(m.version)}, attendu de ${GAME_VERSION_PLAIN} à ${GAME_VERSION})${typeof m.version === 'number' && m.version > GAME_VERSION ? ' : il vient d’une version plus récente, mets l’application à jour' : ''}.`);
   }
-  onlyKeys(m, ['format', 'version', 'name', 'gameVersion', 'madeWith', 'entry', 'scenes', 'assets', 'cover', ...(m.version === GAME_VERSION || m.version === GAME_VERSION_RECORD ? ['record'] : [])], 'la fiche');
+  onlyKeys(m, ['format', 'version', 'name', 'gameVersion', 'madeWith', 'entry', 'scenes', 'assets', 'cover', ...(withRecord(m.version) ? ['record'] : [])], 'la fiche');
   if (!isText(m.name, GAME_LIMITS.maxNameChars)) throw bad('nom du jeu invalide');
   if (typeof m.gameVersion !== 'string' || !VERSION.test(m.gameVersion)) throw bad('version du jeu invalide');
   if (m.madeWith !== undefined && !isText(m.madeWith, 60)) throw bad('« fait avec » invalide');
@@ -361,7 +365,7 @@ export function readGame(bytes: Uint8Array): Game {
   const record = m.version === GAME_VERSION_RECORD || m.record !== undefined ? checkRecord(m.record) : undefined;
   if (record === null) throw bad('record invalide');
   // Un jeu à plusieurs niveaux dit toujours comment ils s'enchaînent ; avant la version 8, il n'y en avait qu'un.
-  const several = (m.version === GAME_VERSION_RECORD || m.version === GAME_VERSION) && Array.isArray(m.scenes) && m.scenes.length > 1;
+  const several = withRecord(m.version) && Array.isArray(m.scenes) && m.scenes.length > 1;
   const flow = m.version === GAME_VERSION_LEVELS || several ? checkFlow(json(take(FLOW_PATH, 'le déroulement des niveaux'), FLOW_PATH)) : undefined;
   if (flow === null) throw bad('déroulement des niveaux invalide');
 

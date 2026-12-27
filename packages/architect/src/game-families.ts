@@ -1,7 +1,7 @@
 /**
  * Les personnages et les objets de jeu (14p) : héros, fantôme, coffre au trésor, pièce d'or,
- * champignon, rocher. Ils servent aux jeux prêts à modifier, et se demandent aussi dans la Conception 3D
- * (« un héros au chapeau bleu », « un petit fantôme rouge »).
+ * champignon, rocher, fruit, panier, bombe. Ils servent aux jeux prêts à modifier, et se demandent aussi dans la Conception 3D
+ * (« un héros au chapeau bleu », « un petit fantôme rouge », « une pomme verte »).
  *
  * Mêmes règles que les autres familles : cotes en centimètres, milieu du sol en (0, 0, 0), l'avant vers
  * +Z. Leurs identifiants commencent par « jeu- » : une famille que quelqu'un aurait déjà faite sous
@@ -185,4 +185,105 @@ const rocher: FamilyDef = {
   ],
 };
 
-export const GAME_FAMILIES: readonly FamilyDef[] = [heros, fantome, coffre, piece, champignon, rocher];
+const fruit: FamilyDef = {
+  id: 'jeu-fruit',
+  name: 'Fruit',
+  icon: '🍎',
+  words: ['fruit', 'pomme'],
+  axes: { hauteur: 'hauteur' },
+  main: 'hauteur',
+  params: [
+    { id: 'hauteur', label: 'Hauteur', kind: 'length', default: 60, min: 3, max: 300 },
+    { id: 'poire', label: 'En forme de poire', kind: 'toggle', default: 0, min: 0, max: 1, words: ['poire'] },
+    { id: 'feuille', label: 'Feuille', kind: 'toggle', default: 1, min: 0, max: 1, words: ['feuille'] },
+  ],
+  lets: [
+    { id: 'u', expr: 'hauteur / 60' },
+    // Le haut du fruit, d'où part la queue.
+    { id: 'haut', expr: 'si(poire, 52, 45) * u' },
+  ],
+  roles: [
+    { id: 'peau', label: 'Peau', words: ['peau'], material: 'plastique', color: '#e8372f', main: true },
+    { id: 'poire', label: 'Peau de la poire', words: ['peau de la poire'], material: 'plastique', color: '#b9cc3c', main: true },
+    { id: 'queue', label: 'Queue', words: ['queue', 'tige'], material: 'bois', color: '#6b4426' },
+    { id: 'feuille', label: 'Feuille', words: ['feuille'], material: 'feuillage', color: '#4fb04a' },
+  ],
+  parts: [
+    // La pomme : plus large que haute, avec un petit creux d'où part la queue.
+    { name: 'Pomme', shape: 'sphere', role: 'peau', when: '1 - poire', at: [0, '23 * u', 0], size: ['53 * u', '46 * u', '53 * u'] },
+    { name: 'Creux', shape: 'cylinder', role: 'queue', when: '1 - poire', at: [0, '45.2 * u', 0], size: ['13 * u', '1.6 * u', '13 * u'] },
+    { name: 'Bas de la poire', shape: 'sphere', role: 'poire', when: 'poire', at: [0, '20 * u', 0], size: ['42 * u', '40 * u', '42 * u'] },
+    { name: 'Haut de la poire', shape: 'sphere', role: 'poire', when: 'poire', at: [0, '37 * u', 0], size: ['25 * u', '32 * u', '25 * u'] },
+    { name: 'Queue', shape: 'cylinder', role: 'queue', at: ['1.5 * u', 'haut + 3 * u', 0], size: ['4 * u', '12 * u', '4 * u'], rotate: [0, 0, -14] },
+    { name: 'Feuille', shape: 'sphere', role: 'feuille', when: 'feuille', at: ['11 * u', 'haut + 5 * u', 0], size: ['19 * u', '4 * u', '11 * u'], rotate: [0, 0, 24] },
+  ],
+  variants: [{ words: ['poire'], name: 'Poire', params: { poire: 1 } }],
+};
+
+const panier: FamilyDef = {
+  id: 'jeu-panier',
+  name: 'Panier',
+  icon: '🧺',
+  words: ['panier', 'corbeille'],
+  axes: { largeur: 'largeur', hauteur: 'hauteur' },
+  main: 'largeur',
+  params: [
+    { id: 'largeur', label: 'Largeur', kind: 'length', default: 80, min: 10, max: 400 },
+    { id: 'hauteur', label: 'Hauteur (sans l’anse)', kind: 'length', default: 45, min: 5, max: 300, follows: 'largeur' },
+    { id: 'anse', label: 'Anse', kind: 'toggle', default: 1, min: 0, max: 1, words: ['anse', 'poignee'] },
+  ],
+  lets: [
+    { id: 'l', expr: 'largeur' },
+    { id: 'h', expr: 'hauteur' },
+    // L'anse est une arche faite de petits bâtons, assez haute pour se voir même d'en haut.
+    { id: 'rayon', expr: 'l * 0.44' },
+    { id: 'arche', expr: 'l * 0.62' },
+    // Sur un panier très plat, elle part du sol sans passer dessous.
+    { id: 'attache', expr: 'max(h, l * 0.1)' },
+  ],
+  roles: [
+    { id: 'osier', label: 'Osier', words: ['osier', 'corps'], material: 'bois', color: '#c98f4a', main: true },
+    { id: 'tresse', label: 'Tresse et anse', words: ['tresse', 'anse', 'bord'], material: 'bois', color: '#9a6530' },
+    { id: 'fond', label: 'Intérieur', words: ['interieur', 'fond', 'tissu'], material: 'tissu', color: '#5a3a20' },
+  ],
+  parts: [
+    { name: 'Bas du panier', shape: 'cylinder', role: 'osier', at: [0, 'h * 0.17', 0], size: ['l * 0.76', 'h * 0.34', 'l * 0.62'] },
+    { name: 'Milieu du panier', shape: 'cylinder', role: 'osier', at: [0, 'h * 0.5', 0], size: ['l * 0.86', 'h * 0.34', 'l * 0.7'] },
+    { name: 'Haut du panier', shape: 'cylinder', role: 'osier', at: [0, 'h * 0.8', 0], size: ['l * 0.94', 'h * 0.3', 'l * 0.77'] },
+    { name: 'Tresse', shape: 'cylinder', role: 'tresse', repeat: 2, at: [0, 'h * (0.34 + i * 0.32)', 0], size: ['l * (0.84 + i * 0.09)', 'h * 0.08', 'l * (0.69 + i * 0.075)'] },
+    { name: 'Bord', shape: 'cylinder', role: 'tresse', at: [0, 'h * 0.94', 0], size: ['l', 'h * 0.12', 'l * 0.82'] },
+    { name: 'Intérieur', shape: 'cylinder', role: 'fond', at: [0, 'h * 0.98', 0], size: ['l * 0.84', 'h * 0.08', 'l * 0.67'] },
+    { name: 'Anse', shape: 'cylinder', role: 'tresse', when: 'anse', repeat: 11, at: ['cos(i * 18) * rayon', 'attache + sin(i * 18) * arche', 0], size: ['l * 0.08', 'l * 0.2', 'l * 0.08'], rotate: [0, 0, 'i * 18'] },
+  ],
+};
+
+const bombe: FamilyDef = {
+  id: 'jeu-bombe',
+  name: 'Bombe',
+  icon: '💣',
+  words: ['bombe', 'petard'],
+  axes: { hauteur: 'hauteur' },
+  main: 'hauteur',
+  params: [
+    { id: 'hauteur', label: 'Hauteur', kind: 'length', default: 75, min: 5, max: 400 },
+    { id: 'allumee', label: 'Allumée', kind: 'toggle', default: 1, min: 0, max: 1, words: ['allume', 'etincelle', 'feu'] },
+  ],
+  lets: [{ id: 'u', expr: 'hauteur / 75' }],
+  roles: [
+    { id: 'corps', label: 'Corps', words: ['corps', 'boule'], material: 'metal', color: '#2b2d3a', main: true },
+    { id: 'goulot', label: 'Goulot', words: ['goulot', 'col'], material: 'metal', color: '#4c5063' },
+    { id: 'meche', label: 'Mèche', words: ['meche'], material: 'tissu', color: '#d9b27a' },
+    { id: 'flamme', label: 'Étincelle', words: ['etincelle', 'flamme'], material: 'lumiere', color: '#ff9a2e' },
+    { id: 'coeur', label: 'Cœur de l’étincelle', words: ['coeur'], material: 'lumiere', color: '#ffe66b' },
+  ],
+  parts: [
+    { name: 'Corps', shape: 'sphere', role: 'corps', at: [0, '25 * u', 0], size: ['50 * u', '50 * u', '50 * u'] },
+    { name: 'Goulot', shape: 'cylinder', role: 'goulot', at: ['5 * u', '49 * u', 0], size: ['17 * u', '8 * u', '17 * u'], rotate: [0, 0, -14] },
+    { name: 'Bas de la mèche', shape: 'cylinder', role: 'meche', at: ['8 * u', '57 * u', 0], size: ['4 * u', '14 * u', '4 * u'], rotate: [0, 0, -14] },
+    { name: 'Bout de la mèche', shape: 'cylinder', role: 'meche', at: ['13 * u', '65 * u', 0], size: ['4 * u', '10 * u', '4 * u'], rotate: [0, 0, -52] },
+    { name: 'Étincelle', shape: 'box', role: 'flamme', when: 'allumee', repeat: 3, at: ['18.5 * u', '68.5 * u', 0], size: ['15 * u', '4 * u', '4 * u'], rotate: [0, 0, 'i * 60'] },
+    { name: 'Cœur de l’étincelle', shape: 'sphere', role: 'coeur', when: 'allumee', at: ['18.5 * u', '68.5 * u', 0], size: ['9 * u', '9 * u', '9 * u'] },
+  ],
+};
+
+export const GAME_FAMILIES: readonly FamilyDef[] = [heros, fantome, coffre, piece, champignon, rocher, fruit, panier, bombe];

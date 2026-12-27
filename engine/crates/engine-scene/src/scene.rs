@@ -83,6 +83,9 @@ impl EntityDesc {
 /// La forme la plus large que [`Scene::keep_width`] garde (un écran de cinéma fait 2,4).
 pub const MAX_KEPT_ASPECT: f32 = 4.0;
 
+/// Le point le plus lointain que la caméra peut viser, sur chaque axe (en mètres).
+pub const MAX_AIM: f32 = 1_000.0;
+
 /// La caméra de la scène : fixe, ou en orbite autour d'un point (doigt, souris).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SceneCamera {
@@ -289,6 +292,18 @@ impl Scene {
                 true
             }
             SceneCamera::Fixed(_) => false,
+        }
+    }
+
+    /// La caméra en orbite regarde ce point (en mètres), sans changer son angle ni sa distance. Renvoie
+    /// `false` pour une caméra fixe ou un point impossible.
+    pub fn aim(&mut self, point: Vec3) -> bool {
+        match &mut self.camera {
+            SceneCamera::Orbit(o) if point.is_finite() && point.abs().max_element() <= MAX_AIM => {
+                o.target = point;
+                true
+            }
+            _ => false,
         }
     }
 
@@ -708,6 +723,28 @@ mod tests {
         assert!((o.yaw - start.yaw - 0.5).abs() < 1e-5);
         assert!(o.distance < start.distance);
         assert_eq!(frame(&mut scene).camera, o.camera());
+    }
+
+    #[test]
+    fn the_orbit_camera_can_look_somewhere_else() {
+        let mut scene = Scene::new();
+        assert!(
+            !scene.aim(Vec3::ONE),
+            "caméra fixe : elle ne vise rien d'autre"
+        );
+        let start = Orbit::looking_at(Vec3::new(0.0, 1.0, 4.0), Vec3::ZERO, 45.0);
+        scene.set_camera(SceneCamera::Orbit(start));
+        for wrong in [f32::NAN, f32::INFINITY, MAX_AIM + 1.0] {
+            assert!(!scene.aim(Vec3::new(0.0, wrong, 0.0)), "{wrong}");
+        }
+        assert_eq!(scene.camera(), SceneCamera::Orbit(start));
+        let point = Vec3::new(1.0, 2.5, -3.0);
+        assert!(scene.aim(point));
+        let expected = Orbit {
+            target: point,
+            ..start
+        };
+        assert_eq!(scene.camera(), SceneCamera::Orbit(expected));
     }
 
     #[test]

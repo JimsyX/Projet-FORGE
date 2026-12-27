@@ -5,11 +5,13 @@ import type { KeptModel } from '../src/views/engine/models.ts';
 import { ModelShelf } from '../src/views/engine/models.ts';
 import {
   ACTION_KINDS,
+  CONDITION_KINDS,
   EMPTY_PLAY,
   moveAt,
   moveParts,
   moveVelocity,
   newAction,
+  newCondition,
   newCounterName,
   newRule,
   newWhen,
@@ -20,8 +22,11 @@ import {
   GRAVITY_CHOICES,
   ruleSentence,
   sceneGroups,
+  sceneModels,
   single,
+  spawnable,
   steerable,
+  withConditions,
   withGravity,
   targetFromKey,
   targetKey,
@@ -227,5 +232,56 @@ describe('poursuivre, fuir, aller et venir dans les règles (14p)', () => {
     expect(newAction('chase', two, EMPTY_PLAY, { kind: 'start' })).toMatchObject({ target: { kind: 'object', id: 1 }, goal: { kind: 'object', id: 2 } });
     const heroOnly = { ...EMPTY_PLAY, hero: { object: 1, speed: 2000 } };
     expect(newAction('patrol', two, heroOnly, { kind: 'start' })).toMatchObject({ target: { kind: 'object', id: 2 }, by: [3000, 0, 0] });
+  });
+});
+
+describe('apparitions et hasard dans les règles (14p-2)', () => {
+  const YARD: EditorObject[] = [...OBJECTS, object(6, { name: 'Ciel' }), object(7, { name: 'Bombe', body: 'ghost' })];
+  const action = (a: PlayRule['actions'][number]) => ruleSentence({ when: { kind: 'start' }, actions: [a] }, YARD, COINS).split(' → ')[1];
+
+  it('faire apparaître, « seulement si » et un temps au hasard se lisent comme des phrases', () => {
+    const rule: PlayRule = {
+      when: { kind: 'every', ms: 1000, to: 2500 },
+      if: [{ kind: 'counter', counter: 1, cmp: 'atLeast', value: 10 }, { kind: 'chance', of: 5 }, { kind: 'counter', counter: 1, cmp: 'atMost', value: 20 }],
+      actions: [{ kind: 'spawn', what: { kind: 'group', name: 'Pièce' }, at: { kind: 'object', id: 6 }, spread: true, velocity: [0, -2500, 0], most: 12 }],
+    };
+    expect(ruleSentence(rule, YARD, COINS)).toBe(
+      'Quand toutes les 1 à 2,5 s, au hasard, seulement si Score vaut au moins 10 et Score vaut au plus 20, une fois sur 5 au hasard → ' +
+        'faire apparaître un objet du groupe « Pièce » quelque part sur « Ciel », vers le bas à 2,5 m/s (12 à la fois au plus)',
+    );
+    const bomb = { kind: 'object', id: 7 } as const;
+    expect(action({ kind: 'spawn', what: bomb, at: { kind: 'hero' }, most: 1 })).toBe('faire apparaître « Bombe » à la place du héros (1 à la fois au plus)');
+    expect(action({ kind: 'spawn', what: bomb, at: { kind: 'it' }, velocity: [1000, 2000, 0], most: 3 })).toBe('faire apparaître « Bombe » à la place de celui-ci, en biais à 2,236 m/s (3 à la fois au plus)');
+    expect(ruleSentence({ ...COINS.rules[0]!, if: [{ kind: 'chance', of: 2 }] }, OBJECTS, COINS)).toContain('« Pièce », une fois sur 2 au hasard → cacher');
+  });
+
+  it('une action neuve marche tout de suite, et ne copie jamais le héros', () => {
+    const start = { kind: 'start' } as const;
+    expect(newAction('spawn', YARD, COINS, start)).toEqual({ kind: 'spawn', what: { kind: 'group', name: 'Décor' }, at: { kind: 'object', id: 2 }, spread: true, most: 10 });
+    expect(newAction('spawn', YARD, COINS, COINS.rules[0]!.when)).toEqual({ kind: 'spawn', what: { kind: 'group', name: 'Décor' }, at: { kind: 'it' }, most: 10 });
+    const two = [object(1), object(2)];
+    const heroOnly = { ...EMPTY_PLAY, hero: { object: 1, speed: 2000 } };
+    expect(newAction('spawn', two, heroOnly, start)).toEqual({ kind: 'spawn', what: { kind: 'object', id: 2 }, at: { kind: 'hero' }, spread: true, most: 10 });
+    for (const [objects, setup] of [[YARD, COINS], [two, heroOnly], [two, EMPTY_PLAY]] as const) {
+      expect(playProblems({ ...setup, rules: [{ when: start, actions: [newAction('spawn', objects, setup, start)] }] }, objects)).toEqual([]);
+    }
+    const what = targetOptions(YARD.map((o) => (o.id === 1 ? { ...o, group: 'Équipe' } : o)), COINS, true, undefined, spawnable(YARD.map((o) => (o.id === 1 ? { ...o, group: 'Équipe' } : o)))).map((o) => o.value);
+    expect(what).toEqual(['g:Décor', 'g:Pièce', 'o:2', 'o:3', 'o:4', 'o:5', 'o:6', 'o:7']);
+  });
+
+  it('un « seulement si » s’ajoute et s’enlève ; sans aucun, la règle s’écrit comme avant', () => {
+    const rule = COINS.rules[0]!;
+    for (const { id } of CONDITION_KINDS) {
+      const added = withConditions(rule, [newCondition(id, COINS)]);
+      expect(added.if).toHaveLength(1);
+      expect(playProblems({ ...COINS, rules: [added] }, OBJECTS)).toEqual([]);
+      expect(withConditions(added, [])).toEqual(rule);
+    }
+  });
+
+  it('les modèles du jeu sont ceux qu’une règle fait apparaître', () => {
+    const setup: PlaySetup = { ...COINS, rules: [{ when: { kind: 'start' }, actions: [{ kind: 'spawn', what: { kind: 'group', name: 'Pièce' }, at: { kind: 'hero' }, most: 2 }, { kind: 'spawn', what: { kind: 'object', id: 7 }, at: { kind: 'hero' }, most: 2 }] }] };
+    expect(sceneModels(YARD, setup).map((o) => o.id)).toEqual([2, 3, 4, 7]);
+    expect(sceneModels(YARD, COINS)).toEqual([]);
   });
 });

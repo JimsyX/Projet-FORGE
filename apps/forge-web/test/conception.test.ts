@@ -438,7 +438,7 @@ describe('bibliothèque de formes (14f-3)', () => {
     const mine = loadMyFamilies(store);
     expect(mine).toEqual([{ def: copy, issues: [] }]);
     const merged = mergeLibrary(mine);
-    expect(merged.families).toHaveLength(19);
+    expect(merged.families).toHaveLength(22);
     const plan = design('une chaise de comptoir en métal', { library: merged }).plan!;
     expect(plan.family).toBe('chaise-de-comptoir');
     expect(plan.params.hauteur).toBe(105);
@@ -462,7 +462,7 @@ describe('bibliothèque de formes (14f-3)', () => {
     expect(mine[1]!.issues.length).toBeGreaterThan(0);
     expect(mine[2]!.issues).toEqual(['porte le nom d’une famille de départ']);
     // Seules les familles acceptées servent ; les autres restent gardées.
-    expect(mergeLibrary(mine).families).toHaveLength(18);
+    expect(mergeLibrary(mine).families).toHaveLength(21);
     expect(saveMyFamilies(mine, store)).toBe(true);
     expect(loadMyFamilies(store)).toHaveLength(3);
     for (const text of ['{', '[]', JSON.stringify({ format: 'autre', version: 1, families: [] })]) {

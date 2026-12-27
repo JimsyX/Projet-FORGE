@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EditorGestures, FRAME_MARGIN, frameScene, KEPT_WIDTH, neededWidth, sceneCorners, viewOnly, waitForModels, type AssetInfo, type EditorObject } from '../src/index.ts';
+import { EditorGestures, FRAME_MARGIN, frameScene, KEPT_WIDTH, neededWidth, sceneCorners, sceneMiddle, viewOnly, waitForModels, type AssetInfo, type EditorObject } from '../src/index.ts';
 
 const object = (extra: Partial<EditorObject> = {}): EditorObject => ({ id: 1, name: 'Cube', kind: 'cube', position: [0, 0, 0], yaw: 0, size: [1000, 1000, 1000], color: '#e07a5f', ...extra });
 
@@ -121,6 +121,17 @@ describe('lecteur universel (14g)', () => {
     // Sur un écran de cette forme, les objets du bord arrivent juste à la marge.
     const edge = Math.max(...row.flatMap((o) => [-500, 500].map((d) => Math.abs(cam.project((o.position[0] + d) / 1000, 0, 0.5)!.x))));
     expect((edge * KEPT_WIDTH.max) / needed).toBeCloseTo(FRAME_MARGIN);
+  });
+
+  it('une caméra fixe (14p-2) vise le milieu de ce qu’on voit, mesuré comme c’est posé', () => {
+    expect(sceneMiddle([])).toEqual([0, 0, 0]);
+    const tall = object({ position: [2000, 1000, -3000], size: [1000, 4000, 1000] });
+    expect(sceneMiddle([tall])).toEqual([2, 3, -3]);
+    // Un long mur tourné de 45° : son milieu ne bouge pas, et il compte pour ce qu'il occupe.
+    const wall = object({ id: 2, position: [0, 0, 0], size: [10000, 1000, 200], yaw: 45 });
+    const [x, y, z] = sceneMiddle([wall]);
+    expect([x, z].map((n) => Math.abs(n) < 1e-9)).toEqual([true, true]);
+    expect(y).toBe(0.5);
   });
 
   it('la largeur gardée suit la rotation de chaque objet, et reste prudente si un objet est derrière la caméra', () => {

@@ -5,9 +5,10 @@
  *
  * Les règles restent des données (@eco/engine : play.ts) : on choisit dans des listes, on n'écrit
  * jamais de code. 14j : la gravité du jeu, et les actions « faire sauter », « jouer un son » et
- * « musique ». 14p : « faire poursuivre », « faire fuir » et « faire aller et venir ».
+ * « musique ». 14p : « faire poursuivre », « faire fuir » et « faire aller et venir ». 14p-2 : « faire
+ * apparaître », « seulement si… » et un temps au hasard.
  */
-import { GRAVITIES, PLAY_LIMITS, type EditorObject, type PlayAction, type PlayCompare, type PlayCounter, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
+import { GRAVITIES, isModel, PLAY_LIMITS, type EditorObject, type PlayAction, type PlayCompare, type PlayCondition, type PlayCounter, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
 
 export const EMPTY_PLAY: PlaySetup = { counters: [], rules: [] };
 
@@ -29,6 +30,7 @@ export const WHEN_KINDS: readonly Choice<PlayWhen['kind']>[] = [
 export const ACTION_KINDS: readonly Choice<PlayAction['kind']>[] = [
   { id: 'hide', label: 'cacher' },
   { id: 'show', label: 'montrer' },
+  { id: 'spawn', label: 'faire apparaître' },
   { id: 'count', label: 'compter' },
   { id: 'say', label: 'afficher un texte' },
   { id: 'end', label: 'finir la partie' },
@@ -45,6 +47,12 @@ export const ACTION_KINDS: readonly Choice<PlayAction['kind']>[] = [
   { id: 'music', label: 'musique de fond' },
 ];
 
+/** « Seulement si… » (14p-2) : ce qu'il faut en plus quand la règle se déclenche. */
+export const CONDITION_KINDS: readonly Choice<PlayCondition['kind']>[] = [
+  { id: 'counter', label: 'un compteur a la bonne valeur' },
+  { id: 'chance', label: 'la chance le veut : une fois sur …' },
+];
+
 /** Un son du jeu (14j) à choisir dans une règle : sa clé (celle du fichier) et le nom montré. */
 export interface SoundChoice {
   key: string;
@@ -57,6 +65,11 @@ export const DEFAULT_PACE = 1500;
 export const DEFAULT_FLEE_RANGE = 4000;
 /** Un aller-retour de 3 m. */
 export const DEFAULT_PATH = 3000;
+
+/** « Faire apparaître » (14p-2) : au plus tant de copies à la fois, au départ. */
+export const DEFAULT_ALIVE = 10;
+/** Un temps au hasard (14p-2) : jusqu'à deux secondes de plus. */
+export const DEFAULT_RHYTHM = 2000;
 
 /** La hauteur de saut proposée, en mm (1 m). */
 export const DEFAULT_JUMP = 1000;
@@ -80,6 +93,13 @@ export const COMPARES: readonly Choice<PlayCompare>[] = [
   { id: 'atMost', label: 'descend à' },
 ];
 
+/** Les mêmes comparaisons dans un « seulement si… » (14p-2), où rien ne vient de changer. */
+export const HOLDS: readonly Choice<PlayCompare>[] = [
+  { id: 'atLeast', label: 'vaut au moins' },
+  { id: 'equal', label: 'vaut exactement' },
+  { id: 'atMost', label: 'vaut au plus' },
+];
+
 /** Les directions d'un déplacement (axes de la scène : X, hauteur, Z, comme dans les propriétés). */
 export const MOVE_DIRECTIONS: readonly (Choice<string> & { axis: [number, number, number] })[] = [
   { id: 'x+', label: 'vers X +', axis: [1, 0, 0] },
@@ -93,6 +113,9 @@ export const MOVE_DIRECTIONS: readonly (Choice<string> & { axis: [number, number
 
 /** Les directions d'un aller-retour (14p) : les mêmes, sauf « arrêter ». */
 export const PATH_DIRECTIONS = MOVE_DIRECTIONS.filter((d) => d.id !== 'stop');
+
+/** Comment une copie part (14p-2) : lancée dans une direction, sinon avec les ordres de son modèle. */
+export const LAUNCH_DIRECTIONS = [{ ...MOVE_DIRECTIONS.find((d) => d.id === 'stop')!, label: 'suit les ordres de son modèle' }, ...PATH_DIRECTIONS];
 
 /** Une cible de règle → la valeur de sa liste (« hero », « it », « o:12 », « g:Pièce »). */
 export function targetKey(target: PlayTarget): string {
@@ -158,6 +181,25 @@ export const steerable = (target: PlayTarget, setup: PlaySetup) => target.kind !
 /** Ce qu'on peut poursuivre ou fuir (14p) : une seule chose à la fois, pas un groupe. */
 export const single = (target: PlayTarget) => target.kind !== 'group';
 
+/** Ce qu'on peut faire apparaître (14p-2) : un objet ou un groupe, sans le héros. */
+export const spawnable = (objects: readonly EditorObject[]) => (target: PlayTarget, setup: PlaySetup) => {
+  const hero = objects.find((o) => o.id === setup.hero?.object);
+  return steerable(target, setup) && target.kind !== 'it' && !(target.kind === 'group' && hero?.group === target.name);
+};
+
+/** Les modèles du jeu (14p-2) : dans la partie, on ne voit que leurs copies. */
+export const sceneModels = (objects: readonly EditorObject[], setup: PlaySetup) => objects.filter((o) => isModel(setup, o));
+
+/** Une règle avec ces « seulement si… » (aucun : elle s'écrit comme avant 14p-2). */
+export function withConditions(rule: PlayRule, conditions: readonly PlayCondition[]): PlayRule {
+  return { when: rule.when, ...(conditions.length > 0 ? { if: [...conditions] } : {}), actions: rule.actions };
+}
+
+/** Un « seulement si… » neuf de cette sorte. */
+export function newCondition(kind: PlayCondition['kind'], setup: PlaySetup): PlayCondition {
+  return kind === 'chance' ? { kind, of: 5 } : { kind, counter: setup.counters[0]?.id ?? 1, cmp: 'atLeast', value: 10 };
+}
+
 /** La cible proposée d'abord pour une règle neuve : le héros, sinon un groupe, sinon le premier objet. */
 function firstTarget(objects: readonly EditorObject[], setup: PlaySetup): PlayTarget {
   if (setup.hero) return { kind: 'hero' };
@@ -219,6 +261,16 @@ export function newAction(kind: PlayAction['kind'], objects: readonly EditorObje
     }
     case 'patrol':
       return { kind, target: steered(), by: [DEFAULT_PATH, 0, 0], speed: DEFAULT_PACE, turn: true };
+    case 'spawn': {
+      // D'abord ce qui peut servir de modèle, puis un autre endroit que lui : ça marche tout de suite.
+      const fits = spawnable(objects);
+      const group = sceneGroups(objects).find((name) => fits({ kind: 'group', name }, setup));
+      const free = objects.filter((o) => o.id !== setup.hero?.object);
+      const what: PlayTarget = group !== undefined ? { kind: 'group', name: group } : { kind: 'object', id: (free[0] ?? objects[0])?.id ?? 0 };
+      if (itAllowed(when)) return { kind, what, at: { kind: 'it' }, most: DEFAULT_ALIVE };
+      const zone = free.find((o) => (what.kind === 'group' ? o.group !== what.name : what.kind === 'object' && o.id !== what.id));
+      return { kind, what, at: zone ? { kind: 'object', id: zone.id } : setup.hero ? { kind: 'hero' } : what, spread: true, most: DEFAULT_ALIVE };
+    }
     case 'spin':
       return { kind, target, speed: 90 };
     case 'color':
@@ -305,7 +357,7 @@ export function whenSentence(when: PlayWhen, objects: readonly EditorObject[], s
     case 'button':
       return 'on appuie sur le bouton A';
     case 'every':
-      return `toutes les ${thousandths(when.ms)} s`;
+      return when.to === undefined ? `toutes les ${thousandths(when.ms)} s` : `toutes les ${thousandths(when.ms)} à ${thousandths(when.to)} s, au hasard`;
     case 'after':
       return `au bout de ${thousandths(when.ms)} s`;
     case 'tap':
@@ -315,6 +367,13 @@ export function whenSentence(when: PlayWhen, objects: readonly EditorObject[], s
     case 'counter':
       return `${counterName(setup, when.counter)} ${COMPARES.find((c) => c.id === when.cmp)!.label} ${when.value}`;
   }
+}
+
+/** Les « seulement si… » en français, après le déclencheur (vide s'il n'y en a pas). */
+export function conditionSentence(conditions: readonly PlayCondition[] | undefined, setup: PlaySetup): string {
+  const counters = (conditions ?? []).flatMap((c) => (c.kind === 'counter' ? [`${counterName(setup, c.counter)} ${HOLDS.find((h) => h.id === c.cmp)!.label} ${c.value}`] : []));
+  const chances = (conditions ?? []).flatMap((c) => (c.kind === 'chance' ? [`, une fois sur ${c.of} au hasard`] : []));
+  return `${counters.length > 0 ? `, seulement si ${counters.join(' et ')}` : ''}${chances.join('')}`;
 }
 
 /** Le nom d'un son de la règle (sa clé seule ne dit rien). */
@@ -346,6 +405,12 @@ export function actionSentence(action: PlayAction, objects: readonly EditorObjec
       const label = PATH_DIRECTIONS.find((d) => d.id === direction)?.label ?? 'en biais';
       return `faire aller et venir ${t(action.target)} ${label}, sur ${thousandths(speed)} m (à ${thousandths(action.speed)} m/s)`;
     }
+    case 'spawn': {
+      const { direction, speed } = moveParts(action.velocity ?? [0, 0, 0]);
+      const label = MOVE_DIRECTIONS.find((d) => d.id === direction)?.label ?? 'en biais';
+      const how = direction === 'stop' ? '' : `, ${label} à ${thousandths(speed)} m/s`;
+      return `faire apparaître ${t(action.what)} ${action.spread ? `quelque part sur ${t(action.at)}` : `à la place ${from(t(action.at))}`}${how} (${action.most} à la fois au plus)`;
+    }
     case 'spin':
       return action.speed === 0 ? `arrêter de faire tourner ${t(action.target)}` : `faire tourner ${t(action.target)} (${action.speed} °/s)`;
     case 'color':
@@ -372,7 +437,7 @@ const from = (label: string) => (label.startsWith('le ') ? `du ${label.slice(3)}
 
 /** Toute la règle en une phrase : « Quand … → …, … ». */
 export function ruleSentence(rule: PlayRule, objects: readonly EditorObject[], setup: PlaySetup, sounds: readonly SoundChoice[] = []): string {
-  return `Quand ${whenSentence(rule.when, objects, setup)} → ${rule.actions.map((a) => actionSentence(a, objects, setup, sounds)).join(', ') || 'rien'}`;
+  return `Quand ${whenSentence(rule.when, objects, setup)}${conditionSentence(rule.if, setup)} → ${rule.actions.map((a) => actionSentence(a, objects, setup, sounds)).join(', ') || 'rien'}`;
 }
 
 /** Remplace l'élément `index` d'une liste (sans toucher à l'original). */

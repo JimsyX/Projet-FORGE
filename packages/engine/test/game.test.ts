@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { APPEAR_OBJECTS, APPEAR_PLAY } from './appear.ts';
 import { COIN_OBJECTS, COIN_PLAY, SOUND_PLAY } from './coins.ts';
 import { PHYSICS_OBJECTS, PHYSICS_PLAY } from './physics.ts';
 import { GAME_LIMITS, gameFileName, gameVersion, GameFileError, missingAssets, missingSounds, readGame, sha256Hex, writeGame, type EditorObject, type Game, type PlaySetup } from '../src/index.ts';
@@ -131,7 +132,7 @@ describe('jeu .forgejeu (format v2)', () => {
     expect(() => readGame(rezip(entries.filter((e) => e.path !== 'cover.png')))).toThrow(/introuvable/);
     // Un champ inconnu dans la fiche, une autre version, un autre format.
     expect(() => readGame(editManifest((m) => (m.run = 'code')))).toThrow(/champ inconnu/);
-    expect(() => readGame(editManifest((m) => (m.version = 11)))).toThrow(/format 11/);
+    expect(() => readGame(editManifest((m) => (m.version = 12)))).toThrow(/format 12/);
     expect(() => readGame(editManifest((m) => (m.format = 'autre')))).toThrow(/format inconnu/);
     // Un objet de la scène désigne un modèle qui n'est pas dans le jeu.
     const scene = JSON.parse(dec.decode(entries.find((e) => e.path === 'scenes/main.forge-scene.json')!.bytes));
@@ -234,8 +235,8 @@ describe('jeu .forgejeu v5 (14k-2) : le style graphique voyage avec le jeu', () 
     const m = JSON.parse(dec.decode(entries[0]!.bytes));
     m.version = 4;
     expect(() => readGame(writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], zipLimits))).toThrow(/trop récente/);
-    m.version = 11;
-    expect(() => readGame(writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], zipLimits))).toThrow(/attendu de 2 à 10/);
+    m.version = 12;
+    expect(() => readGame(writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], zipLimits))).toThrow(/attendu de 2 à 11/);
     const wrong = { style: 'neon', intensity: 70 } as never;
     expect(() => writeGame({ ...STYLED, scenes: STYLED.scenes.map((s) => ({ ...s, look: wrong })) })).toThrow(/style de la scène/);
   });
@@ -338,7 +339,7 @@ describe('jeux à plusieurs niveaux (14n-1, version 8)', () => {
     }
     expect(() => readGame(withVersion(7))).toThrow(/fichier inattendu : flow\.json/);
     // Un format à venir le dit clairement, même avec des champs encore inconnus.
-    expect(() => readGame(withVersion(11, { nouveau: 1 }))).toThrow(/attendu de 2 à 10\) : il vient d’une version plus récente, mets l’application à jour/);
+    expect(() => readGame(withVersion(12, { nouveau: 1 }))).toThrow(/attendu de 2 à 11\) : il vient d’une version plus récente, mets l’application à jour/);
   });
 });
 
@@ -401,5 +402,30 @@ describe('jeu .forgejeu v10 (14p) : des objets se conduisent tout seuls', () => 
     expect(() => readGame(older({ ...ONE, record: RECORD }, 9))).toThrow(/trop récente/);
     expect(() => readGame(older(SEVERAL, 8))).toThrow(/trop récente/);
     expect(() => readGame(older(ONE, 7))).toThrow(/trop récente/);
+  });
+});
+
+describe('jeu .forgejeu v11 (14p-2) : apparitions et hasard', () => {
+  const zipLimits = { maxEntries: 600, maxTotalBytes: 64 * 1024 * 1024, maxPathChars: 180 };
+  const manifestOf = (bytes: Uint8Array) => JSON.parse(dec.decode(readZip(bytes, zipLimits)[0]!.bytes));
+  const GARDEN = { id: 'verger', name: 'Le verger', objects: APPEAR_OBJECTS, play: APPEAR_PLAY };
+  const ONE: Game = { name: 'Attrape', version: '1.0.0', entry: 'verger', scenes: [GARDEN], assets: [] };
+  const RECORD = { counter: 'Attrapés', best: 'high' as const };
+  const SEVERAL: Game = { ...ONE, scenes: [GARDEN, { ...GARDEN, id: 'parc', name: 'Le parc' }], flow: { order: 'win', carry: ['Attrapés'] } };
+
+  it('se relit à l’identique, avec ou sans record, avec un ou plusieurs niveaux', () => {
+    for (const game of [ONE, { ...ONE, record: RECORD }, SEVERAL, { ...SEVERAL, record: RECORD }]) {
+      const bytes = writeGame(game);
+      expect(manifestOf(bytes).version).toBe(11);
+      expect(readGame(bytes)).toEqual(game);
+      expect(writeGame(readGame(bytes))).toEqual(bytes);
+    }
+  });
+
+  it('un jeu v10 qui en aurait est refusé', () => {
+    for (const game of [ONE, { ...ONE, record: RECORD }, SEVERAL]) {
+      const entries = readZip(writeGame(game), zipLimits).map((e) => (e.path === 'game.json' ? { path: e.path, bytes: enc.encode(JSON.stringify({ ...manifestOf(writeGame(game)), version: 10 })) } : e));
+      expect(() => readGame(writeZip(entries, zipLimits))).toThrow(/trop récente/);
+    }
   });
 });

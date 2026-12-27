@@ -25,7 +25,7 @@ import { EngineError, followPage, startEngine, type EditorApi, type EngineHandle
 import { GameAudio, type GameAudioOptions } from './audio.ts';
 import { applyLook, type SceneLook } from './look.ts';
 import { attachControls, type PauseReason } from './controls.ts';
-import { gamepadHelp, playerHelp, playSoundKeys, type PlaySetup, type PlayState } from './play.ts';
+import { gamepadHelp, isModel, playerHelp, playSoundKeys, usesLuck, type PlaySetup, type PlayState } from './play.ts';
 import { attachLevelMenu, attachOpening, attachPause, attachPauseButton, attachPlayOverlay, type GameWait, type LevelControls, type LevelMenu, type PlayOverlay, type QuitChoice } from './play-ui.ts';
 import { recordLabel, recordLine, type PlayerSave, type RecordEntry } from './record.ts';
 import { openPanel } from './screen-kit.ts';
@@ -96,8 +96,8 @@ export function sceneCorners(objects: readonly EditorObject[]): [number, number,
  * que tout y tient encore. Toujours les mêmes pas : même scène et même écran, même vue. Renvoie le
  * nombre de pas faits.
  */
-export function frameScene(camera: Pick<EditorApi, 'project' | 'zoom'>, objects: readonly EditorObject[], margin = FRAME_MARGIN): number {
-  const points = sceneCorners(objects);
+export function frameScene(camera: Pick<EditorApi, 'project' | 'zoom'>, objects: readonly EditorObject[], margin = FRAME_MARGIN, corners = sceneCorners): number {
+  const points = corners(objects);
   if (points.length === 0) return 0;
   const fits = () =>
     points.every(([x, y, z]) => {
@@ -119,6 +119,16 @@ export function frameScene(camera: Pick<EditorApi, 'project' | 'zoom'>, objects:
     }
   }
   return steps;
+}
+
+/** Le milieu de tout ce qu'on voit au départ, en mètres : ce que regarde une caméra fixe (14p-2). */
+export function sceneMiddle(objects: readonly EditorObject[]): [number, number, number] {
+  const points = objects.flatMap(boxCorners);
+  const middle = (axis: 0 | 1 | 2) => {
+    const at = points.map((p) => p[axis]);
+    return at.length ? (Math.min(...at) + Math.max(...at)) / 2 : 0;
+  };
+  return [middle(0), middle(1), middle(2)];
 }
 
 /** Les coins de la boîte d'un objet tourné comme il l'est, en mètres (le même sens que le moteur). */
@@ -164,6 +174,8 @@ export interface PlayerOptions extends StartOptions {
   wait?: (ms: number) => Promise<void>;
   /** Pendant une partie (14i) : appelé chaque fois que les compteurs, le texte ou la fin changent. */
   onPlayState?: (state: PlayState) => void;
+  /** D'où part le hasard de chaque partie (14p-2, pour les essais) : un entier de 0 à 2³² - 1 ; sinon, tiré par l'appareil. */
+  luck?: () => number;
   /** Le son de la partie (14j, pour les essais). */
   audio?: GameAudioOptions;
   /** Où garder la partie et les records (14n-2). Commencer à un niveau choisi (`scene`) ne reprend rien. */
@@ -179,6 +191,9 @@ export interface PlayerOptions extends StartOptions {
 }
 
 export type ControlNote = { kind: 'pause'; why: PauseReason } | { kind: 'resume' } | { kind: 'gamepad'; name: string | null };
+
+/** Un nombre au hasard, donné par l'appareil : deux parties ne se ressemblent pas (14p-2). */
+const deviceLuck = () => crypto.getRandomValues(new Uint32Array(1))[0]!;
 
 const PAUSE_WHY: Record<PauseReason, string | undefined> = {
   asked: undefined,
@@ -402,14 +417,22 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
       engine.releaseAsset(asset.id);
       models.delete(key);
     }
+    // Ce qu'on verra au départ : un modèle (14p-2) ne se montre pas, seules ses copies arriveront.
+    const seen = scene.objects.filter((o) => !isModel(setup, o));
     /** Sur un écran plus étroit, l'image s'ouvre en haut et en bas : aucun objet du départ n'est coupé. */
     const keepObjects = (frame?: () => void) => {
       engine.resize(FRAME_VIEW.width, FRAME_VIEW.height);
       frame?.();
-      engine.keepWidth(neededWidth(engine.editor, scene.objects));
+      engine.keepWidth(neededWidth(engine.editor, seen));
       engine.resize(canvas.clientWidth, canvas.clientHeight);
     };
-    keepObjects(() => void frameScene(engine.editor, scene.objects));
+    if (setup?.view === 'scene') {
+      // La caméra ne bougera pas : elle vise le milieu, et les objets sont mesurés comme ils sont posés.
+      keepObjects(() => {
+        engine.aim(...sceneMiddle(seen));
+        frameScene(engine.editor, seen, FRAME_MARGIN, (all) => all.flatMap(boxCorners));
+      });
+    } else keepObjects(() => void frameScene(engine.editor, seen));
 
     const controls: LevelControls | undefined = run.several
       ? { list: () => run.levels().map((l) => ({ ...l, ...(run.recordPlace(l.id)?.place && bestOf(l.id) ? { best: bestOf(l.id)!.value.toLocaleString('fr-FR') } : {}) })), outcome: (state) => run.outcome(state), next: () => void move(() => run.next(engine.play.state())), go: (id) => void move(() => run.go(id, engine.play.state())), restartGame }
@@ -463,7 +486,7 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
         if (options.privacy) closeCorner = attachPauseButton(container, () => pause('asked'));
         return;
       }
-      engine.play.start(setup);
+      engine.play.start(setup, usesLuck(setup) ? (options.luck ?? deviceLuck)() : undefined);
       // La caméra vient d'aller sur le héros : ce qu'elle montre au départ se mesure de là.
       if (setup.hero) keepObjects();
       let ended = false;

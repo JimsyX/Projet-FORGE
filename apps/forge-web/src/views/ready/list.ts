@@ -47,6 +47,23 @@ export const READY_GAMES: readonly ReadyGame[] = [
     ],
     make: async () => (await import('./treasure-hunt.ts')).treasureHunt(),
   },
+  {
+    id: 'pluie-de-fruits',
+    name: 'La pluie de fruits',
+    projectName: 'Ma pluie de fruits',
+    description: 'Attrape les fruits qui tombent avec ton panier, et évite les bombes.',
+    facts: ['3 vies', 'jamais deux fois la même partie', 'de plus en plus vite', 'un record de points'],
+    pitch: 'Un jeu d’action et d’adresse : attraper avec un panier les fruits qui tombent, éviter les bombes, et battre son record',
+    genre: 'shooter',
+    ideas: [
+      { title: 'Change la vitesse de la pluie', how: 'Dans « Règles du jeu », les règles qui commencent par « toutes les… » font tomber les fruits et les bombes : change le temps entre deux, ou la vitesse vers le bas.' },
+      { title: 'Ajoute un fruit', how: 'Sous la scène, touche « Sphère » pour en ajouter une, choisis sa couleur, écris « Fruit » dans Groupe, et donne-lui le corps « Fantôme ». Elle tombera avec les autres.' },
+      { title: 'Rends le jeu plus difficile', how: 'Trouve la règle « Quand « Sol » touche un objet du groupe « Fruit » » et ajoute une action : ajouter -1 à Vies. Chaque fruit par terre coûtera une vie.' },
+      { title: 'Fais tomber plus de fruits d’or', how: 'Leur règle dit « une fois sur 3 au hasard » : écris 2 à la place de 3, ou change les 5 points qu’ils rapportent.' },
+      { title: 'Organise un défi', how: 'Coche « même tirage à chaque partie » : tout le monde aura exactement la même pluie. Que le meilleur gagne !' },
+    ],
+    make: async () => (await import('./fruit-rain.ts')).fruitRain(),
+  },
 ];
 
 export const readyGame = (id: string | undefined): ReadyGame | undefined => READY_GAMES.find((g) => g.id === id);

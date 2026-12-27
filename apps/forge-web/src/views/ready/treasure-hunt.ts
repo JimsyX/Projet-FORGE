@@ -9,30 +9,9 @@
  * Tout vient de Forge : les formes de la Conception 3D (leur plan part avec elles), des cubes, des règles en
  * phrases, trois petits sons calculés. Les cotes sont en millimètres, le sol est à la hauteur 0.
  */
-import { build, defaultLibrary, familyPlan, toGlb, type Plan } from '@eco/architect';
-import { contentKey, type EditorObject, type Game, type GameAsset, type GameScene, type PlayAction, type PlayRule, type PlaySetup } from '@eco/engine';
-import { glbName } from '../conception/scene-link.ts';
+import type { Game, GameAsset, GameScene, PlayAction, PlayRule, PlaySetup } from '@eco/engine';
+import { Level, shape, sound } from './kit.ts';
 import { SOUNDS } from './sounds.ts';
-
-interface Shape {
-  key: string;
-  size: [number, number, number];
-}
-
-type Look = { name: string; params?: Record<string, number>; colors?: Record<string, string> };
-
-/** Une forme de la Conception 3D, avec ses réglages : le modèle à ranger dans le jeu, et sa vraie taille. */
-function shape(assets: GameAsset[], family: string, { name, params = {}, colors = {} }: Look): Shape {
-  const library = defaultLibrary();
-  const base = familyPlan(library, family)!;
-  const materials = Object.fromEntries(Object.entries(base.materials).map(([role, m]) => [role, { ...m, color: colors[role] ?? m.color }]));
-  const plan: Plan = { ...base, name, params: { ...base.params, ...params }, materials };
-  const model = build(plan, library);
-  const bytes = toGlb(model);
-  const key = contentKey(bytes);
-  assets.push({ key, kind: 'model', files: [{ name: glbName(plan), bytes }], plan });
-  return { key, size: model.size.map((cm) => Math.round(cm * 10)) as [number, number, number] };
-}
 
 const HERO = 1;
 const COINS = 1;
@@ -42,23 +21,8 @@ const TIME = 3;
 const [WIDTH, DEPTH] = [8_400, 7_200];
 const HEDGE = 300;
 
-type Part = Partial<Pick<EditorObject, 'group' | 'body' | 'yaw' | 'color'>> & { y?: number };
-
-/** Un niveau en train de se faire : les objets reçoivent leur numéro dans l'ordre. */
-class Level {
-  readonly objects: EditorObject[] = [];
-  /** Un objet à cette place (`x` et `z` : le milieu de sa base). */
-  private add(name: string, kind: EditorObject['kind'], [x, z]: readonly [number, number], size: [number, number, number], { y = 0, yaw = 0, color = '#ffffff', ...rest }: Part, asset?: string): number {
-    const id = this.objects.length + 1;
-    this.objects.push({ id, name, kind, position: [x, y, z], yaw, size, color, ...(asset ? { asset } : {}), ...rest });
-    return id;
-  }
-  model(name: string, what: Shape, at: readonly [number, number], part: Part = {}, scale = 1): number {
-    return this.add(name, 'asset', at, what.size.map((mm) => Math.round(mm * scale)) as [number, number, number], part, what.key);
-  }
-  block(name: string, at: readonly [number, number], size: [number, number, number], color: string, part: Part = {}): number {
-    return this.add(name, 'cube', at, size, { color, ...part });
-  }
+/** Un niveau, avec son jardin. */
+class Garden extends Level {
   /**
    * Le sol, et une haie tout autour : on ne peut pas en sortir. Elle est en morceaux : on peut en retirer un
    * pour ouvrir un passage, et le jeu se cadre de plus près (il fait tenir chaque objet dans l'image).
@@ -90,14 +54,9 @@ export function treasureHunt(): Game {
   const mushroom = shape(assets, 'jeu-champignon', { name: 'Champignon' });
   const fir = shape(assets, 'sapin', { name: 'Sapin', params: { hauteur: 230, largeur: 130, tronc: 18 } });
 
-  const sound = (name: string, bytes: Uint8Array): string => {
-    const key = contentKey(bytes);
-    assets.push({ key, kind: 'sound', files: [{ name: `${name}.wav`, bytes }] });
-    return key;
-  };
-  const ding = sound('Pièce', SOUNDS.piece());
-  const ouch = sound('Aïe', SOUNDS.aie());
-  const bravo = sound('Gagné', SOUNDS.gagne());
+  const ding = sound(assets, 'Pièce', SOUNDS.piece());
+  const ouch = sound(assets, 'Aïe', SOUNDS.aie());
+  const bravo = sound(assets, 'Gagné', SOUNDS.gagne());
 
   /** Les règles communes : ramasser, se faire attraper, gagner, perdre, compter le temps. */
   const rules = (treasures: number, hint: string, start: PlayAction[], more: PlayRule[] = []): PlaySetup => {
@@ -134,8 +93,8 @@ export function treasureHunt(): Game {
     };
   };
   /** Le héros en premier (il est le numéro 1), puis le jardin, puis les pièces, qui tournent en l'air. */
-  const begin = (at: readonly [number, number], ground: string, hedge: readonly [string, string], coins: readonly (readonly [number, number])[]): Level => {
-    const level = new Level();
+  const begin = (at: readonly [number, number], ground: string, hedge: readonly [string, string], coins: readonly (readonly [number, number])[]): Garden => {
+    const level = new Garden();
     level.model('Héros', hero, at, { yaw: 33 }, 1.2);
     level.garden(ground, hedge);
     coins.forEach((place, i) => level.model(`Pièce ${i + 1}`, coin, place, { y: 300, body: 'ghost', group: 'Pièce' }, 1.2));
@@ -176,7 +135,7 @@ export function treasureHunt(): Game {
   const ruins3 = ruins.model('Fantôme', ghost, [-1200, 2300], { group: 'Fantôme' });
   const runaway = ruins.model('Coffre qui s’enfuit', chest, [2700, 300], {}, 0.9);
 
-  const scene = (id: string, name: string, level: Level, play: PlaySetup): GameScene => ({ id, name, objects: level.objects, play });
+  const scene = (id: string, name: string, level: Garden, play: PlaySetup): GameScene => ({ id, name, objects: level.objects, play });
   return {
     name: 'La chasse au trésor',
     version: '0.1.0',

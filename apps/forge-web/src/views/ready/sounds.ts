@@ -49,6 +49,7 @@ export function notesWav(notes: readonly Note[]): Uint8Array {
 
 export const SOUNDS = {
   piece: () => notesWav([{ from: 988, at: 0, ms: 90 }, { from: 1319, at: 70, ms: 260 }]),
+  boum: () => notesWav([{ from: 190, to: 45, at: 0, ms: 420 }, { from: 97, to: 38, at: 0, ms: 420 }, { from: 311, to: 60, at: 10, ms: 200 }]),
   aie: () => notesWav([{ from: 420, to: 140, at: 0, ms: 320 }]),
   gagne: () => notesWav([523, 659, 784, 1047].map((from, i) => ({ from, at: i * 110, ms: i === 3 ? 520 : 200 }))),
 } as const;
