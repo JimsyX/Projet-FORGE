@@ -199,8 +199,8 @@ export function platformGame(): Game {
         when: { kind: 'touch', a: hero, b: group('Reprise') },
         actions: [{ kind: 'resume', target: hero, at: it }, { kind: 'spawn', what: { kind: 'object', id: path.raised }, at: it, velocity: [0, 0, 0], most: 5 }, { kind: 'hide', target: it }, play(bravo), { kind: 'say', text: 'Si tu tombes, tu reprendras d’ici.', ms: 2_500 }],
       },
-      { when: { kind: 'touch', a: hero, b: { kind: 'object', id: flag } }, actions: [play(bravo), { kind: 'end', win: true, text: 'Drapeau atteint !' }] },
-      { when: { kind: 'counter', counter: LIVES, cmp: 'atMost', value: 0 }, actions: [{ kind: 'end', win: false, text: 'Plus de vies… On recommence ?' }] },
+      { when: { kind: 'touch', a: hero, b: { kind: 'object', id: flag } }, actions: [{ kind: 'gesture', target: hero, gesture: 'cheer' }, play(bravo), { kind: 'end', win: true, text: 'Drapeau atteint !' }] },
+      { when: { kind: 'counter', counter: LIVES, cmp: 'atMost', value: 0 }, actions: [{ kind: 'gesture', target: hero, gesture: 'fall' }, { kind: 'end', win: false, text: 'Plus de vies… On recommence ?' }] },
       // Ce qui bouge tout seul : les monstres, les planches, les nuages. Une règle en porte huit au plus.
       ...Array.from({ length: Math.ceil(trips.length / 8) }, (_, i): PlayRule => ({ when: { kind: 'start' }, actions: trips.slice(i * 8, i * 8 + 8) })),
     ];
@@ -214,6 +214,8 @@ export function platformGame(): Game {
       rules: list,
       angle: 'side',
       around: 10_000,
+      // Le héros court et saute de joie, les monstres se dandinent (14p-4).
+      lively: true,
     };
   };
 

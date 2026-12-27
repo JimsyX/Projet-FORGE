@@ -10,7 +10,7 @@ interface Gltf {
   asset: { version: string; extras: { forgePlan: unknown } };
   scene: number;
   scenes: { nodes: number[] }[];
-  nodes: { name: string; mesh?: number; children?: number[]; translation?: number[]; rotation?: number[]; scale?: number[] }[];
+  nodes: { name: string; extras?: { forgeMove: string }; mesh?: number; children?: number[]; translation?: number[]; rotation?: number[]; scale?: number[] }[];
   meshes: { primitives: { attributes: { POSITION: number; NORMAL: number }; indices: number; material: number; mode: number }[] }[];
   materials: { pbrMetallicRoughness: { baseColorFactor: number[] }; alphaMode?: string; emissiveFactor?: number[] }[];
   accessors: { bufferView: number; componentType: number; count: number; type: string; min?: number[]; max?: number[] }[];
@@ -68,6 +68,14 @@ describe('fichier .glb', () => {
     expect(json.nodes[1]!.scale).toEqual(model.parts[0]!.size.map((v) => v / 100));
     // Le verre est transparent.
     expect(json.materials.some((m) => m.alphaMode === 'BLEND' && m.pbrMetallicRoughness.baseColorFactor[3] === 0.35)).toBe(true);
+  });
+
+  it('ce qui bouge est écrit sur sa pièce, et seulement là (14p-4)', () => {
+    const { json } = parse(toGlb(design('un chien').model!));
+    const moves = json.nodes.filter((n) => n.extras).map((n) => `${n.name.replace(/ \d+$/, '')} ${n.extras!.forgeMove}`);
+    expect(moves.filter((m) => m === 'Patte leg')).toHaveLength(4);
+    expect(new Set(moves)).toEqual(new Set(['Patte leg', 'Bout de la patte leg', 'Bout de la patte arrière leg', 'Queue tail', 'Bout de la queue tail']));
+    expect(parse(toGlb(chair())).json.nodes.some((n) => n.extras)).toBe(false);
   });
 
   it('écrit chaque forme une seule fois, partagée par les pièces', () => {
