@@ -24,6 +24,7 @@
     "@eco/ai-providers": "workspace:^",
     "@eco/architect": "workspace:^",
     "@eco/blueprint": "workspace:^",
+    "@eco/characters": "workspace:^",
     "@eco/code-studio": "workspace:^",
     "@eco/contracts": "workspace:^",
     "@eco/control": "workspace:^",
