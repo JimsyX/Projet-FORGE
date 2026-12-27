@@ -12,6 +12,8 @@
 # 5. Boreal pour Android s'installe et ouvre sa ludothèque.
 #    5 bis. 15-1 : un jeu web, ajouté au doigt, s'y joue et garde sa progression ; puis (B2, B3) un jeu Flash, un jeu LÖVE et un projet Scratch.
 #    5 ter. 15-1e : dans Forge installé, le même jeu devient un projet et se joue dans son écran à part.
+#    5 ter bis. 14q-3b : dans Forge installé, un personnage se crée (son visage modelé d'un vrai doigt, son corps
+#    en direct), et il est toujours là quand Forge est rouvert.
 #    5 quater. 15-2 · critère de sortie : le même jeu, publié sur l'appareil, est une application à part
 #    entière. Elle garde sa partie quand on la ferme, et une nouvelle version la reprend.
 # 6. 14i · critère de sortie : le jeu des trois pièces (des règles, sans code), publié en mise à
@@ -600,6 +602,17 @@ scroll_and_tap "Essai &amp; compagnie"
 tap_text "▶ Jouer"
 wait_log "ouverture n° 2"
 adb logcat -d -s ForgeJeu:V | tr -d '\r' | tee -a "$OUT/journal-forge-web.txt"
+adb shell am force-stop app.ecosysteme.forge
+
+echo "== 5 ter bis. 14q-3b : dans Forge installé, un personnage se crée au doigt, et se retrouve"
+launch app.ecosysteme.forge
+for _ in $(seq 1 60); do if find_text "Forger" > /dev/null; then break; fi; sleep 1; done
+node --experimental-transform-types tests/android/characters.ts creer | tee "$OUT/journal-personnages.txt"
+adb exec-out screencap -p > "$OUT/personnage.png"
+adb shell am force-stop app.ecosysteme.forge
+launch app.ecosysteme.forge
+for _ in $(seq 1 60); do if find_text "Forger" > /dev/null; then break; fi; sleep 1; done
+node --experimental-transform-types tests/android/characters.ts retrouver | tee -a "$OUT/journal-personnages.txt"
 adb shell am force-stop app.ecosysteme.forge
 
 echo "== 5 quater. 15-2 : le même jeu web, publié sur l'appareil, est une application à part entière"

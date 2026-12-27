@@ -562,6 +562,9 @@ jobs:
             if grep -a -F "ouverture n° 2" "$RUNNER_TEMP/emulateur/journal-forge-web.txt" > /dev/null 2>&1; then
               echo "- 15-1e : dans **Forge installé**, le même jeu web devient un projet, se joue dans son écran à part, sans accès à Forge, et retrouve sa progression quand Forge est rouvert."
             fi
+            if grep -a -F "forge: personnage retrouvé, le même" "$RUNNER_TEMP/emulateur/journal-personnages.txt" > /dev/null 2>&1; then
+              echo "- 14q-3b : dans **Forge installé**, un personnage se crée, son visage se modèle au doigt, il grandit sans être rechargé, et on le retrouve quand Forge est rouvert."
+            fi
             if grep -a -F "ouverture n° 3" "$RUNNER_TEMP/emulateur/journal-web-publie.txt" > /dev/null 2>&1; then
               echo "- 15-2 : le même jeu web, **publié en application** sur l'appareil, s'installe, répond au clavier, garde sa partie en se fermant, et la reprend après une mise à jour."
             fi
