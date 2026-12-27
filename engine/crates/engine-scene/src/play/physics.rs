@@ -231,6 +231,8 @@ pub(crate) struct Walked {
     pub carried: I64Vec3,
     /// Posé sur quelque chose (il peut sauter).
     pub grounded: bool,
+    /// En montant, il a heurté quelque chose de la tête.
+    pub ceiling: bool,
     /// Le corps sur lequel il est posé.
     pub ground: Option<usize>,
     /// Les corps qu'il a heurtés.
@@ -456,6 +458,7 @@ impl World {
         };
         let (fall, grounded) = fall;
         let ground = blocked.first().copied().filter(|_| grounded);
+        let ceiling = desired.y > 0.0 && !blocked.is_empty();
         self.ground[i] = ground;
         // Il pousse les objets mobiles qu'il rencontre.
         let mass = self.world.colliders[collider].volume() * DENSITY;
@@ -503,6 +506,7 @@ impl World {
             moved,
             carried,
             grounded,
+            ceiling,
             ground,
             hit,
         }

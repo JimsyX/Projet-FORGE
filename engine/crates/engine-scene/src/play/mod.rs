@@ -1612,7 +1612,14 @@ fn walk(
         changed |= b.whirl();
     }
     b.grounded = step.grounded;
-    if (b.grounded && b.rise < 0) || (b.rise > 0 && (step.moved.y as f64) < wanted.y - 1.0) {
+    let stopped = if t.carries {
+        step.ceiling
+    } else {
+        // Les jeux vus de biais gardent la mesure d'origine : un mur contre lequel il court peut la
+        // tromper (il l'abaisse de quelques centièmes de millimètre) et couper son saut.
+        (step.moved.y as f64) < wanted.y - 1.0
+    };
+    if (b.grounded && b.rise < 0) || (b.rise > 0 && stopped) {
         // Posé, ou la tête a heurté un plafond.
         b.rise = 0;
     }

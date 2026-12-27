@@ -393,6 +393,7 @@ impl Engine {
             angle: setup.angle,
             follow: Follow::default(),
         });
+        self.lay_floor();
         self.sync_play(false);
         self.collect();
         Ok(())
@@ -406,6 +407,7 @@ impl Engine {
         };
         p.view.clear(&mut self.scene);
         self.scene.set_camera(p.camera);
+        self.lay_floor();
         self.refresh_editor(false);
         self.collect();
     }

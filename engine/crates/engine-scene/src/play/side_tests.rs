@@ -423,6 +423,30 @@ fn a_ceiling_and_a_wall_stop_him_on_a_platform() {
     assert!((at(&p, HERO)[1] - 300.0).abs() < 1.5);
 }
 
+/// Courir contre un mur ne coupe pas le saut : il monte aussi haut que loin de tout mur.
+#[test]
+fn running_into_a_wall_does_not_cut_his_jump() {
+    let mut setup = game(vec![]);
+    setup.hero.as_mut().unwrap().speed = 4000;
+    setup.physics = Some(Physics { gravity: 18_000 });
+    for kind in [ObjectKind::Cube, ObjectKind::Cylinder, ObjectKind::Sphere] {
+        for from in 0..20 {
+            // Plus ou moins loin du mur : il le touche avant, pendant ou après le départ du saut.
+            let mut him = hero(from * 37 - 400, 0);
+            him.kind = kind.clone();
+            let wall = block(FOE, BodyKind::Fixed, [1000, 0, 0], [500, 3000, 2000]);
+            let mut p = play(vec![him, ground(-4000, 8000), wall], &setup);
+            run(&mut p, 5);
+            p.set_input(1, 0);
+            for _ in 0..3 {
+                p.press();
+                let top = peak(&mut p, 60);
+                assert!((top - 1000.0).abs() < 1.0, "{kind:?}, {from} : {top}");
+            }
+        }
+    }
+}
+
 #[test]
 fn he_starts_again_from_the_flag() {
     let resume = |at| {

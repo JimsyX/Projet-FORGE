@@ -16,7 +16,7 @@ use engine_core::matter::{Matter, MatterKind};
 use glam::{Quat, Vec2, Vec3, Vec4};
 
 use crate::components::{Light, Material, Shape, Spin, Sprite, SpriteShape, Text, Transform};
-use crate::{EntityDesc, MAX_ENTITIES, Scene, SceneCamera};
+use crate::{EntityDesc, EntityId, MAX_ENTITIES, Scene, SceneCamera};
 
 /// Largeur de la grille, en unités de la scène : elle tient dans le champ de la caméra
 /// (`engine_core::demo`) en paysage comme en carré.
@@ -60,7 +60,10 @@ pub fn load(scene: &mut Scene, demo: Demo) -> usize {
         Demo::Flat => flat(scene),
         Demo::Matters => matters(scene),
         Demo::Showcase => showcase(scene),
-        Demo::Editor => editor(scene),
+        Demo::Editor => {
+            editor(scene);
+            scene.len()
+        }
     }
 }
 
@@ -76,9 +79,48 @@ pub const EDITOR_TARGET: Vec3 = Vec3::new(0.0, 0.3, 0.0);
 /// Son ouverture, en degrés de haut en bas.
 pub const EDITOR_FOV: f32 = 45.0;
 
+/// Le sol en damier de l'éditeur. Vu de côté (14p-3), il cacherait ce qui est plus bas que lui, un trou
+/// par exemple : on le retire alors.
+#[derive(Debug, Default)]
+pub struct Floor {
+    tiles: Vec<EntityId>,
+}
+
+impl Floor {
+    /// Pose ou retire le damier ; sans effet s'il est déjà comme demandé.
+    pub fn show(&mut self, scene: &mut Scene, shown: bool) {
+        if shown != self.tiles.is_empty() {
+            return;
+        }
+        for tile in self.tiles.drain(..) {
+            scene.despawn(tile);
+        }
+        if !shown {
+            return;
+        }
+        let half = EDITOR_FLOOR_TILES / 2;
+        let (dark, light) = (srgb(52, 58, 72), srgb(66, 73, 90));
+        for x in -half..half {
+            for z in -half..half {
+                let at = Vec3::new(x as f32 + 0.5, EDITOR_FLOOR_HEIGHT, z as f32 + 0.5);
+                let color = if (x + z).rem_euclid(2) == 0 {
+                    dark
+                } else {
+                    light
+                };
+                self.tiles.extend(scene.spawn(EntityDesc::shape(
+                    Shape::Plane,
+                    Transform::at(at),
+                    Material::color(color),
+                )));
+            }
+        }
+    }
+}
+
 /// La scène de l'éditeur : le sol en damier, le soleil, une lampe, la caméra en orbite. Les
 /// objets que l'on place sont ajoutés par la vue de l'éditeur.
-pub fn editor(scene: &mut Scene) -> usize {
+pub fn editor(scene: &mut Scene) -> Floor {
     scene.clear();
     scene.set_environment(Environment {
         ambient: Vec3::splat(0.25),
@@ -90,28 +132,13 @@ pub fn editor(scene: &mut Scene) -> usize {
         EDITOR_TARGET,
         EDITOR_FOV,
     )));
-    let half = EDITOR_FLOOR_TILES / 2;
-    let (dark, light) = (srgb(52, 58, 72), srgb(66, 73, 90));
-    for x in -half..half {
-        for z in -half..half {
-            let at = Vec3::new(x as f32 + 0.5, EDITOR_FLOOR_HEIGHT, z as f32 + 0.5);
-            let color = if (x + z).rem_euclid(2) == 0 {
-                dark
-            } else {
-                light
-            };
-            scene.spawn(EntityDesc::shape(
-                Shape::Plane,
-                Transform::at(at),
-                Material::color(color),
-            ));
-        }
-    }
+    let mut floor = Floor::default();
+    floor.show(scene, true);
     scene.spawn(EntityDesc::light(
         Vec3::new(-2.5, 3.0, 2.5),
         Light::point(srgb(255, 220, 180), 0.6, 9.0),
     ));
-    scene.len()
+    floor
 }
 
 /// Taille (plus grande mesure) donnée à un modèle posé dans la scène « ressources ».
@@ -649,6 +676,24 @@ mod tests {
             .map(|i| i.material.color.to_array().map(f32::to_bits))
             .collect();
         assert_eq!(colors.len(), 2, "un damier");
+    }
+
+    #[test]
+    fn the_editor_floor_goes_away_and_comes_back() {
+        let mut scene = Scene::new();
+        let mut floor = editor(&mut scene);
+        let all = scene.len();
+        floor.show(&mut scene, true);
+        assert_eq!(scene.len(), all, "déjà là : rien en double");
+        for _ in 0..2 {
+            floor.show(&mut scene, false);
+            assert_eq!(scene.len(), 1, "il ne reste que la lampe");
+        }
+        floor.show(&mut scene, true);
+        assert_eq!(scene.len(), all);
+        let mut f = FrameData::default();
+        scene.frame(&mut f);
+        assert_eq!(f.items.len(), all - 1);
     }
 
     #[test]

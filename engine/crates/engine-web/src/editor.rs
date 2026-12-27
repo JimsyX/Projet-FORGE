@@ -457,6 +457,17 @@ impl Engine {
     }
 }
 
+impl Engine {
+    /// Le sol en damier : là, sauf si l'on regarde de côté, l'éditeur ou la partie (14p-3).
+    pub(crate) fn lay_floor(&mut self) {
+        if !self.editing() {
+            return;
+        }
+        let angle = self.playing.as_ref().map_or(self.angle, |p| p.angle);
+        self.floor.show(&mut self.scene, angle != Angle::Side);
+    }
+}
+
 #[wasm_bindgen]
 impl Engine {
     /// D'où l'on regarde (14p-3) : « slant » (de biais), « side » (de côté) ou « top » (de dessus). La
@@ -471,6 +482,7 @@ impl Engine {
         }
         self.angle = angle;
         self.editor.set_upright(angle == Angle::Side);
+        self.lay_floor();
         self.refresh_editor(false);
         self.collect();
         Ok(true)
