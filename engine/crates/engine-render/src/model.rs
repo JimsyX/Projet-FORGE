@@ -89,6 +89,9 @@ impl Renderer {
                 &part.indices,
             )?;
             out.meshes.push(id);
+            if !part.grips.is_empty() {
+                self.upload_skin(device, queue, id, &part.positions, &part.grips)?;
+            }
         }
         for instance in &model.instances {
             let (Some(&mesh), Some(part)) = (
@@ -112,6 +115,7 @@ impl Renderer {
                 material: material(&info, texture),
                 transform: instance.transform,
                 limb: instance.limb,
+                bend: instance.bend,
             });
         }
         Ok(())

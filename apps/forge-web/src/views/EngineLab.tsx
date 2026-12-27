@@ -5,6 +5,8 @@ import { attachOrbit, engineBuilt, loadEngine, mobileDevice as mobile } from '..
 import { forge, useAsync } from '../forge.ts';
 import { href } from '../router.ts';
 import { hasPlacement } from './conception/scene-link.ts';
+import { humanFile, READY_HUMANS, type ReadyHuman } from './engine/humans.ts';
+import { rigSummary } from './engine/motion.ts';
 import { loadWithSource } from './engine/sources.ts';
 import ProjectScene from './engine/ProjectScene.tsx';
 import SceneEditor from './SceneEditor.tsx';
@@ -26,8 +28,31 @@ function assetDetails(a: AssetInfo): string {
   if (a.status !== 'ready') return `${Math.round(a.progress * 100)} %`;
   const size = formatBytes(a.bytes);
   if (a.kind === 'image') return `${a.width} × ${a.height} points · ${size}`;
-  if (a.kind === 'model') return `${number.format(a.parts ?? 0)} partie(s) · ${number.format(a.vertices ?? 0)} sommets · ${number.format(a.triangles ?? 0)} triangles · ${size}`;
+  if (a.kind === 'model') return [`${number.format(a.parts ?? 0)} partie(s) · ${number.format(a.vertices ?? 0)} sommets · ${number.format(a.triangles ?? 0)} triangles`, rigSummary(a), size].filter(Boolean).join(' · ');
   return `${(a.seconds ?? 0).toFixed(1).replace('.', ',')} s · ${a.channels === 1 ? 'mono' : `${a.channels} canaux`} · ${number.format(a.sampleRate ?? 0)} Hz · ${size}`;
+}
+
+/** « ▶ Voir bouger » (14q) : la marche, le saut et les gestes, ou un des mouvements de son fichier. */
+function SeeItMove({ engine, asset }: { engine: EngineHandle; asset: AssetInfo }) {
+  const [clip, setClip] = useState('');
+  const clips = asset.rig?.clips ?? [];
+  return (
+    <>
+      {clips.length > 0 && (
+        <select value={clip} onChange={(e) => setClip(e.target.value)} aria-label="Quel mouvement montrer" data-testid="engine-move-clip">
+          <option value="">{asset.rig?.human || asset.rig?.walks ? 'Marcher, courir, saluer' : 'Son premier mouvement'}</option>
+          {clips.map((c) => (
+            <option key={c.name} value={c.name}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      )}
+      <button className="btn btn-small btn-primary" onClick={() => engine.moveAsset(clip || undefined)} data-testid="engine-move">
+        ▶ Voir bouger
+      </button>
+    </>
+  );
 }
 
 /**
@@ -187,6 +212,16 @@ export default function EngineLab({ scene, project, level }: { scene?: string; p
     if (!engine) return;
     try {
       show(engine, loadWithSource(engine, { files: [engine.sampleModel()] }));
+    } catch (e) {
+      setAssetNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  const loadHuman = async (human: ReadyHuman) => {
+    if (!engine) return;
+    try {
+      const file = await humanFile(human);
+      if (!engine.stopped) show(engine, loadWithSource(engine, { files: [file] }));
     } catch (e) {
       setAssetNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
     }
@@ -398,6 +433,11 @@ export default function EngineLab({ scene, project, level }: { scene?: string; p
                 <button className="btn" onClick={loadSample} data-testid="engine-sample">
                   🏠 Exemple : maison
                 </button>
+                {READY_HUMANS.map((h) => (
+                  <button key={h.id} className="btn" onClick={() => void loadHuman(h)} data-testid={`engine-human-${h.id}`}>
+                    🧍 Exemple : {h.name}
+                  </button>
+                ))}
                 <input ref={fileInput} type="file" multiple accept={ASSET_ACCEPT} hidden onChange={(e) => void importFiles(e.target.files)} data-testid="engine-import" />
               </div>
               {info && (
@@ -432,6 +472,7 @@ export default function EngineLab({ scene, project, level }: { scene?: string; p
                         {(a.status === 'queued' || a.status === 'loading') && <progress max={1} value={a.progress} />}
                       </div>
                       <div className="row">
+                        {a.lively && stats?.shownAsset === a.id && <SeeItMove engine={engine} asset={a} />}
                         {a.status === 'ready' && a.kind !== 'sound' && stats?.shownAsset !== a.id && (
                           <button className="btn btn-small" onClick={() => show(engine, a.id)}>
                             Afficher

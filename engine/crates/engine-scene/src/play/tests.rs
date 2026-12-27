@@ -17,6 +17,7 @@ fn object(id: u32, kind: ObjectKind, x: i32, z: i32, group: &str) -> Object {
         body: BodyKind::Fixed,
         bounce: 0,
         matter: None,
+        life: None,
     }
 }
 

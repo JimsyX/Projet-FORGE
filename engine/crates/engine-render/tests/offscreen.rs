@@ -22,6 +22,7 @@ fn cube(t: f32) -> FrameData {
             model: cube_model(t),
             mesh: MeshKind::ColorCube,
             material: MaterialData::default(),
+            bones: None,
         }],
         ..Default::default()
     }
@@ -46,6 +47,7 @@ fn single(mesh: MeshKind, material: MaterialData, environment: Environment) -> F
             model: Mat4::from_translation(Vec3::new(0.0, 0.0, 1.0)),
             mesh,
             material,
+            bones: None,
         }],
         environment,
         ..Default::default()

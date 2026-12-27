@@ -1,13 +1,16 @@
+use std::sync::Arc;
+
 use bevy_ecs::prelude::*;
 use engine_core::camera::{Camera, Orbit};
 use engine_core::frame::{
     DrawItem, Environment, FrameData, MAX_POINT_LIGHTS, PointLightData, Quad, QuadKind,
 };
+use engine_core::rig::BoneRows;
 use engine_core::step::FIXED_DT;
 use glam::{Quat, Vec2, Vec3};
 
 use crate::components::{
-    Light, Material, Shape, Spin, Sprite, SpriteShape, Text, Transform, simplify,
+    Bones, Light, Material, Shape, Spin, Sprite, SpriteShape, Text, Transform, simplify,
 };
 
 /// Garde-fou : au-delà, la scène refuse de nouveaux objets (mémoire d'un téléphone).
@@ -31,6 +34,8 @@ pub struct EntityDesc {
     pub shape: Option<Shape>,
     /// Aspect de la forme ; matériau blanc mat par défaut.
     pub material: Option<Material>,
+    /// La forme est une peau qui se plie : ses os.
+    pub bones: Option<Bones>,
     pub light: Option<Light>,
     pub sprite: Option<Sprite>,
     pub text: Option<Text>,
@@ -138,6 +143,8 @@ pub struct Scene {
     overlay_area: Vec2,
     /// La couche 2D, avant d'être rangée par calques (mémoire réutilisée d'une image à l'autre).
     quads: Vec<Quad>,
+    /// Les os de chaque personnage, et où ils commencent dans l'image.
+    bones: Vec<(Arc<[BoneRows]>, u32)>,
 }
 
 impl Default for Scene {
@@ -164,6 +171,7 @@ impl Scene {
             environment: Environment::default(),
             overlay_area: engine_core::frame::DEFAULT_OVERLAY_AREA,
             quads: Vec::new(),
+            bones: Vec::new(),
         }
     }
 
@@ -180,6 +188,9 @@ impl Scene {
             entity.insert((shape, desc.material.unwrap_or_default()));
         } else if let Some(material) = desc.material {
             entity.insert(material);
+        }
+        if let Some(bones) = desc.bones {
+            entity.insert(bones);
         }
         if let Some(light) = desc.light {
             entity.insert(light);
@@ -249,6 +260,15 @@ impl Scene {
             }
             None => false,
         }
+    }
+
+    /// Donne à une peau ses os du moment. Renvoie `false` si l'objet n'existe pas.
+    pub fn set_bones(&mut self, id: EntityId, bones: Bones) -> bool {
+        let Some(entity) = self.entity(id) else {
+            return false;
+        };
+        self.world.entity_mut(entity).insert(bones);
+        true
     }
 
     /// Entoure (ou non) un objet d'un contour. Renvoie `false` si l'objet n'existe pas.
@@ -366,18 +386,38 @@ impl Scene {
         out.environment = self.environment;
         out.overlay_area = self.overlay_area;
 
-        let item = |(t, shape, material): (&Transform, &Shape, &Material)| DrawItem {
+        // Les os de l'image, une seule fois par personnage : ses morceaux se suivent.
+        self.bones.clear();
+        let mut skinned = self.world.query::<&Bones>();
+        for bones in skinned.iter(&self.world) {
+            if (self.bones.last()).is_none_or(|(b, _)| !Arc::ptr_eq(b, &bones.0)) {
+                let next = self.bones.last().map_or(0, |(b, at)| at + b.len() as u32);
+                self.bones.push((bones.0.clone(), next));
+            }
+        }
+        let all = &self.bones;
+        let rows = all.iter().flat_map(|(b, _)| b.iter().copied());
+        changed |= refill(&mut out.bones, rows);
+
+        type Drawn<'a> = (&'a Transform, &'a Shape, &'a Material, Option<&'a Bones>);
+        let mut last = 0;
+        let mut item = |(t, shape, material, bones): Drawn| DrawItem {
             model: t.matrix(),
             mesh: shape.mesh(),
             material: material.0,
+            bones: bones.and_then(|bones| {
+                let same = |&i: &usize| (all.get(i)).is_some_and(|(b, _)| Arc::ptr_eq(b, &bones.0));
+                last = Some(last)
+                    .filter(same)
+                    .or_else(|| (0..all.len()).find(same))?;
+                Some(all[last].1)
+            }),
         };
-        let mut shapes = self.world.query::<(&Transform, &Shape, &Material)>();
-        changed |= refill(&mut out.items, shapes.iter(&self.world).map(item));
+        let mut shapes = self.world.query::<Drawn>();
+        changed |= refill(&mut out.items, shapes.iter(&self.world).map(&mut item));
 
-        let mut outlined = self
-            .world
-            .query_filtered::<(&Transform, &Shape, &Material), With<Outlined>>();
-        changed |= refill(&mut out.outlined, outlined.iter(&self.world).map(item));
+        let mut outlined = self.world.query_filtered::<Drawn, With<Outlined>>();
+        changed |= refill(&mut out.outlined, outlined.iter(&self.world).map(&mut item));
 
         let mut lights = self.world.query::<(&Transform, &Light)>();
         changed |= refill(

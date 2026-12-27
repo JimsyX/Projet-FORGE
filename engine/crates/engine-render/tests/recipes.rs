@@ -64,6 +64,7 @@ fn cube(matter: Option<MatterKind>, settings: [u8; 3]) -> DrawItem {
             matter: matter.map(|kind| Matter::new(kind, settings).expect("matière valable")),
             ..Default::default()
         },
+        bones: None,
     }
 }
 

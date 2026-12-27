@@ -107,9 +107,9 @@ describe('bibliothèque de formes', () => {
     expect(checkLibrary(file(f)).families[0]!.def.parts[0]!.move).toBe('wheel');
     (f.parts[0] as { move: unknown }).move = 'fusée';
     expect(issues(file(f)).join()).toMatch(/mouvement inconnu/);
-    // L'oiseau, la voiture et le chien le disent ; les personnages d'avant se reconnaissent au nom de leurs pièces.
+    // Le héros (depuis 14q), l'oiseau, la voiture et le chien le disent ; les personnages d'avant se reconnaissent au nom de leurs pièces.
     const moves = Object.fromEntries(defaultLibrary().families.map((x) => [x.def.id, [...new Set(x.def.parts.flatMap((p) => (p.move ? [p.move] : [])))]]).filter(([, m]) => m!.length));
-    expect(moves).toEqual({ 'jeu-oiseau': ['leg', 'wing', 'tail'], 'jeu-voiture': ['wheel'], 'jeu-chien': ['leg', 'tail'] });
+    expect(moves).toEqual({ 'jeu-heros': ['shin', 'leg', 'arm', 'forearm'], 'jeu-oiseau': ['leg', 'wing', 'tail'], 'jeu-voiture': ['wheel'], 'jeu-chien': ['leg', 'tail'] });
   });
 
   it('refuse deux familles du même nom', () => {

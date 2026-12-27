@@ -132,6 +132,7 @@ mod tests {
             body: BodyKind::Fixed,
             bounce: 0,
             matter: None,
+            life: None,
         }
     }
 

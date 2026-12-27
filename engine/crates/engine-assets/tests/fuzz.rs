@@ -63,6 +63,52 @@ fn models_with_random_numbers_never_panic() {
     }
 }
 
+/// Un personnage et ses mouvements, abîmés au hasard : les nombres du texte, puis les données.
+#[test]
+#[ignore]
+fn damaged_skeletons_never_panic() {
+    let whole = engine_assets::mannequin::mannequin_glb(true);
+    let long = u32::from_le_bytes(whole[12..16].try_into().unwrap()) as usize;
+    let mut seed = 0x51F1_5EED_CAFE_F00D;
+    let (mut moving, mut still) = (0, 0);
+    for round in 0..6_000 {
+        let mut bytes = whole.clone();
+        for _ in 0..1 + noise(&mut seed) % 3 {
+            if round % 2 == 0 {
+                // Un chiffre du texte change : un numéro d'os, un parent, une longueur…
+                let digits: Vec<usize> = (20..20 + long)
+                    .filter(|&i| bytes[i].is_ascii_digit())
+                    .collect();
+                let i = digits[(noise(&mut seed) % digits.len() as u64) as usize];
+                bytes[i] = b'0' + (noise(&mut seed) % 10) as u8;
+            } else {
+                damage(&mut bytes[28 + long..], &mut seed);
+            }
+        }
+        if let Ok(model) = decode_model(&bytes, Bundle::new(), Limits::default()) {
+            match &model.skeleton {
+                None => still += 1,
+                Some(s) => {
+                    moving += 1;
+                    let rig = &s.rig;
+                    for clip in &rig.clips {
+                        let mut places = rig.rest();
+                        clip.pose(clip.seconds * 0.4, &mut places);
+                        assert_eq!(rig.palette(&rig.worlds(&places)).len(), rig.bones.len());
+                    }
+                    for part in &model.parts {
+                        assert!(part.grips.is_empty() || part.grips.len() == part.positions.len());
+                        for [bones, _] in &part.grips {
+                            assert!(bones.iter().all(|&b| usize::from(b) < rig.bones.len()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(moving > 100 && still > 100, "{moving} {still}");
+}
+
 /// Images et sons abîmés, chargés par le magasin comme dans le moteur.
 #[test]
 #[ignore]

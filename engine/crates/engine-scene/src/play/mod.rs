@@ -40,6 +40,8 @@ mod appear;
 mod appear_tests;
 mod follow;
 #[cfg(test)]
+mod human_tests;
+#[cfg(test)]
 mod lively_tests;
 mod physics;
 #[cfg(test)]
@@ -71,7 +73,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use engine_core::camera::Ray;
 use glam::{DVec2, DVec3, I64Vec3, IVec3, Mat4, Quat, Vec3};
 
-use crate::editor::{BodyKind, MAX_POSITION_MM, Object, ObjectId, SceneDoc, hit_placed};
+use crate::editor::{BodyKind, Life, MAX_POSITION_MM, Object, ObjectId, SceneDoc, hit_placed};
 use crate::{Angle, Gesture, Motion, Pose};
 use appear::{Luck, Spawn};
 use physics::{Cast, World};
@@ -966,10 +968,8 @@ impl Play {
             (t.walkers[h] && b.visible && !b.grounded && b.rise < 0).then_some((h, b.position.y))
         });
 
-        if t.lively {
-            for b in &mut s.bodies {
-                b.from = b.position;
-            }
+        for b in &mut s.bodies {
+            b.from = b.position;
         }
 
         // 1. Le héros et les objets lancés.
@@ -1530,7 +1530,9 @@ fn live(t: &Tables, i: usize, b: &mut Body, over: bool) -> bool {
     if b.idle {
         return false;
     }
-    let motion = t.lively.then(|| Motion {
+    // Un personnage à squelette a son propre réglage (14q) : il bouge même dans une partie d'avant.
+    let life = b.object.life.as_ref();
+    let motion = (t.lively || life.is_some()).then(|| Motion {
         went: if over {
             I64Vec3::ZERO
         } else {
@@ -1540,6 +1542,8 @@ fn live(t: &Tables, i: usize, b: &mut Body, over: bool) -> bool {
         height: i64::from(b.object.size.y) * FINE,
         aloft: t.walkers[i] && !b.grounded && t.gravity.is_some_and(|g| g > 0),
         rising: b.rise > 0,
+        real: life.is_some(),
+        looping: matches!(life, Some(Life::Clip(_))) && !over,
     });
     let before = b.pose;
     b.pose.advance(motion.as_ref(), over);

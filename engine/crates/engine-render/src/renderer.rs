@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -8,7 +9,9 @@ use engine_core::frame::{
 use engine_core::glam::Vec3;
 use engine_core::matter::MatterKind;
 use engine_core::recipe::{MAX_RECIPES, MAX_VALUES, Recipe, RecipeProblem, check_recipes};
+use engine_core::rig::{BoneRows, Grip};
 
+use crate::bend::{self, BendKit, Skin};
 use crate::font;
 use crate::mesh::{self, Vertex};
 use crate::recipe::Prepared;
@@ -49,20 +52,40 @@ pub(crate) struct Instance {
     model: [[f32; 4]; 4],
     color: [f32; 4],
     params: [f32; 4],
+    /// Une peau qui se plie : où commencent ses os.
+    bones: u32,
 }
 
 impl Instance {
-    const ATTRIBUTES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
+    const ATTRIBUTES: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
         3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
-        8 => Float32x4
+        8 => Float32x4, 12 => Uint32
     ];
 
-    pub(crate) fn layout() -> wgpu::VertexBufferLayout<'static> {
+    /// `bent` : avec les os (la dernière place).
+    fn layout(bent: bool) -> wgpu::VertexBufferLayout<'static> {
+        let count = Self::ATTRIBUTES.len() - usize::from(!bent);
         wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Self>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &Self::ATTRIBUTES,
+            attributes: &Self::ATTRIBUTES[..count],
         }
+    }
+}
+
+/// Ce que reçoit un programme qui dessine des objets : sommets, objets, et la peau s'ils se plient.
+pub(crate) fn object_layouts(bent: bool) -> Vec<wgpu::VertexBufferLayout<'static>> {
+    let mut layouts = vec![Vertex::layout(), Instance::layout(bent)];
+    layouts.extend(bent.then(bend::layout));
+    layouts
+}
+
+/// Le texte d'un programme qui dessine des objets, tel quel ou pour les peaux qui se plient.
+pub(crate) fn object_source(plain: &str, bent: bool) -> Cow<'_, str> {
+    if bent {
+        bend::bent(plain).into()
+    } else {
+        plain.into()
     }
 }
 
@@ -131,7 +154,7 @@ impl Growing {
 }
 
 /// Un tampon GPU rempli avec `data` (taille arrondie à 4 octets, comme l'exige WebGPU).
-fn filled_buffer(
+pub(crate) fn filled_buffer(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     label: &str,
@@ -190,6 +213,8 @@ struct GpuMesh {
     bytes: u64,
     /// Boîte de la forme, pour cadrer les ombres des styles.
     bounds: Option<Bounds>,
+    /// Les os qui tiennent ses sommets, si c'est une peau (14q).
+    skin: Option<Skin>,
 }
 
 /// Une image de surface envoyée à la carte graphique.
@@ -240,12 +265,15 @@ struct Draw {
     double_sided: bool,
     /// Le numéro de la recette d'une matière faite soi-même, 0 sinon.
     recipe: u8,
+    /// Des peaux qui se plient (14q).
+    bent: bool,
     range: Range<u32>,
 }
 
 /// La clé de tri d'un objet : les objets semblables se suivent. Le nombre ne sert qu'aux objets
-/// qu'on voit à travers : le plus lointain d'abord ([`far_first`]). Vient ensuite la recette.
-type BatchKey = (Turn, u32, u8, bool, MeshKind, Option<TextureId>);
+/// qu'on voit à travers : le plus lointain d'abord ([`far_first`]). Viennent ensuite la recette, puis
+/// les peaux qui se plient.
+type BatchKey = (Turn, u32, u8, bool, bool, MeshKind, Option<TextureId>);
 
 /// Plus `distance` est grande, plus le nombre est petit. (Les bits d'un nombre à virgule positif
 /// se rangent dans le même ordre que lui.)
@@ -291,6 +319,7 @@ fn instance(item: &DrawItem, turn: Turn, time: f64) -> Instance {
         model: item.model.to_cols_array_2d(),
         color: [m.color.x, m.color.y, m.color.z, force],
         params,
+        bones: item.bones.unwrap_or(0),
     }
 }
 
@@ -301,6 +330,7 @@ struct LivingKey {
     step: LivingStep,
     double_sided: bool,
     recipe: u8,
+    bent: bool,
 }
 
 /// Une matière faite soi-même, prête à être dessinée.
@@ -371,13 +401,73 @@ struct Targets {
     post_group: wgpu::BindGroup,
 }
 
+/// Les programmes de la scène sans style.
+pub(crate) struct ScenePipelines {
+    pub one_sided: wgpu::RenderPipeline,
+    /// La même, sans écarter les faces de dos (matériaux « double face »).
+    pub two_sided: wgpu::RenderPipeline,
+    /// Le contour de l'objet choisi (éditeur de scène).
+    pub outline: wgpu::RenderPipeline,
+}
+
+impl ScenePipelines {
+    /// `bent` : pour les peaux qui se plient ; `globals_layout` contient alors aussi les os.
+    pub fn new(
+        device: &wgpu::Device,
+        globals_layout: &wgpu::BindGroupLayout,
+        texture_layout: &wgpu::BindGroupLayout,
+        samples: u32,
+        bent: bool,
+    ) -> Self {
+        let buffers = object_layouts(bent);
+        let scene = |label, cull| {
+            pipeline(
+                device,
+                PipelineDesc {
+                    samples,
+                    cull,
+                    depth: Some(style::depth_state(Default::default())),
+                    ..PipelineDesc::new(
+                        label,
+                        &object_source(crate::SCENE_SHADER, bent),
+                        &[globals_layout, texture_layout],
+                        &buffers,
+                    )
+                },
+            )
+        };
+        // Le contour : seulement les faces de dos de la forme agrandie, derrière l'objet.
+        let mut depth = style::depth_state(Default::default());
+        depth.depth_write_enabled = Some(false);
+        let outline = pipeline(
+            device,
+            PipelineDesc {
+                samples,
+                cull: Some(wgpu::Face::Front),
+                depth: Some(depth),
+                ..PipelineDesc::new(
+                    "contour",
+                    &object_source(crate::OUTLINE_SHADER, bent),
+                    &[globals_layout],
+                    &buffers,
+                )
+            },
+        );
+        Self {
+            one_sided: scene("scene", Some(wgpu::Face::Back)),
+            two_sided: scene("scene double face", None),
+            outline,
+        }
+    }
+}
+
 /// Dessine une image ([`FrameData`]) dans une texture (l'écran ou une image hors écran) :
 /// 1. la **passe de scène** dessine la 3D puis la couche 2D dans une image intermédiaire ;
 /// 2. la **passe d'effets** recopie cette image vers l'écran en appliquant l'effet choisi.
 pub struct Renderer {
-    scene_pipeline: wgpu::RenderPipeline,
-    /// La même, sans écarter les faces de dos (matériaux « double face »).
-    double_pipeline: wgpu::RenderPipeline,
+    scene: ScenePipelines,
+    /// De quoi plier les peaux (14q) ; rien tant qu'aucun objet n'a de squelette.
+    bend: Option<BendKit>,
     /// Les programmes des matières vivantes ; aucun tant que la scène n'en contient pas.
     living: HashMap<LivingKey, wgpu::RenderPipeline>,
     /// Les matières faites soi-même, par numéro de recette.
@@ -387,8 +477,6 @@ pub struct Renderer {
     redraw: bool,
     /// Le temps de jeu de la dernière image dessinée.
     drawn_at: f64,
-    /// Le contour de l'objet choisi (éditeur de scène).
-    outline_pipeline: wgpu::RenderPipeline,
     overlay_pipeline: wgpu::RenderPipeline,
     post_pipeline: wgpu::RenderPipeline,
     meshes: Vec<GpuMesh>,
@@ -413,6 +501,8 @@ pub struct Renderer {
     /// Les passes des styles graphiques ; rien tant qu'aucun style n'a été choisi.
     style: Option<StyleKit>,
     shadow_size: u32,
+    /// Combien d'os une image peut contenir sur cet appareil.
+    max_bones: usize,
     format: wgpu::TextureFormat,
     sample_count: u32,
     width: u32,
@@ -421,8 +511,8 @@ pub struct Renderer {
     batch: Vec<Instance>,
     order: Vec<(BatchKey, u32)>,
     draws: Vec<Draw>,
-    /// Les contours : une forme et la place de son instance.
-    outlines: Vec<(MeshKind, u32)>,
+    /// Les contours : une forme, la place de son instance, et si elle se plie.
+    outlines: Vec<(MeshKind, u32, bool)>,
     quad_data: Vec<QuadInstance>,
 }
 
@@ -628,6 +718,7 @@ impl Renderer {
                     index_format: wgpu::IndexFormat::Uint16,
                     bytes: 0,
                     bounds: Bounds::of(vertices.iter().map(|v| v.position.into())),
+                    skin: None,
                 }
             })
             .collect();
@@ -736,51 +827,6 @@ impl Renderer {
             &[255; 4],
         );
 
-        let scene = |label, cull| {
-            pipeline(
-                device,
-                PipelineDesc {
-                    samples: sample_count,
-                    cull,
-                    depth: Some(wgpu::DepthStencilState {
-                        format: DEPTH_FORMAT,
-                        depth_write_enabled: Some(true),
-                        depth_compare: Some(wgpu::CompareFunction::Less),
-                        stencil: Default::default(),
-                        bias: Default::default(),
-                    }),
-                    ..PipelineDesc::new(
-                        label,
-                        crate::SCENE_SHADER,
-                        &[&globals_layout, &texture_layout],
-                        &[Vertex::layout(), Instance::layout()],
-                    )
-                },
-            )
-        };
-        let scene_pipeline = scene("scene", Some(wgpu::Face::Back));
-        let double_pipeline = scene("scene double face", None);
-        // Le contour : seulement les faces de dos de la forme agrandie, derrière l'objet.
-        let outline_pipeline = pipeline(
-            device,
-            PipelineDesc {
-                samples: sample_count,
-                cull: Some(wgpu::Face::Front),
-                depth: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                ..PipelineDesc::new(
-                    "contour",
-                    crate::OUTLINE_SHADER,
-                    &[&globals_layout],
-                    &[Vertex::layout(), Instance::layout()],
-                )
-            },
-        );
         // La couche 2D se dessine par-dessus tout, dans l'ordre des calques, sans profondeur.
         let overlay_pipeline = pipeline(
             device,
@@ -832,14 +878,19 @@ impl Renderer {
             sample_count,
         );
         Self {
-            scene_pipeline,
-            double_pipeline,
+            scene: ScenePipelines::new(
+                device,
+                &globals_layout,
+                &texture_layout,
+                sample_count,
+                false,
+            ),
+            bend: None,
             living: HashMap::new(),
             made: HashMap::new(),
             made_layout,
             redraw: true,
             drawn_at: 0.0,
-            outline_pipeline,
             overlay_pipeline,
             post_pipeline,
             meshes,
@@ -863,6 +914,7 @@ impl Renderer {
             intensity: 1.0,
             style: None,
             shadow_size: DEFAULT_SHADOW_SIZE,
+            max_bones: bend::capacity(device),
             format,
             sample_count,
             width: width.max(1),
@@ -990,11 +1042,34 @@ impl Renderer {
             index_format: wgpu::IndexFormat::Uint32,
             bytes: (vertex_bytes.len() + index_bytes.len()) as u64,
             bounds: Bounds::of(positions.iter().map(|&p| p.into())),
+            skin: None,
         };
         let id = MeshId(self.take_id());
         self.loaded.insert(id, gpu);
         self.redraw = true;
         Ok(id)
+    }
+
+    /// Dit quels os tiennent chaque sommet d'une forme chargée (14q) : elle pourra se plier
+    /// ([`DrawItem::bones`]).
+    pub fn upload_skin(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: MeshId,
+        positions: &[[f32; 3]],
+        grips: &[Grip],
+    ) -> Result<(), UploadError> {
+        let mesh = (self.loaded.get_mut(&id)).ok_or(UploadError::Invalid("forme inconnue"))?;
+        let vertices = mesh.vertices.size() as usize / std::mem::size_of::<Vertex>();
+        if grips.len() != vertices || positions.len() != vertices {
+            return Err(UploadError::Invalid("autant d'os que de sommets attendus"));
+        }
+        let skin = Skin::new(device, queue, positions, grips)?;
+        mesh.bytes += skin.bytes;
+        mesh.skin = Some(skin);
+        self.redraw = true;
+        Ok(())
     }
 
     /// Envoie une image de surface (RGBA, couleurs sRGB) à la carte graphique.
@@ -1196,7 +1271,7 @@ impl Renderer {
                     .items
                     .iter()
                     .filter(|i| !i.material.unlit && i.model.is_finite())
-                    .filter_map(|i| Some(self.gpu_mesh(i.mesh)?.bounds?.placed(&i.model)))
+                    .filter_map(|i| self.placed(i, frame))
                     .reduce(Bounds::union)
             })
             .flatten();
@@ -1240,6 +1315,9 @@ impl Renderer {
                 shadow_size,
             ));
             self.living.retain(|key, _| !key.styled);
+            if let Some(bend) = &mut self.bend {
+                bend.style = None;
+            }
         }
         if let Some(kit) = &mut self.style {
             kit.prepare(
@@ -1253,20 +1331,61 @@ impl Renderer {
         sun.is_some()
     }
 
-    /// Dessine tous les objets avec le programme déjà choisi (passes « ombres » et « formes »).
-    fn draw_shapes(&self, pass: &mut wgpu::RenderPass<'_>) {
+    /// Dessine les objets qui se plient, ou les autres, avec le programme déjà choisi (passes
+    /// « ombres » et « formes »).
+    fn draw_shapes(&self, pass: &mut wgpu::RenderPass<'_>, bent: bool) {
         if self.batch.is_empty() {
             return;
         }
-        pass.set_bind_group(0, &self.globals_group, &[]);
+        pass.set_bind_group(0, self.globals_for(bent), &[]);
         pass.set_vertex_buffer(1, self.instances.buffer.slice(..));
-        for draw in &self.draws {
-            if let Some(mesh) = self.gpu_mesh(draw.mesh) {
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), mesh.index_format);
-                pass.draw_indexed(0..mesh.index_count, 0, draw.range.clone());
-            }
+        for draw in self.draws.iter().filter(|d| d.bent == bent) {
+            self.draw_mesh(pass, draw.mesh, bent, draw.range.clone());
         }
+    }
+
+    /// Les valeurs communes à toute l'image, et les os pour les peaux qui se plient.
+    fn globals_for(&self, bent: bool) -> &wgpu::BindGroup {
+        match &self.bend {
+            Some(kit) if bent => &kit.group,
+            _ => &self.globals_group,
+        }
+    }
+
+    fn draw_mesh(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        kind: MeshKind,
+        bent: bool,
+        instances: Range<u32>,
+    ) {
+        let Some(mesh) = self.gpu_mesh(kind) else {
+            return;
+        };
+        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+        if let Some(skin) = mesh.skin.as_ref().filter(|_| bent) {
+            pass.set_vertex_buffer(2, skin.buffer.slice(..));
+        }
+        pass.set_index_buffer(mesh.indices.slice(..), mesh.index_format);
+        pass.draw_indexed(0..mesh.index_count, 0, instances);
+    }
+
+    /// Les os d'un objet qui se plie. `None` : il est dessiné tel que le fichier le range (il n'a pas de
+    /// squelette, ou ses os manquent).
+    fn bones<'f>(&self, item: &DrawItem, frame: &'f FrameData) -> Option<(&Skin, &'f [BoneRows])> {
+        let first = item.bones? as usize;
+        let skin = self.gpu_mesh(item.mesh)?.skin.as_ref()?;
+        let bones = &frame.bones[..frame.bones.len().min(self.max_bones)];
+        Some((skin, bones.get(first..first + skin.needs())?))
+    }
+
+    /// La boîte d'un objet, là où il est.
+    fn placed(&self, item: &DrawItem, frame: &FrameData) -> Option<Bounds> {
+        let own = match self.bones(item, frame) {
+            Some((skin, bones)) => skin.bounds(bones),
+            None => self.gpu_mesh(item.mesh)?.bounds,
+        };
+        Some(own?.placed(&item.model))
     }
 
     /// Nombre d'objets 3D que le tampon actuel peut contenir.
@@ -1297,17 +1416,16 @@ impl Renderer {
             });
             let (turn, rank, recipe) = match living {
                 None => (Turn::Plain, 0, 0),
-                Some((recipe, true)) => (
-                    Turn::Glass,
-                    far_first(self.distance(item, frame.camera.eye)),
-                    recipe,
-                ),
+                Some((recipe, true)) => {
+                    (Turn::Glass, far_first(self.distance(item, frame)), recipe)
+                }
                 Some((recipe, false)) => (Turn::Living, 0, recipe),
             };
             let key = (
                 turn,
                 rank,
                 recipe,
+                self.bones(item, frame).is_some(),
                 item.material.double_sided,
                 item.mesh,
                 texture,
@@ -1318,7 +1436,7 @@ impl Renderer {
         self.order.sort_unstable();
         self.batch.clear();
         self.draws.clear();
-        for (n, &((turn, _, recipe, double_sided, mesh, texture), i)) in
+        for (n, &((turn, _, recipe, bent, double_sided, mesh, texture), i)) in
             self.order.iter().enumerate()
         {
             self.batch
@@ -1326,8 +1444,8 @@ impl Renderer {
             let n = n as u32;
             match self.draws.last_mut() {
                 Some(d)
-                    if (d.turn, d.recipe, d.mesh, d.texture, d.double_sided)
-                        == (turn, recipe, mesh, texture, double_sided) =>
+                    if (d.turn, d.recipe, d.bent, d.mesh, d.texture, d.double_sided)
+                        == (turn, recipe, bent, mesh, texture, double_sided) =>
                 {
                     d.range.end = n + 1;
                 }
@@ -1337,6 +1455,7 @@ impl Renderer {
                     texture,
                     double_sided,
                     recipe,
+                    bent,
                     range: n..n + 1,
                 }),
             }
@@ -1347,25 +1466,26 @@ impl Renderer {
             if self.gpu_mesh(item.mesh).is_none() || !item.model.is_finite() {
                 continue;
             }
-            self.outlines.push((item.mesh, self.batch.len() as u32));
+            let bent = self.bones(item, frame).is_some();
+            self.outlines
+                .push((item.mesh, self.batch.len() as u32, bent));
             let [r, g, b] = OUTLINE_COLOR;
             self.batch.push(Instance {
                 model: item.model.to_cols_array_2d(),
                 color: [r, g, b, 0.0],
                 params: [OUTLINE_WIDTH, 0.0, 0.0, 0.0],
+                bones: item.bones.unwrap_or(0),
             });
         }
     }
 
     /// Distance de l'œil au point le plus proche de la boîte d'un objet : un objet posé sur une
     /// grande dalle d'eau est ainsi plus proche qu'elle.
-    fn distance(&self, item: &DrawItem, eye: Vec3) -> f32 {
-        self.gpu_mesh(item.mesh)
-            .and_then(|m| m.bounds)
-            .map_or(0.0, |b| {
-                let b = b.placed(&item.model);
-                ((eye - b.center).abs() - b.half).max(Vec3::ZERO).length()
-            })
+    fn distance(&self, item: &DrawItem, frame: &FrameData) -> f32 {
+        self.placed(item, frame).map_or(0.0, |b| {
+            let away = (frame.camera.eye - b.center).abs() - b.half;
+            away.max(Vec3::ZERO).length()
+        })
     }
 
     /// Les étapes de dessin des matières vivantes d'un paquet, dans l'ordre.
@@ -1461,6 +1581,34 @@ impl Renderer {
         }
     }
 
+    /// Si cette image a des peaux qui se plient : leurs programmes et leurs os.
+    fn prepare_bend(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame: &FrameData,
+        styled: bool,
+    ) {
+        if !self.draws.iter().any(|d| d.bent) {
+            return;
+        }
+        let kit = self.bend.get_or_insert_with(|| {
+            BendKit::new(
+                device,
+                &self.globals,
+                &self.texture_layout,
+                self.sample_count,
+            )
+        });
+        let count = frame.bones.len().min(self.max_bones);
+        kit.write(device, queue, &self.globals, &frame.bones[..count]);
+        if let Some(style) = self.style.as_ref().filter(|_| styled)
+            && kit.style.is_none()
+        {
+            kit.style = Some(style.bent(device, &kit.layout, &self.texture_layout));
+        }
+    }
+
     /// Crée les programmes des matières vivantes dont cette image a besoin.
     fn prepare_living(&mut self, device: &wgpu::Device, styled: bool) {
         let kit = self.style.as_ref().filter(|_| styled);
@@ -1471,9 +1619,12 @@ impl Renderer {
                     step,
                     double_sided: draw.double_sided,
                     recipe: draw.recipe,
+                    bent: draw.bent,
                 };
+                let bones = self.bend.as_ref().filter(|_| draw.bent);
                 self.living.entry(key).or_insert_with(|| {
-                    let mut layouts = vec![&self.globals_layout, &self.texture_layout];
+                    let globals = bones.map_or(&self.globals_layout, |b| &b.layout);
+                    let mut layouts = vec![globals, &self.texture_layout];
                     layouts.extend(kit.map(|k| &k.surface_layout));
                     let made = self.made.get(&draw.recipe);
                     let written = made.map(|m| m.prepared.source(styled));
@@ -1508,9 +1659,9 @@ impl Renderer {
                             depth: Some(depth),
                             ..PipelineDesc::new(
                                 "matiere vivante",
-                                source,
+                                &object_source(source, key.bent),
                                 &layouts,
-                                &[Vertex::layout(), Instance::layout()],
+                                &object_layouts(key.bent),
                             )
                         },
                     )
@@ -1519,19 +1670,36 @@ impl Renderer {
         }
     }
 
+    /// Le programme d'un paquet de surfaces simples.
+    fn surface_pipeline<'a>(
+        &'a self,
+        draw: &Draw,
+        kit: Option<&'a StyleKit>,
+    ) -> &'a wgpu::RenderPipeline {
+        let bend = self.bend.as_ref().filter(|_| draw.bent);
+        let styled = kit.map(|k| bend.and_then(|b| b.style.as_ref()).unwrap_or(&k.plain));
+        let (one_sided, two_sided) = match styled {
+            Some(style) => (&style.surface, &style.double),
+            None => {
+                let scene = bend.map_or(&self.scene, |b| &b.scene);
+                (&scene.one_sided, &scene.two_sided)
+            }
+        };
+        if draw.double_sided {
+            two_sided
+        } else {
+            one_sided
+        }
+    }
+
     /// Dessine un paquet avec le programme déjà choisi.
     fn draw_batch(&self, pass: &mut wgpu::RenderPass<'_>, draw: &Draw) {
-        let Some(mesh) = self.gpu_mesh(draw.mesh) else {
-            return;
-        };
         let group = draw
             .texture
             .and_then(|t| self.textures.get(&t))
             .map_or(&self.white, |t| &t.group);
         pass.set_bind_group(1, group, &[]);
-        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-        pass.set_index_buffer(mesh.indices.slice(..), mesh.index_format);
-        pass.draw_indexed(0..mesh.index_count, 0, draw.range.clone());
+        self.draw_mesh(pass, draw.mesh, draw.bent, draw.range.clone());
     }
 
     /// Dessine les matières vivantes, après les surfaces simples.
@@ -1544,9 +1712,11 @@ impl Renderer {
                         step,
                         double_sided: draw.double_sided,
                         recipe: draw.recipe,
+                        bent: draw.bent,
                     };
                     if let Some(pipeline) = self.living.get(&key) {
                         pass.set_pipeline(pipeline);
+                        pass.set_bind_group(0, self.globals_for(draw.bent), &[]);
                         let made = self.made.get(&draw.recipe).and_then(|m| m.gpu.as_ref());
                         if let Some((_, values)) = made {
                             pass.set_bind_group(if styled { 3 } else { 2 }, values, &[]);
@@ -1645,6 +1815,7 @@ impl Renderer {
             // Plus de style : ses images de travail rendent leur mémoire.
             kit.forget_images();
         }
+        self.prepare_bend(device, queue, frame, styled);
         self.prepare_made(device, queue);
         self.prepare_living(device, styled);
         let kit = self.style.as_ref().filter(|_| styled);
@@ -1653,7 +1824,12 @@ impl Renderer {
             label: Some("image"),
         });
         if let Some(kit) = kit {
-            kit.before_scene(&mut encoder, shadows, |pass| self.draw_shapes(pass));
+            let bends = self.draws.iter().any(|d| d.bent);
+            let bent = self.bend.as_ref().filter(|_| bends);
+            let bent = bent.and_then(|b| b.style.as_ref());
+            kit.before_scene(&mut encoder, shadows, bent, |pass, bent| {
+                self.draw_shapes(pass, bent)
+            });
         }
         {
             let t = &self.targets;
@@ -1689,38 +1865,26 @@ impl Renderer {
                 multiview_mask: None,
             });
             if !self.batch.is_empty() {
-                pass.set_bind_group(0, &self.globals_group, &[]);
                 pass.set_vertex_buffer(1, self.instances.buffer.slice(..));
                 if let Some(kit) = kit {
                     pass.set_bind_group(2, &kit.surface_group, &[]);
                 }
-                let (one_sided, two_sided) = match kit {
-                    Some(kit) => (&kit.surface_pipeline, &kit.double_pipeline),
-                    None => (&self.scene_pipeline, &self.double_pipeline),
-                };
-                let mut double = None;
+                let mut ready = None;
                 for draw in self.draws.iter().filter(|d| d.turn == Turn::Plain) {
-                    if double != Some(draw.double_sided) {
-                        double = Some(draw.double_sided);
-                        pass.set_pipeline(if draw.double_sided {
-                            two_sided
-                        } else {
-                            one_sided
-                        });
+                    if ready != Some((draw.bent, draw.double_sided)) {
+                        ready = Some((draw.bent, draw.double_sided));
+                        pass.set_pipeline(self.surface_pipeline(draw, kit));
+                        pass.set_bind_group(0, self.globals_for(draw.bent), &[]);
                     }
                     self.draw_batch(&mut pass, draw);
                 }
                 self.draw_living(&mut pass, styled);
-                if !self.outlines.is_empty() {
-                    pass.set_pipeline(&self.outline_pipeline);
-                    for &(kind, at) in &self.outlines {
-                        let Some(mesh) = self.gpu_mesh(kind) else {
-                            continue;
-                        };
-                        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                        pass.set_index_buffer(mesh.indices.slice(..), mesh.index_format);
-                        pass.draw_indexed(0..mesh.index_count, 0, at..at + 1);
-                    }
+                for &(kind, at, bent) in &self.outlines {
+                    let bend = self.bend.as_ref().filter(|_| bent);
+                    let scene = bend.map_or(&self.scene, |b| &b.scene);
+                    pass.set_pipeline(&scene.outline);
+                    pass.set_bind_group(0, self.globals_for(bent), &[]);
+                    self.draw_mesh(&mut pass, kind, bent, at..at + 1);
                 }
             }
             if !self.quad_data.is_empty() {
@@ -1771,10 +1935,17 @@ mod tests {
             std::mem::size_of::<Globals>(),
             16 * 4 * 2 + 16 * 5 + 16 * 4 * 2
         );
-        assert_eq!(std::mem::size_of::<Instance>(), 96);
+        assert_eq!(std::mem::size_of::<Instance>(), 100);
         assert_eq!(std::mem::size_of::<QuadInstance>(), 48);
         // WebGL2 permet 16 entrées de sommets au plus.
-        assert!(Vertex::ATTRIBUTES.len() + Instance::ATTRIBUTES.len() <= 16);
+        let all: usize = object_layouts(true)
+            .iter()
+            .map(|l| l.attributes.len())
+            .sum();
+        assert_eq!(all, 13);
+        // Sans squelette, les programmes ne reçoivent rien de plus qu'avant.
+        let plain = object_layouts(false);
+        assert_eq!((plain.len(), plain[1].attributes.len()), (2, 6));
     }
 
     #[test]

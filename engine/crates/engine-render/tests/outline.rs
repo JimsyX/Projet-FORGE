@@ -31,6 +31,7 @@ fn cube(model: Mat4, gray: f32) -> DrawItem {
             unlit: true,
             ..Default::default()
         },
+        bones: None,
     }
 }
 

@@ -78,6 +78,16 @@ describe('fichier .glb', () => {
     expect(parse(toGlb(chair())).json.nodes.some((n) => n.extras)).toBe(false);
   });
 
+  it('un nouveau héros a des genoux et des coudes, et un ancien lecteur le fait encore marcher (14q)', () => {
+    const { json } = parse(toGlb(design('un héros').model!));
+    const moves = json.nodes.filter((n) => n.extras).map((n) => `${n.name} ${n.extras!.forgeMove}`);
+    const count = (what: string) => moves.filter((m) => m === what).length;
+    expect([count('Jambe leg'), count('Jambe shin'), count('Chaussure shin')]).toEqual([4, 2, 2]);
+    expect([count('Bras arm'), count('Bras forearm'), count('Main forearm')]).toEqual([2, 2, 2]);
+    // Avant 14q, `shin` et `forearm` étaient ignorés : c'est le nom de la pièce qui la faisait bouger.
+    expect(json.nodes.filter((n) => ['shin', 'forearm'].includes(n.extras?.forgeMove ?? '')).every((n) => ['Jambe', 'Chaussure', 'Bras', 'Main'].includes(n.name))).toBe(true);
+  });
+
   it('écrit chaque forme une seule fois, partagée par les pièces', () => {
     const { json } = parse(toGlb(chair()));
     expect(json.accessors).toHaveLength(3);

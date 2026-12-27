@@ -1,12 +1,13 @@
 /**
- * Le format des jeux (v2 en 14g, v3 en 14i, v4 en 14j, v5 en 14k-2, v6 et v7 en 14k-3, v8 en 14n-1, v9 en 14n-2, v10 en 14p, v11 en 14p-2, v12 en 14p-3, v13 en 14p-4) : un seul fichier `.forgejeu`, lu par le
+ * Le format des jeux (v2 en 14g, v3 en 14i, v4 en 14j, v5 en 14k-2, v6 et v7 en 14k-3, v8 en 14n-1, v9 en 14n-2, v10 en 14p, v11 en 14p-2, v12 en 14p-3, v13 en 14p-4, v14 en 14q) : un seul fichier `.forgejeu`, lu par le
  * lecteur universel (Forge, Boreal et les APK de 14h). La version 3 ajoute les règles du jeu et les
  * groupes d'objets, la version 4 la physique et les sons des règles, la version 5 le style graphique
  * de chaque scène, la version 6 les matières vivantes des objets, la version 7 les matières faites
  * soi-même (leurs recettes sont des données, comme les règles), la version 8 les jeux à plusieurs niveaux
  * (leur ordre, et ce qui ouvre le suivant : voir `flow.ts`), la version 9 le record du jeu (`record.ts`), la version 10
  * les objets qui se conduisent tout seuls (poursuivre, fuir, aller-retour), la version 11 les apparitions et le hasard, la version 12
- * les vues de côté et de dessus, « tomber sur » et « reprendre d'ici », la version 13 les personnages qui bougent et leurs gestes. Un jeu s'écrit toujours dans la plus petite version qui lui suffit (une version plus ancienne de Forge ou de Boreal le lit encore).
+ * les vues de côté et de dessus, « tomber sur » et « reprendre d'ici », la version 13 les personnages qui bougent et leurs gestes,
+ * la version 14 les personnages à squelette. Un jeu s'écrit toujours dans la plus petite version qui lui suffit (une version plus ancienne de Forge ou de Boreal le lit encore).
  *
  * En clair : c'est une boîte (un ZIP sans compression, voir `zip.ts`) qui contient
  * - `game.json` : la fiche du jeu (nom, version, scène de départ, liste de tout ce qu'il y a dedans) ;
@@ -30,8 +31,10 @@ import { sha256Hex } from './sha256.ts';
 import { isSafePath, readZip, writeZip, ZipError, type ZipEntry } from './zip.ts';
 
 export const GAME_FORMAT = 'forge-game';
-/** La version la plus récente : un jeu dont les personnages bougent ou font des gestes (14p-4), avec ou sans record, d'un ou plusieurs niveaux. */
-export const GAME_VERSION = 13;
+/** La version la plus récente : un jeu avec un personnage à squelette qui bouge (14q), avec ou sans record, d'un ou plusieurs niveaux. */
+export const GAME_VERSION = 14;
+/** La version d'un jeu dont les personnages bougent ou font des gestes (14p-4), sans squelette, avec ou sans record, d'un ou plusieurs niveaux, toujours lue. */
+export const GAME_VERSION_LIVELY = 13;
 /** La version d'un jeu vu de côté ou de dessus, ou qui sait « tomber sur » et « reprendre d'ici » (14p-3), avec ou sans record, d'un ou plusieurs niveaux, toujours lue. */
 export const GAME_VERSION_VIEWS = 12;
 /** La version d'un jeu où des objets apparaissent, ou qui tire au sort (14p-2), avec ou sans record, d'un ou plusieurs niveaux, toujours lue. */
@@ -55,9 +58,9 @@ export const GAME_VERSION_RULES = 3;
 /** La version d'un jeu sans règle ni groupe (14g), toujours lue. */
 export const GAME_VERSION_PLAIN = 2;
 /** Les versions lues, et la plus récente version de scène que chacune peut contenir. */
-const SCENES_IN_GAME: Record<number, SceneFileVersion> = { [GAME_VERSION_PLAIN]: 1, [GAME_VERSION_RULES]: 2, [GAME_VERSION_PHYSICS]: 3, [GAME_VERSION_LOOK]: 4, [GAME_VERSION_MATTER]: 5, [GAME_VERSION_RECIPE]: 6, [GAME_VERSION_LEVELS]: 6, [GAME_VERSION_RECORD]: 6, [GAME_VERSION_STEERING]: 7, [GAME_VERSION_APPEARING]: 8, [GAME_VERSION_VIEWS]: 9, [GAME_VERSION]: 10 };
+const SCENES_IN_GAME: Record<number, SceneFileVersion> = { [GAME_VERSION_PLAIN]: 1, [GAME_VERSION_RULES]: 2, [GAME_VERSION_PHYSICS]: 3, [GAME_VERSION_LOOK]: 4, [GAME_VERSION_MATTER]: 5, [GAME_VERSION_RECIPE]: 6, [GAME_VERSION_LEVELS]: 6, [GAME_VERSION_RECORD]: 6, [GAME_VERSION_STEERING]: 7, [GAME_VERSION_APPEARING]: 8, [GAME_VERSION_VIEWS]: 9, [GAME_VERSION_LIVELY]: 10, [GAME_VERSION]: 11 };
 /** Dans l'autre sens : la version de jeu qu'il faut pour chaque version de scène. */
-const GAME_FOR_SCENE: Record<SceneFileVersion, number> = { 1: GAME_VERSION_PLAIN, 2: GAME_VERSION_RULES, 3: GAME_VERSION_PHYSICS, 4: GAME_VERSION_LOOK, 5: GAME_VERSION_MATTER, 6: GAME_VERSION_RECIPE, 7: GAME_VERSION_STEERING, 8: GAME_VERSION_APPEARING, 9: GAME_VERSION_VIEWS, 10: GAME_VERSION };
+const GAME_FOR_SCENE: Record<SceneFileVersion, number> = { 1: GAME_VERSION_PLAIN, 2: GAME_VERSION_RULES, 3: GAME_VERSION_PHYSICS, 4: GAME_VERSION_LOOK, 5: GAME_VERSION_MATTER, 6: GAME_VERSION_RECIPE, 7: GAME_VERSION_STEERING, 8: GAME_VERSION_APPEARING, 9: GAME_VERSION_VIEWS, 10: GAME_VERSION_LIVELY, 11: GAME_VERSION };
 /** Celles qui peuvent avoir un record, et un ou plusieurs niveaux. */
 const withRecord = (version: unknown) => typeof version === 'number' && version >= GAME_VERSION_RECORD && version <= GAME_VERSION;
 

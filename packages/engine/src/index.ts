@@ -152,6 +152,17 @@ export interface AssetProblem {
   message: string;
 }
 
+/** Le squelette d'un personnage (14q). */
+export interface AssetRig {
+  /** Un corps humain : Forge sait le faire marcher et faire ses gestes, même si son fichier n'a aucun mouvement. */
+  human: boolean;
+  /** Son fichier sait le faire marcher ou courir. */
+  walks: boolean;
+  bones: number;
+  /** Les mouvements de son fichier. */
+  clips: { name: string; seconds: number }[];
+}
+
 /** Ce que le moteur sait d'une ressource importée. */
 export interface AssetInfo {
   id: number;
@@ -176,6 +187,10 @@ export interface AssetInfo {
   images?: number;
   /** Des morceaux bougent (14p-4) : jambes, ailes, roues… ; {@link EngineHandle.moveAsset} les montre. */
   lively?: boolean;
+  /** Son squelette (14q), s'il en a un que Forge sait faire bouger. */
+  rig?: AssetRig;
+  /** Il a un squelette, mais Forge ne sait pas le faire bouger : pourquoi (en clair). */
+  stiff?: string;
   // Son
   seconds?: number;
   channels?: number;
@@ -294,7 +309,7 @@ export interface RawEngine {
   assetSound(id: number): SoundSamples | null;
   assetList(): AssetInfo[];
   showAsset(id: number): boolean;
-  moveAsset(): boolean;
+  moveAsset(clip?: string): boolean;
   assetMoving(): boolean;
   releaseAsset(id: number): void;
   free(): void;
@@ -484,9 +499,10 @@ export interface EngineHandle {
   showAsset(id: number): boolean;
   /**
    * Fait bouger le modèle montré (14p-4, « Voir bouger ») : il marche sur place, saute, salue, puis s'arrête
-   * tout seul. `false` si rien ne bouge en lui.
+   * tout seul. `clip` (14q) : le nom d'un mouvement de son fichier, à montrer plutôt que cette démonstration.
+   * `false` si rien ne bouge en lui.
    */
-  moveAsset(): boolean;
+  moveAsset(clip?: string): boolean;
   /** Le modèle montré est-il en train de bouger ? */
   readonly assetMoving: boolean;
   /** Oublie une ressource (et la retire de la scène). */
@@ -904,8 +920,8 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
         throw toAssetLoadError(e);
       }
     },
-    moveAsset() {
-      return !stopped && raw.moveAsset();
+    moveAsset(clip) {
+      return !stopped && raw.moveAsset(clip);
     },
     get assetMoving() {
       return !stopped && raw.assetMoving();

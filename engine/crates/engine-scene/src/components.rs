@@ -1,7 +1,10 @@
 //! Les composants proposés par le moteur. Ce sont de simples données, sans comportement caché.
 
+use std::sync::Arc;
+
 use bevy_ecs::component::Component;
 use engine_core::frame::{MaterialData, MeshId, MeshKind};
+use engine_core::rig::BoneRows;
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3, Vec4};
 
 /// Où se trouve un objet, comment il est tourné et sa taille sur chaque axe (une planche :
@@ -136,6 +139,10 @@ impl Material {
         })
     }
 }
+
+/// Les os d'une peau qui se plie (14q). Les morceaux d'un même personnage partagent les mêmes.
+#[derive(Component, Debug, Clone, PartialEq)]
+pub struct Bones(pub Arc<[BoneRows]>);
 
 /// Une lumière ponctuelle (ampoule) à la position de l'objet. La scène en dessine au plus
 /// [`engine_core::frame::MAX_POINT_LIGHTS`].

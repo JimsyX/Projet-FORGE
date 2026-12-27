@@ -88,7 +88,9 @@ export interface PartDef {
 export type PartMove = (typeof PART_MOVES)[number]['id'];
 export const PART_MOVES = [
   { id: 'leg', label: 'Jambe ou patte' },
+  { id: 'shin', label: 'Bas de la jambe : se plie au genou' },
   { id: 'arm', label: 'Bras' },
+  { id: 'forearm', label: 'Avant-bras : se plie au coude' },
   { id: 'wing', label: 'Aile' },
   { id: 'tail', label: 'Queue' },
   { id: 'wheel', label: 'Roue' },
