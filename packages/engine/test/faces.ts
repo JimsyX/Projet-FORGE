@@ -1,7 +1,7 @@
 import type { EditorObject, PlayAction, PlayFeeling, PlayRule, PlaySetup, PlayTarget } from '../src/index.ts';
 
 /**
- * La partie de référence des visages (14q-2), la même que dans le moteur (engine-scene : visage_tests.rs,
+ * La partie de référence des visages (14q-2), la même que dans le moteur (engine-scene : face_tests.rs,
  * `reference`), « La rencontre » : Malik dit bonjour à Léa avec le sourire, une gardienne toujours en colère la
  * rattrape, éclate de rire et le dit avec sa voix ; deux témoins s'étonnent. Toujours le même tirage : la partie
  * finit à 7 s avec la même empreinte sur chaque appareil, que les visages vivent ou non.
