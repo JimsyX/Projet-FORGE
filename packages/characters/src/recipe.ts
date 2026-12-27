@@ -1,0 +1,164 @@
+/**
+ * La recette d'un personnage : ses réglages, quelques centaines d'octets. C'est elle que Forge garde ; le fichier 3D
+ * est refait à partir d'elle, toujours le même pour les mêmes réglages.
+ */
+import type { Slider } from './library.ts';
+
+export interface Recipe {
+  /** De féminine (0) à masculine (1). */
+  shape: number;
+  /** Adulte, de jeune (0) à âgé (1). Il n'y a pas d'enfant dans la bibliothèque. */
+  age: number;
+  muscle: number;
+  weight: number;
+  height: number;
+  /** Origine des traits, à mélanger : Europe, Asie, Afrique. */
+  traits: [number, number, number];
+  /** Teint, de clair (0) à foncé (1). */
+  tone: number;
+  /** Réglages fins, de -1 à 1. */
+  fine: Record<string, number>;
+  hair: string;
+  brow: string;
+  lash: string;
+  hat: string;
+  outfit: string;
+  shoes: string;
+  eyes: string;
+  hairColor: string;
+  topColor: string;
+  bottomColor: string;
+}
+
+/** Ce que l'on peut choisir. L'ordre est celui de l'écran. */
+export const HAIR = { long01: 'Longs', ponytail01: 'Queue de cheval', braid01: 'Tresse', bob01: 'Carré long', bob02: 'Carré', short03: 'Courts, mèche', short01: 'Ras', short02: 'Courts', short04: 'Plaqués', '': 'Sans' } as const;
+export const OUTFITS = {
+  female_casualsuit01: 'T-shirt cintré, jean',
+  male_casualsuit04: 'T-shirt, jean',
+  male_casualsuit02: 'Pull, jean',
+  male_casualsuit06: 'Haut à capuche, jean',
+  male_casualsuit03: 'Chemise rayée, jean',
+  male_casualsuit01: 'Chemise, pantalon',
+  male_casualsuit05: 'Veste à poches',
+  female_casualsuit02: 'T-shirt, short',
+  female_sportsuit01: 'Haut court, legging',
+  female_elegantsuit01: 'Chemisier, jupe',
+  male_elegantsuit01: 'Costume',
+  male_worksuit01: 'Salopette',
+  ajustee: 'Tenue de sport ajustée',
+  short: 'Short seul',
+} as const;
+export const SHOES = { shoes05: 'Baskets claires', shoes06: 'Baskets bleues', shoes01: 'Cuir brun', shoes04: 'Cuir noir', shoes03: 'Bottines', shoes02: 'Randonnée', '': 'Pieds nus' } as const;
+export const BROWS = { eyebrow001: 'Naturels', eyebrow004: 'Nets', eyebrow007: 'Fins', eyebrow009: 'Épais' } as const;
+export const LASHES = { eyelashes01: 'Courts', eyelashes04: 'Longs' } as const;
+export const HATS = { '': 'Sans chapeau', fedora01: 'Chapeau' } as const;
+export const EYES = { brownlight: 'Noisette', brown: 'Marron', darkbrown: 'Bruns', blue: 'Bleus', green: 'Verts', grey: 'Gris' } as const;
+
+/** Les couleurs proposées ; toute autre couleur est acceptée. */
+export const HAIR_COLORS = { '#17120f': 'Noir', '#4a2c1c': 'Brun', '#7a4a2a': 'Châtain', '#a3532a': 'Roux', '#c79a5b': 'Blond foncé', '#e3cf9d': 'Blond clair', '#d8d4cc': 'Blanc', '#2f7f8c': 'Turquoise', '#a3357a': 'Magenta' } as const;
+export const CLOTH_COLORS = { '#f1efe9': 'Blanc', '#26292f': 'Noir', '#8c939c': 'Gris', '#3f5f86': 'Bleu jean', '#2c6db3': 'Bleu', '#2f8f7f': 'Vert d’eau', '#6e7b5a': 'Kaki', '#d9a42e': 'Moutarde', '#e2683a': 'Orange', '#8f3f55': 'Bordeaux', '#7a4a86': 'Violet' } as const;
+
+/** « Short seul » : le torse nu, pour une silhouette masculine. Les autres gardent leur haut. */
+export const SHORTS_ONLY_FROM = 0.8;
+/** Ce que porte un personnage quand sa tenue n'est pas reconnue : il n'est jamais montré sans vêtement. */
+export const LEAST = 'ajustee';
+
+export function wornOutfit(recipe: Recipe): string {
+  if (!Object.hasOwn(OUTFITS, recipe.outfit)) return LEAST;
+  return recipe.outfit === 'short' && recipe.shape < SHORTS_ONLY_FROM ? LEAST : recipe.outfit;
+}
+
+export const BASE: Recipe = {
+  shape: 0, age: 0.05, muscle: 0.55, weight: 0.42, height: 0.52, traits: [0.5, 0.15, 0.35], tone: 0.42, fine: {},
+  hair: 'long01', brow: 'eyebrow001', lash: 'eyelashes01', hat: '', outfit: 'female_casualsuit01', shoes: 'shoes05', eyes: 'green',
+  hairColor: '#4a2c1c', topColor: '#e2683a', bottomColor: '#3f5f86',
+};
+
+/** Des départs tout prêts, très différents les uns des autres. */
+export const PRESETS: readonly { name: string; recipe: Recipe }[] = [
+  { name: 'Inès', recipe: BASE },
+  { name: 'Omar', recipe: { ...BASE, shape: 1, age: 0.1, muscle: 0.72, weight: 0.5, height: 0.55, traits: [0, 0, 1], tone: 1, fine: { 'head-square': 0.5, 'chin-width': 0.4 }, hair: 'short04', brow: 'eyebrow004', outfit: 'male_elegantsuit01', shoes: 'shoes04', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#26292f', bottomColor: '#26292f' } },
+  { name: 'Rose', recipe: { ...BASE, age: 0.95, muscle: 0.3, weight: 0.72, height: 0.38, traits: [1, 0, 0], tone: 0.05, fine: { 'head-round': 0.5, 'nose-point-up': 0.4 }, hair: 'short03', outfit: 'female_elegantsuit01', shoes: 'shoes03', eyes: 'blue', hairColor: '#d8d4cc', topColor: '#8f3f55', bottomColor: '#26292f' } },
+  { name: 'Tom', recipe: { ...BASE, shape: 1, age: 0.15, muscle: 0.4, weight: 0.9, height: 0.52, traits: [1, 0, 0], tone: 0.08, fine: { 'head-round': 0.7, 'ear-wing': 0.7 }, hair: 'short01', outfit: 'male_worksuit01', shoes: 'shoes02', eyes: 'blue', hairColor: '#a3532a', topColor: '#3f5f86', bottomColor: '#3f5f86' } },
+  { name: 'Ken', recipe: { ...BASE, shape: 1, weight: 0.38, height: 0.5, traits: [0, 1, 0], tone: 0.3, fine: { 'head-oval': 0.5 }, hair: 'short02', brow: 'eyebrow007', outfit: 'male_casualsuit05', shoes: 'shoes06', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#6e7b5a', bottomColor: '#3f5f86' } },
+  { name: 'Awa', recipe: { ...BASE, muscle: 0.5, weight: 0.55, height: 0.55, traits: [0, 0, 1], tone: 0.92, fine: { 'mouth-scale-horiz': 0.3, 'cheek-bones': 0.4 }, hair: 'braid01', outfit: 'female_casualsuit02', shoes: 'shoes06', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#d9a42e', bottomColor: '#7a4a86' } },
+];
+
+const clamp = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
+/** Deux chiffres après la virgule : assez fin pour l'œil, et la même recette partout. */
+const tidy = (v: number) => Math.round(v * 100) / 100 || 0;
+
+/** Relit une recette venue d'un fichier ou de l'appareil : ce qui est faux reprend la valeur de départ. */
+export function checkRecipe(raw: unknown, sliders?: readonly Slider[]): Recipe {
+  const from = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const part = (key: 'shape' | 'age' | 'muscle' | 'weight' | 'height' | 'tone') => {
+    const v = from[key];
+    return typeof v === 'number' && Number.isFinite(v) ? tidy(clamp(v, 0, 1)) : BASE[key];
+  };
+  const choice = (key: 'hair' | 'brow' | 'lash' | 'hat' | 'outfit' | 'shoes' | 'eyes', list: object) => {
+    const v = from[key];
+    return typeof v === 'string' && Object.hasOwn(list, v) ? v : BASE[key];
+  };
+  const color = (key: 'hairColor' | 'topColor' | 'bottomColor') => {
+    const v = from[key];
+    return typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : BASE[key];
+  };
+  const traits = (Array.isArray(from.traits) ? from.traits : []).map((v) => (typeof v === 'number' && Number.isFinite(v) ? tidy(clamp(v, 0, 1)) : 0));
+  const known = sliders && new Map(sliders.map((s) => [s.id, s]));
+  const fine: Record<string, number> = {};
+  const given = from.fine && typeof from.fine === 'object' && !Array.isArray(from.fine) ? Object.entries(from.fine) : [];
+  for (const [id, v] of given.slice(0, 200)) {
+    if (typeof v !== 'number' || !Number.isFinite(v) || !/^[a-z0-9-]{1,40}$/.test(id) || (known && !known.has(id))) continue;
+    const kept = tidy(clamp(v, known && !known.get(id)!.both ? 0 : -1, 1));
+    if (kept) fine[id] = kept;
+  }
+  return {
+    shape: part('shape'), age: part('age'), muscle: part('muscle'), weight: part('weight'), height: part('height'),
+    traits: traits.length === 3 && traits.some((v) => v > 0) ? [traits[0]!, traits[1]!, traits[2]!] : [...BASE.traits],
+    tone: part('tone'),
+    fine: Object.fromEntries(Object.entries(fine).sort(([a], [b]) => (a < b ? -1 : 1))),
+    hair: choice('hair', HAIR), brow: choice('brow', BROWS), lash: choice('lash', LASHES), hat: choice('hat', HATS),
+    // Sans tenue reconnue, la tenue de sport : jamais « rien ».
+    outfit: typeof from.outfit === 'string' && Object.hasOwn(OUTFITS, from.outfit) ? from.outfit : LEAST,
+    shoes: choice('shoes', SHOES), eyes: choice('eyes', EYES),
+    hairColor: color('hairColor'), topColor: color('topColor'), bottomColor: color('bottomColor'),
+  };
+}
+
+/** La version des formes et des images : elle augmente quand les mêmes réglages donnent un autre personnage. */
+const LOOKS = 1;
+
+/** L'empreinte d'une recette : deux recettes qui ont la même donnent le même personnage. */
+export function printOf(recipe: Recipe): string {
+  let hash = 0x811c9dc5;
+  for (const c of JSON.stringify(checkRecipe(recipe))) hash = Math.imul(hash ^ c.codePointAt(0)!, 0x01000193) >>> 0;
+  return `${LOOKS}-${hash.toString(16).padStart(8, '0')}`;
+}
+
+/** Un personnage au hasard, vraisemblable : ni géant, ni caricature. `random` : de 0 à 1. */
+export function randomRecipe(sliders: readonly Slider[], random: () => number = Math.random): Recipe {
+  const one = <T>(list: readonly T[]): T => list[Math.min(list.length - 1, Math.floor(random() * list.length))]!;
+  const near = (low: number, high: number) => low + ((random() + random()) / 2) * (high - low);
+  const names = (list: object) => Object.keys(list).filter(Boolean);
+  const man = random() < 0.5;
+  const traits: [number, number, number] = [random() ** 3, random() ** 3, random() ** 3];
+  const all = traits[0] + traits[1] + traits[2] || 1;
+  const fine: Record<string, number> = {};
+  for (const s of sliders) if (s.both && !['buste', 'hanches', 'jambes'].includes(s.zone) && random() < 0.5) fine[s.id] = (random() - random()) * 0.45;
+  const shapes = sliders.filter((s) => s.zone === 'visage');
+  if (shapes.length) fine[one(shapes).id] = random() * 0.7;
+  const outfits = names(OUTFITS).filter((id) => id !== 'short' && id !== 'ajustee');
+  return checkRecipe({
+    shape: man ? near(0.85, 1) : near(0, 0.15), age: random() ** 2, muscle: near(0.25, 0.8), weight: near(0.25, 0.85), height: near(0.3, 0.7),
+    traits, tone: (traits[1] * 0.4 + traits[2]) / all + (random() - 0.5) * 0.2, fine,
+    hair: one(names(HAIR)), brow: one(names(BROWS)), lash: man ? 'eyelashes01' : one(names(LASHES)), hat: random() < 0.08 ? 'fedora01' : '',
+    outfit: one(outfits), shoes: one(names(SHOES)), eyes: one(names(EYES)),
+    hairColor: one(Object.keys(HAIR_COLORS).slice(0, 7)), topColor: one(Object.keys(CLOTH_COLORS)), bottomColor: one(Object.keys(CLOTH_COLORS).slice(1, 7)),
+  }, sliders);
+}
+
+/** Un prénom qui va avec, pour ne pas laisser « Sans nom ». */
+export function randomName(recipe: Recipe, random: () => number = Math.random): string {
+  const list = recipe.shape > 0.5 ? ['Hugo', 'Malo', 'Idris', 'Noé', 'Sami', 'Jean', 'Karim', 'Paul'] : ['Zoé', 'Lina', 'Maya', 'Jade', 'Nour', 'Anne', 'Fatou', 'Mei'];
+  return list[Math.min(list.length - 1, Math.floor(random() * list.length))]!;
+}

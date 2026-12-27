@@ -5,10 +5,13 @@
  * une scène (voir `models.ts`).
  */
 import type { EngineHandle, GameFile } from '@eco/engine';
+import type { CharacterStamp } from '../characters/shelf.ts';
 
 export interface AssetSource {
   files: GameFile[];
   plan?: unknown;
+  /** Un personnage de « Mes personnages » (14q-3b). */
+  character?: Pick<CharacterStamp, 'id' | 'print'>;
 }
 
 const registry = new WeakMap<EngineHandle, Map<number, AssetSource>>();

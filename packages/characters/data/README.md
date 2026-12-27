@@ -1,0 +1,21 @@
+# Les données du créateur de personnages
+
+Tout ce qu'il faut pour « Mes personnages », rangé dans l'application : rien n'est téléchargé pendant qu'on crée.
+
+| Fichier | Ce que c'est | Poids |
+|---|---|---|
+| `corps.bin` | Un corps adulte, ses 165 déformations (43 réglages fins, silhouette, âge adulte, muscles, corpulence, taille, origine des traits), 69 os, 25 mouvements du visage, 12 tenues, une tenue de sport, un short, 6 paires de chaussures, 9 coiffures, un chapeau, 4 formes de sourcils, 2 de cils | 4,1 Mo (8 Mo une fois ouvert) |
+| `images/` | Leurs images : peaux, tissus, cheveux, yeux | 3 Mo |
+| `presets/` | La photo des six départs, prise par le moteur de Forge (« Mes personnages » fait la même de chaque personnage) | 50 Ko |
+
+**Licence** : tout vient des données de base de [MakeHuman](https://github.com/makehumancommunity/makehuman), libres de droits ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.fr)) depuis septembre 2020, même dans un jeu vendu, sans citer personne. La licence a été relue dans le [texte officiel](https://github.com/makehumancommunity/makehuman/blob/master/LICENSE.md), partie C, le 27 décembre 2026. Aucun morceau de la communauté (chacun a sa propre licence), aucune capture de mouvement ni aucun code de MakeHuman n'est utilisé.
+
+**Ce que Forge a changé** : les vêtements et les cheveux sont allégés ; la peau qu'une tenue cache est enlevée ; la « tenue de sport ajustée » et le « short seul » sont faits par Forge à partir de la peau elle-même ; les images sont réduites et les tissus rendus neutres, pour prendre la couleur choisie.
+
+**Adultes seulement, toujours habillés** : les formes d'enfant de MakeHuman n'ont pas été reprises, et la peau sous la tenue ajustée n'est pas dessinée, quelle que soit la recette (`test/characters.test.ts` le vérifie sur tous les choix et sur des recettes écrites à la main).
+
+**Refaire ces fichiers** (méthodes classiques, aucune IA) :
+
+```bash
+python3 -I packages/characters/tools/library.py <dossier « assets » du paquet npm ara3d-data 1.4.0> packages/characters/data
+```

@@ -26,7 +26,10 @@ mod walk;
 pub use components::{
     Bones, Expression, Light, Material, Shape, Spin, Sprite, SpriteShape, Text, Transform,
 };
-pub use model::{ModelPiece, close_to_face, fit_on_floor};
+pub use model::{
+    ModelPiece, close_to_face, fit_on_floor, follow_body, natural_size, raise_to_face, show_size,
+    shown_ray, whole_body,
+};
 pub use pose::{Gesture, Motion, Pose, Rehearsal};
 pub use scene::{EntityDesc, EntityId, MAX_AIM, MAX_ENTITIES, Scene, SceneCamera};
 pub use sight::{Angle, MAX_WIDTH_M, MIN_WIDTH_M, show_width, shown_width};

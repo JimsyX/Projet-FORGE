@@ -16,7 +16,11 @@ export class ModelPreview {
   private loads: number[] = [];
   private latest: number | null = null;
 
-  constructor(private readonly engine: PreviewEngine) {}
+  /** `real` (14q-3b) : à sa vraie taille ; la vue et son mouvement ne changent pas quand un autre le remplace. */
+  constructor(
+    private readonly engine: PreviewEngine,
+    private readonly options: { real?: boolean } = {},
+  ) {}
 
   /** Montre ce fichier (lève l'erreur du moteur s'il est refusé tout de suite). */
   show(file: AssetFile): PreviewState {
@@ -25,7 +29,7 @@ export class ModelPreview {
     if (id !== this.latest) {
       this.latest = id;
       try {
-        this.engine.showAsset(id);
+        this.engine.showAsset(id, this.options);
       } catch (e) {
         this.settle();
         throw e;

@@ -321,6 +321,12 @@ export default function EngineLab({ scene, project, level }: { scene?: string; p
     setPaused(!paused);
   };
 
+  /** Ajouter quelque chose à la scène relance l'image (14q-3b) : un modèle ne se charge pas pendant la pause. */
+  const wake = () => {
+    engine?.resume();
+    setPaused(false);
+  };
+
   const info = engine?.info;
   if (project && !owner.loading && !owner.data) {
     return (
@@ -439,9 +445,9 @@ export default function EngineLab({ scene, project, level }: { scene?: string; p
               <small>{EFFECTS.find((f) => f.id === effect)?.hint}</small>
             </p>
           )}
-          {engine && sceneId === 'editeur' && !project && <SceneEditor engine={engine} canvas={canvas} assets={assets} playHref={href({ name: 'jouer' })} />}
+          {engine && sceneId === 'editeur' && !project && <SceneEditor engine={engine} canvas={canvas} assets={assets} playHref={href({ name: 'jouer' })} onAdd={wake} />}
           {engine && sceneId === 'editeur' && projectInfo && (
-            <ProjectScene engine={engine} canvas={canvas} assets={assets} game={{ name: projectInfo.name, version: projectInfo.version, projectId: projectInfo.id }} level={level} />
+            <ProjectScene engine={engine} canvas={canvas} assets={assets} game={{ name: projectInfo.name, version: projectInfo.version, projectId: projectInfo.id }} level={level} onAdd={wake} />
           )}
           {engine && sceneId === 'ressources' && (
             <div className="engine-assets" aria-label="Ressources importées">

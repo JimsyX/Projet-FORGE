@@ -12,6 +12,7 @@
  * et rien n'est retiré sans que tu le demandes (« Retirer ceux qui ne servent plus »).
  */
 import { deviceStore, type DeviceStore, type GameFile } from '@eco/engine';
+import { checkStamp, type CharacterStamp } from '../characters/shelf.ts';
 import { levelShelf } from './levels.ts';
 
 export const MODELS_DB = 'forge-engine-models';
@@ -27,6 +28,8 @@ export interface KeptModel {
   files: GameFile[];
   /** Le plan d'un objet de la Conception 3D. */
   plan?: unknown;
+  /** Un personnage de « Mes personnages » (14q-3b) : lequel, et dans quelle version. */
+  character?: CharacterStamp;
 }
 
 export interface IndexEntry {
@@ -34,6 +37,7 @@ export interface IndexEntry {
   name: string;
   bytes: number;
   kind?: 'sound';
+  character?: CharacterStamp;
 }
 
 type Index = Pick<Storage, 'getItem' | 'setItem'> | undefined;
@@ -51,7 +55,7 @@ export class ModelShelf {
   list(): IndexEntry[] {
     try {
       const raw = JSON.parse(this.index?.getItem(MODELS_INDEX_KEY) ?? '[]') as unknown;
-      return Array.isArray(raw) ? raw.filter((e): e is IndexEntry => typeof e?.key === 'string' && typeof e?.bytes === 'number' && typeof e?.name === 'string' && (e.kind === undefined || e.kind === 'sound')) : [];
+      return Array.isArray(raw) ? raw.filter((e): e is IndexEntry => typeof e?.key === 'string' && typeof e?.bytes === 'number' && typeof e?.name === 'string' && (e.kind === undefined || e.kind === 'sound') && (e.character === undefined || checkStamp(e.character) !== null)) : [];
     } catch {
       return [];
     }
@@ -87,11 +91,11 @@ export class ModelShelf {
     const bytes = sizeOf(model);
     if (this.usage().bytes + bytes > MODELS_MAX_BYTES) return 'full';
     try {
-      await this.store.put(model.key, { key: model.key, ...(model.kind ? { kind: model.kind } : {}), files: model.files.map((f) => ({ name: f.name, bytes: f.bytes })), ...(model.plan !== undefined ? { plan: model.plan } : {}) });
+      await this.store.put(model.key, { key: model.key, ...(model.kind ? { kind: model.kind } : {}), files: model.files.map((f) => ({ name: f.name, bytes: f.bytes })), ...(model.plan !== undefined ? { plan: model.plan } : {}), ...(model.character ? { character: model.character } : {}) });
     } catch {
       return 'failed';
     }
-    this.save([...this.list().filter((e) => e.key !== model.key), { key: model.key, name: model.files[0]?.name ?? model.key, bytes, ...(model.kind ? { kind: model.kind } : {}) }]);
+    this.save([...this.list().filter((e) => e.key !== model.key), { key: model.key, name: model.files[0]?.name ?? model.key, bytes, ...(model.kind ? { kind: model.kind } : {}), ...(model.character ? { character: model.character } : {}) }]);
     return 'kept';
   }
 

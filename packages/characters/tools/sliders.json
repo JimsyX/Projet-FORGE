@@ -1,0 +1,12 @@
+{"visage":[["head/head-oval","Ovale","",""],["head/head-round","Rond","",""],["head/head-square","Carré","",""],["head/head-triangular","Triangle","",""],["head/head-invertedtriangular","Cœur","",""],["head/head-diamond","Losange","",""]],
+"front":[["forehead/forehead-scale-vert","Hauteur","bas","haut"],["forehead/forehead-temple","Tempes","étroites","larges"],["eyebrows/eyebrows-trans down|up","Sourcils","bas","hauts"],["eyebrows/eyebrows-angle down|up","Air des sourcils", "sévère", "doux"]],
+"yeux":[["eyes/r-eye-scale","Taille","petits","grands"],["eyes/r-eye-trans in|out","Écart","serrés","écartés"],["eyes/r-eye-height2","Ouverture","fine","ronde"],["eyes/r-eye-corner1 down|up","Coin intérieur","bas","haut"],["eyes/r-eye-corner2 down|up","Coin extérieur","bas","haut"],["eyes/r-eye-bag","Cernes","lisses","marqués"]],
+"nez":[["nose/nose-scale-horiz","Largeur","étroit","large"],["nose/nose-scale-vert","Longueur","court","long"],["nose/nose-scale-depth","Relief","plat","saillant"],["nose/nose-point down|up","Pointe","basse","relevée"],["nose/nose-hump","Bosse","creuse","marquée"],["nose/nose-nostrils-width","Narines","fines","larges"]],
+"joues":[["cheek/r-cheek-volume","Volume","creuses","pleines"],["cheek/r-cheek-bones","Pommettes","douces","marquées"]],
+"bouche":[["mouth/mouth-scale-horiz","Largeur","étroite","large"],["mouth/mouth-lowerlip-volume","Lèvre du bas","fine","pleine"],["mouth/mouth-upperlip-volume","Lèvre du haut","fine","pleine"],["mouth/mouth-angles down|up","Coins","tombants","relevés"]],
+"menton":[["chin/chin-width","Largeur","fin","large"],["chin/chin-height","Hauteur","court","long"],["chin/chin-bones","Mâchoire","douce","carrée"],["chin/chin-prominent","Avancée","en retrait","en avant"],["chin/chin-cleft","Fossette","lisse","marquée"]],
+"oreilles":[["ears/r-ear-scale","Taille","petites","grandes"],["ears/r-ear-wing","Écart","collées","décollées"]],
+"cou":[["neck/neck-scale-horiz","Largeur","fin","large"],["neck/neck-scale-vert","Longueur","court","long"]],
+"buste":[["torso/torso-scale-horiz","Épaules et torse","étroits","larges"],["torso/torso-vshape","Forme en V","droite","marquée"],["stomach/stomach-tone","Ventre","rond","plat"]],
+"hanches":[["hip/hip-scale-horiz","Hanches","étroites","larges"]],
+"jambes":[["armslegs/upperlegs-height","Cuisses","courtes","longues"],["armslegs/lowerlegs-height","Mollets","courts","longs"]]}

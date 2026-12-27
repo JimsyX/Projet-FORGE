@@ -187,6 +187,8 @@ export interface AssetInfo {
   images?: number;
   /** Des morceaux bougent (14p-4) : jambes, ailes, roues… ; {@link EngineHandle.moveAsset} les montre. */
   lively?: boolean;
+  /** Largeur, hauteur et profondeur dans l'unité du fichier (des mètres) ; un personnage, debout, bras baissés. */
+  extent?: [number, number, number];
   /** Son squelette (14q), s'il en a un que Forge sait faire bouger. */
   rig?: AssetRig;
   /** Il a un visage (14q-2) dont Forge reconnaît les expressions ; {@link EngineHandle.faceAsset} les montre. */
@@ -310,9 +312,13 @@ export interface RawEngine {
   assetInfo(id: number): AssetInfo | null;
   assetSound(id: number): SoundSamples | null;
   assetList(): AssetInfo[];
-  showAsset(id: number): boolean;
+  showAsset(id: number, real: boolean): boolean;
   moveAsset(clip?: string): boolean;
   faceAsset(mood: string, text: string): boolean;
+  closeAsset(close: boolean): void;
+  portraitAsset(side: number): Promise<Uint8Array>;
+  reshapeAsset(bytes: Uint8Array): void;
+  aimAsset(x: number, y: number): Float32Array;
   assetMoving(): boolean;
   releaseAsset(id: number): void;
   free(): void;
@@ -497,9 +503,27 @@ export interface EngineHandle {
   assets(): AssetInfo[];
   /**
    * Montre la ressource dans la scène « ressources » : `true` tout de suite, `false` dès qu'elle
-   * sera prête. Lève {@link AssetLoadError} si elle ne peut pas être montrée (refusée, son).
+   * sera prête. Lève {@link AssetLoadError} si elle ne peut pas être montrée (refusée, son). `real` (14q-3b,
+   * « Mes personnages ») : à sa vraie taille, et il prend la place du précédent sans que la vue ni le mouvement
+   * changent.
    */
-  showAsset(id: number): boolean;
+  showAsset(id: number, options?: { real?: boolean }): boolean;
+  /**
+   * Donne tout de suite une nouvelle forme au modèle montré (14q-3b) : le même personnage dans un fichier `.glb`,
+   * avec d'autres mesures ou d'autres couleurs. Un morceau qui n'a pas d'image dans ce fichier garde la sienne ; la
+   * vue et le mouvement ne changent pas.
+   * Lève {@link AssetLoadError} si ce n'est pas le même modèle : il faut alors le recharger en entier.
+   */
+  reshapeAsset(bytes: Uint8Array): void;
+  /** S'approche du visage du modèle montré, ou reprend la vue d'avant (14q-3b). */
+  closeAsset(close: boolean): void;
+  /** Une petite photo carrée de son visage, de face (14q-3b), sans déranger la vue. */
+  portraitAsset(side: number): Promise<EnginePhoto>;
+  /**
+   * Ce que désigne ce point de l'écran (de -1 à 1, Y vers le haut) sur le modèle montré (14q-3b) : une demi-droite
+   * dans l'unité et les axes de son fichier. `null` s'il n'y a pas de modèle.
+   */
+  aimAsset(x: number, y: number): { from: [number, number, number]; toward: [number, number, number] } | null;
   /**
    * Fait bouger le modèle montré (14p-4, « Voir bouger ») : il marche sur place, saute, salue, puis s'arrête
    * tout seul. `clip` (14q) : le nom d'un mouvement de son fichier, à montrer plutôt que cette démonstration.
@@ -716,6 +740,25 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
     sounds: () => (stopped ? null : raw.playSounds()),
   };
 
+  /** Une photo du moteur. Deux essais, chacun avec sa zone de dessin neuve : refusée, elle serait noire ; on ne la rend pas. */
+  const photograph = async (width: number, height: number, take: () => Promise<Uint8Array>): Promise<EnginePhoto> => {
+    if (stopped) throw new EngineError('crashed', 'moteur arrêté');
+    const gl = info.api === 'webgl2' ? canvas.getContext('webgl2') : null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      drawingRefused(gl);
+      let data: Uint8Array;
+      try {
+        data = await take();
+      } catch (e) {
+        throw toEngineError(e);
+      }
+      if (!drawingRefused(gl)) return { width, height, data };
+      // Le jeu a été fermé pendant la photo.
+      if (stopped) break;
+    }
+    throw new EngineError('no-photo');
+  };
+
   const handle: EngineHandle = {
     info,
     editor,
@@ -746,25 +789,9 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
       raw.wake();
       next();
     },
-    async capture(width, height) {
-      if (stopped) throw new EngineError('crashed', 'moteur arrêté');
-      const w = Math.max(1, Math.round(width));
-      const h = Math.max(1, Math.round(height));
-      const gl = info.api === 'webgl2' ? canvas.getContext('webgl2') : null;
-      // Deux essais, chacun avec sa zone de dessin neuve : une photo refusée serait noire, et on ne la rend pas.
-      for (let attempt = 0; attempt < 2; attempt++) {
-        drawingRefused(gl);
-        let data: Uint8Array;
-        try {
-          data = await raw.capture(w, h);
-        } catch (e) {
-          throw toEngineError(e);
-        }
-        if (!drawingRefused(gl)) return { width: w, height: h, data };
-        // Le jeu a été fermé pendant la photo.
-        if (stopped) break;
-      }
-      throw new EngineError('no-photo');
+    capture(width, height) {
+      const [w, h] = [Math.max(1, Math.round(width)), Math.max(1, Math.round(height))];
+      return photograph(w, h, () => raw.capture(w, h));
     },
     resize(cssWidth, cssHeight) {
       if (stopped) return;
@@ -920,13 +947,31 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
     assets() {
       return stopped ? [] : raw.assetList();
     },
-    showAsset(id) {
+    showAsset(id, { real = false } = {}) {
       if (stopped) throw new AssetLoadError('stopped', 'moteur arrêté');
       try {
-        return raw.showAsset(id);
+        return raw.showAsset(id, real);
       } catch (e) {
         throw toAssetLoadError(e);
       }
+    },
+    reshapeAsset(bytes) {
+      if (stopped) throw new AssetLoadError('stopped', 'moteur arrêté');
+      try {
+        raw.reshapeAsset(bytes);
+      } catch (e) {
+        throw toAssetLoadError(e);
+      }
+    },
+    closeAsset(close) {
+      if (!stopped) raw.closeAsset(close);
+    },
+    portraitAsset(side) {
+      return photograph(side, side, () => raw.portraitAsset(side));
+    },
+    aimAsset(x, y) {
+      const [a, b, c, d, e, f] = stopped ? [] : raw.aimAsset(x, y);
+      return f === undefined ? null : { from: [a!, b!, c!], toward: [d!, e!, f] };
     },
     moveAsset(clip) {
       return !stopped && raw.moveAsset(clip);

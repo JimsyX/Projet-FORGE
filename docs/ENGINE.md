@@ -4,7 +4,7 @@ _Statut : **phases 14a à 14j terminées** (fondations, ECS et boucle de jeu, re
 
 > **En clair** : un moteur graphique est le programme qui dessine une scène (des objets, une caméra, de la lumière) plusieurs dizaines de fois par seconde. Forge construit le sien, en **Rust**, pour qu'il soit rapide, sûr et identique sur le web, l'ordinateur et Android. Le jeu ou l'application que tu crées avec Forge, et que Boreal lira, tournera sur ce moteur.
 
-## 1. Ce qui existe après 14q-2
+## 1. Ce qui existe après 14q-3
 
 - Cinq **scènes d'essai** :
   - **Cubes** : de 1 à 10 000 cubes colorés qui tournent, éclairés, sur un fond sombre. Chaque cube est un **objet du jeu** (une entité de l'ECS) mis à jour 60 fois par seconde, et tous sont dessinés en un seul appel à la carte graphique.
@@ -42,6 +42,7 @@ _Statut : **phases 14a à 14j terminées** (fondations, ECS et boucle de jeu, re
 - **Des personnages qui bougent** (14p-4) : ils marchent, courent, sautent, retombent ; les ailes battent, les roues tournent ; une règle leur fait **faire un geste** ; dans la Conception 3D, **« ▶ Voir bouger »** (§6 quindecies).
 - **De vrais corps** (14q-1) : un personnage à **squelette**, avec une peau qui se plie aux genoux, aux coudes, aux poignets, au dos et au cou ; **Léa**, une femme réaliste prête à placer ; les personnages animés faits dans Blender, avec leurs propres mouvements (§6 sexdecies).
 - **Des visages qui vivent** (14q-2) : un personnage **sourit, rit, se fâche ou s'étonne** quand une règle le demande, **dit une phrase** dans sa bulle avec la bouche qui suit, cligne des yeux, respire et regarde le héros tout proche ; **Léa** a maintenant un visage, et **Malik** arrive (§6 septdecies).
+- **« Mes personnages »** (14q-3b) : on **crée un personnage réaliste au doigt**, au téléphone comme sur ordinateur, puis on le met dans le jeu de son choix, où il garde sa version (§6 octodecies).
 - **Plusieurs niveaux** (scène d'un projet, 14n-1) : ajouter, copier, renommer, ranger, supprimer (et annuler) ; choisir **comment on avance** (gagner, à la suite, ou au choix du joueur) et les compteurs qui continuent (§6 quater).
 - **Progression et records** (14n-2) : un jeu fermé se reprend où l'on en était (« Continuer » ou « Recommencer ») ; le record du jeu, choisi dans Forge parmi ses compteurs, se montre à la fin et dans la ludothèque de Boreal ; tout reste sur l'appareil et s'efface (§6 quinquies).
 - **Manette et pause** (14n-3) : chaque jeu se joue à la manette, sans rien régler dans Forge, et se met en pause au clavier, au doigt, à la manette, ou tout seul quand la page passe derrière (§6 sexies).
@@ -586,7 +587,7 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
   - **les cinq parties de référence précédentes** gardent leur empreinte ;
   - **sans code** : Léa placée, choisie comme héroïne, avec un mannequin qui danse, puis le jeu exporté, rouvert et joué ;
   - **« Voir bouger »** : après la démonstration, ou après n'importe quel mouvement du fichier, l'image est exactement celle d'avant. Cet essai a trouvé un défaut, corrigé : le personnage restait figé dans la dernière pose du fichier.
-- **Pas encore** : créer son propre personnage au téléphone (14q-3), ouvrir un `.fbx` sans passer par Blender. Le visage, les cheveux et les cils découpés sont arrivés en 14q-2 (§6 septdecies).
+- **Pas encore** : ouvrir un `.fbx` sans passer par Blender. Le visage, les cheveux et les cils découpés sont arrivés en 14q-2 (§6 septdecies), et l'écran pour créer son propre personnage en 14q-3b (§6 octodecies).
 
 ## 6 septdecies. Le visage (14q-2)
 
@@ -613,7 +614,31 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
   - **les six parties de référence précédentes** gardent leur empreinte ;
   - **sans code** : Malik placé, en colère au départ, qui sourit et parle avec une voix ajoutée, puis le jeu exporté et joué ; une scène d'avant rouverte et modifiée sans que son visage se réveille.
 - **Un défaut trouvé en regardant les images** : dans nos parties de référence « La parade » et « La balade », les personnages étaient des **boîtes grises** : leurs modèles n'étaient pas rangés sous la bonne clé. Les empreintes étaient justes, puisque le dessin ne compte pas. Les jeux faits dans Forge n'étaient pas touchés. Corrigé, et un test refuse maintenant un tel jeu (`tests/integration/reference-games.test.ts`).
-- **Pas encore** : les larmes, les rides fines, la langue ; des cheveux qui bougent ; régler soi-même un visage ou un corps (14q-3). Un héros en formes simples garde le visage qu'il a.
+- **Pas encore** : les larmes, les rides fines, la langue ; des cheveux qui bougent. Un héros en formes simples garde le visage qu'il a. Régler soi-même un visage ou un corps est arrivé en 14q-3b (§6 octodecies).
+
+## 6 octodecies. « Mes personnages » (14q-3b)
+
+> **En clair** : tu pars d'un des six personnages (ou « Au hasard »), tu tires sur son visage avec le doigt, tu glisses quelques curseurs, tu l'habilles. Tu le vois changer tout de suite. Il se garde tout seul, et tu le mets dans autant de jeux que tu veux. Aucune IA, aucune connexion.
+
+| Onglet | Ce qu'on y fait |
+|---|---|
+| **Visage** | Tirer sur le nez, les joues, le menton… ; à côté du visage, le doigt tourne autour ; deux doigts zooment. Un ou deux curseurs par partie, les autres sous « Réglages fins » |
+| **Corps** | Silhouette, taille, corpulence, muscles, âge adulte, teint ; il porte alors une tenue de sport ajustée (ou un short), pour voir sa silhouette. Sa vraie tenue ne change pas |
+| **Cheveux**, **Tenue** | Neuf coiffures, douze tenues, la tenue de sport, le short seul (silhouette masculine), six paires de chaussures, un chapeau, toutes les couleurs |
+| **Jeu** | Son nom, « Le placer » dans le projet choisi, les jeux où il est déjà, « Exporter en fichier .glb » |
+
+- **Annuler, refaire, au hasard** : un glissement entier s'annule d'un coup. « Sourire » et « ▶ Marcher » le montrent vivant.
+- **Chaque jeu garde sa version** : le modifier ici ne change aucun jeu. « Mettre à jour dans ce jeu » remplace sa version dans tous les niveaux du projet, à la même place, agrandie ou rapetissée comme lui. L'ancienne version rend sa place quand plus aucune scène ne s'en sert.
+- **Dans l'éditeur de scène** : « 🧍 Mes personnages… » le pose ; « ✏️ Modifier ce personnage » y revient. Ajouter quelque chose relance l'image si elle était en pause : avant, un modèle ajouté pendant la pause n'arrivait jamais.
+- **Ce qui est gardé** : sa **recette**, quelques centaines d'octets sur l'appareil (200 personnages au plus), et une petite photo. La liste est rangée deux fois : Android n'écrit localStorage sur le disque que quelques secondes plus tard, et Forge fermé d'un coup perdait les derniers gestes ; la base de l'appareil les enregistre aussitôt, et l'exemplaire le plus récent l'emporte. Le fichier 3D est refait à partir d'elle, à l'identique : 15 000 à 22 000 triangles, 69 os, 25 mouvements du visage, 1 à 1,3 Mo. Tout ce que font Léa et Malik (marcher, saluer, exprimer, parler), il le fait.
+- **La limite** : des **adultes seulement, toujours habillés**. Une recette abîmée ou écrite à la main donne la tenue de sport, jamais « rien ». Un jeu peut être pour adultes par son histoire ; le créateur, lui, ne montre ni nudité ni contenu sexuel.
+- **Comment c'est rapide** : un curseur ne recharge rien. `@eco/characters` refait le corps en quelques millisecondes, et le moteur donne au modèle montré ses nouvelles mesures sans relire une image (`reshape_model`, `reshapeAsset`) ; il ne le recharge que si un morceau s'ajoute ou s'en va (un chapeau). Quand l'image ne change plus, plus rien n'est dessiné.
+- **La bibliothèque** : 7 Mo rangés dans l'application, la même sur toutes les versions, lue seulement quand on ouvre cet écran. Tout vient de MakeHuman, **libre de droits** (CC0) : origine, changements et façon de la refaire dans `packages/characters/data/README.md`.
+- **Vérifié** (critère de sortie) :
+  - **au téléphone** : dans Forge installé, l'émulateur Android de la CI crée un personnage, modèle son visage d'un vrai doigt, le fait grandir sans rechargement, rouvre Forge et le retrouve (étape 5 ter bis) ;
+  - **dans le navigateur**, au format téléphone : le même parcours avec annuler, refaire, tenue, nom et export ; puis Tom placé dans un projet, joué dans Forge et dans Boreal, grandi, mis à jour dans ce jeu, supprimé et remis ;
+  - **toujours habillé** : tous les choix, 60 personnages au hasard et des recettes forcées ; la peau sous la tenue ajustée n'est jamais dessinée.
+- **Pas encore** : rides fines, veines, ongles, barbes, cheveux crépus et bouclés, tenues antiques (14q-3c) ; des cheveux et des vêtements qui bougent.
 
 ## 6 quater. Plusieurs niveaux (14n-1)
 
@@ -755,7 +780,7 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 | **14p-4 · Personnages animés** ✅ | Marcher, courir, sauter, battre des ailes, rouler, d'après le chemin parcouru ; « faire un geste » ; « Bouge comme » et « ▶ Voir bouger » ; oiseau, voiture, chien ; scène v10, jeu v13 (§6 quindecies) | La même partie au bit près dans le moteur natif et le navigateur, rejouée par l'émulateur Android ; bouger ne change aucune des quatre parties de référence ; les anciens jeux inchangés |
 | **14q-1 · Le squelette** ✅ | Une peau qui se plie, la marche de Forge pour tout corps humain, les mouvements d'un fichier Blender ; « 🧍 Léa » ; genoux et coudes du héros neuf en formes simples ; scène v11, jeu v14 (§6 sexdecies) | La même partie au bit près dans le moteur natif et le navigateur, rejouée par l'émulateur Android ; les pieds ne glissent pas ; retour exact au repos ; les anciens jeux inchangés |
 | **14q-2 · Le visage** ✅ | Sept émotions, une bouche qui suit les lettres ou la voix, bulles, clignements, souffle, regard, expression de départ ; Léa avec son visage, Malik ; cils et cheveux découpés ; scène v12, jeu v15 (§6 septdecies) | La même partie au bit près dans le moteur natif et le navigateur, rejouée par l'émulateur Android ; retour exact au repos ; les anciens jeux inchangés |
-| **14q-3 · Créer son personnage** | Un personnage réaliste fait au doigt, rangé seul, puis associé au projet voulu | À approuver |
+| **14q-3 · Créer son personnage** ✅ | Moteur allégé (§10), puis « Mes personnages » : un personnage réaliste fait au doigt, rangé seul, mis dans le jeu voulu, qui garde sa version (§6 octodecies) | Créé au doigt et retrouvé sur l'émulateur Android ; placé, joué, modifié et mis à jour dans un projet ; joué dans Boreal ; toujours habillé, quelle que soit la recette |
 
 ## 7 bis. Conception 3D (demande du 19/12/2026, ADR-118 et ADR-120)
 

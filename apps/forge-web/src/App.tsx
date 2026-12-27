@@ -26,6 +26,7 @@ const EngineLab = lazy(() => import('./views/EngineLab.tsx'));
 const Play = lazy(() => import('./views/Play.tsx'));
 const SiteStudio = lazy(() => import('./views/SiteStudio.tsx'));
 const Conception = lazy(() => import('./views/Conception.tsx'));
+const Characters = lazy(() => import('./views/Characters.tsx'));
 const ShapeLibrary = lazy(() => import('./views/ShapeLibrary.tsx'));
 
 /** Les onglets du téléphone, et ce qui est rangé dans la feuille « Plus ». */
@@ -174,6 +175,7 @@ export default function App() {
               {route.name === 'jouer' && <Play project={route.project} level={route.level} />}
               {route.name === 'site' && <SiteStudio id={route.project} />}
               {route.name === 'conception' && <Conception id={route.id} />}
+              {route.name === 'personnages' && <Characters id={route.id} />}
               {route.name === 'formes' && <ShapeLibrary family={route.family} />}
             </Suspense>
           </div>

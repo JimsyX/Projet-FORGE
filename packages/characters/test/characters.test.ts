@@ -1,0 +1,194 @@
+import { readFile } from 'node:fs/promises';
+import { gunzipSync } from 'node:zlib';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { bit } from '../src/library.ts';
+import { BASE, BROWS, buildBody, checkRecipe, EYES, faceTouch, HAIR, HATS, LASHES, LEAST, OUTFITS, pictureOf, PRESETS, printOf, randomName, randomRecipe, readLibrary, SHOES, SHORTS_ONLY_FROM, skinKey, skinOf, wornOutfit, writeGlb, type Library, type Recipe } from '../src/index.ts';
+
+const DATA = new URL('../data/', import.meta.url);
+let library: Library;
+beforeAll(async () => {
+  const raw = gunzipSync(await readFile(new URL('corps.bin', DATA)));
+  library = readLibrary(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
+});
+
+/** Un hasard qui se répète. */
+const dice = (seed: number) => () => ((seed = Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0) / 2 ** 32;
+const boxOf = (points: Float32Array) => [0, 1, 2].map((k) => points.reduce(([lo, hi], v, i) => (i % 3 === k ? [Math.min(lo!, v), Math.max(hi!, v)] : [lo!, hi!]), [Infinity, -Infinity]));
+
+describe('la bibliothèque', () => {
+  it('contient tout ce que l’écran propose, avec ses images', async () => {
+    const has = (kind: string, ids: object) => Object.keys(ids).filter((id) => id && !library.pieces.has(`${kind}:${id}`));
+    expect([has('outfits', OUTFITS), has('shoes', SHOES), has('hair', HAIR), has('eyebrows', BROWS), has('eyelashes', LASHES), has('hats', HATS)]).toEqual([[], [], [], [], [], []]);
+    const files = new Set<string>();
+    for (const recipe of everything()) {
+      for (const layer of skinOf(recipe)) files.add(layer.file);
+      for (const part of buildBody(library, recipe, { face: false }).parts) files.add(pictureOf(part, recipe) ?? skinOf(recipe)[0]!.file);
+    }
+    for (const file of files) expect((await readFile(new URL(`images/${file}`, DATA))).length, file).toBeGreaterThan(500);
+  });
+
+  it('refuse un fichier d’une autre version', () => {
+    const text = new TextEncoder().encode('{"format":2}');
+    const raw = new Uint8Array(4 + text.length);
+    new DataView(raw.buffer).setUint32(0, text.length, true);
+    raw.set(text, 4);
+    expect(() => readLibrary(raw.buffer)).toThrow('autre version');
+  });
+});
+
+/** Chaque choix de l'écran, au moins une fois, sur des corps différents. */
+function everything(): Recipe[] {
+  const lists = { outfit: OUTFITS, shoes: SHOES, hair: HAIR, brow: BROWS, lash: LASHES, hat: HATS, eyes: EYES };
+  const list = PRESETS.map((p) => p.recipe);
+  for (const [key, ids] of Object.entries(lists)) Object.keys(ids).forEach((id, i) => list.push({ ...PRESETS[i % PRESETS.length]!.recipe, [key]: id }));
+  return list;
+}
+
+describe('un personnage', () => {
+  it('est toujours habillé : la peau sous la tenue ajustée n’est jamais dessinée', () => {
+    const least = library.pieces.get(`outfits:${LEAST}`)!;
+    const shorts = library.pieces.get('outfits:short')!;
+    const random = dice(7);
+    const recipes = [...everything(), ...Array.from({ length: 60 }, () => randomRecipe(library.sliders, random))];
+    // Des recettes écrites à la main, jamais passées par la relecture.
+    for (const outfit of ['', 'toString', '__proto__', 'nu', 'female_casualsuit09']) recipes.push({ ...BASE, outfit });
+    for (const shape of [0, 0.5, SHORTS_ONLY_FROM - 0.01]) recipes.push({ ...BASE, shape, outfit: 'short' });
+    for (const recipe of recipes) {
+      const worn = wornOutfit(recipe);
+      const body = buildBody(library, recipe, { face: false });
+      const skin = body.parts.find((p) => p.kind === 'body')!;
+      const drawn = new Set<number>();
+      for (let t = 0; t < skin.indices.length; t += 3) drawn.add([0, 1, 2].map((k) => skin.origins[skin.indices[t + k]!]!).sort((a, b) => a - b).join() as never);
+      const cover = worn === 'short' ? shorts : least;
+      const { faces, vertices } = library.body;
+      for (let t = 0; t < library.body.mouth; t++) {
+        if (!bit(cover.hides!, t)) continue;
+        const corners = [0, 1, 2].map((k) => vertices[faces[t * 3 + k]!]!).sort((a, b) => a - b).join();
+        if (drawn.has(corners as never)) throw new Error(`peau dessinée sous « ${worn} » (${recipe.outfit})`);
+      }
+      // Une salopette est d'une seule pièce : c'est un « haut » qui descend aux chevilles.
+      expect(body.parts.reduce((n, p) => n + (p.kind === 'top' || p.kind === 'bottom' ? p.indices.length / 3 : 0), 0), recipe.outfit).toBeGreaterThan(1000);
+      expect(body.parts.some((p) => p.kind === 'top'), recipe.outfit).toBe(worn !== 'short');
+    }
+  });
+
+  it('« short seul » est réservé aux torses masculins', () => {
+    expect(wornOutfit({ ...BASE, shape: 1, outfit: 'short' })).toBe('short');
+    expect(wornOutfit({ ...BASE, shape: SHORTS_ONLY_FROM - 0.01, outfit: 'short' })).toBe(LEAST);
+    expect(skinOf({ ...BASE, shape: 1, outfit: 'short' }).every((l) => l.file.includes('male') && !l.file.includes('female'))).toBe(true);
+  });
+
+  it('est un adulte bien proportionné, posé sur le sol, même avec les réglages aux extrêmes', () => {
+    for (const v of [0, 1]) {
+      for (const shape of [0, 1]) {
+        for (const height of [0, 0.5, 1]) {
+          const { height: tall, parts } = buildBody(library, { ...BASE, shape, height, age: v, muscle: v, weight: v }, { face: false });
+          expect(tall).toBeGreaterThan(1.42);
+          expect(tall).toBeLessThan(2.1);
+          const low = Math.min(...parts.map((p) => boxOf(p.positions)[1]![0]!));
+          expect(Math.abs(low)).toBeLessThan(0.02);
+          for (const p of parts) expect(p.positions.every(Number.isFinite) && p.normals.every(Number.isFinite), p.kind).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('change avec chaque réglage fin, dans le sens annoncé', () => {
+    expect(library.sliders.length).toBeGreaterThan(30);
+    const plain = buildBody(library, { ...BASE, outfit: LEAST }, { face: false }).parts;
+    for (const s of library.sliders) {
+      const moved = buildBody(library, { ...BASE, outfit: LEAST, fine: { [s.id]: 1 } }, { face: false }).parts;
+      expect(moved.some((p, k) => p.positions.some((x, i) => Math.abs(x - plain[k]!.positions[i]!) > 5e-4)), s.id).toBe(true);
+    }
+    const width = (v: number) => {
+      const { parts } = buildBody(library, { ...BASE, fine: { 'hip-scale-horiz': v } }, { face: false });
+      const [x] = boxOf(parts.find((p) => p.kind === 'bottom')!.positions);
+      return x![1]! - x![0]!;
+    };
+    expect(width(1)).toBeGreaterThan(width(-1));
+  });
+});
+
+describe('le fichier .glb', () => {
+  const pictures = () => ({ key: 'une', type: 'image/png' as const, bytes: new Uint8Array([1, 2, 3, 4, 5]) });
+  const sheet = (glb: Uint8Array) => {
+    const view = new DataView(glb.buffer, glb.byteOffset);
+    return JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + view.getUint32(12, true)))) as { meshes: { primitives: { targets?: unknown[] }[] }[]; nodes: { name: string }[]; images?: unknown[]; accessors: { min?: number[]; max?: number[] }[]; materials: { name: string }[] };
+  };
+
+  it('a son squelette, son visage et ses images partagées ; il est toujours le même', () => {
+    const body = buildBody(library, BASE);
+    const file = writeGlb(library, BASE, body, 'Inès', pictures);
+    expect(file.length % 4).toBe(0);
+    expect(new DataView(file.buffer).getUint32(8, true)).toBe(file.length);
+    const json = sheet(file);
+    expect(json.materials).toHaveLength(body.parts.length);
+    expect(json.images).toHaveLength(1);
+    expect(json.nodes.map((n) => n.name)).toContain(library.bones[0]!.name);
+    expect(json.meshes[0]!.primitives[0]!.targets).toHaveLength(library.units.length);
+    expect(writeGlb(library, BASE, buildBody(library, BASE), 'Inès', pictures)).toEqual(file);
+  });
+
+  it('peut n’apporter que ses formes, ou une seule image, pour l’aperçu', () => {
+    const body = buildBody(library, BASE, { face: false });
+    const light = writeGlb(library, BASE, body, 'Inès');
+    expect(sheet(light).images ?? []).toHaveLength(0);
+    expect(sheet(light).meshes.every((m) => m.primitives.every((p) => !p.targets))).toBe(true);
+    expect(sheet(writeGlb(library, BASE, body, 'Inès', (part) => (part.kind === 'body' ? pictures() : undefined))).images).toHaveLength(1);
+  });
+});
+
+describe('la recette', () => {
+  it('se relit prudemment', () => {
+    expect(checkRecipe(null)).toEqual({ ...BASE, outfit: LEAST });
+    const read = checkRecipe({ ...BASE, shape: 7, age: 'vieux', tone: -3, traits: [0, 0, 0], hair: 'toString', eyes: 3, outfit: 'rien', topColor: 'red', bottomColor: '#ABCDEF', fine: { 'nose-hump': 9, inconnu: 1, 'NON VALIDE': 1, 'chin-width': 0 } }, library.sliders);
+    expect(read).toMatchObject({ shape: 1, age: BASE.age, tone: 0, traits: BASE.traits, hair: BASE.hair, eyes: BASE.eyes, outfit: LEAST, topColor: BASE.topColor, bottomColor: '#abcdef' });
+    expect(read.fine).toEqual({ 'nose-hump': 1 });
+    for (const { recipe } of PRESETS) expect(checkRecipe(recipe, library.sliders)).toEqual(recipe);
+  });
+
+  it('au hasard, donne des personnages valables et différents', () => {
+    const random = dice(3);
+    const some = Array.from({ length: 30 }, () => randomRecipe(library.sliders, random));
+    for (const r of some) {
+      expect(checkRecipe(r, library.sliders)).toEqual(r);
+      expect(['short', 'ajustee']).not.toContain(r.outfit);
+      expect(randomName(r, random).length).toBeGreaterThan(1);
+    }
+    expect(new Set(some.map(printOf)).size).toBe(30);
+  });
+
+  it('a une empreinte : la même pour le même personnage seulement', () => {
+    expect(printOf({ ...BASE, fine: { b: 0, 'nose-hump': 0.2, 'chin-width': 0.1 } })).toBe(printOf({ ...BASE, fine: { 'chin-width': 0.1, 'nose-hump': 0.2 } }));
+    expect(printOf({ ...BASE, tone: 0.5 })).not.toBe(printOf(BASE));
+  });
+
+  it('mélange la peau : la première image est pleine, la clé suit le teint et l’âge', () => {
+    for (const tone of [0, 0.2, 0.5, 0.77, 1]) {
+      for (const age of [0, 0.4, 1]) {
+        const layers = skinOf({ ...BASE, tone, age });
+        expect(layers[0]!.alpha).toBe(1);
+        expect(layers.length).toBeLessThanOrEqual(4);
+      }
+    }
+    expect(skinKey({ ...BASE, tone: 0.5 })).toBe(skinKey({ ...BASE, tone: 0.505 }));
+    expect(skinKey({ ...BASE, tone: 0.5 })).not.toBe(skinKey({ ...BASE, tone: 0.7 }));
+  });
+});
+
+describe('toucher le visage', () => {
+  it('reconnaît la partie touchée, de face et de côté', () => {
+    const body = buildBody(library, { ...BASE, hair: '' }, { face: false });
+    const head = body.height - 0.115;
+    const at = (x: number, y: number) => faceTouch(library, body, { from: [x, head + y, 5], toward: [0, 0, -1] });
+    expect(at(0, -0.02)).toBe('nez');
+    expect(at(0, 0.07)).toBe('front');
+    expect(at(0.033, 0.01)).toBe('yeux');
+    expect(at(0, -0.05)).toBe('bouche');
+    expect(at(0, -0.1)).toBe('menton');
+    expect(at(0.045, -0.035)).toBe('joues');
+    expect(at(0, -1)).toBe(null);
+    expect(at(3, 0)).toBe(null);
+    expect(faceTouch(library, body, { from: [5, head, 0.0], toward: [-1, 0, 0] })).toBe('oreilles');
+  });
+});

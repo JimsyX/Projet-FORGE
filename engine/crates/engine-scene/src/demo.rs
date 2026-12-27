@@ -143,10 +143,23 @@ pub fn editor(scene: &mut Scene) -> Floor {
 
 /// Taille (plus grande mesure) donnée à un modèle posé dans la scène « ressources ».
 pub const SHOWCASE_SIZE: f32 = 1.6;
+/// Ce que mesure un mètre d'un personnage montré à sa vraie taille (14q-3b) : 1,75 m y tient comme les autres
+/// modèles, et on voit qu'un autre est plus grand ou plus petit.
+pub const SHOWCASE_METER: f32 = SHOWCASE_SIZE / 1.75;
 /// Point visé par la caméra de la scène « ressources ».
 pub const SHOWCASE_TARGET: Vec3 = Vec3::new(0.0, 0.55, 0.0);
 /// Position de départ de la caméra de la scène « ressources » (de trois quarts, un peu au-dessus).
 pub const SHOWCASE_EYE: Vec3 = Vec3::new(2.0, 1.6, 2.8);
+
+/// La lumière de « Mes personnages » (14q-3b) : douce et presque de face, comme chez un photographe. Les formes se
+/// lisent, et la peau garde sa couleur des pieds à la tête.
+pub fn studio() -> Environment {
+    Environment {
+        ambient: Vec3::splat(0.36),
+        sun_direction: Vec3::new(0.55, 0.9, 1.1),
+        sun_color: Vec3::splat(0.72),
+    }
+}
 
 /// La scène « ressources » : un sol, un soleil, une lampe chaude et une caméra en orbite. Le
 /// modèle est ajouté ensuite, posé au centre ([`crate::fit_on_floor`]).

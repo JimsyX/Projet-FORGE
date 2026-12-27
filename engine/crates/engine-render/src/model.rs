@@ -8,13 +8,17 @@ use engine_core::glam::Vec3;
 use crate::{Renderer, UploadError};
 
 /// Un modèle envoyé à la carte graphique.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct UploadedModel {
     /// Un morceau par forme placée.
     pub pieces: Vec<ModelPiece>,
     /// Ce qu'il faudra libérer avec [`Renderer::remove_model`].
     pub meshes: Vec<MeshId>,
     pub textures: Vec<TextureId>,
+    /// Le matériau de chaque morceau dans son fichier, et combien il y en a : pour le reconnaître quand il change de
+    /// forme ([`Renderer::reshape_model`]).
+    pub sources: Vec<Option<usize>>,
+    pub materials: usize,
 }
 
 /// Le matériau « métal-rugosité » de glTF traduit pour notre éclairage (Blinn-Phong) : une
@@ -37,7 +41,7 @@ pub fn material(info: &MaterialInfo, texture: Option<TextureId>) -> MaterialData
         specular: 0.08 + 0.6 * smooth * smooth + 0.3 * metal * smooth,
         shininess: 8.0 + 120.0 * smooth * smooth,
         emissive: emissive.into_iter().fold(0.0, f32::max),
-        unlit: false,
+        unlit: info.unlit,
         texture,
         double_sided: info.double_sided,
         matter: None,
@@ -72,9 +76,8 @@ impl Renderer {
         model: &ModelData,
     ) -> Result<UploadedModel, UploadError> {
         let mut uploaded = UploadedModel {
-            pieces: Vec::new(),
-            meshes: Vec::new(),
-            textures: Vec::new(),
+            materials: model.materials.len(),
+            ..UploadedModel::default()
         };
         let result = self.fill(device, queue, model, &mut uploaded);
         match result {
@@ -137,6 +140,7 @@ impl Renderer {
             let image = info.base_color_image.filter(|_| !part.uvs.is_empty());
             let texture = image.and_then(|i| out.textures.get(i).copied());
             let cut = (image.and(part.material)).and_then(|m| cuts.get(m).copied());
+            out.sources.push(part.material);
             out.pieces.push(ModelPiece {
                 mesh,
                 material: MaterialData {
@@ -149,6 +153,40 @@ impl Renderer {
                 morph: part.morph.is_some(),
             });
         }
+        Ok(())
+    }
+
+    /// Donne une nouvelle forme à un modèle déjà envoyé (14q-3b, « Mes personnages ») : les mêmes matériaux, avec
+    /// d'autres points et d'autres couleurs. Un morceau qui n'apporte pas d'image garde celle de son matériau, qui
+    /// n'a pas à être relue : on le voit changer pendant qu'on glisse un curseur. Le nombre de morceaux peut changer
+    /// (une peau qui a des expressions en fait deux). En cas d'échec, l'ancien reste intact.
+    pub fn reshape_model(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        shown: &mut UploadedModel,
+        model: &ModelData,
+    ) -> Result<(), UploadError> {
+        let mut new = self.upload_model(device, queue, model)?;
+        if new.materials != shown.materials {
+            self.remove_model(&new);
+            return Err(UploadError::Invalid("ce n'est pas le même modèle"));
+        }
+        for (piece, source) in new.pieces.iter_mut().zip(&new.sources) {
+            let before = shown.sources.iter().position(|s| s == source);
+            if piece.material.texture.is_none()
+                && let Some(before) = before.and_then(|at| shown.pieces.get(at))
+            {
+                piece.material.texture = before.material.texture;
+                piece.material.cut = before.material.cut;
+            }
+        }
+        // Les images encore utiles passent au nouveau ; l'ancien part avec les autres.
+        let used = |id: &TextureId| new.pieces.iter().any(|p| p.material.texture == Some(*id));
+        let (kept, gone) = shown.textures.drain(..).partition(used);
+        shown.textures = gone;
+        new.textures.extend::<Vec<_>>(kept);
+        self.remove_model(&std::mem::replace(shown, new));
         Ok(())
     }
 
