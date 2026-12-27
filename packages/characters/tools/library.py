@@ -20,6 +20,7 @@ sys.path.insert(0, HERE)
 import fitted  # noqa: E402
 import nails  # noqa: E402
 import pictures  # noqa: E402
+import strands  # noqa: E402
 from bones import Bones  # noqa: E402
 from lighten import decimate  # noqa: E402
 from source import Source, normals, proxy, triangles  # noqa: E402
@@ -214,6 +215,11 @@ def main(assets, out, only=''):
         t = np.vstack(t)
         X = (P[g['refs']] * g['share'][..., None]).sum(1) + g['offset']
         pieces.append({'kind': 'outfits', 'id': name, 'T': t, **g, 'scale': [], 'rough': .85, 'X': X, 'under': fit.under(P, high is not None), 'split': len(high['T']) if high else 0})
+    # Les barbes et les cheveux en volume, dessinés par nos outils.
+    for piece in [strands.beard(src, name) for name in strands.BEARDS] + [strands.hair(src, name) for name in strands.HAIRS]:
+        piece['X'] = (P[piece['refs']] * piece['share'][..., None]).sum(1) + piece['offset']
+        pieces.append(piece)
+        log('mèches', piece['id'], len(piece['T']), 'triangles')
     # Chaque vêtement est indépendant : ils sont préparés en même temps.
     with ProcessPoolExecutor(mp_context=get_context('fork')) as pool:
         pieces += pool.map(prepare, [(kind, name) for kind, names in WEAR.items() for name in names] + [('eyes', 'eyes'), ('teeth', 'teeth')])
@@ -338,6 +344,8 @@ def main(assets, out, only=''):
         w.put(n + '.k', k)
         if d.get('taut') is not None and d['taut'].any():
             w.put(n + '.t', (d['taut'][v] * 255).round().astype('u1'))
+        if 'light' in d:
+            w.put(n + '.n', (d['light'][v] * 127).round().astype('i1'))
         if d['kind'] == 'teeth':
             w.put(n + '.low', (jaw(d)[v] * 255).round().astype('u1'))
         if 'under' in d:

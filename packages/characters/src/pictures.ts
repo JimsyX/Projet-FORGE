@@ -15,6 +15,7 @@ export function pictureOf(part: Pick<Part, 'kind' | 'id'>, r: Recipe): string | 
     case 'shoes': return `chaussures-${part.id}.jpg`;
     case 'hats': return `chapeau-${part.id}.jpg`;
     case 'hair': return `cheveux-${part.id}.png`;
+    case 'beards': return 'barbe.png';
     case 'eyebrows':
     case 'eyelashes': return `poil-${part.id}.png`;
     case 'eyes': return `yeux-${r.eyes}.png`;

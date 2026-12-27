@@ -18,7 +18,7 @@ const boxOf = (points: Float32Array) => [0, 1, 2].map((k) => points.reduce(([lo,
 describe('la bibliothèque', () => {
   it('contient tout ce que l’écran propose, avec ses images', async () => {
     const has = (kind: string, ids: object) => Object.keys(ids).filter((id) => id && !library.pieces.has(`${kind}:${id}`));
-    expect([has('outfits', OUTFITS), has('shoes', SHOES), has('hair', HAIR), has('eyebrows', BROWS), has('eyelashes', LASHES), has('hats', HATS)]).toEqual([[], [], [], [], [], []]);
+    expect([has('outfits', OUTFITS), has('shoes', SHOES), has('hair', HAIR), has('eyebrows', BROWS), has('eyelashes', LASHES), has('hats', HATS), has('beards', { pleine: 1, longue: 1 })]).toEqual([[], [], [], [], [], [], []]);
     const files = new Set<string>();
     for (const recipe of everything()) {
       for (const file of [...skinOf(recipe).map((l) => l.file), ...DETAILS, ...heightsOf(recipe)]) files.add(file);
@@ -133,6 +133,66 @@ describe('un personnage', () => {
         }
       }
     }
+  });
+
+  it('a une barbe et des boucles en volume, qui suivent sa tête sans cacher ses yeux ni sa bouche', () => {
+    const heads: Partial<Recipe>[] = [{}, { shape: 0 }, { weight: 1, age: 1 }, { weight: 0, height: 1, fine: { 'head-square': 1, 'ear-scale': 1, 'chin-width': 1 } }, { traits: [0, 1, 0], fine: { 'head-oval': 1, 'chin-height': 1 } }];
+    // Jusqu'où les mèches s'éloignent de la peau, en mètres.
+    const styles = [['pleine', 'crepus', 0.05, 0.07], ['longue', 'boucles', 0.14, 0.05]] as const;
+    for (const head of heads) {
+      for (const [beard, hair, farBeard, farHair] of styles) {
+        const body = buildBody(library, { ...BASE, shape: 1, ...head, beard, hair, hat: '' }, { face: true });
+        const part = (kind: string) => body.parts.find((p) => p.kind === kind)!;
+        const skin = body.parts.filter((p) => p.kind === 'body').flatMap((p) => Array.from({ length: p.positions.length / 3 }, (_, i) => p.positions.subarray(i * 3, i * 3 + 3)));
+        const near = skin.filter((p) => p[1]! > body.height - 0.35);
+        for (const [kind, id, most] of [['beards', beard, farBeard], ['hair', hair, farHair]] as const) {
+          const { positions, normals, indices, id: shown } = part(kind);
+          expect(shown).toBe(id);
+          expect(indices.length / 3).toBeLessThan(5000);
+          let [far, uneven] = [0, 0];
+          for (let i = 0; i < positions.length; i += 3) {
+            uneven = Math.max(uneven, Math.abs(Math.hypot(normals[i]!, normals[i + 1]!, normals[i + 2]!) - 1));
+            // Un point sur quatre suffit.
+            if (i % 4) continue;
+            const [x, y, z] = [positions[i]!, positions[i + 1]!, positions[i + 2]!];
+            far = Math.max(far, near.reduce((least, p) => Math.min(least, (p[0]! - x) ** 2 + (p[1]! - y) ** 2 + (p[2]! - z) ** 2), 1));
+          }
+          expect(uneven).toBeLessThan(0.05);
+          expect(Math.sqrt(far), `${kind} ${id}`).toBeLessThan(most);
+          // Rien devant les yeux, ni devant la bouche.
+          const [ex, ey] = boxOf(part('eyes').positions) as [number, number][];
+          const teeth = boxOf(part('teeth').positions) as [number, number][];
+          const eyes = [0.25, 0.75].map((k) => [ex![0]! + (ex![1]! - ex![0]!) * k, (ey![0]! + ey![1]!) / 2]);
+          let hidden = 0;
+          for (const [x, y] of [...eyes, [0, (teeth[1]![0]! + teeth[1]![1]!) / 2]] as [number, number][]) {
+            for (let t = 0; t < indices.length; t += 3) {
+              const [a, b, c] = [0, 1, 2].map((k) => positions.subarray(indices[t + k]! * 3, indices[t + k]! * 3 + 3)) as [Float32Array, Float32Array, Float32Array];
+              if (a[2]! < 0) continue;
+              const side = (p: Float32Array, q: Float32Array) => Math.sign((q[0]! - p[0]!) * (y - p[1]!) - (q[1]! - p[1]!) * (x - p[0]!));
+              if (side(a, b) === side(b, c) && side(b, c) === side(c, a)) hidden++;
+            }
+          }
+          expect(hidden, `${kind} ${id} cache le visage`).toBe(0);
+        }
+      }
+    }
+  });
+
+  it('ouvre la bouche avec sa barbe', () => {
+    const { parts } = buildBody(library, { ...BASE, shape: 1, beard: 'longue' }, { face: true });
+    const drop = (kind: string) => Math.max(...parts.filter((p) => p.kind === kind && p.face).map((p) => Math.max(...p.face!.map((move) => move.moves.reduce((most, v, i) => (i % 3 === 1 ? Math.max(most, -v) : most), 0)))));
+    expect(drop('beards')).toBeGreaterThan(0.005);
+    expect(drop('beards')).toBeLessThan(drop('body') * 1.3);
+  });
+
+  it('dit que ses poils brillent peu', () => {
+    const recipe = { ...BASE, shape: 1, beard: 'pleine', hair: 'crepus' };
+    const glb = writeGlb(library, recipe, buildBody(library, recipe, { face: false }), 'Essai');
+    const json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + new DataView(glb.buffer, glb.byteOffset).getUint32(12, true)))) as { materials: { name: string; extensions?: object }[]; extensionsUsed: string[]; extensionsRequired?: string[] };
+    expect(json.materials.filter((m) => m.extensions).map((m) => m.name)).toEqual(['Cheveux', 'Barbe', 'Sourcils', 'Cils']);
+    expect(json.extensionsUsed).toEqual(['KHR_materials_specular']);
+    // Un logiciel qui ne la connaît pas ouvre quand même le personnage.
+    expect(json.extensionsRequired).toBeUndefined();
   });
 
   it('a ses vingt ongles, posés sur la peau, à tout âge et de toute taille', () => {

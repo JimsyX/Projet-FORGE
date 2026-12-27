@@ -14,7 +14,10 @@ export interface Picture {
   bytes: Uint8Array;
 }
 
-const NAMES: Record<PartKind, string> = { body: 'Peau', nails: 'Ongles', mouth: 'Bouche', top: 'Haut', bottom: 'Bas', shoes: 'Chaussures', hair: 'Cheveux', hats: 'Chapeau', eyebrows: 'Sourcils', eyelashes: 'Cils', eyes: 'Yeux', teeth: 'Dents' };
+const NAMES: Record<PartKind, string> = { body: 'Peau', nails: 'Ongles', mouth: 'Bouche', top: 'Haut', bottom: 'Bas', shoes: 'Chaussures', hair: 'Cheveux', beards: 'Barbe', hats: 'Chapeau', eyebrows: 'Sourcils', eyelashes: 'Cils', eyes: 'Yeux', teeth: 'Dents' };
+
+/** La force des reflets d'une surface, dans un fichier 3D. */
+const SPECULAR = 'KHR_materials_specular';
 
 /** Une couleur « #rrggbb », telle qu'elle est écrite dans un fichier 3D (lumière linéaire). */
 const linear = (hex: string): number[] =>
@@ -23,15 +26,17 @@ const linear = (hex: string): number[] =>
     return round(v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
   });
 const round = (v: number) => Math.round(v * 1e6) / 1e6 || 0;
-const darker = (hex: string, k: number) => `#${[1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('')}`;
+/** Plus sombre et plus chaude : à côté de la peau, des sourcils d'un gris exact paraissent bleus. */
+const browColor = (hex: string) => `#${[0.8, 0.73, 0.64].map((k, i) => Math.round(parseInt(hex.slice(i * 2 + 1, i * 2 + 3), 16) * k).toString(16).padStart(2, '0')).join('')}`;
 
 /** La couleur qui teinte l'image d'un morceau ; `null` : l'image a déjà la sienne. */
 export function tintOf(part: Pick<Part, 'kind' | 'id'>, r: Recipe): string | null {
   switch (part.kind) {
-    case 'hair': return r.hairColor;
+    case 'hair':
+    case 'beards': return r.hairColor;
     case 'top': return r.topColor;
     case 'bottom': return r.bottomColor;
-    case 'eyebrows': return darker(r.hairColor, 0.75);
+    case 'eyebrows': return browColor(r.hairColor);
     case 'eyelashes': return '#1b1210';
     case 'nails': return nailColor(r);
     case 'mouth': return '#401616';
@@ -82,7 +87,7 @@ function box(data: ArrayLike<number>): { min: number[]; max: number[] } {
  */
 export function writeGlb(library: Library, r: Recipe, body: Body, name: string, pictures?: (part: Part, use: 'color' | 'relief') => Picture | undefined): Uint8Array<ArrayBuffer> {
   const store = new Store();
-  const materials: unknown[] = [];
+  const materials: Record<string, unknown>[] = [];
   const meshes: { name: string }[] = [];
   const images: unknown[] = [];
   const used = new Map<string, number>();
@@ -124,11 +129,13 @@ export function writeGlb(library: Library, r: Recipe, body: Body, name: string, 
     // Son relief : les rides, les veines et le grain de la peau accrochent la lumière.
     const relief = textureOf(pictures?.(part, 'relief'));
     const tint = tintOf(part, r);
-    const strands = part.kind === 'hair' || part.kind === 'eyebrows' || part.kind === 'eyelashes';
+    const strands = part.kind === 'hair' || part.kind === 'beards' || part.kind === 'eyebrows' || part.kind === 'eyelashes';
     materials.push({
       name: NAMES[part.kind],
       pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: part.rough, ...(texture === undefined ? {} : { baseColorTexture: { index: texture } }), ...(tint ? { baseColorFactor: [...linear(tint), 1] } : {}) },
       ...(relief === undefined ? {} : { normalTexture: { index: relief } }),
+      // Des poils renvoient peu de lumière blanche : sans cela, des cheveux noirs paraissent gris, et des sourcils blancs, bleus.
+      ...(strands ? { extensions: { [SPECULAR]: { specularFactor: 0.3 } } } : {}),
       ...(strands || part.kind === 'top' || part.kind === 'bottom' ? { doubleSided: true } : {}),
       ...(strands || part.kind === 'eyes' ? { alphaMode: 'MASK', alphaCutoff: part.kind === 'eyelashes' ? 0.5 : 0.35 } : {}),
     });
@@ -163,6 +170,7 @@ export function writeGlb(library: Library, r: Recipe, body: Body, name: string, 
       scene: 0,
       scenes: [{ name, nodes: scene }],
       nodes, meshes, materials,
+      ...(materials.some((m) => 'extensions' in m) ? { extensionsUsed: [SPECULAR] } : {}),
       ...(images.length ? { textures: images.map((_, source) => ({ source })), images } : {}),
       accessors: store.accessors,
       bufferViews: store.views,

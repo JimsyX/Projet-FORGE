@@ -41,7 +41,7 @@ export interface Recipe {
 }
 
 /** Ce que l'on peut choisir. L'ordre est celui de l'écran. */
-export const HAIR = { long01: 'Longs', ponytail01: 'Queue de cheval', braid01: 'Tresse', bob01: 'Carré long', bob02: 'Carré', short03: 'Courts, mèche', short01: 'Ras', short02: 'Courts', short04: 'Plaqués', '': 'Sans' } as const;
+export const HAIR = { crepus: 'Crépus', boucles: 'Bouclés', long01: 'Longs', ponytail01: 'Queue de cheval', braid01: 'Tresse', bob01: 'Carré long', bob02: 'Carré', short03: 'Courts, mèche', short01: 'Ras', short02: 'Courts', short04: 'Plaqués', '': 'Sans' } as const;
 export const OUTFITS = {
   female_casualsuit01: 'T-shirt cintré, jean',
   male_casualsuit04: 'T-shirt, jean',
@@ -62,7 +62,7 @@ export const SHOES = { shoes05: 'Baskets claires', shoes06: 'Baskets bleues', sh
 export const BROWS = { eyebrow001: 'Naturels', eyebrow004: 'Nets', eyebrow007: 'Fins', eyebrow009: 'Épais' } as const;
 export const LASHES = { eyelashes01: 'Courts', eyelashes04: 'Longs' } as const;
 /** Une barbe dessinée sur la peau, de la couleur des cheveux. */
-export const BEARDS = { '': 'Sans', ombre: 'Rasé de près', jours: 'Trois jours', courte: 'Courte', moustache: 'Moustache', bouc: 'Bouc' } as const;
+export const BEARDS = { '': 'Sans', ombre: 'Rasé de près', jours: 'Trois jours', courte: 'Courte', pleine: 'Pleine', longue: 'Longue', moustache: 'Moustache', bouc: 'Bouc' } as const;
 export const HATS = { '': 'Sans chapeau', fedora01: 'Chapeau' } as const;
 export const EYES = { brownlight: 'Noisette', brown: 'Marron', darkbrown: 'Bruns', blue: 'Bleus', green: 'Verts', grey: 'Gris' } as const;
 
@@ -91,11 +91,11 @@ export const BASE: Recipe = {
 /** Des départs tout prêts, très différents les uns des autres. */
 export const PRESETS: readonly { name: string; recipe: Recipe }[] = [
   { name: 'Inès', recipe: BASE },
-  { name: 'Omar', recipe: { ...BASE, shape: 1, age: 0.1, muscle: 0.72, weight: 0.5, height: 0.55, traits: [0, 0, 1], tone: 1, fine: { 'head-square': 0.5, 'chin-width': 0.4 }, hair: 'short04', brow: 'eyebrow004', outfit: 'male_elegantsuit01', shoes: 'shoes04', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#26292f', bottomColor: '#26292f', beard: 'bouc', fuzz: 0.3, veins: 0.4 } },
+  { name: 'Omar', recipe: { ...BASE, shape: 1, age: 0.1, muscle: 0.72, weight: 0.5, height: 0.55, traits: [0, 0, 1], tone: 1, fine: { 'head-square': 0.5, 'chin-width': 0.4 }, hair: 'crepus', brow: 'eyebrow004', outfit: 'male_elegantsuit01', shoes: 'shoes04', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#26292f', bottomColor: '#26292f', beard: 'pleine', fuzz: 0.3, veins: 0.4 } },
   { name: 'Rose', recipe: { ...BASE, age: 0.95, muscle: 0.3, weight: 0.72, height: 0.38, traits: [1, 0, 0], tone: 0.05, fine: { 'head-round': 0.5, 'nose-point-up': 0.4 }, hair: 'short03', outfit: 'female_elegantsuit01', shoes: 'shoes03', eyes: 'blue', hairColor: '#d8d4cc', topColor: '#8f3f55', bottomColor: '#26292f' } },
-  { name: 'Tom', recipe: { ...BASE, shape: 1, age: 0.15, muscle: 0.4, weight: 0.9, height: 0.52, traits: [1, 0, 0], tone: 0.08, fine: { 'head-round': 0.7, 'ear-wing': 0.7 }, hair: 'short01', outfit: 'male_worksuit01', shoes: 'shoes02', eyes: 'blue', hairColor: '#a3532a', topColor: '#3f5f86', bottomColor: '#3f5f86', beard: 'jours', freckles: 0.45, blush: 0.6, fuzz: 0.5 } },
+  { name: 'Tom', recipe: { ...BASE, shape: 1, age: 0.15, muscle: 0.4, weight: 0.9, height: 0.52, traits: [1, 0, 0], tone: 0.08, fine: { 'head-round': 0.7, 'ear-wing': 0.7 }, hair: 'short01', outfit: 'male_worksuit01', shoes: 'shoes02', eyes: 'blue', hairColor: '#a3532a', topColor: '#3f5f86', bottomColor: '#3f5f86', beard: 'longue', freckles: 0.45, blush: 0.6, fuzz: 0.5 } },
   { name: 'Ken', recipe: { ...BASE, shape: 1, weight: 0.38, height: 0.5, traits: [0, 1, 0], tone: 0.3, fine: { 'head-oval': 0.5 }, hair: 'short02', brow: 'eyebrow007', outfit: 'male_casualsuit05', shoes: 'shoes06', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#6e7b5a', bottomColor: '#3f5f86' } },
-  { name: 'Awa', recipe: { ...BASE, muscle: 0.5, weight: 0.55, height: 0.55, traits: [0, 0, 1], tone: 0.92, fine: { 'mouth-scale-horiz': 0.3, 'cheek-bones': 0.4 }, hair: 'braid01', outfit: 'female_casualsuit02', shoes: 'shoes06', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#d9a42e', bottomColor: '#7a4a86', nails: '#e2683a' } },
+  { name: 'Awa', recipe: { ...BASE, muscle: 0.5, weight: 0.55, height: 0.55, traits: [0, 0, 1], tone: 0.92, fine: { 'mouth-scale-horiz': 0.3, 'cheek-bones': 0.4 }, hair: 'crepus', outfit: 'female_casualsuit02', shoes: 'shoes06', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#d9a42e', bottomColor: '#7a4a86', nails: '#e2683a' } },
 ];
 
 const clamp = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
@@ -142,7 +142,7 @@ export function checkRecipe(raw: unknown, sliders?: readonly Slider[]): Recipe {
 }
 
 /** La version des formes et des images : elle augmente quand les mêmes réglages donnent un autre personnage. */
-const LOOKS = 2;
+const LOOKS = 3;
 
 /** L'empreinte d'une recette : deux recettes qui ont la même donnent le même personnage. */
 export function printOf(recipe: Recipe): string {

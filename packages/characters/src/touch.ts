@@ -14,7 +14,7 @@ export interface Ray {
 /** Ces réglages changent tout le corps ou toute la tête : on ne peut pas les désigner du doigt. */
 const WIDE = new Set(['visage', 'buste', 'hanches', 'jambes']);
 /** De même pour celui qui déplace plus de points que cela (la longueur du cou soulève toute la tête). */
-const MANY = 1000;
+const MANY = 2000;
 /** En dessous de cette part du plus grand déplacement, on ne touche aucune partie précise. */
 const LEAST_SHARE = 0.15;
 
