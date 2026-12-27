@@ -22,6 +22,10 @@ const PATHS = {
   arrow: 'M5 12h14M13 6l6 6-6 6',
   /** Une chaise de face : la Conception 3D. */
   design: 'M8 3h8a1 1 0 0 1 1 1v7H7V4a1 1 0 0 1 1-1zM5 11h14v3H5zM7 14v7M17 14v7',
+  person: 'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4.5 21c0-4.4 3.3-7 7.5-7s7.5 2.6 7.5 7',
+  back: 'M19 12H5M11 6l-6 6 6 6',
+  undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',
+  redo: 'M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3',
 } as const;
 

@@ -46,7 +46,7 @@ function LevelName({ name, onCommit }: { name: string; onCommit: (name: string) 
  *
  * 14n-2 : dès qu'un niveau a un compteur, on peut en faire le record du jeu (le plus grand ou le plus petit).
  */
-export default function ProjectScene({ engine, canvas, assets, game, level }: { engine: EngineHandle; canvas: RefObject<HTMLCanvasElement | null>; assets: AssetInfo[]; game: SceneGame & { projectId: string }; level?: string }) {
+export default function ProjectScene({ engine, canvas, assets, game, level, onAdd }: { engine: EngineHandle; canvas: RefObject<HTMLCanvasElement | null>; assets: AssetInfo[]; game: SceneGame & { projectId: string }; level?: string; onAdd?: () => void }) {
   const shelf = levelShelf();
   const project = game.projectId;
   const [book, setBook] = useState<LevelBook>();
@@ -360,7 +360,7 @@ export default function ProjectScene({ engine, canvas, assets, game, level }: { 
           </p>
         )}
       </section>
-      <SceneEditor key={shown.turn} engine={engine} canvas={canvas} assets={assets} keeper={keeper} game={game} playHref={href({ name: 'jouer', project })} levels={levels} />
+      <SceneEditor key={shown.turn} engine={engine} canvas={canvas} assets={assets} keeper={keeper} game={game} playHref={href({ name: 'jouer', project })} levels={levels} onAdd={onAdd} />
     </>
   );
 }

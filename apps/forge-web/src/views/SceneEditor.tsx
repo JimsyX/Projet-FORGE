@@ -61,7 +61,10 @@ import { describeSize, type Plan } from '@eco/architect';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import { Badge } from '../components/ui.tsx';
 import { saveBytes } from '../platform.ts';
+import { href } from '../router.ts';
 import { conceptionLibrary } from './conception/library.ts';
+import { characterFile } from './characters/studio.ts';
+import { loadCharacters, stampOf, takeCharacter, type Character } from './characters/shelf.ts';
 import { glbFile, rememberSceneModel, sceneModelPlan, takePlacement } from './conception/scene-link.ts';
 import { coverFromPhoto, exportGame, importGame, soundLabel, type OpenedGame } from './engine/game-export.ts';
 import type { LevelScene } from './engine/levels.ts';
@@ -167,7 +170,7 @@ function NumberField({ label, value, unit, onCommit, testId }: { label: string; 
 }
 
 /** Le panneau des propriétés de l'objet choisi : nom, groupe, position, rotation, taille, couleur. */
-function Properties({ object, asset, groups, onChange, own }: { object: EditorObject; asset?: AssetInfo; groups: readonly string[]; onChange: (next: EditorObject) => void; own: OwnMatters }) {
+function Properties({ object, asset, character, groups, onChange, own }: { object: EditorObject; asset?: AssetInfo; character?: string; groups: readonly string[]; onChange: (next: EditorObject) => void; own: OwnMatters }) {
   const [name, setName] = useState(object.name);
   useEffect(() => setName(object.name), [object.name]);
   const [group, setGroup] = useState(object.group ?? '');
@@ -251,6 +254,11 @@ function Properties({ object, asset, groups, onChange, own }: { object: EditorOb
           <input ref={color} type="color" defaultValue={object.color} data-testid="editor-color" />
         </label>
       </div>
+      {character && (
+        <a className="btn btn-small editor-wide" href={href({ name: 'personnages', id: character })} data-testid="editor-edit-character">
+          ✏️ Modifier ce personnage
+        </a>
+      )}
       {asset && <MotionPanel object={object} asset={asset} onChange={onChange} />}
       <MatterPanel object={object} onChange={onChange} own={own} />
       <fieldset className="editor-group">
@@ -607,6 +615,7 @@ export default function SceneEditor({
   game = LAB_GAME,
   playHref,
   levels,
+  onAdd,
 }: {
   engine: EngineHandle;
   canvas: RefObject<HTMLCanvasElement | null>;
@@ -617,6 +626,8 @@ export default function SceneEditor({
   /** L'adresse de « ▶ Jouer » : la scène, ou le jeu entier (14g, 14n-1). */
   playHref?: string;
   levels?: SceneLevels;
+  /** On ajoute quelque chose : l'image reprend si elle était en pause, sinon il ne se chargerait et ne se verrait pas. */
+  onAdd?: () => void;
 }) {
   const editor = engine.editor;
   const shelf = modelShelf();
@@ -793,6 +804,8 @@ export default function SceneEditor({
         setNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
       }
     }
+    const character = takeCharacter();
+    if (character) void placeCharacter(character);
     void restoreModels(now.missing, library);
     // Une seule fois, au premier passage (le moteur ne change pas tant que l’éditeur est ouvert).
   }, [editor]);
@@ -821,10 +834,10 @@ export default function SceneEditor({
 
   /** Garde sur l'appareil les fichiers d'origine du modèle `id` (s'ils sont connus). */
   const keepModel = async (id: number): Promise<string | undefined> => {
-    const key = engine.assetInfo(id)?.key;
+    const { key, extent } = engine.assetInfo(id) ?? {};
     const source = sourceOf(engine, id);
     if (!key || !source) return undefined;
-    const result = await shelf.keep({ key, files: source.files, ...(source.plan !== undefined ? { plan: source.plan } : {}) });
+    const result = await shelf.keep({ key, files: source.files, ...(source.plan !== undefined ? { plan: source.plan } : {}), ...(source.character && extent ? { character: { ...source.character, extent } } : {}) });
     if (mounted.current) setShelfUsage(shelf.usage());
     if (result === 'full') return `Il n’y a plus de place pour garder ce modèle sur l’appareil (${mb(shelf.usage().bytes)} déjà pris) : il sera en boîte grise à la réouverture. « Retirer ceux qui ne servent plus » libère de la place.`;
     if (result === 'failed') return 'Ce modèle n’a pas pu être gardé sur l’appareil (stockage refusé) : il sera en boîte grise à la réouverture.';
@@ -909,6 +922,12 @@ export default function SceneEditor({
   const kept = shelf.list().filter((e) => e.kind !== 'sound' && !assets.some((a) => a.key === e.key));
   const chosenModel = model !== undefined && (models.some((m) => m.id === model) || kept.some((e) => e.key === model)) ? model : (models[0]?.id ?? kept[0]?.key);
   const groups = useMemo(() => sceneGroups(state.objects), [state.objects]);
+  const characters = useMemo(() => loadCharacters(), []);
+  /** Le personnage de « Mes personnages » d'où vient cet objet, s'il existe encore (14q-3b). */
+  const characterOf = (object: EditorObject) => {
+    const from = object.asset === undefined ? undefined : shelf.list().find((e) => e.key === object.asset)?.character?.id;
+    return characters.some((c) => c.id === from) ? from : undefined;
+  };
   const problems = useMemo(() => playProblems(play, state.objects), [play, state.objects]);
 
   const remove = () => selected && act(() => editor.remove(selected.id));
@@ -986,6 +1005,7 @@ export default function SceneEditor({
   }, [assets, engine, addModel, refresh]);
 
   const placeModel = (id: number, plan?: Plan) => {
+    onAdd?.();
     try {
       addModel({ id, plan });
       refresh();
@@ -1016,6 +1036,18 @@ export default function SceneEditor({
     try {
       const file = await humanFile(human);
       if (mounted.current) placeModel(loadWithSource(engine, { files: [file] }));
+    } catch (e) {
+      if (mounted.current) setNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  /** Place un de « Mes personnages » (14q-3b) : son fichier est refait à partir de ses réglages. */
+  const placeCharacter = async (character: Character) => {
+    setNote({ ok: true, text: `« ${character.name} » s’habille : il sera posé dès qu’il sera prêt.` });
+    try {
+      const file = await characterFile(character);
+      const { id, print } = stampOf(character, [1, 1, 1]);
+      if (mounted.current) placeModel(loadWithSource(engine, { files: [file], character: { id, print } }));
     } catch (e) {
       if (mounted.current) setNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
     }
@@ -1327,7 +1359,7 @@ export default function SceneEditor({
       <div className="editor-add" role="group" aria-label="Ajouter">
         <span className="muted">Ajouter :</span>
         {EDITOR_SHAPES.map((s) => (
-          <button key={s.id} className="btn btn-small" onClick={() => act(() => editor.add(s.id))} data-testid={`editor-add-${s.id}`}>
+          <button key={s.id} className="btn btn-small" onClick={() => (onAdd?.(), act(() => editor.add(s.id)))} data-testid={`editor-add-${s.id}`}>
             {KIND_ICONS[s.id]} {s.label}
           </button>
         ))}
@@ -1365,6 +1397,20 @@ export default function SceneEditor({
             🧍 {h.name}
           </button>
         ))}
+        {characters.length > 0 ? (
+          <select value="" onChange={(e) => void (characters.find((c) => c.id === e.target.value) && placeCharacter(characters.find((c) => c.id === e.target.value)!))} aria-label="Placer un de mes personnages" data-testid="editor-characters">
+            <option value="">🧍 Mes personnages…</option>
+            {characters.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <a className="btn btn-small" href={href({ name: 'personnages' })} data-testid="editor-new-character">
+            🧍 Créer un personnage
+          </a>
+        )}
         <input ref={modelInput} type="file" multiple accept={ASSET_ACCEPT} hidden onChange={(e) => void importModel(e.target.files)} data-testid="editor-model-input" />
       </div>
 
@@ -1414,7 +1460,7 @@ export default function SceneEditor({
           </button>
           <div className="editor-sheet-body">
             <h3>Propriétés</h3>
-            {selected ? <Properties key={selected.id} object={selected} asset={selected.asset === undefined ? undefined : models.find((m) => m.key === selected.asset)} groups={groups} onChange={commit} own={own} /> : <p className="muted"><small>Touche un objet (ou choisis-le dans la liste) pour voir et changer ses mesures.</small></p>}
+            {selected ? <Properties key={selected.id} object={selected} asset={selected.asset === undefined ? undefined : models.find((m) => m.key === selected.asset)} character={characterOf(selected)} groups={groups} onChange={commit} own={own} /> : <p className="muted"><small>Touche un objet (ou choisis-le dans la liste) pour voir et changer ses mesures.</small></p>}
           </div>
         </section>
       </div>

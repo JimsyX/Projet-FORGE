@@ -17,7 +17,8 @@ export type Route =
   | { name: 'jouer'; project?: string; level?: string }
   | { name: 'site'; project: string }
   | { name: 'conception'; id?: string }
-  | { name: 'formes'; family?: string };
+  | { name: 'formes'; family?: string }
+  | { name: 'personnages'; id?: string };
 
 export function parse(hash: string): Route {
   const [, a, b, c, d] = hash.replace(/^#/, '').split('/');
@@ -60,6 +61,9 @@ export function parse(hash: string): Route {
       // La bibliothèque de formes de la Conception 3D (14f-3) : #/conception/formes[/<famille>].
       if (b === 'formes') return c ? { name: 'formes', family: decodeURIComponent(c) } : { name: 'formes' };
       return b ? { name: 'conception', id: decodeURIComponent(b) } : { name: 'conception' };
+    case 'personnages':
+      // « Mes personnages » (14q-3b) : #/personnages, ou l'un d'eux.
+      return b ? { name: 'personnages', id: decodeURIComponent(b) } : { name: 'personnages' };
     default:
       return { name: 'creer' };
   }
@@ -75,6 +79,8 @@ export function href(r: Route): string {
       return `#/documentation${r.page ? `/${encodeURIComponent(r.page)}` : ''}`;
     case 'conception':
       return `#/conception${r.id ? `/${encodeURIComponent(r.id)}` : ''}`;
+    case 'personnages':
+      return `#/personnages${r.id ? `/${encodeURIComponent(r.id)}` : ''}`;
     case 'formes':
       return `#/conception/formes${r.family ? `/${encodeURIComponent(r.family)}` : ''}`;
     case 'moteur':
