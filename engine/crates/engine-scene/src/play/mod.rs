@@ -40,6 +40,8 @@ mod appear;
 mod appear_tests;
 mod follow;
 #[cfg(test)]
+mod human_tests;
+#[cfg(test)]
 mod lively_tests;
 mod physics;
 #[cfg(test)]

@@ -66,7 +66,9 @@ import { coverFromPhoto, exportGame, importGame, soundLabel, type OpenedGame } f
 import type { LevelScene } from './engine/levels.ts';
 import { LISTING_SHAPES } from './engine/listing.ts';
 import Publish from './Publish.tsx';
+import { humanFile, READY_HUMANS, type ReadyHuman } from './engine/humans.ts';
 import { modelShelf } from './engine/models.ts';
+import { motionChoices, motionHint, withMotion } from './engine/motion.ts';
 import { loadWithSource, sourceOf } from './engine/sources.ts';
 import RulesEditor from './engine/RulesEditor.tsx';
 import { NEW_PLAY, sceneGroups, withLife, type SoundChoice } from './engine/rules.ts';
@@ -80,6 +82,8 @@ type Note = { ok: boolean; text: string };
 type Placing = { id: number; plan?: Plan };
 
 const KIND_ICONS: Record<string, string> = { cube: '🟦', sphere: '⚪', cylinder: '🛢️', plane: '⬜', asset: '🏠' };
+/** Un modèle qui bouge est un personnage (14q). */
+const iconOf = (o: EditorObject) => (o.motion ? '🧍' : KIND_ICONS[o.kind]);
 
 /** Le nom et la version du jeu que la scène devient (« 🎮 Exporter le jeu »). */
 export interface SceneGame {
@@ -162,7 +166,7 @@ function NumberField({ label, value, unit, onCommit, testId }: { label: string; 
 }
 
 /** Le panneau des propriétés de l'objet choisi : nom, groupe, position, rotation, taille, couleur. */
-function Properties({ object, groups, onChange, own }: { object: EditorObject; groups: readonly string[]; onChange: (next: EditorObject) => void; own: OwnMatters }) {
+function Properties({ object, asset, groups, onChange, own }: { object: EditorObject; asset?: AssetInfo; groups: readonly string[]; onChange: (next: EditorObject) => void; own: OwnMatters }) {
   const [name, setName] = useState(object.name);
   useEffect(() => setName(object.name), [object.name]);
   const [group, setGroup] = useState(object.group ?? '');
@@ -246,6 +250,7 @@ function Properties({ object, groups, onChange, own }: { object: EditorObject; g
           <input ref={color} type="color" defaultValue={object.color} data-testid="editor-color" />
         </label>
       </div>
+      {asset && <MotionPanel object={object} asset={asset} onChange={onChange} />}
       <MatterPanel object={object} onChange={onChange} own={own} />
       <fieldset className="editor-group">
         <legend>
@@ -288,6 +293,48 @@ function Properties({ object, groups, onChange, own }: { object: EditorObject; g
         </small>
       </fieldset>
     </div>
+  );
+}
+
+/** Ce qui fait bouger un personnage à squelette (14q) : Forge, les mouvements de son fichier, ou rien. */
+function MotionPanel({ object, asset, onChange }: { object: EditorObject; asset: AssetInfo; onChange: (next: EditorObject) => void }) {
+  if (asset.stiff) {
+    return (
+      <p className="muted editor-wide" data-testid="editor-motion-stiff">
+        <small>🦴 Ce modèle a un squelette, mais Forge ne sait pas le faire bouger ({asset.stiff}). Il reste comme une statue ; tout le reste marche.</small>
+      </p>
+    );
+  }
+  if (!asset.rig) return null;
+  const { usual, clips } = motionChoices(asset.rig);
+  const known = [...usual, ...clips].some((c) => c.value === (object.motion ?? ''));
+  return (
+    <fieldset className="editor-group" data-testid="editor-motion-panel">
+      <legend>Mouvements</legend>
+      <label className="editor-field editor-wide">
+        <span>Qu’est-ce qui le fait bouger ?</span>
+        <select value={object.motion ?? ''} onChange={(e) => onChange(withMotion(object, e.target.value))} data-testid="editor-motion">
+          {usual.map((c) => (
+            <option key={c.value} value={c.value}>
+              {c.label}
+            </option>
+          ))}
+          {clips.length > 0 && (
+            <optgroup label="Un mouvement de son fichier, en boucle">
+              {clips.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {!known && <option value={object.motion}>{object.motion} (absent du fichier)</option>}
+        </select>
+      </label>
+      <small className="muted editor-wide" data-testid="editor-motion-hint">
+        {motionHint(asset.rig, object.motion)} On le voit avec « ▶ Jouer ».
+      </small>
+    </fieldset>
   );
 }
 
@@ -875,11 +922,14 @@ export default function SceneEditor({
       const object = editor.state().objects.find((o) => o.id === placed);
       if (plan && object?.asset) rememberSceneModel(object.asset, plan);
       const size = plan && object ? describeSize([object.size[0] / 10, object.size[1] / 10, object.size[2] / 10]) : '';
-      setNote(plan ? { ok: true, text: `« ${plan.name} » est posé dans la scène à sa vraie taille${size ? ` (${size})` : ''}.` } : undefined);
+      const rig = object?.motion ? engine.assetInfo(id)?.rig : undefined;
+      if (plan) setNote({ ok: true, text: `« ${plan.name} » est posé dans la scène à sa vraie taille${size ? ` (${size})` : ''}.` });
+      else if (rig && object) setNote({ ok: true, text: `« ${object.name} » a un squelette${rig.human || rig.walks ? ' et marchera en avançant dans le jeu' : ' : un mouvement de son fichier peut l’animer'}. « Mouvements », dans ses propriétés, change ce choix.` });
+      else setNote(undefined);
       void keepModel(id).then((warning) => warning && mounted.current && setNote({ ok: false, text: warning }));
     },
     // keepModel ne lit que le moteur et l'armoire, qui ne changent pas.
-    [editor],
+    [engine, editor],
   );
 
   // Un modèle importé (ou l'exemple, ou un objet de la Conception 3D) est placé dès qu'il est prêt.
@@ -926,6 +976,16 @@ export default function SceneEditor({
       placeModel(loadWithSource(engine, found), sceneModelPlan(found.key, conceptionLibrary()) ?? undefined);
     } catch (e) {
       setNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  /** Place un personnage réaliste rangé dans Forge (14q) : son fichier n'est lu qu'à ce moment-là. */
+  const placeHuman = async (human: ReadyHuman) => {
+    try {
+      const file = await humanFile(human);
+      if (mounted.current) placeModel(loadWithSource(engine, { files: [file] }));
+    } catch (e) {
+      if (mounted.current) setNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
     }
   };
 
@@ -1268,6 +1328,11 @@ export default function SceneEditor({
         <button className="btn btn-small" onClick={sample} data-testid="editor-sample">
           🏠 Maison
         </button>
+        {READY_HUMANS.map((h) => (
+          <button key={h.id} className="btn btn-small" onClick={() => void placeHuman(h)} title="Un personnage réaliste, prêt à marcher" data-testid={`editor-human-${h.id}`}>
+            🧍 {h.name}
+          </button>
+        ))}
         <input ref={modelInput} type="file" multiple accept={ASSET_ACCEPT} hidden onChange={(e) => void importModel(e.target.files)} data-testid="editor-model-input" />
       </div>
 
@@ -1305,7 +1370,7 @@ export default function SceneEditor({
             <ul role="listbox" aria-label="Objets" data-testid="editor-objects">
               {state.objects.map((o) => (
                 <li key={o.id} role="option" tabIndex={0} aria-selected={o.id === state.selection} data-object-id={o.id} onClick={() => act(() => editor.select(o.id))} onKeyDown={(e) => listKey(e, o.id)}>
-                  <span aria-hidden="true">{KIND_ICONS[o.kind]}</span> {o.name}
+                  <span aria-hidden="true">{iconOf(o)}</span> {o.name}
                 </li>
               ))}
             </ul>
@@ -1317,7 +1382,7 @@ export default function SceneEditor({
           </button>
           <div className="editor-sheet-body">
             <h3>Propriétés</h3>
-            {selected ? <Properties key={selected.id} object={selected} groups={groups} onChange={commit} own={own} /> : <p className="muted"><small>Touche un objet (ou choisis-le dans la liste) pour voir et changer ses mesures.</small></p>}
+            {selected ? <Properties key={selected.id} object={selected} asset={selected.asset === undefined ? undefined : models.find((m) => m.key === selected.asset)} groups={groups} onChange={commit} own={own} /> : <p className="muted"><small>Touche un objet (ou choisis-le dans la liste) pour voir et changer ses mesures.</small></p>}
           </div>
         </section>
       </div>

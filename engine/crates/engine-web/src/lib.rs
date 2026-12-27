@@ -521,6 +521,7 @@ fn asset_object(info: &AssetInfo, asset: Option<&Asset>) -> JsValue {
             if let Some(skeleton) = &model.skeleton {
                 let rig = Object::new();
                 set(&rig, "human", skeleton.rig.human.is_some());
+                set(&rig, "walks", skeleton.rig.gait().is_some());
                 set(&rig, "bones", skeleton.rig.bones.len() as u32);
                 let clips: Array = (skeleton.rig.clips.iter())
                     .map(|c| {

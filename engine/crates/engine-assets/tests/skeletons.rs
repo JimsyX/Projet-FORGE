@@ -234,3 +234,38 @@ fn a_damaged_skeleton_leaves_a_still_model() {
     let model = load(&common::glb(&json.replace("Leg", "Zed"), &bin));
     assert!(model.skeleton.is_none() && model.stiff.is_none());
 }
+
+/// Le mannequin des essais du navigateur et du téléphone (`tests/data/mannequin.glb`) est celui d'ici : même
+/// corps, mêmes os, mêmes mouvements. `FORGE_MANNEQUIN=1` l'écrit.
+#[test]
+fn the_browser_tests_use_this_mannequin() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/mannequin.glb");
+    if std::env::var_os("FORGE_MANNEQUIN").is_some() {
+        std::fs::write(path, mannequin_glb(true)).unwrap();
+    }
+    let [file, here] = [std::fs::read(path).unwrap(), mannequin_glb(true)].map(|b| load(&b));
+    let facts = |m: &ModelData| {
+        let rig = &m.skeleton.as_ref().unwrap().rig;
+        let clips: Vec<_> = (rig.clips.iter())
+            .map(|c| (c.name.clone(), c.tracks.len()))
+            .collect();
+        (rig.bones.len(), rig.human.is_some(), clips, m.triangles())
+    };
+    assert_eq!(facts(&file), facts(&here));
+    assert!((file.bounds.size() - here.bounds.size()).length() < 1e-4);
+}
+
+/// Léa, le personnage rangé dans Forge, se charge et tient debout.
+#[test]
+fn the_ready_human_loads() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../apps/forge-web/src/views/engine/humans/lea.glb"
+    );
+    let model = load(&std::fs::read(path).unwrap());
+    assert_eq!(model.stiff, None);
+    let skeleton = model.skeleton.as_ref().unwrap();
+    assert!(skeleton.rig.human.is_some() && skeleton.rig.clips.is_empty());
+    let size = skeleton.bounds.size();
+    assert!((1.5..1.7).contains(&size.y) && size.x < 0.6, "{size}");
+}

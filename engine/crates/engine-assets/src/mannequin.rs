@@ -1,6 +1,6 @@
 //! Un mannequin d'exemple (14q), fabriqué ici même : une vraie peau pliée par un squelette, les bras
-//! écartés comme les modèles qui viennent de Blender. Il sert au Laboratoire moteur et aux tests, sans
-//! rien télécharger.
+//! écartés comme les modèles qui viennent de Blender. Il sert aux essais, sans rien
+//! télécharger.
 
 use std::fmt::Write;
 

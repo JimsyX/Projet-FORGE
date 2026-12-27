@@ -8,7 +8,7 @@ const ASSET: AssetInfo = { id: 42, name: 'maison.glb', kind: 'model', format: 'g
 
 function fakeRaw(overrides: Partial<RawEngine> = {}) {
   let frames = 0;
-  const calls = { loads: [] as [string, number, string[], number][], shown: [] as number[], released: [] as number[], resize: [] as number[][], freed: 0, counts: [] as number[], scenes: [] as string[], orbits: [] as number[][], zooms: [] as number[], aimed: [] as number[][], kept: [] as number[], views: [] as unknown[], effects: [] as [string, number][], recipes: [] as unknown[], editor: [] as string[], play: [] as string[] };
+  const calls = { loads: [] as [string, number, string[], number][], shown: [] as number[], moves: [] as (string | undefined)[], released: [] as number[], resize: [] as number[][], freed: 0, counts: [] as number[], scenes: [] as string[], orbits: [] as number[][], zooms: [] as number[], aimed: [] as number[][], kept: [] as number[], views: [] as unknown[], effects: [] as [string, number][], recipes: [] as unknown[], editor: [] as string[], play: [] as string[] };
   const raw: RawEngine = {
     frame: () => (frames++, false),
     wake: () => {},
@@ -80,8 +80,8 @@ function fakeRaw(overrides: Partial<RawEngine> = {}) {
     playTap: (x) => (x > 0 ? 4 : -1),
     playState: () => ({ steps: 3, counters: [], message: null, ended: null, acting: false, overloaded: false, hero: false, physics: false, revision: 1, fingerprint: '00' }),
     playSounds: () => ({ listener: [0, 1, 5, 0, 0, -1], music: null, sounds: [{ sound: 'ding', at: [1, 0, 0], step: 2 }], step: 3 }),
-    moveAsset: () => (calls.shown.push(-1), true),
-    assetMoving: () => calls.shown.includes(-1),
+    moveAsset: (clip) => (calls.moves.push(clip), clip !== 'Absent'),
+    assetMoving: () => calls.moves.length > 0,
     assetSound: (id) => (id === 42 ? { sampleRate: 8000, channels: 1, samples: new Float32Array([0, 0.5, -0.5]) } : null),
     ...overrides,
   };
@@ -560,6 +560,9 @@ describe('ressources importées', () => {
     expect(handle.showAsset(42)).toBe(true);
     expect(handle.showAsset(7)).toBe(false);
     expect(() => handle.showAsset(13)).toThrow('un son ne s’affiche pas');
+    // « Voir bouger » : la démonstration, ou un mouvement du fichier (14q).
+    expect([handle.moveAsset(), handle.moveAsset('Danse'), handle.moveAsset('Absent')]).toEqual([true, true, false]);
+    expect(calls.moves).toEqual([undefined, 'Danse', 'Absent']);
     handle.releaseAsset(42);
     expect(calls.released).toEqual([42]);
     // Un refus n'arrête pas le moteur.

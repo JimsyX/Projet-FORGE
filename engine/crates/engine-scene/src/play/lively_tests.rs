@@ -9,7 +9,7 @@ use crate::editor::{AssetShape, AssetSource, ObjectKind};
 
 const HERO: u32 = 1;
 
-fn thing(id: u32, position: [i32; 3], size: [i32; 3]) -> Object {
+pub(super) fn thing(id: u32, position: [i32; 3], size: [i32; 3]) -> Object {
     Object {
         id: ObjectId(id),
         name: format!("o{id}"),
@@ -44,7 +44,7 @@ fn game(rules: Vec<Rule>) -> PlaySetup {
     }
 }
 
-fn rule(when: When, actions: Vec<Action>) -> Rule {
+pub(super) fn rule(when: When, actions: Vec<Action>) -> Rule {
     Rule {
         when,
         only: vec![],
@@ -59,18 +59,18 @@ fn gesture(id: u32, gesture: Gesture) -> Action {
     }
 }
 
-fn end(win: bool) -> Action {
+pub(super) fn end(win: bool) -> Action {
     Action::End {
         win,
         text: "Fin".into(),
     }
 }
 
-fn play(objects: Vec<Object>, setup: &PlaySetup) -> Play {
+pub(super) fn play(objects: Vec<Object>, setup: &PlaySetup) -> Play {
     Play::new(&SceneDoc::from_objects(objects).unwrap(), setup, 0).unwrap()
 }
 
-fn run(play: &mut Play, steps: u32) {
+pub(super) fn run(play: &mut Play, steps: u32) {
     for _ in 0..steps {
         play.step();
     }
@@ -586,11 +586,36 @@ fn moving_characters_never_change_a_game() {
     }
 }
 
-fn asset(id: u32, key: &str, position: [i32; 3], size: [i32; 3]) -> Object {
+pub(super) fn asset(id: u32, key: &str, position: [i32; 3], size: [i32; 3]) -> Object {
     Object {
         kind: ObjectKind::Asset { key: key.into() },
         ..thing(id, position, size)
     }
+}
+
+pub(super) fn one(id: u32) -> Target {
+    Target::Object(ObjectId(id))
+}
+
+pub(super) fn parade(id: u32, by: [i32; 3], speed: i32) -> Action {
+    Action::Patrol {
+        target: one(id),
+        by: IVec3::from(by),
+        speed,
+        turn: true,
+    }
+}
+
+pub(super) fn count(counter: u8) -> Action {
+    Action::Count {
+        counter,
+        op: CountOp::Add,
+        value: 1,
+    }
+}
+
+pub(super) fn after(ms: u32, actions: Vec<Action>) -> Rule {
+    rule(When::After { ms }, actions)
 }
 
 /// La partie de référence des personnages animés (14p-4), la même que dans la page
@@ -619,19 +644,6 @@ pub(super) fn reference() -> (Vec<Object>, PlaySetup) {
         asset(7, "heros", [-2000, 0, 800], [700, 1200, 450]),
         ball,
     ];
-    let one = |id| Target::Object(ObjectId(id));
-    let parade = |id, by: [i32; 3], speed| Action::Patrol {
-        target: one(id),
-        by: IVec3::from(by),
-        speed,
-        turn: true,
-    };
-    let count = |counter| Action::Count {
-        counter,
-        op: CountOp::Add,
-        value: 1,
-    };
-    let after = |ms, actions| rule(When::After { ms }, actions);
     let act = |target, gesture| Action::Gesture { target, gesture };
     let rules = vec![
         rule(

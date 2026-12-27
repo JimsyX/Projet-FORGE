@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { APPEAR_OBJECTS, APPEAR_PLAY } from './appear.ts';
+import { HUMAN_OBJECTS, HUMAN_PLAY } from './human.ts';
 import { LIVELY_OBJECTS, LIVELY_PLAY } from './lively.ts';
 import { SIDE_OBJECTS, SIDE_PLAY } from './side.ts';
 import { COIN_OBJECTS, COIN_PLAY, SOUND_PLAY } from './coins.ts';
 import { PHYSICS_OBJECTS, PHYSICS_PLAY } from './physics.ts';
-import { applyLook, checkMatter, checkObject, isMatterId, matterLabel, MATTERS, usualMatter, EDITOR_LIMITS, loadLocalSceneData, lookLabel, lookOf, readScene, sceneFileVersion, EditorError, EditorGestures, loadLocalScene, projectSceneKey, readSceneFile, saveLocalScene, sceneModelKeys, SCENE_STORAGE_KEY, TAP_SLOP_PX, toEditorError, writeSceneFile, type EditorObject, type EditorTool, type GestureTarget, type NdcPoint, type PlaySetup } from '../src/index.ts';
+import { applyLook, motionClip, checkMatter, checkObject, isMatterId, matterLabel, MATTERS, usualMatter, EDITOR_LIMITS, loadLocalSceneData, lookLabel, lookOf, readScene, sceneFileVersion, EditorError, EditorGestures, loadLocalScene, projectSceneKey, readSceneFile, saveLocalScene, sceneModelKeys, SCENE_STORAGE_KEY, TAP_SLOP_PX, toEditorError, writeSceneFile, type EditorObject, type EditorTool, type GestureTarget, type NdcPoint, type PlaySetup } from '../src/index.ts';
 
 const cube = (id: number, extra: Partial<EditorObject> = {}): EditorObject => ({
   id,
@@ -286,6 +287,31 @@ describe('fichier de scène v10 (14p-4) : les personnages bougent, faire un gest
   });
 });
 
+describe('fichier de scène v11 (14q) : les personnages à squelette', () => {
+  it('ce qui les fait bouger passe en version 11 et se relit à l’identique', () => {
+    const text = writeSceneFile(HUMAN_OBJECTS, HUMAN_PLAY);
+    expect(JSON.parse(text).version).toBe(11);
+    expect(readScene(text)).toEqual({ objects: HUMAN_OBJECTS, play: HUMAN_PLAY, version: 11 });
+    // Même sans règle : le choix ne se perd pas.
+    expect(sceneFileVersion(HUMAN_OBJECTS)).toBe(11);
+    // Immobiles, c'est la version d'avant : une application plus ancienne les lit.
+    const still = HUMAN_OBJECTS.map(({ motion: _motion, ...o }) => o);
+    expect(sceneFileVersion(still, HUMAN_PLAY)).toBe(10);
+    expect(sceneFileVersion(LIVELY_OBJECTS, LIVELY_PLAY)).toBe(10);
+  });
+
+  it('un choix illisible, ou dans une version plus ancienne, est refusé', () => {
+    const file = JSON.parse(writeSceneFile(HUMAN_OBJECTS, HUMAN_PLAY));
+    expect(() => readScene(JSON.stringify({ ...file, version: 10 }))).toThrow(/objet n°1 invalide/);
+    const model = HUMAN_OBJECTS[0]!;
+    for (const motion of ['', 'danse', 'clip:', 'clip:a\nb', `clip:${'x'.repeat(101)}`, 3, null, { clip: 'Danse' }]) expect(checkObject({ ...model, motion })).toBeNull();
+    for (const motion of ['auto', 'forge', 'clip:Armature|Walk', `clip:${'é'.repeat(100)}`]) expect(checkObject({ ...model, motion })).toEqual({ ...model, motion });
+    // Un cube n'a pas de squelette.
+    expect(checkObject(cube(1, { motion: 'auto' }))).toBeNull();
+    expect([motionClip('clip:Danse'), motionClip('auto'), motionClip(undefined)]).toEqual(['Danse', undefined, undefined]);
+  });
+});
+
 describe('fichier de scène', () => {
   it('s’écrit et se relit à l’identique, rangé par numéro', () => {
     const objects = [cube(4, { name: 'Table', position: [1200, 0, -300] }), cube(1), { ...cube(2), kind: 'asset' as const, asset: '00ff-12', color: '#FFFFFF' }];
@@ -310,7 +336,7 @@ describe('fichier de scène', () => {
     };
     expect(refused('{')).toBe('bad-file');
     expect(refused(JSON.stringify({ format: 'autre', version: 1, objects: [] }))).toBe('bad-file');
-    expect(refused(JSON.stringify({ format: 'forge-scene', version: 11, objects: [] }))).toBe('bad-file');
+    expect(refused(JSON.stringify({ format: 'forge-scene', version: 12, objects: [] }))).toBe('bad-file');
     expect(refused(wrap([cube(1), cube(1)]))).toBe('duplicate-id');
     expect(refused(wrap(Array.from({ length: EDITOR_LIMITS.maxObjects + 1 }, (_, i) => cube(i))))).toBe('too-many-objects');
     for (const bad of [

@@ -480,7 +480,7 @@ pub(crate) fn alive(asset: &AssetRig, life: &Life, pose: &Pose, size: Vec3) -> A
         Life::Clip(name) => rig.clip(name),
         _ => None,
     };
-    let walks = rig.clip_for(Role::Walk).or(rig.clip_for(Role::Run));
+    let walks = rig.gait();
     let file = *life == Life::Auto && (walks.is_some() || human.is_none());
     let role = act.gesture.map(|g| match g {
         Gesture::Wave => Role::Wave,

@@ -77,7 +77,7 @@ adb push "$ICONE" "$dev/icone.png" > /dev/null
 adb push "$LECTEUR_GOOGLE" "$dev/lecteur-google.bin" > /dev/null
 node --experimental-transform-types tests/android/make-game.ts "$OUT/pieces.forgejeu" pieces
 adb push "$OUT/pieces.forgejeu" "$dev/pieces.forgejeu" > /dev/null
-for game in physique meute averse traversee parade concert crayonne matieres recette aventure record; do
+for game in physique meute averse traversee parade balade concert crayonne matieres recette aventure record; do
   node --experimental-transform-types tests/android/make-game.ts "$OUT/$game.forgejeu" "$game"
   adb push "$OUT/$game.forgejeu" "$dev/$game.forgejeu" > /dev/null
 done
@@ -96,6 +96,9 @@ crossed="$(node --experimental-transform-types -e "import('./tests/android/side-
 # Et pour celle des personnages animés (14p-4).
 paraded="$(node --experimental-transform-types -e "import('./tests/android/lively-game.ts').then((m) => console.log(m.LIVELY_END))")"
 [ -n "$paraded" ]
+# Et pour celle des vrais corps, à squelette (14q).
+strolled="$(node --experimental-transform-types -e "import('./tests/android/human-game.ts').then((m) => console.log(m.HUMAN_END))")"
+[ -n "$strolled" ]
 adb shell chmod 755 "$dev/publier"
 # La première fois qu'une application passe en plein écran, Android montre une fois le message
 # « Affichage en plein écran — balayez vers le bas pour quitter » (le joueur appuie sur « OK ») ; ici
@@ -689,6 +692,13 @@ adb shell pm install -r "$dev/jeu-1.5.4.apk"
 play_until "$paraded"
 adb exec-out screencap -p > "$OUT/parade-fin.png"
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-parade.txt"
+
+echo "== 7 septies. 14q-1 : de vrais corps (1.5.5) : Léa et quatre mannequins à squelette, la même partie que dans le moteur natif"
+publish 1.5.5 "$dev/balade.forgejeu"
+adb shell pm install -r "$dev/jeu-1.5.5.apk"
+play_until "$strolled"
+adb exec-out screencap -p > "$OUT/balade-fin.png"
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-balade.txt"
 
 echo "== 8. 14k-2 : le jeu en crayonné, mis à jour en 1.6.0, est dessiné sur du papier"
 publish 1.6.0 "$dev/crayonne.forgejeu"

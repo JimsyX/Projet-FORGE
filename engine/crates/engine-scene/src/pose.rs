@@ -12,7 +12,6 @@
 use std::f32::consts::{PI, TAU};
 
 use engine_core::frame::{Limb, LimbKind, ModelPiece};
-use engine_core::rig::Role;
 use glam::{I64Vec3, Mat4, Quat, Vec3};
 
 use crate::components::{Bones, Transform};
@@ -658,7 +657,7 @@ impl Rehearsal {
             return (shape.pieces.iter().any(|p| p.limb.is_some())).then(Self::default);
         };
         let rig = asset.rig;
-        let walks = rig.human.is_some() || rig.clip_for(Role::Walk).is_some();
+        let walks = rig.human.is_some() || rig.gait().is_some();
         let clip = match clip {
             Some(name) => Some(rig.clip(name)?),
             None if walks => None,
@@ -722,7 +721,14 @@ impl Rehearsal {
             None if alive => hops + CHEERS + Gesture::Cheer.length() + 1,
             None => hops + 60,
         };
-        self.step < end
+        let going = self.step < end;
+        if !going {
+            // Un mouvement du fichier finit où il veut : c'est ici qu'on revient au repos, comme
+            // `Scene::show_model` le montre.
+            self.life = self.life.take().map(|_| Life::Auto);
+            self.pose = Pose::default();
+        }
+        going
     }
 
     /// La place de chaque morceau d'un modèle posé au centre, à cette taille (en mètres), et ses os.

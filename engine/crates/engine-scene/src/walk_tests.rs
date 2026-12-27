@@ -449,29 +449,48 @@ fn the_editor_and_the_showcase_show_him_standing() {
     scene.frame(&mut frame);
     assert_eq!(frame.bones, asset.skeleton().standing.to_vec());
     assert_eq!(frame.items.len(), asset.1.len());
+}
 
-    // « Voir bouger » : il bouge, puis revient exactement à sa place.
-    let shape = asset.shape("").unwrap();
-    let mut scene = Scene::new();
-    let ids = scene.show_model(&shape, 2.0);
-    let look = |scene: &mut Scene| {
-        let mut frame = FrameData::default();
-        scene.frame(&mut frame);
-        frame
-    };
-    let start = look(&mut scene);
-    let head = asset.joint(&start, HEAD);
-    assert!((1.6..2.0).contains(&head.y), "{head}");
-    let mut moves = crate::Rehearsal::of(&shape, None).unwrap();
-    let (mut steps, mut highest) = (0, 0.0f32);
-    while moves.advance(&asset.1) {
+/// « Voir bouger » : il bouge, puis revient exactement à sa place, même après un mouvement de son fichier
+/// qui finit autrement (« Danse » laisse les bras écartés, comme dans le fichier).
+#[test]
+fn see_it_move_always_comes_back_to_rest() {
+    for (own, clip, hops) in [
+        (false, None, true),
+        (true, None, true),
+        (true, Some("Idle"), false),
+        (true, Some("Walk"), false),
+        (true, Some("Danse"), false),
+    ] {
+        let asset = Ready::new(mannequin(own));
+        let shape = asset.shape("").unwrap();
+        let mut scene = Scene::new();
+        let ids = scene.show_model(&shape, 2.0);
+        let look = |scene: &mut Scene| {
+            let mut frame = FrameData::default();
+            scene.frame(&mut frame);
+            frame
+        };
+        let start = look(&mut scene);
+        let head = asset.joint(&start, HEAD);
+        assert!((1.6..2.0).contains(&head.y), "{head}");
+        let mut moves = crate::Rehearsal::of(&shape, clip).unwrap();
+        let (mut steps, mut highest, mut moved) = (0, 0.0f32, false);
+        while moves.advance(&asset.1) {
+            scene.move_model(&ids, &shape, 2.0, &moves);
+            let now = look(&mut scene);
+            highest = highest.max(asset.joint(&now, HEAD).y);
+            moved |= now.bones != start.bones;
+            steps += 1;
+            assert!(steps < 1500);
+        }
+        assert!(moved, "{clip:?}");
         scene.move_model(&ids, &shape, 2.0, &moves);
-        highest = highest.max(asset.joint(&look(&mut scene), HEAD).y);
-        steps += 1;
-        assert!(steps < 1500);
+        assert_eq!(highest > head.y + 0.4, hops, "il saute : {highest}");
+        let end = look(&mut scene);
+        assert!(
+            (end.items, end.bones) == (start.items, start.bones),
+            "{own} {clip:?} : pas revenu au repos"
+        );
     }
-    scene.move_model(&ids, &shape, 2.0, &moves);
-    assert!(highest > head.y + 0.4, "il saute : {highest}");
-    let end = look(&mut scene);
-    assert_eq!((end.items, end.bones), (start.items, start.bones));
 }

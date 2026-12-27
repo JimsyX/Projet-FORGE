@@ -407,6 +407,12 @@ impl Rig {
             })
     }
 
+    /// Le mouvement de son fichier qui le fait avancer : sa marche, sinon sa course. `None` : il ne sait pas
+    /// marcher tout seul.
+    pub fn gait(&self) -> Option<&Clip> {
+        self.clip_for(Role::Walk).or(self.clip_for(Role::Run))
+    }
+
     pub fn clip(&self, name: &str) -> Option<&Clip> {
         self.clips.iter().find(|c| c.name == name)
     }
