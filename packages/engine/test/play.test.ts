@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { checkPlay, countCopies, counterText, countWalkers, GRAVITIES, hasPlay, gamepadHelp, isModel, playerHelp, playProblems, keysDirection, padDirection, PAD_DEAD_ZONE, PlayError, playGestures, PLAY_LIMITS, playSoundKeys, playSummary, soundKeyOk, toPlayError, usesButton, usesLuck, usesPhysicsOrSound, usesSteering, type EditorObject, type PlayAction, type PlayRule, type PlaySetup } from '../src/index.ts';
+import { checkPlay, countCopies, counterText, countWalkers, GRAVITIES, hasPlay, gamepadHelp, isModel, playerHelp, playProblems, keysDirection, padDirection, PAD_DEAD_ZONE, PlayError, playGestures, PLAY_LIMITS, playSoundKeys, playSummary, soundKeyOk, toPlayError, usesButton, usesLuck, shownAround, upIsAction, usesPhysicsOrSound, usesSteering, type EditorObject, type PlayAction, type PlayRule, type PlaySetup } from '../src/index.ts';
 import { APPEAR_OBJECTS, APPEAR_PLAY } from './appear.ts';
+import { SIDE_OBJECTS, SIDE_PLAY } from './side.ts';
 import { COIN_OBJECTS, COIN_PLAY, SOUND_PLAY } from './coins.ts';
 import { PHYSICS_OBJECTS, PHYSICS_PLAY } from './physics.ts';
 
@@ -451,5 +452,75 @@ describe('sons (14j)', () => {
     // La musique sans son, c'est « arrêter la musique » : une clé vide n'y a pas de sens.
     expect(check((p) => (p.rules[2].actions[0].sound = ''), false)).toBe('invalid-sound @2');
     expect(toPlayError(new Error('invalid-sound: Règle 3 : Le son choisi n’est pas valable.'))).toMatchObject({ code: 'invalid-sound', rule: 2 });
+  });
+});
+
+describe('vues de côté et de dessus (14p-3)', () => {
+  const code = (change: object, strict = true) => {
+    try {
+      checkPlay({ ...clone(SIDE_PLAY), ...change }, SIDE_OBJECTS, { strict });
+      return 'accepté';
+    } catch (e) {
+      return (e as PlayError).code;
+    }
+  };
+  const land = (target: unknown, ...actions: unknown[]) => ({ rules: [{ when: { kind: 'land', target }, actions: actions.length ? actions : [{ kind: 'restart' }] }] });
+  const foes = { kind: 'group', name: 'Ennemi' };
+
+  it('la scène de référence passe telle quelle', () => {
+    expect(checkPlay(clone(SIDE_PLAY), SIDE_OBJECTS)).toEqual(SIDE_PLAY);
+    expect(playProblems(SIDE_PLAY, SIDE_OBJECTS)).toEqual([]);
+  });
+
+  it('refuse une vue inconnue ou une largeur impossible', () => {
+    for (const angle of ['slant', 'dos', 1, null]) expect(code({ angle }), String(angle)).toBe('invalid-rules');
+    for (const around of [2999, 40_001, 9000.5, '9000', null]) expect(code({ around }), String(around)).toBe('invalid-rules');
+    for (const around of [3000, 40_000, undefined]) expect(code({ around })).toBe('accepté');
+  });
+
+  it('« tomber sur » demande un héros et la gravité, et peut dire « celui-ci »', () => {
+    expect(code(land(foes, { kind: 'hide', target: { kind: 'it' } }))).toBe('accepté');
+    expect(code({ ...land(foes), hero: undefined })).toBe('no-hero');
+    expect(code({ ...land(foes), physics: undefined })).toBe('no-gravity');
+    expect(code({ ...land(foes), physics: { gravity: 0 } })).toBe('no-gravity');
+    expect(code(land({ kind: 'it' }))).toBe('it-outside-trigger');
+    expect(code(land({ kind: 'object', id: 99 }))).toBe('unknown-object');
+    // Un brouillon garde la règle, et l'éditeur dit ce qui manque.
+    expect(code({ ...land(foes), physics: undefined }, false)).toBe('accepté');
+    const draft = { ...SIDE_PLAY, ...land(foes), physics: undefined } as unknown as PlaySetup;
+    expect(playProblems(draft, SIDE_OBJECTS).map((p) => [p.code, p.rule])).toEqual([['no-gravity', 0]]);
+  });
+
+  it('on reprend à la place d’un seul objet', () => {
+    const resume = (at: unknown, when: object = { kind: 'start' }) => code({ rules: [{ when, actions: [{ kind: 'resume', target: { kind: 'hero' }, at }] }] });
+    expect(resume({ kind: 'object', id: 3 })).toBe('accepté');
+    expect(resume({ kind: 'hero' })).toBe('accepté');
+    expect(resume(foes)).toBe('invalid-place');
+    expect(resume({ kind: 'it' })).toBe('it-outside-trigger');
+    expect(resume({ kind: 'it' }, { kind: 'land', target: foes })).toBe('accepté');
+  });
+
+  it('un ennemi qui poursuit après qu’on lui tombe dessus compte comme un marcheur', () => {
+    const solid = SIDE_OBJECTS.map((o) => (o.group === 'Ennemi' ? { ...o, body: undefined } : o));
+    const setup = { ...SIDE_PLAY, ...land(foes, { kind: 'chase', target: { kind: 'it' }, goal: { kind: 'hero' }, speed: 1000 }) } as PlaySetup;
+    expect(countWalkers(setup, solid)).toBe(2);
+  });
+
+  it('« haut » sert à l’action de côté avec la gravité, et l’aide le dit', () => {
+    const button: PlaySetup = { ...SIDE_PLAY, rules: [{ when: { kind: 'button' }, actions: [{ kind: 'jump', target: { kind: 'hero' }, height: 1500 }] }] };
+    expect(upIsAction(button)).toBe(true);
+    expect(playerHelp(button)).toBe('Flèches gauche et droite, ou Q et D (ou la croix à l’écran), pour te déplacer ; espace ou flèche du haut (ou le bouton A) pour l’action. Échap ou ⏸ : pause. Une manette marche aussi.');
+    for (const change of [{ angle: 'top' }, { angle: undefined }, { physics: undefined }, { physics: { gravity: 0 } }, { hero: undefined }, { rules: [] }]) expect(upIsAction({ ...button, ...change } as PlaySetup)).toBe(false);
+    // Sans héros, une vue fixe ne tourne pas : l'aide n'en parle pas.
+    const { hero: _hero, ...still } = button;
+    expect(playerHelp(still)).toMatch(/^Pince \(ou la molette\) pour t’approcher/);
+    expect(gamepadHelp(still)).toBe('À la manette : A pour l’action ; gâchettes pour t’approcher ; Start pour la pause.');
+  });
+
+  it('on voit de près autour du héros que la caméra suit, jamais autrement', () => {
+    expect(shownAround(SIDE_PLAY)).toBe(9000);
+    expect(shownAround({ ...SIDE_PLAY, view: 'scene' })).toBeUndefined();
+    expect(shownAround({ ...SIDE_PLAY, hero: undefined })).toBeUndefined();
+    expect(shownAround(undefined)).toBeUndefined();
   });
 });

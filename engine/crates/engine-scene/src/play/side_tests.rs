@@ -663,3 +663,116 @@ fn the_camera_waits_for_him_to_land() {
     let y = view.aim(fall.hero().unwrap(), false, 0, HEIGHT).y;
     assert!((y - still.y).abs() < 0.01);
 }
+
+/// La scène de référence de la vue de côté (14p-3), la même que dans la page (`packages/engine/test/side.ts`) :
+/// une plateforme emmène le héros, un mur l'en fait tomber, le vide le ramène au drapeau, il saute tout
+/// seul et rebondit sur des ennemis, des balles roulent. Le même tirage : la partie finit à 20 s avec la
+/// même empreinte sur chaque appareil.
+fn reference() -> (Vec<Object>, PlaySetup) {
+    let foe = |id, position| Object {
+        group: "Ennemi".into(),
+        kind: ObjectKind::Sphere,
+        ..block(id, BodyKind::Ghost, position, [600, 500, 600])
+    };
+    let mut wall = block(6, BodyKind::Fixed, [5400, 0, 0], [600, 4000, 1500]);
+    wall.yaw = 25;
+    let mut ball = block(7, BodyKind::Mobile, [-3000, 0, 0], [350, 350, 350]);
+    ball.kind = ObjectKind::Sphere;
+    ball.bounce = 50;
+    let objects = vec![
+        hero(0, 300),
+        block(FLAG, BodyKind::Ghost, [3000, 700, 300], [200, 1200, 200]),
+        block(LIFT, BodyKind::Fixed, [0, 0, 0], [1600, 300, 1500]),
+        block(5, BodyKind::Ghost, [2000, -4000, 0], [40_000, 1000, 4000]),
+        wall,
+        ball,
+        foe(10, [0, 1000, 0]),
+        foe(11, [5000, 1700, 0]),
+        block(12, BodyKind::Ghost, [2500, 6000, 0], [6000, 100, 2000]),
+        block(GROUND, BodyKind::Fixed, [-4500, -500, 0], [4000, 500, 2000]),
+    ];
+    let touch = |b, actions| {
+        let a = Target::Hero;
+        rule(When::Touch { a, b }, actions)
+    };
+    let every = |ms, to, actions| rule(When::Every { ms, to: Some(to) }, actions);
+    let foes = || Target::Group("Ennemi".into());
+    let rules = vec![
+        shuttle(LIFT, [7000, 1300, 0], 1900),
+        shuttle(10, [7000, 1300, 0], 1900),
+        shuttle(11, [-3000, 0, 0], 900),
+        every(700, 1600, vec![jump(1300)]),
+        every(
+            900,
+            1500,
+            vec![Action::Spawn {
+                what: one(7),
+                at: one(12),
+                spread: true,
+                velocity: IVec3::new(-600, 0, 500),
+                most: 8,
+            }],
+        ),
+        rule(
+            When::Land { target: foes() },
+            vec![count(1), jump(900), Action::Hide(Target::It)],
+        ),
+        rule(
+            When::Every { ms: 3000, to: None },
+            vec![Action::Show(foes())],
+        ),
+        touch(foes(), vec![count(2)]),
+        touch(
+            one(FLAG),
+            vec![Action::Resume {
+                target: Target::Hero,
+                at: Target::It,
+            }],
+        ),
+        touch(one(5), vec![count(3), Action::Return(Target::Hero)]),
+        rule(
+            When::After { ms: 20_000 },
+            vec![Action::End {
+                win: true,
+                text: "Fin".into(),
+            }],
+        ),
+    ];
+    let counter = |id, name: &str| Counter {
+        id,
+        name: name.into(),
+        start: 0,
+        shown: true,
+    };
+    let setup = PlaySetup {
+        counters: vec![
+            counter(1, "Rebonds"),
+            counter(2, "Heurts"),
+            counter(3, "Chutes"),
+        ],
+        rules,
+        seed: Some(2026),
+        ..game(vec![])
+    };
+    (objects, setup)
+}
+
+#[test]
+fn the_reference_game_ends_the_same_everywhere() {
+    let (objects, setup) = reference();
+    let mut p = play(objects, &setup);
+    for _ in 0..2 {
+        while p.ending().is_none() {
+            p.step();
+        }
+        let counts = [1, 2, 3].map(|c| p.value(c).unwrap());
+        assert_eq!(
+            (counts, format!("{:016x}", p.fingerprint())),
+            (REFERENCE_COUNTS, format!("{REFERENCE_PRINT:016x}"))
+        );
+        p.restart();
+    }
+}
+
+const REFERENCE_COUNTS: [i64; 3] = [2, 8, 8];
+const REFERENCE_PRINT: u64 = 0x2b4a_3af0_1b56_846d;

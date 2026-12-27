@@ -12,7 +12,7 @@ import { isEffectId, type EffectId } from './look.ts';
 import type { Matter } from './matter.ts';
 import { checkRecipes, RecipeError, type Recipe } from './recipe.ts';
 import { toEditorError, type EditorObject, type EditorShape, type EditorState, type GestureTarget, type NdcPoint } from './editor.ts';
-import { toPlayError, type PlaySetup, type PlaySounds, type PlayState, type SoundSamples } from './play.ts';
+import { toPlayError, type PlayAngle, type PlaySetup, type PlaySounds, type PlayState, type SoundSamples } from './play.ts';
 
 /** Identifiants partagés avec engine-core (GraphicsApi::id). */
 export type GraphicsApiId = 'webgpu' | 'webgl2' | 'vulkan' | 'metal' | 'dx12' | 'opengl' | 'autre';
@@ -254,6 +254,9 @@ export interface RawEngine {
   zoom(factor: number): boolean;
   aim(x: number, y: number, z: number): boolean;
   keepWidth(aspect: number): boolean;
+  lookFrom(angle: string): boolean;
+  showWidth(metres: number): boolean;
+  slide(dx: number, dy: number): boolean;
   setEffect(id: string, intensity: number): void;
   setRecipes(recipes: readonly Recipe[]): void;
   editorPick(x: number, y: number): number;
@@ -406,6 +409,9 @@ export interface StartOptions {
   pixelRatio?: () => number;
 }
 
+/** D'où l'on regarde une scène (14p-3) : de biais, de côté, de dessus. */
+export type ViewAngle = 'slant' | PlayAngle;
+
 export interface EngineHandle {
   readonly info: EngineInfo;
   readonly running: boolean;
@@ -433,6 +439,18 @@ export interface EngineHandle {
    * aussi large ou plus large n'y change rien. 0 : rien à garder (et `setScene` l'oublie).
    */
   keepWidth(aspect: number): boolean;
+  /**
+   * D'où l'on regarde la scène (14p-3) : de biais, de côté ou de dessus. La caméra vise le même point et
+   * montre la même largeur ; de côté, les gestes de l'éditeur vont à droite, à gauche, en haut et en bas.
+   * `setScene` revient de biais ; sans effet pendant une partie, qui a son propre angle.
+   */
+  lookFrom(angle: ViewAngle): boolean;
+  /** D'où l'on regarde la scène : le dernier {@link EngineHandle.lookFrom}. */
+  readonly view: ViewAngle;
+  /** S'approche ou recule pour voir `metres` de large autour du point visé, sur un écran 16:9 (14p-3). */
+  showWidth(metres: number): boolean;
+  /** Fait glisser la vue sans la tourner (14p-3) ; `dx`, `dy` : le chemin du doigt en pixels CSS. */
+  slide(dxPixels: number, dyPixels: number): boolean;
   /** Effet d'image et intensité (0 à 1). */
   setEffect(id: EffectId, intensity: number): void;
   /**
@@ -577,6 +595,7 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
   });
   const info = raw.info();
   let stopped = false;
+  let view: ViewAngle = 'slant';
   let lastStats: EngineStats = raw.stats();
 
   const tick = (now: number) => {
@@ -672,6 +691,9 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
     get stopped() {
       return stopped;
     },
+    get view() {
+      return view;
+    },
     stats() {
       if (!stopped) lastStats = raw.stats();
       return lastStats;
@@ -735,6 +757,7 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
     setScene(id) {
       if (stopped || !isSceneId(id)) return 0;
       try {
+        view = 'slant';
         return raw.setScene(id);
       } catch (e) {
         crash(e);
@@ -773,6 +796,36 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
       if (stopped || !(aspect >= 0) || !Number.isFinite(aspect)) return false;
       try {
         return raw.keepWidth(aspect);
+      } catch (e) {
+        crash(e);
+        return false;
+      }
+    },
+    lookFrom(angle) {
+      if (stopped) return false;
+      try {
+        if (!raw.lookFrom(angle)) return false;
+        view = angle;
+        return true;
+      } catch (e) {
+        crash(e);
+        return false;
+      }
+    },
+    showWidth(metres) {
+      if (stopped || !(metres > 0) || !Number.isFinite(metres)) return false;
+      try {
+        return raw.showWidth(metres);
+      } catch (e) {
+        crash(e);
+        return false;
+      }
+    },
+    slide(dx, dy) {
+      const { clientWidth, clientHeight } = canvas;
+      if (stopped || !Number.isFinite(dx) || !Number.isFinite(dy) || !(clientWidth > 0) || !(clientHeight > 0)) return false;
+      try {
+        return raw.slide((2 * dx) / clientWidth, (-2 * dy) / clientHeight);
       } catch (e) {
         crash(e);
         return false;

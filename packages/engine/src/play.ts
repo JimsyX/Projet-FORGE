@@ -22,6 +22,11 @@ export type PlayWhen =
   | { kind: 'button' }
   | { kind: 'tap'; target: PlayTarget }
   | { kind: 'touch'; a: PlayTarget; b: PlayTarget }
+  /**
+   * Quand le héros retombe sur l'un de ces objets, par le dessus (14p-3) : « celui-ci » est cet objet. Pour
+   * eux, « quand … touche … » ne se déclenche alors pas : sauter sur un ennemi n'est pas le toucher.
+   */
+  | { kind: 'land'; target: PlayTarget }
   | { kind: 'counter'; counter: number; cmp: PlayCompare; value: number };
 
 /** « Seulement si… » (14p-2) : ce qu'il faut en plus quand la règle se déclenche. */
@@ -70,7 +75,12 @@ export type PlayAction =
    * sur lui, au hasard, sinon exactement à sa place. `velocity` : sa vitesse de départ en mm/s ;
    * absente : les ordres donnés au modèle. `most` : au plus tant à la fois, au-delà rien n'apparaît.
    */
-  | { kind: 'spawn'; what: PlayTarget; at: PlayTarget; spread?: boolean; velocity?: [number, number, number]; most: number };
+  | { kind: 'spawn'; what: PlayTarget; at: PlayTarget; spread?: boolean; velocity?: [number, number, number]; most: number }
+  /**
+   * Il reprendra d'ici (14p-3) : « remettre à sa place » le ramènera là où est `at` (le héros, un objet ou
+   * « celui-ci », jamais un groupe), jusqu'à ce que la partie recommence. Sur lui, s'il est plein.
+   */
+  | { kind: 'resume'; target: PlayTarget; at: PlayTarget };
 
 export interface PlayRule {
   when: PlayWhen;
@@ -112,9 +122,23 @@ export interface PlaySetup {
   seed?: number;
   /** La caméra (14p-2) : `scene`, elle reste fixe et montre toute la scène ; absent : elle suit le héros. */
   view?: PlayViewpoint;
+  /**
+   * D'où l'on regarde (14p-3) : de côté (le héros reste alors sur son chemin, sans aller vers le fond ni
+   * vers l'avant) ou de dessus ; absent : de biais.
+   */
+  angle?: PlayAngle;
+  /** Combien on voit de large autour du héros que la caméra suit (14p-3), en mm ; absent : toute la scène. */
+  around?: number;
 }
 
 export type PlayViewpoint = 'scene';
+export type PlayAngle = 'side' | 'top';
+
+/** Le jeu se joue de côté avec la gravité (14p-3) : « haut » ne déplace pas le héros, il sert à l'action. */
+export const upIsAction = (setup: PlaySetup) => setup.angle === 'side' && setup.hero !== undefined && (setup.physics?.gravity ?? 0) > 0 && usesButton(setup);
+
+/** La caméra suit le héros de près (14p-3), en mm de large ; `undefined` : on cadre toute la scène. */
+export const shownAround = (setup: PlaySetup | undefined) => (setup?.hero && setup.view !== 'scene' ? setup.around : undefined);
 
 /** Un son à jouer (14j), venu du moteur. */
 export interface PlaySoundCue {
@@ -190,6 +214,8 @@ export const PLAY_LIMITS = {
   maxAlive: 50,
   maxCopies: 300,
   maxSeed: 0xffff_ffff,
+  minAroundMm: 3_000,
+  maxAroundMm: 40_000,
 } as const;
 
 /** Les gravités proposées (mm/s²). */
@@ -213,7 +239,7 @@ export const PLAY_MESSAGES: Record<string, string> = {
   'unknown-group': 'Aucun objet de la scène n’est dans ce groupe.',
   'invalid-hero': 'Le héros doit être un objet de la scène, avec une vitesse de 0,1 à 20 m/s.',
   'no-hero': 'Cette règle parle du héros, mais le jeu n’en a pas.',
-  'it-outside-trigger': '« Celui-ci » ne se dit que dans une règle « quand … touche … » ou « quand on touche … ».',
+  'it-outside-trigger': '« Celui-ci » ne se dit que dans une règle « quand … touche … », « quand on touche … » ou « quand le héros tombe sur … ».',
   'invalid-timer': 'Une durée va de 0,1 seconde à une heure.',
   'invalid-velocity': 'Une vitesse va jusqu’à 50 m/s sur chaque axe.',
   'invalid-spin': 'Une rotation va jusqu’à 10 tours par seconde.',
@@ -222,7 +248,7 @@ export const PLAY_MESSAGES: Record<string, string> = {
   'invalid-gravity': 'La gravité va de 0 à 50 m/s².',
   'too-many-mobile': `Un jeu a au plus ${PLAY_LIMITS.maxMobile} objets mobiles, copies comprises.`,
   'invalid-jump': 'Un saut va de 1 cm à 10 m de haut.',
-  'no-gravity': '« Sauter » demande la gravité : allume la physique du jeu, avec une gravité.',
+  'no-gravity': '« Sauter » et « tomber sur » demandent la gravité : allume la physique du jeu, avec une gravité.',
   'invalid-sound': 'Le son choisi n’est pas valable.',
   'unknown-sound': 'Ce son n’est plus dans le jeu.',
   'invalid-pace': 'Une poursuite, une fuite ou un aller-retour va de 0,1 à 20 m/s.',
@@ -237,6 +263,7 @@ export const PLAY_MESSAGES: Record<string, string> = {
   'invalid-spawn': 'On fait apparaître un objet ou un groupe d’objets, jamais le héros ni « celui-ci ».',
   'invalid-most': `On garde de 1 à ${PLAY_LIMITS.maxAlive} copies à la fois.`,
   'too-many-copies': `Un jeu a au plus ${PLAY_LIMITS.maxCopies} copies en réserve : baisse un « au plus … à la fois ».`,
+  'invalid-place': 'On reprend à la place du héros ou d’un seul objet, pas d’un groupe.',
   'invalid-rules': 'Les règles du jeu sont illisibles.',
   'not-editing': 'Une partie se joue dans la scène « éditeur ».',
 };
@@ -283,11 +310,11 @@ const timerOk = (ms: unknown): ms is number => isInt(ms, PLAY_LIMITS.minTimerMs,
 const valueOk = (v: unknown): v is number => isInt(v, -PLAY_LIMITS.maxCount, PLAY_LIMITS.maxCount);
 
 /**
- * `true` si la scène a un héros, des compteurs, des règles ou la physique : elle se joue alors en
- * mode jeu.
+ * `true` si la scène a un héros, des compteurs, des règles, la physique ou une vue de côté ou de dessus :
+ * elle se joue alors en mode jeu.
  */
 export function hasPlay(setup: PlaySetup | undefined): setup is PlaySetup {
-  return setup !== undefined && (setup.rules.length > 0 || setup.counters.length > 0 || setup.hero !== undefined || setup.physics !== undefined);
+  return setup !== undefined && (setup.rules.length > 0 || setup.counters.length > 0 || setup.hero !== undefined || setup.physics !== undefined || setup.angle !== undefined);
 }
 
 /** Les sons que les règles jouent (14j) : leurs clés, chacune une fois, rangées. */
@@ -308,6 +335,10 @@ export const usesSteering = (setup: PlaySetup | undefined) =>
 
 /** Ce qui est venu avec 14p-2 (les apparitions, le hasard, « seulement si… », la caméra fixe) : une scène qui en a s'écrit en version 8. */
 export const usesAppearing = (setup: PlaySetup | undefined) => usesLuck(setup) || setup?.view !== undefined;
+
+/** Ce qui est venu avec 14p-3 (de côté, de dessus, ce qu'on voit autour, « tomber sur », « reprendre d'ici ») : une scène qui en a s'écrit en version 9. */
+export const usesViews = (setup: PlaySetup | undefined) =>
+  setup?.angle !== undefined || setup?.around !== undefined || (setup?.rules ?? []).some((r) => r.when.kind === 'land' || r.actions.some((a) => a.kind === 'resume'));
 
 /** Le jeu tire au sort, ou fait apparaître des copies (14p-2) : faire apparaître, « seulement si… », un temps au hasard, un tirage fixe. */
 export const usesLuck = (setup: PlaySetup | undefined) =>
@@ -334,6 +365,12 @@ const countMobile = (setup: PlaySetup, objects: readonly EditorObject[]) => (set
 /** Combien de copies la partie garde en réserve, tous modèles compris. */
 const countReserve = (setup: PlaySetup, objects: readonly EditorObject[]) => objects.reduce((n, o) => n + countCopies(setup, o), 0);
 
+/** Parmi quels objets est « celui-ci » dans une règle qui se déclenche ainsi ; `undefined` : elle ne peut pas le dire. */
+export function itFrom(when: PlayWhen): PlayTarget | undefined {
+  if (when.kind === 'tap' || when.kind === 'land') return when.target;
+  return when.kind === 'touch' ? when.b : undefined;
+}
+
 /** Cette cible peut-elle désigner cet objet ? « Celui-ci » est un objet du déclencheur. */
 function mayAim(rule: PlayRule, target: PlayTarget, object: EditorObject): boolean {
   switch (target.kind) {
@@ -344,7 +381,7 @@ function mayAim(rule: PlayRule, target: PlayTarget, object: EditorObject): boole
     case 'hero':
       return false;
     case 'it': {
-      const from = rule.when.kind === 'tap' ? rule.when.target : rule.when.kind === 'touch' ? rule.when.b : undefined;
+      const from = itFrom(rule.when);
       return from !== undefined && from.kind !== 'it' && mayAim(rule, from, object);
     }
   }
@@ -396,9 +433,11 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
     for (const k of Object.keys(o)) if (!keys.includes(k)) throw unreadable(`${what} : « ${k} » inconnu`);
   };
   if (!isRecord(value)) throw unreadable('pas un objet');
-  only(value, ['hero', 'physics', 'counters', 'rules', 'seed', 'view'], 'les règles');
+  only(value, ['hero', 'physics', 'counters', 'rules', 'seed', 'view', 'angle', 'around'], 'les règles');
   if (value.seed !== undefined && !isInt(value.seed, 0, L.maxSeed)) throw unreadable('le tirage');
   if (value.view !== undefined && value.view !== 'scene') throw unreadable('la caméra');
+  if (value.angle !== undefined && value.angle !== 'side' && value.angle !== 'top') throw unreadable('la vue');
+  if (value.around !== undefined && !isInt(value.around, L.minAroundMm, L.maxAroundMm)) throw unreadable('ce qu’on voit autour du héros');
   const ids = new Set(objects.map((o) => o.id));
   const groups = new Set(objects.flatMap((o) => (o.group ? [o.group] : [])));
 
@@ -523,6 +562,12 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
         only(w, ['kind', 'a', 'b'], 'un déclencheur');
         when = { kind: 'touch', a: target(w.a, false), b: target(w.b, false) };
         break;
+      case 'land':
+        only(w, ['kind', 'target'], 'un déclencheur');
+        if (strict && !hero) throw fail('no-hero');
+        when = { kind: 'land', target: target(w.target, false) };
+        if (strict && !gravity) throw fail('no-gravity');
+        break;
       case 'counter':
         only(w, ['kind', 'counter', 'cmp', 'value'], 'un déclencheur');
         when = compare(w);
@@ -530,7 +575,7 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
       default:
         throw unreadable(`règle ${index + 1} : déclencheur`);
     }
-    const itAllowed = when.kind === 'tap' || when.kind === 'touch';
+    const itAllowed = itFrom(when) !== undefined;
     const rawConditions = raw.if ?? [];
     if (!Array.isArray(rawConditions)) throw unreadable(`règle ${index + 1} : seulement si`);
     if (rawConditions.length > L.maxConditions) throw fail('too-many-conditions');
@@ -631,6 +676,12 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
           const [x, y, z] = by as [number, number, number];
           return { kind: 'patrol', target: t, by: [x, y, z], speed: a.speed as number, ...turns(a.turn) };
         }
+        case 'resume': {
+          only(a, ['kind', 'target', 'at'], 'une action');
+          const t = target(a.target, itAllowed);
+          if (isRecord(a.at) && a.at.kind === 'group') throw fail('invalid-place');
+          return { kind: 'resume', target: t, at: target(a.at, itAllowed) };
+        }
         case 'spawn': {
           only(a, ['kind', 'what', 'at', 'spread', 'velocity', 'most'], 'une action');
           if (isRecord(a.what) && (a.what.kind === 'hero' || a.what.kind === 'it')) throw fail('invalid-spawn');
@@ -649,25 +700,31 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
     });
     return { when, ...(conditions.length > 0 ? { if: conditions } : {}), actions };
   });
-  const setup: PlaySetup = { ...(hero ? { hero } : {}), ...(physics ? { physics } : {}), counters, rules, ...(value.seed !== undefined ? { seed: value.seed } : {}), ...(value.view !== undefined ? { view: value.view } : {}) };
+  const setup: PlaySetup = { ...(hero ? { hero } : {}), ...(physics ? { physics } : {}), counters, rules, ...(value.seed !== undefined ? { seed: value.seed } : {}), ...(value.view !== undefined ? { view: value.view } : {}), ...(value.angle !== undefined ? { angle: value.angle } : {}), ...(value.around !== undefined ? { around: value.around } : {}) };
   if (strict) for (const error of wholeGame(setup, objects)) throw error;
   return setup;
 }
+
+/** Cette partie a sa propre vue : le joueur ne tourne pas autour de la scène. */
+const stands = (setup: PlaySetup) => setup.angle !== undefined || setup.view !== undefined;
 
 /**
  * Comment jouer, en une phrase, selon ce que le jeu utilise : le héros (sinon on tourne autour de
  * la scène), le bouton A, toucher un objet. Le même texte dans Boreal et dans ▶ Jouer de Forge.
  */
 export function playerHelp(setup?: PlaySetup): string {
-  const parts = [setup?.hero ? 'Flèches ou ZQSD (ou la croix à l’écran) pour te déplacer' : 'Glisse pour tourner autour, pince (ou la molette) pour t’approcher'];
-  if (setup && usesButton(setup)) parts.push('espace (ou le bouton A) pour l’action');
+  const up = setup !== undefined && upIsAction(setup);
+  // Une vue fixe, de côté ou de dessus (14p-3) ne tourne pas.
+  const camera = setup && stands(setup) ? 'Pince (ou la molette) pour t’approcher' : 'Glisse pour tourner autour, pince (ou la molette) pour t’approcher';
+  const parts = [!setup?.hero ? camera : up ? 'Flèches gauche et droite, ou Q et D (ou la croix à l’écran), pour te déplacer' : 'Flèches ou ZQSD (ou la croix à l’écran) pour te déplacer'];
+  if (setup && usesButton(setup)) parts.push(`espace${up ? ' ou flèche du haut' : ''} (ou le bouton A) pour l’action`);
   if (setup?.rules.some((r) => r.when.kind === 'tap')) parts.push('touche un objet pour agir sur lui');
   return `${parts.join(' ; ')}.${setup ? ' Échap ou ⏸ : pause.' : ''} Une manette marche aussi.`;
 }
 
 /** Comment jouer à la manette (14n-3), selon ce dont ce jeu se sert (`controls.ts`). */
 export function gamepadHelp(setup?: PlaySetup): string {
-  const parts = [`stick ou croix pour ${setup?.hero ? 'te déplacer' : 'tourner autour'}`];
+  const parts = setup && !setup.hero && stands(setup) ? [] : [`stick ou croix pour ${setup?.hero ? 'te déplacer' : 'tourner autour'}`];
   if (setup && usesButton(setup)) parts.push('A pour l’action');
   if (setup?.rules.some((r) => r.when.kind === 'tap')) parts.push(`stick droit pour viser, ${usesButton(setup) ? 'X' : 'A'} pour toucher`);
   return `À la manette : ${[...parts, 'gâchettes pour t’approcher', 'Start pour la pause'].join(' ; ')}.`;
