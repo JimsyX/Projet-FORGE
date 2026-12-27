@@ -7,11 +7,19 @@
  * jamais de code. 14j : la gravité du jeu, et les actions « faire sauter », « jouer un son » et
  * « musique ». 14p : « faire poursuivre », « faire fuir » et « faire aller et venir ». 14p-2 : « faire
  * apparaître », « seulement si… » et un temps au hasard. 14p-3 : la vue du jeu (de biais, de côté, de
- * dessus), « le héros tombe sur… » et « reprendre d'ici ».
+ * dessus), « le héros tombe sur… » et « reprendre d'ici ». 14p-4 : les personnages bougent, « faire un geste ».
  */
-import { GRAVITIES, isModel, itFrom, PLAY_LIMITS, type EditorObject, type PlayAction, type PlayAngle, type PlayCompare, type PlayCondition, type PlayCounter, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
+import { GRAVITIES, isModel, itFrom, PLAY_GESTURES, PLAY_LIMITS, type EditorObject, type PlayAction, type PlayAngle, type PlayCompare, type PlayCondition, type PlayCounter, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
 
 export const EMPTY_PLAY: PlaySetup = { counters: [], rules: [] };
+/** Un jeu neuf (14p-4) : ses personnages bougent. Un jeu fait avant garde son choix, ils glissent. */
+export const NEW_PLAY: PlaySetup = { ...EMPTY_PLAY, lively: true };
+
+/** Le jeu où les personnages bougent, ou glissent (il s'écrit alors comme avant 14p-4). */
+export function withLife(setup: PlaySetup, lively: boolean): PlaySetup {
+  const { lively: _before, ...rest } = setup;
+  return lively ? { ...rest, lively: true } : rest;
+}
 
 /** La vitesse du héros proposée, en mm/s (2 m/s : un pas tranquille). */
 export const DEFAULT_HERO_SPEED = 2000;
@@ -46,6 +54,7 @@ export const ACTION_KINDS: readonly Choice<PlayAction['kind']>[] = [
   { id: 'color', label: 'changer la couleur de' },
   { id: 'restart', label: 'recommencer la partie' },
   { id: 'jump', label: 'faire sauter' },
+  { id: 'gesture', label: 'faire un geste' },
   { id: 'sound', label: 'jouer un son' },
   { id: 'music', label: 'musique de fond' },
 ];
@@ -350,6 +359,9 @@ export function newAction(kind: PlayAction['kind'], objects: readonly EditorObje
     case 'jump':
       // Le héros d'abord : c'est lui qui saute, le plus souvent.
       return { kind, target: setup.hero ? { kind: 'hero' } : target, height: DEFAULT_JUMP };
+    case 'gesture':
+      // Le héros aussi : « quand le héros touche le drapeau → il saute de joie ».
+      return { kind, target: setup.hero ? { kind: 'hero' } : target, gesture: 'cheer' };
   }
 }
 
@@ -488,6 +500,8 @@ export function actionSentence(action: PlayAction, objects: readonly EditorObjec
       return 'recommencer la partie';
     case 'jump':
       return `faire sauter ${t(action.target)} de ${thousandths(action.height)} m`;
+    case 'gesture':
+      return `${t(action.target)} ${PLAY_GESTURES.find((g) => g.id === action.gesture)!.does}`;
     case 'sound':
       return `jouer le son ${quoted(soundName(sounds, action.sound))}${action.target ? ` depuis ${t(action.target)}` : ''}`;
     case 'music':

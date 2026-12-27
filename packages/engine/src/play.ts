@@ -86,11 +86,12 @@ export type PlayAction =
 
 /** Un geste (14p-4, engine-scene : pose::Gesture) : `fall`, il tombe puis se relève, sauf à la fin de la partie. */
 export type PlayGesture = 'wave' | 'cheer' | 'strike' | 'fall';
-export const PLAY_GESTURES: readonly { id: PlayGesture; label: string }[] = [
-  { id: 'wave', label: 'salue' },
-  { id: 'cheer', label: 'saute de joie' },
-  { id: 'strike', label: 'frappe' },
-  { id: 'fall', label: 'tombe' },
+/** Leur nom dans une liste (`label`), et ce que fait celui qu'on regarde (`does`). */
+export const PLAY_GESTURES: readonly { id: PlayGesture; label: string; does: string }[] = [
+  { id: 'wave', label: 'saluer', does: 'salue' },
+  { id: 'cheer', label: 'sauter de joie', does: 'saute de joie' },
+  { id: 'strike', label: 'frapper', does: 'frappe' },
+  { id: 'fall', label: 'tomber', does: 'tombe' },
 ];
 
 export interface PlayRule {

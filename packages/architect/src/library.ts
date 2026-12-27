@@ -77,7 +77,25 @@ export interface PartDef {
   repeat?: FormulaSource;
   /** La pièce n'existe que si cette formule est plus grande que 0. */
   when?: FormulaSource;
+  /**
+   * Comment elle bouge quand l'objet avance, saute ou fait un geste (14p-4) ; absent : le moteur reconnaît
+   * les pièces des personnages de jeu à leur nom (« Jambe », « Bras »…), et le reste ne bouge pas.
+   */
+  move?: PartMove;
 }
+
+/** Ce qui bouge dans un objet (engine-assets : limbs.rs). `none` : jamais, même avec un nom reconnu. */
+export type PartMove = (typeof PART_MOVES)[number]['id'];
+export const PART_MOVES = [
+  { id: 'leg', label: 'Jambe ou patte' },
+  { id: 'arm', label: 'Bras' },
+  { id: 'wing', label: 'Aile' },
+  { id: 'tail', label: 'Queue' },
+  { id: 'wheel', label: 'Roue' },
+  { id: 'veil', label: 'Voile qui ondule' },
+  { id: 'shadow', label: 'Ombre : reste au sol' },
+  { id: 'none', label: 'Ne bouge pas' },
+] as const;
 
 export interface VariantDef {
   /** Expressions qui désignent la variante (« table basse », « lampadaire »). */
@@ -296,6 +314,7 @@ function checkFamily(f: unknown, where: string, bad: (where: string, what: strin
     if (!(SHAPES as readonly unknown[]).includes(p.shape)) fail(`${at} : forme inconnue`);
     if (typeof p.role !== 'string' || !roles.has(p.role)) fail(`${at} : partie inconnue`);
     if (p.mirror !== undefined && p.mirror !== 'x' && p.mirror !== 'z' && p.mirror !== 'xz') fail(`${at} : symétrie inconnue`);
+    if (p.move !== undefined && !PART_MOVES.some((m) => m.id === p.move)) fail(`${at} : mouvement inconnu`);
     const withIndex = p.repeat !== undefined;
     const triple = (v: unknown, what: string) => {
       if (!Array.isArray(v) || v.length !== 3) {

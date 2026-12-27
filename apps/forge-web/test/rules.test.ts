@@ -7,6 +7,8 @@ import {
   ACTION_KINDS,
   CONDITION_KINDS,
   EMPTY_PLAY,
+  NEW_PLAY,
+  withLife,
   moveAt,
   moveParts,
   moveVelocity,
@@ -360,5 +362,37 @@ describe('vues de côté et de dessus dans les règles (14p-3)', () => {
     expect(fillsView(camera, object(1, { size: [12_000, 500, 200], position: [3000, 0, 0] }))).toBe(false);
     expect(fillsView(camera, object(1, { size: [12_000, 500, 200], yaw: 90 }))).toBe(false);
     expect(fillsView(camera, object(1, { size: [12_000, 500, 200], position: [0, 0, 60_000] }))).toBe(false);
+  });
+});
+
+describe('les personnages bougent dans les règles (14p-4)', () => {
+  it('un geste se lit comme une phrase', () => {
+    const rule: PlayRule = {
+      when: { kind: 'touch', a: { kind: 'hero' }, b: { kind: 'group', name: 'Pièce' } },
+      actions: [
+        { kind: 'gesture', target: { kind: 'hero' }, gesture: 'cheer' },
+        { kind: 'gesture', target: { kind: 'it' }, gesture: 'fall' },
+        { kind: 'gesture', target: { kind: 'group', name: 'Pièce' }, gesture: 'wave' },
+        { kind: 'gesture', target: { kind: 'object', id: 5 }, gesture: 'strike' },
+      ],
+    };
+    const name = OBJECTS.find((o) => o.id === 5)!.name;
+    expect(ruleSentence(rule, OBJECTS, COINS)).toBe(`Quand le héros touche un objet du groupe « Pièce » → le héros saute de joie, celui-ci tombe, un objet du groupe « Pièce » salue, « ${name} » frappe`);
+  });
+
+  it('un geste neuf est pour le héros, et marche tout de suite', () => {
+    const touch = COINS.rules[0]!.when;
+    const action = newAction('gesture', OBJECTS, COINS, touch);
+    expect(action).toEqual({ kind: 'gesture', target: { kind: 'hero' }, gesture: 'cheer' });
+    expect(playProblems({ ...COINS, rules: [{ when: touch, actions: [action] }] }, OBJECTS)).toEqual([]);
+    expect(newAction('gesture', OBJECTS, EMPTY_PLAY, touch)).toMatchObject({ target: { kind: 'it' } });
+    expect(ACTION_KINDS.map((k) => k.id)).toContain('gesture');
+  });
+
+  it('dans un jeu neuf ils bougent ; un jeu d’avant garde son choix, et s’écrit comme avant', () => {
+    expect(NEW_PLAY).toEqual({ counters: [], rules: [], lively: true });
+    expect(withLife(COINS, false)).toEqual(COINS);
+    expect(withLife(withLife(COINS, true), false)).toEqual(COINS);
+    expect(withLife(COINS, true)).toEqual({ ...COINS, lively: true });
   });
 });

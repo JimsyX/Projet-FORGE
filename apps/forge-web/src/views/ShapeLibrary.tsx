@@ -8,6 +8,7 @@ import {
   LIBRARY_FORMAT,
   LIBRARY_VERSION,
   MATERIALS,
+  PART_MOVES,
   SHAPE_LABELS,
   SHAPES,
   toGlb,
@@ -17,6 +18,7 @@ import {
   type Library,
   type ParamDef,
   type PartDef,
+  type PartMove,
   type RoleDef,
   type ShapeId,
 } from '@eco/architect';
@@ -518,6 +520,12 @@ function FamilyEditor({ initial, readOnly, library, onSave, onDuplicate }: { ini
               les copies.
             </small>
           </p>
+          <p className="muted">
+            <small>
+              « Bouge comme » : dis ce qui bouge quand l’objet avance dans un jeu (une jambe, une aile, une roue…). Forge trouve l’articulation tout seul ; mets le même choix aux pièces qui bougent ensemble (la jambe et sa chaussure), puis touche{' '}
+              <strong>▶ Voir bouger</strong>.
+            </small>
+          </p>
           <div className="table-scroll">
             <table className="shape-table shape-parts">
               <thead>
@@ -601,6 +609,17 @@ function FamilyEditor({ initial, readOnly, library, onSave, onDuplicate }: { ini
                             </div>
                           );
                         })}
+                        <label className="shape-triple">
+                          <span className="shape-triple-label">Bouge comme</span>
+                          <select value={p.move ?? ''} onChange={({ target: { value } }) => setPart(i, (x) => (value ? (x.move = value as PartMove) : delete x.move))} aria-label="Bouge comme" data-testid="part-move">
+                            <option value="">Automatique</option>
+                            {PART_MOVES.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
                       </div>
                     </td>
                   </tr>

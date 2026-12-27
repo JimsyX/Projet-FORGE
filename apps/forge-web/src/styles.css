@@ -743,6 +743,7 @@ body:has(canvas.engine-canvas, canvas.player-canvas) .ambient > * { animation-pl
 .conception-view { aspect-ratio: 4 / 3; }
 .conception-problem { padding: 1rem; text-align: center; }
 .conception-size { position: absolute; left: 0.75rem; top: 0.75rem; margin: 0; padding: 0.2rem 0.6rem; border-radius: 999px; background: rgba(12, 11, 20, 0.72); border: 1px solid var(--border); font-size: 0.85rem; font-variant-numeric: tabular-nums; pointer-events: none; }
+.conception-move { position: absolute; right: 0.75rem; bottom: 0.75rem; background: rgba(12, 11, 20, 0.72); }
 .conception-side { display: grid; gap: 0.6rem; min-width: 0; padding: 1rem 1.1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .conception-title { display: flex; align-items: center; gap: 0.5rem; }
 .conception-icon { font-size: 1.6rem; line-height: 1; }
@@ -843,6 +844,7 @@ body:has(canvas.engine-canvas, canvas.player-canvas) .ambient > * { animation-pl
 .shape-triple { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.2rem; }
 .shape-triple-label { grid-column: 1 / -1; font-size: 0.75rem; color: var(--muted); }
 .shape-table .shape-triple input { min-width: 0; }
+.shape-table .shape-triple select { grid-column: 1 / -1; min-width: 0; }
 .shape-formula, .shape-id { font-family: var(--mono, ui-monospace, monospace); }
 .shape-num { width: 4.8rem; text-align: right; font-variant-numeric: tabular-nums; }
 .shape-table .shape-num { min-width: 4.2rem; }

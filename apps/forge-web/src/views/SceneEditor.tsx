@@ -69,7 +69,7 @@ import Publish from './Publish.tsx';
 import { modelShelf } from './engine/models.ts';
 import { loadWithSource, sourceOf } from './engine/sources.ts';
 import RulesEditor from './engine/RulesEditor.tsx';
-import { EMPTY_PLAY, sceneGroups, type SoundChoice } from './engine/rules.ts';
+import { NEW_PLAY, sceneGroups, withLife, type SoundChoice } from './engine/rules.ts';
 import { EDITOR_VIEWS, editorAim, fillsView } from './engine/view.ts';
 import { setMode, useMode } from './project/mode.ts';
 
@@ -106,6 +106,8 @@ const LAB_SCENE: SceneKeeper = {
 export interface SceneLevels {
   /** Le projet a plusieurs niveaux. */
   several: boolean;
+  /** Les personnages des autres niveaux glissent (14p-4) : un niveau neuf fera comme eux. */
+  gliding: boolean;
   /** « ▶ Jouer ce niveau ». */
   playHref: string;
   /** Les octets du jeu entier, tous niveaux compris. */
@@ -549,7 +551,7 @@ export default function SceneEditor({
   const [sheetOpen, setSheetOpen] = useState(true);
   /** Le modèle à placer : son numéro dans le moteur, ou sa clé s'il est seulement gardé sur l'appareil. */
   const [model, setModel] = useState<number | string>();
-  const [play, setPlayState] = useState<PlaySetup>(EMPTY_PLAY);
+  const [play, setPlayState] = useState<PlaySetup>(NEW_PLAY);
   // Les sons de l'appareil (14j), à jouer dans les règles ; ceux déjà décodés, pour les écouter.
   const shelfSounds = (): SoundChoice[] => shelf.sounds().map((e) => ({ key: e.key, name: soundLabel(e.name) }));
   const [sounds, setSounds] = useState<SoundChoice[]>(shelfSounds);
@@ -628,6 +630,12 @@ export default function SceneEditor({
     [engine, editor, keepScene, lookFrom],
   );
 
+  /** Une scène sans jeu en reçoit un neuf (14p-4) : ses personnages bougent, sauf si ceux du projet glissent. */
+  const newPlay = withLife(NEW_PLAY, !levels?.gliding);
+  useEffect(() => {
+    if (!hasPlay(playRef.current)) setPlay(withLife(playRef.current, !levels?.gliding), false);
+  }, [levels?.gliding, setPlay]);
+
   /** Change le style graphique du jeu (14k-2) : le moteur le montre aussitôt. */
   const setLook = useCallback(
     (next: SceneLook | undefined, keep = true) => {
@@ -688,7 +696,7 @@ export default function SceneEditor({
       setMatters(saved.matters ?? [], false);
       // Le moteur peut encore montrer un autre niveau (14n-1) : même vide, la scène gardée le remplace.
       if (editor.state().objects.length || saved.objects.length) editor.load(saved.objects);
-      setPlay(saved.play ?? EMPTY_PLAY, false);
+      setPlay(saved.play ?? newPlay, false);
     } catch (e) {
       setLook(undefined, false);
       setMatters([], false);
@@ -1082,7 +1090,7 @@ export default function SceneEditor({
     if (n === undefined) return;
     setLook(opened.look, false);
     replaceMatters(opened.matters ?? []);
-    setPlay(opened.play ?? EMPTY_PLAY);
+    setPlay(opened.play ?? newPlay);
     void levels?.openRecord(opened.game.record);
     setNote(
       opened.refused
@@ -1112,7 +1120,7 @@ export default function SceneEditor({
     if (n === undefined) return;
     setLook(opened.look, false);
     replaceMatters(opened.matters ?? []);
-    setPlay(opened.play ?? EMPTY_PLAY);
+    setPlay(opened.play ?? newPlay);
     setNote({ ok: true, text: `${n} objet(s) ouvert(s) depuis ${file.name}${opened.play ? `, et ${opened.play.rules.length} règle(s)` : ''}.` });
   };
 
@@ -1121,7 +1129,7 @@ export default function SceneEditor({
     act(() => editor.load([]));
     setLook(undefined, false);
     replaceMatters([]);
-    setPlay(EMPTY_PLAY);
+    setPlay(newPlay);
   };
 
   const tidy = async () => {

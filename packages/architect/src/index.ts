@@ -33,7 +33,7 @@ export * from './understand.ts';
 
 let cached: Library | null = null;
 
-/** La bibliothèque de départ (12 familles d'objets et 6 de jeu), vérifiée une fois. */
+/** La bibliothèque de départ (les objets et les formes de jeu), vérifiée une fois. */
 export function defaultLibrary(): Library {
   return (cached ??= checkLibrary(DEFAULT_LIBRARY_FILE));
 }
