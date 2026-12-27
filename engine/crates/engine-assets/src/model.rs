@@ -101,6 +101,8 @@ pub struct MaterialInfo {
     pub relief: f32,
     pub metallic: f32,
     pub roughness: f32,
+    /// La force de ses reflets (`KHR_materials_specular`), de 0 à 1 : des cheveux brillent moins qu'une table.
+    pub shine: f32,
     pub emissive: [f32; 3],
     pub double_sided: bool,
     /// Sa couleur ne dépend pas de la lumière (`KHR_materials_unlit`) : le fond d'une bouche, un écran.
@@ -119,6 +121,7 @@ impl Default for MaterialInfo {
             relief: 1.0,
             metallic: 1.0,
             roughness: 1.0,
+            shine: 1.0,
             emissive: [0.0; 3],
             double_sided: false,
             unlit: false,
@@ -288,6 +291,7 @@ impl ModelJob {
                 relief: bumps.map_or(1.0, |b| b.scale()),
                 metallic: pbr.metallic_factor(),
                 roughness: pbr.roughness_factor(),
+                shine: material.specular().map_or(1.0, |s| s.specular_factor()),
                 emissive: material.emissive_factor(),
                 double_sided: material.double_sided(),
                 unlit: material.unlit(),

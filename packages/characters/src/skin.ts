@@ -23,6 +23,9 @@ const BEARDS: Record<string, { zones: [number, number, number]; hair: number; sh
   ombre: { zones: [1, 1, 1], hair: 0.3, shade: 0.34 },
   jours: { zones: [1, 1, 1], hair: 0.42, shade: 0.34 },
   courte: { zones: [1, 1, 1], hair: 0.95, shade: 0.62 },
+  // Celles-là ont en plus leurs mèches en volume : dessous, la peau doit être aussi sombre qu'elles.
+  pleine: { zones: [0.3, 0.8, 0.8], hair: 1, shade: 0.72 },
+  longue: { zones: [0.3, 0.8, 0.8], hair: 1, shade: 0.72 },
   moustache: { zones: [1, 0, 0], hair: 1, shade: 0.62 },
   bouc: { zones: [1, 1, 0.08], hair: 1, shade: 0.6 },
 };

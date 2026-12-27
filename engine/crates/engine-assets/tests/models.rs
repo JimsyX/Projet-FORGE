@@ -460,3 +460,14 @@ fn broken_files_never_panic() {
         }
     }
 }
+
+#[test]
+fn a_surface_says_how_much_it_shines() {
+    let glb = dressed_glb(
+        &[],
+        r#"{"extensions": {"KHR_materials_specular": {"specularFactor": 0.25}}}, {}"#,
+    );
+    let model = load(&glb).unwrap();
+    assert_eq!(model.materials[0].shine, 0.25);
+    assert_eq!(model.materials[1].shine, 1.0);
+}

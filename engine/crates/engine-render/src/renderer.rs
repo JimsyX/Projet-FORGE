@@ -324,12 +324,13 @@ fn matter_code(kind: MatterKind, see_through: bool) -> f32 {
     }
 }
 
-/// Comment la lumière agit sur une surface : 1, elle n'agit pas ; 0,25, c'est de la peau ; 0, une surface ordinaire.
+/// Comment la lumière agit sur une surface : 1, elle n'agit pas ; 0,25, c'est de la peau ; 0, une surface
+/// ordinaire ; entre les deux, jusqu'à 0,09, une surface qui a moins de reflets (`DULL` dans les shaders).
 fn lighting(material: &MaterialData) -> f32 {
     match (material.unlit, material.skin) {
         (true, _) => 1.0,
         (false, true) => 0.25,
-        (false, false) => 0.0,
+        (false, false) => 0.09 * material.dull.clamp(0.0, 1.0),
     }
 }
 

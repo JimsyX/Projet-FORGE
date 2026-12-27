@@ -12,7 +12,7 @@ export interface Target {
   points: Uint16Array | null;
 }
 
-export type PieceKind = 'outfits' | 'shoes' | 'hats' | 'hair' | 'eyebrows' | 'eyelashes' | 'eyes' | 'teeth';
+export type PieceKind = 'outfits' | 'shoes' | 'hats' | 'hair' | 'beards' | 'eyebrows' | 'eyelashes' | 'eyes' | 'teeth';
 
 export interface Piece {
   kind: PieceKind;
@@ -39,6 +39,8 @@ export interface Piece {
   jaw: Uint8Array | null;
   /** Un tissu tendu : 255, ses reliefs sont arrondis une fois posé ; 0, il suit la peau. */
   taut: Uint8Array | null;
+  /** De quel côté chaque point prend la lumière, quand ce n'est pas celui de sa surface (des mèches). */
+  light: Int8Array | null;
 }
 
 export interface Bone {
@@ -135,6 +137,7 @@ export function readLibrary(raw: ArrayBuffer): Library {
       under: find(`${name}.u`) as Uint8Array | null,
       jaw: find(`${name}.low`) as Uint8Array | null,
       taut: find(`${name}.t`) as Uint8Array | null,
+      light: find(`${name}.n`) as Int8Array | null,
     });
   }
   return {

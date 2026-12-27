@@ -5,6 +5,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 import details
+import strands
 
 SMOOTH = Image.LANCZOS
 SKIN = 1024
@@ -187,6 +188,9 @@ def make(src, P, fit, out):
                 save(Image.fromarray(np.clip(a, 0, 255).astype('u1')), f'peau-{g}-{age}-{r}.jpg', quality=84)
     _details(src, save, {'female': _edge(shorts | bra), 'male': _edge(shorts)}, lips)
     save(_nails(), 'ongles.jpg', quality=92)
+    save(_bleed(strands.beard_picture()), 'barbe.png', optimize=True)
+    for k in strands.HAIRS:
+        save(_bleed(strands.hair_picture(k)), f'cheveux-{k}.png', optimize=True)
     for k in ('bob01', 'bob02', 'braid01', 'long01', 'ponytail01', 'short01', 'short02', 'short03', 'short04'):
         alpha = _sheet(src, f'hair_{k}.png').convert('RGBA').split()[3]
         dye = _sheet(src, f'hair_{k}_dye.png').convert('RGBA').convert('L')

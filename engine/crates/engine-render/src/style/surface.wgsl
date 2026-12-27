@@ -50,8 +50,9 @@ fn paint(in: VertexOut, front: bool, texel: vec3<f32>) -> vec4<f32> {
     // Réaliste : toute surface brille un peu, surtout en vue rasante (Fresnel). Une normale tournée un peu
     // au-delà du bord (l'intérieur des lèvres) ne doit pas briller comme un miroir.
     let rim = pow(1.0 - min(abs(dot(n, v)), 1.0), 5.0);
-    let specular = mix(in.material.x, 0.05 + 0.35 * in.material.x, real);
-    let glaze = g.ambient.rgb * vec3<f32>(1.0, 1.15, 1.4) * rim * real * (0.4 + specular);
+    let left = sheen(in.material.w, texel);
+    let specular = mix(in.material.x, 0.05 + 0.35 * in.material.x, real) * left;
+    let glaze = g.ambient.rgb * vec3<f32>(1.0, 1.15, 1.4) * rim * real * (0.4 + specular) * left;
     let shine = spec * specular;
     var rgb = color * diffuse + shine + glaze;
     var film = filmic(rgb);

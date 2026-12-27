@@ -152,12 +152,20 @@ test('14q-3c : sa peau se règle de près, sans jamais le recharger, et tout est
   await expect.poll(async () => (await kept(page))[0]!.recipe.nails).toBe('');
   await expect.poll(async () => (await settled()).equals(natural), { timeout: 15_000 }).toBe(true);
 
-  // Une barbe, avec les cheveux ; il n'a toujours pas été rechargé.
-  const before = await light();
+  // Sa vraie tenue et ses chaussures reviennent : il est rechargé une dernière fois.
   await page.getByTestId('tab-cheveux').click();
-  await page.getByTestId('beard-bouc').click();
-  await expect.poll(async () => (await kept(page))[0]!.recipe.beard).toBe('bouc');
+  await expect(view(page)).toHaveAttribute('data-full', '3', { timeout: 20_000 });
+  const before = await light();
+  await page.getByTestId('beard-pleine').click();
+  await expect.poll(async () => (await kept(page))[0]!.recipe.beard).toBe('pleine');
   await expect.poll(light).toBeGreaterThan(before);
+  // 14q-3c-2 : des boucles en volume remplacent ses cheveux ras.
+  const [straight, shorter] = [await settled(), await light()];
+  await page.getByTestId('hair-crepus').click();
+  await expect.poll(async () => (await kept(page))[0]!.recipe.hair).toBe('crepus');
+  await expect.poll(light).toBeGreaterThan(shorter);
+  expect((await settled()).equals(straight)).toBe(false);
+  await expect(view(page)).toHaveAttribute('data-full', '3');
 
   // Les six onglets tiennent sur un téléphone étroit.
   await page.setViewportSize({ width: 360, height: 740 });
@@ -170,6 +178,10 @@ test('14q-3c : sa peau se règle de près, sans jamais le recharger, et tout est
   const bytes = await readFile(await download.path());
   const about = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)));
   expect(about.materials.some((m: { normalTexture?: unknown }) => m.normalTexture)).toBe(true);
+  // Ses poils disent qu'ils brillent peu ; son poids reste raisonnable.
+  expect(about.materials.filter((m: { extensions?: unknown }) => m.extensions).map((m: { name: string }) => m.name)).toEqual(['Cheveux', 'Barbe', 'Sourcils', 'Cils']);
+  expect(bytes.length).toBeLessThan(2.5 * 1024 * 1024);
+  test.info().annotations.push({ type: 'fichier', description: `${(bytes.length / 1e6).toFixed(2)} Mo` });
 
   const last = (await kept(page))[0]!;
   await page.reload();

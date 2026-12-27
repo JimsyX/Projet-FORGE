@@ -43,6 +43,7 @@ pub fn material(info: &MaterialInfo, texture: Option<TextureId>) -> MaterialData
         emissive: emissive.into_iter().fold(0.0, f32::max),
         unlit: info.unlit,
         skin: info.skin,
+        dull: 1.0 - unit(info.shine, 1.0),
         texture,
         double_sided: info.double_sided,
         matter: None,
@@ -233,14 +234,12 @@ mod tests {
 
     #[test]
     fn smooth_surfaces_shine_more_than_rough_ones() {
-        let rough = material(
-            &MaterialInfo {
-                roughness: 1.0,
-                metallic: 0.0,
-                ..Default::default()
-            },
-            None,
-        );
+        let rough_info = MaterialInfo {
+            roughness: 1.0,
+            metallic: 0.0,
+            ..Default::default()
+        };
+        let rough = material(&rough_info, None);
         let smooth = material(
             &MaterialInfo {
                 roughness: 0.1,
@@ -251,17 +250,26 @@ mod tests {
         );
         assert!(smooth.specular > rough.specular + 0.3);
         assert!(smooth.shininess > rough.shininess * 4.0);
+        let hair = material(
+            &MaterialInfo {
+                shine: 0.25,
+                ..rough_info
+            },
+            None,
+        );
+        assert_eq!((rough.dull, hair.dull), (0.0, 0.75));
         let odd = material(
             &MaterialInfo {
                 base_color: [2.0, -1.0, f32::NAN, 1.0],
                 emissive: [f32::INFINITY, 0.0, 0.0],
                 roughness: f32::NAN,
+                shine: f32::NAN,
                 ..Default::default()
             },
             Some(TextureId(3)),
         );
         assert_eq!(odd.color, Vec3::new(1.0, 0.0, 1.0));
-        assert_eq!(odd.emissive, 0.0);
+        assert_eq!((odd.emissive, odd.dull), (0.0, 0.0));
         assert!(odd.specular.is_finite() && odd.shininess.is_finite());
         assert_eq!(odd.texture, Some(TextureId(3)));
     }

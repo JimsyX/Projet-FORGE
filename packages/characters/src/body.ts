@@ -185,7 +185,7 @@ const STILL = 5e-5;
 export function buildBody(library: Library, r: Recipe, { face = true }: { face?: boolean } = {}): Body {
   const points = shapeOf(library, r);
   const outfit = wornOutfit(r);
-  const chosen: [PieceKind, string][] = [['outfits', outfit], ['shoes', r.shoes], ['hair', r.hair], ['hats', r.hat], ['eyebrows', r.brow], ['eyelashes', r.lash], ['eyes', 'eyes'], ['teeth', 'teeth']];
+  const chosen: [PieceKind, string][] = [['outfits', outfit], ['shoes', r.shoes], ['hair', r.hair], ['beards', r.beard], ['hats', r.hat], ['eyebrows', r.brow], ['eyelashes', r.lash], ['eyes', 'eyes'], ['teeth', 'teeth']];
   const worn = chosen.filter(([, id]) => id).flatMap(([kind, id]) => library.pieces.get(`${kind}:${id}`) ?? []);
   if (worn[0]?.kind !== 'outfits') throw new Error(`Tenue absente de la bibliothèque : ${outfit}.`);
   const fitted = new Map(worn.map((p) => [p, wear(p, points)]));
@@ -272,9 +272,10 @@ export function buildBody(library: Library, r: Recipe, { face = true }: { face?:
     let faces: Uint16Array = piece.faces;
     // Le haut d'une chaussure caché par un pantalon, et le dessus des cheveux caché par un chapeau, sont retirés.
     if (piece.kind === 'shoes' && hem < 1.5) faces = keep(faces, (t) => Math.min(...heights(t)) < floor + hem + 0.25);
-    if (piece.kind === 'hair' && hat) faces = keep(faces, (t) => Math.max(...heights(t)) < brim + 0.16);
-    const normal = piece.kind === 'teeth' ? facing(at.length) : normalsOf(at, Array.from(faces, (i) => piece.vertices[i]!));
-    const follows = face && (piece.kind === 'eyebrows' || piece.kind === 'eyelashes' || piece.kind === 'teeth');
+    // Des mèches en touffes dépassent plus que des nappes de cheveux : elles s'arrêtent plus bas.
+    if (piece.kind === 'hair' && hat) faces = keep(faces, (t) => Math.max(...heights(t)) < brim + (piece.light ? 0.04 : 0.16));
+    const normal = piece.kind === 'teeth' ? facing(at.length) : piece.light ? Float32Array.from(piece.light, (v) => v / 127) : normalsOf(at, Array.from(faces, (i) => piece.vertices[i]!));
+    const follows = face && (piece.kind === 'beards' || piece.kind === 'eyebrows' || piece.kind === 'eyelashes' || piece.kind === 'teeth');
     const moves = follows ? (welded: Uint16Array) => pieceFace(library, piece, points, at, welded) : undefined;
     const put = (kind: PartKind, some: ArrayLike<number>) => push(kind, piece.id, piece.rough, metres(at), normal, piece, some, moves);
     if (piece.kind === 'outfits') {

@@ -27,3 +27,11 @@ fn bumped(world: vec3<f32>, uv: vec2<f32>, n: vec3<f32>) -> vec3<f32> {
     let up = sqrt(max(1.0 - dot(lean, lean), 0.0));
     return normalize((right * lean.x - below * lean.y) * turn + n * up);
 }
+
+// Ce qu'il reste des reflets d'une surface : 1, tous ; des cheveux en ont moins (« lighting » dans renderer.rs), et ils
+// suivent les mèches de l'image au lieu de les couvrir d'un voile blanc.
+const DULL: f32 = 0.09;
+fn sheen(lighting: f32, texel: vec3<f32>) -> vec3<f32> {
+    let dull = select(lighting / DULL, 0.0, lighting >= 0.1);
+    return (1.0 - dull) * mix(vec3<f32>(1.0), texel * 2.0, dull);
+}
