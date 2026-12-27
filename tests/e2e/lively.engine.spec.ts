@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { devices, expect, test, type Locator, type Page } from '@playwright/test';
 import { readGame } from '../../packages/engine/src/game.ts';
+import { COINS_OBJECTS, COINS_PLAY } from '../android/coins-game.ts';
 import { LIVELY_COUNTS, LIVELY_GAME, LIVELY_PRINT, livelyGame } from '../android/lively-game.ts';
 import { withoutWebgpu } from './android.ts';
 
@@ -113,5 +114,40 @@ test('14p-4 : une forme à soi : on choisit ce qui bouge, et on le voit bouger',
   await expect(page.getByTestId('shape-status')).toContainText('Gardée');
   await page.reload();
   await expect(moves.first()).toHaveValue('leg');
+  expect(errors).toEqual([]);
+});
+
+test('14p-4 : un jeu déjà fait reste comme il était ; au téléphone, un seul toucher l’anime', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const context = await browser.newContext({ ...devices['Pixel 7'], baseURL: 'http://localhost:4173/' });
+  const page = await context.newPage();
+  await withoutWebgpu(page);
+  const errors = watch(page);
+  const [key, text] = ['forge.engine.scene.v1', JSON.stringify({ format: 'forge-scene', version: 2, objects: COINS_OBJECTS, play: COINS_PLAY })];
+  await page.addInitScript(([k, v]) => localStorage.getItem(k) ?? localStorage.setItem(k, v), [key, text] as const);
+  const saved = async () => JSON.parse((await page.evaluate((k) => localStorage.getItem(k), key))!);
+  await page.goto('/#/moteur');
+  await page.getByLabel(/Forcer WebGL2/).check();
+  await page.getByTestId('engine-scene').selectOption('editeur');
+  await page.getByRole('button', { name: 'Démarrer le moteur' }).click();
+  await expect(page.getByTestId('rule')).toHaveCount(4, { timeout: 20_000 });
+  const lively = page.getByTestId('rules-lively');
+  await expect(lively).not.toBeChecked();
+  // Une modification ne l'anime pas à son insu.
+  await page.getByTestId('rule').nth(3).getByTestId('rule-up').tap();
+  await expect.poll(async () => (await saved()).play.rules[2].when.kind).toBe(COINS_PLAY.rules[3]!.when.kind);
+  expect((await saved()).play.lively).toBeUndefined();
+  await lively.tap();
+  await expect(lively).toBeChecked();
+  await expect.poll(async () => (await saved()).play.lively).toBe(true);
+  expect((await saved()).version).toBe(10);
+  // Un geste se choisit au doigt, sans que la page déborde.
+  await page.getByTestId('rule').first().getByTestId('rule-add-action').tap();
+  const action = page.getByTestId('rule').first().getByTestId('rule-action').last();
+  await action.getByTestId('action-kind').selectOption('gesture');
+  await action.getByTestId('action-gesture').selectOption('wave');
+  await expect(page.getByTestId('rules')).toHaveAttribute('data-problems', '0');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(412);
+  await context.close();
   expect(errors).toEqual([]);
 });

@@ -121,10 +121,11 @@ test('14i · critère de sortie : le jeu des trois pièces, fait dans Forge sans
 
   // Ce qui est gardé sur l'appareil est exactement le jeu de référence (au numéro des objets près).
   const scene = await saved(page);
-  expect(scene.version).toBe(2);
+  // Un jeu neuf a l'interrupteur « Les personnages bougent » allumé (14p-4) : c'est la scène v10.
+  expect(scene.version).toBe(10);
   const ids = new Map(scene.objects.map((o: { id: number; name: string }) => [o.name, o.id]));
   expect(scene.objects).toEqual(COINS_OBJECTS.map((o) => ({ ...o, id: ids.get(o.name) })));
-  expect(scene.play).toEqual({ ...COINS_PLAY, hero: { ...COINS_PLAY.hero!, object: ids.get('Héros') } });
+  expect(scene.play).toEqual({ ...COINS_PLAY, lively: true, hero: { ...COINS_PLAY.hero!, object: ids.get('Héros') } });
 
   // Le jeu exporté porte ses règles.
   const download = page.waitForEvent('download');
