@@ -90,6 +90,8 @@ test('14q-3b : on modèle son visage du doigt, on voit son corps en direct, tout
   const last = (await kept(page))[0]!;
   await page.getByTestId('characters-back').click();
   await expect(page.getByTestId('character-card')).toContainText('Athéna');
+  // Android a fermé Forge avant d'écrire localStorage sur le disque : la base de l'appareil a tout gardé.
+  await page.evaluate(() => ['forge.characters.v1', 'forge.characters.at.v1'].forEach((k) => localStorage.removeItem(k)));
   await page.reload();
   await page.getByTestId('character-card').click();
   await ready(page);

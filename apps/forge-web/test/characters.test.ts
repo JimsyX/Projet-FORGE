@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { canPull, FACE_ZONES, metres, pulled, wordOf } from '../src/views/characters/choices.ts';
 import { attachFaceGestures } from '../src/views/characters/gestures.ts';
 import { gamesWith, renewed, updateInGame } from '../src/views/characters/in-games.ts';
-import { addCharacter, CHARACTER_PLACE_KEY, CHARACTERS_KEY, checkStamp, cleanCharacterName, keepCharacter, loadCharacters, MAX_CHARACTERS, queueCharacter, removeCharacter, restoreCharacter, stampOf, takeCharacter, type CharacterStamp } from '../src/views/characters/shelf.ts';
+import { addCharacter, CHARACTER_PLACE_KEY, CHARACTERS_AT_KEY, CHARACTERS_KEY, checkStamp, cleanCharacterName, keepCharacter, loadCharacters, MAX_CHARACTERS, queueCharacter, recoverCharacters, removeCharacter, restoreCharacter, saveCharacters, stampOf, takeCharacter, type CharactersCopy, type CharacterStamp } from '../src/views/characters/shelf.ts';
 import { CharacterStage, type StageEngine } from '../src/views/characters/stage.ts';
 import { addLevel, LevelShelf } from '../src/views/engine/levels.ts';
 import { MODELS_INDEX_KEY, ModelShelf, type KeptModel } from '../src/views/engine/models.ts';
@@ -72,6 +72,32 @@ describe('mes personnages, gardés sur l’appareil (14q-3b)', () => {
     // Une tenue inconnue devient la tenue de sport : jamais « rien ».
     expect(only).toMatchObject({ id: 'bon', name: 'Sans nom', recipe: { outfit: 'ajustee', height: 1 }, created: 0, updated: 0 });
     expect(cleanCharacterName('é'.repeat(80))).toHaveLength(24);
+  });
+
+  it('retrouve les derniers gestes quand Forge a été fermé avant qu’Android les écrive', async () => {
+    const store = memoryLocal();
+    const copy = memoryStore<CharactersCopy>();
+    const ines = { id: 'a1', name: 'Inès', recipe: BASE, created: 1, updated: 1 };
+    saveCharacters([ines], store, copy);
+    const written = new Map(store.items);
+    saveCharacters([{ ...ines, recipe: { ...BASE, height: 0.9 } }], store, copy);
+    // Rien de perdu : rien à reprendre.
+    expect(await recoverCharacters(store, copy)).toBe(false);
+    // Le disque n'a reçu que le premier rangement ; la base a tout.
+    store.items.clear();
+    written.forEach((v, k) => store.items.set(k, v));
+    expect(await recoverCharacters(store, copy)).toBe(true);
+    expect(loadCharacters(store)[0]!.recipe.height).toBe(0.9);
+    expect(await recoverCharacters(store, copy)).toBe(false);
+    // Même une heure qui recule ne fait pas passer l'ancien pour le plus récent.
+    store.setItem(CHARACTERS_AT_KEY, String(Date.now() + 1e9));
+    saveCharacters([], store, copy);
+    expect((await copy.get('list'))!.at).toBeGreaterThan(Date.now() + 1e8);
+    // Une base abîmée ou refusée ne change rien.
+    await copy.put('list', { at: 'x' } as never);
+    expect(await recoverCharacters(store, copy)).toBe(false);
+    expect(await recoverCharacters(store, { ...copy, get: () => Promise.reject(new Error('refusé')) })).toBe(false);
+    expect(loadCharacters(store)).toEqual([]);
   });
 
   it('attend l’éditeur de scène, une seule fois', () => {

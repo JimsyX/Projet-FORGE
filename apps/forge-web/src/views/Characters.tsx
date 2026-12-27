@@ -1,10 +1,10 @@
 import { PRESETS, randomName, randomRecipe, type Recipe } from '@eco/characters';
-import { useEffect, useMemo, useState } from 'react';
+import { use, useEffect, useMemo, useState } from 'react';
 import { Icon } from '../components/Icon.tsx';
 import { useTrash } from '../components/useTrash.ts';
 import { navigate } from '../router.ts';
 import CharacterEditor from './characters/Editor.tsx';
-import { addCharacter, characterPhotos, loadCharacters, MAX_CHARACTERS, removeCharacter, restoreCharacter, type Character } from './characters/shelf.ts';
+import { addCharacter, characterPhotos, charactersReady, loadCharacters, MAX_CHARACTERS, removeCharacter, restoreCharacter, type Character } from './characters/shelf.ts';
 import { characterLibrary, presetPhoto, warmUp } from './characters/studio.ts';
 
 const UNDO_MS = 6000;
@@ -31,6 +31,7 @@ function usePhotos(list: readonly Character[]): ReadonlyMap<string, string> {
  * autant de jeux qu'on veut. #/personnages montre la liste, #/personnages/<id> ouvre l'un d'eux.
  */
 export default function Characters({ id }: { id?: string }) {
+  use(charactersReady());
   const open = useMemo(() => (id === undefined ? undefined : loadCharacters().find((c) => c.id === id)), [id]);
   return open ? <CharacterEditor key={open.id} character={open} /> : <Gallery lost={id !== undefined} />;
 }

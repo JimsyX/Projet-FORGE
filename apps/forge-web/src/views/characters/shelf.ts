@@ -2,13 +2,20 @@
  * « Mes personnages » (14q-3b) : les personnages gardés **sur cet appareil**. On ne garde que leur recette (leurs
  * réglages, quelques centaines d'octets) : le personnage est refait à l'identique quand on le rouvre. Une petite
  * photo de chacun est rangée à part ; si elle se perd, rien d'important ne se perd.
+ *
+ * La liste est rangée deux fois. localStorage se lit tout de suite, mais Android ne l'écrit sur le disque que
+ * quelques secondes plus tard : Forge fermé d'un coup perdrait les derniers gestes. La base de l'appareil, elle, les
+ * enregistre aussitôt ; au départ, la plus récente des deux l'emporte ({@link recoverCharacters}).
  */
 import { checkRecipe, printOf, type Recipe } from '@eco/characters';
 import { deviceStore, type DeviceStore } from '@eco/engine';
 
 export const CHARACTERS_KEY = 'forge.characters.v1';
+/** Le numéro du dernier rangement : il augmente toujours. */
+export const CHARACTERS_AT_KEY = 'forge.characters.at.v1';
 export const CHARACTER_PLACE_KEY = 'forge.characters.place.v1';
 export const CHARACTER_PHOTOS_DB = 'forge-characters';
+export const CHARACTERS_COPY_DB = 'forge-characters-copy';
 export const MAX_CHARACTERS = 200;
 export const MAX_CHARACTER_NAME = 24;
 
@@ -59,15 +66,48 @@ export function loadCharacters(storage: Store = globalThis.localStorage): Charac
   return out.sort((a, b) => b.updated - a.updated);
 }
 
+/** Le deuxième exemplaire de la liste, enregistré aussitôt. */
+export interface CharactersCopy {
+  at: number;
+  list: string;
+}
+let copies: DeviceStore<CharactersCopy> | null = null;
+const deviceCopy = () => (copies ??= deviceStore<CharactersCopy>(CHARACTERS_COPY_DB));
+const lastSaved = (storage: Store): number => Number(storage?.getItem(CHARACTERS_AT_KEY)) || 0;
+
 /** Garde la liste ; `false` si l'appareil refuse (plein). */
-export function saveCharacters(list: readonly Character[], storage: Store = globalThis.localStorage): boolean {
+export function saveCharacters(list: readonly Character[], storage: Store = globalThis.localStorage, copy: DeviceStore<CharactersCopy> | undefined = storage === globalThis.localStorage ? deviceCopy() : undefined): boolean {
   try {
-    storage?.setItem(CHARACTERS_KEY, JSON.stringify(list));
+    const text = JSON.stringify(list);
+    const at = Math.max(Date.now(), lastSaved(storage) + 1);
+    storage?.setItem(CHARACTERS_KEY, text);
+    storage?.setItem(CHARACTERS_AT_KEY, String(at));
+    void copy?.put('list', { at, list: text }).catch(() => undefined);
     return true;
   } catch {
     return false;
   }
 }
+
+/** Reprend le deuxième exemplaire s'il est plus récent : Forge a été fermé avant que le premier soit écrit. */
+export async function recoverCharacters(storage: Store = globalThis.localStorage, copy: DeviceStore<CharactersCopy> = deviceCopy()): Promise<boolean> {
+  try {
+    const kept = await copy.get('list');
+    if (typeof kept?.at !== 'number' || typeof kept.list !== 'string' || !(kept.at > lastSaved(storage))) return false;
+    storage?.setItem(CHARACTERS_KEY, kept.list);
+    storage?.setItem(CHARACTERS_AT_KEY, String(kept.at));
+    return true;
+  } catch {
+    // Base refusée ou illisible : reste ce que localStorage a gardé.
+    return false;
+  }
+}
+
+/** Une base qui ne répond pas ne doit pas empêcher d'ouvrir l'écran. */
+const RECOVER_MS = 1500;
+let ready: Promise<unknown> | null = null;
+/** Avant la première lecture, une seule fois par ouverture de Forge. */
+export const charactersReady = (): Promise<unknown> => (ready ??= Promise.race([recoverCharacters(), new Promise((done) => setTimeout(done, RECOVER_MS))]));
 
 /** Ajoute un personnage ; `null` : il y en a trop, ou l'appareil refuse. */
 export function addCharacter(name: string, recipe: Recipe, storage: Store = globalThis.localStorage, now = Date.now()): Character | null {
