@@ -4,7 +4,7 @@ _Statut : **phases 14a à 14j terminées** (fondations, ECS et boucle de jeu, re
 
 > **En clair** : un moteur graphique est le programme qui dessine une scène (des objets, une caméra, de la lumière) plusieurs dizaines de fois par seconde. Forge construit le sien, en **Rust**, pour qu'il soit rapide, sûr et identique sur le web, l'ordinateur et Android. Le jeu ou l'application que tu crées avec Forge, et que Boreal lira, tournera sur ce moteur.
 
-## 1. Ce qui existe après 14p-2
+## 1. Ce qui existe après 14p-3
 
 - Cinq **scènes d'essai** :
   - **Cubes** : de 1 à 10 000 cubes colorés qui tournent, éclairés, sur un fond sombre. Chaque cube est un **objet du jeu** (une entité de l'ECS) mis à jour 60 fois par seconde, et tous sont dessinés en un seul appel à la carte graphique.
@@ -38,6 +38,7 @@ _Statut : **phases 14a à 14j terminées** (fondations, ECS et boucle de jeu, re
 - **Des ennemis** (14p-1) : dans les règles, un objet **poursuit**, **fuit**, **va et vient**, et se tourne vers où il va ; toujours en choisissant dans des listes, sans IA (§6 duodecies).
 - **Un jeu prêt à modifier** (page « Créer », 14p-1) : **« Créer ce jeu »** ouvre « La chasse au trésor », un jeu complet en trois niveaux, avec cinq idées pour en faire le tien (§6 duodecies).
 - **Des apparitions et du hasard** (14p-2) : dans les règles, **faire apparaître** des copies d'un objet, **« seulement si… »**, un rythme irrégulier, une caméra qui reste fixe ; et un deuxième jeu prêt à modifier, **« La pluie de fruits »** (§6 terdecies).
+- **Des vues de côté et de dessus** (14p-3) : un choix par niveau, dans le jeu et dans l'éditeur ; un héros qui reste sur son chemin, un saut qui pardonne, des planches qui l'emmènent, **« quand le héros tombe sur… »** et **« reprendre d'ici »** ; et un jeu de plateforme prêt à modifier, **« Cap sur le drapeau »** (§6 quaterdecies).
 - **Plusieurs niveaux** (scène d'un projet, 14n-1) : ajouter, copier, renommer, ranger, supprimer (et annuler) ; choisir **comment on avance** (gagner, à la suite, ou au choix du joueur) et les compteurs qui continuent (§6 quater).
 - **Progression et records** (14n-2) : un jeu fermé se reprend où l'on en était (« Continuer » ou « Recommencer ») ; le record du jeu, choisi dans Forge parmi ses compteurs, se montre à la fin et dans la ludothèque de Boreal ; tout reste sur l'appareil et s'efface (§6 quinquies).
 - **Manette et pause** (14n-3) : chaque jeu se joue à la manette, sans rien régler dans Forge, et se met en pause au clavier, au doigt, à la manette, ou tout seul quand la page passe derrière (§6 sexies).
@@ -279,7 +280,7 @@ Dans l'éditeur de scène, **🎨 Style du jeu** choisit le style et son intensi
   - `makePlan` en fait un **plan** `forge-plan` v1 : valeurs par défaut, réglages appris, variante, adjectifs, tailles dites, puis chaque cote ramenée dans ses limites **en le disant** (« Hauteur : 400 cm dépasse le maximum (140 cm) ; j'ai mis 140 cm ») ;
   - `build` construit l'objet avec la **bibliothèque** `forge-shape-library` v1 : pour chaque famille, des cotes, des valeurs calculées, des parties (avec leur matière) et des **pièces** (boîte, cylindre, sphère, cône, prisme) placées par de petites formules (`hauteurAssise - epaisseur / 2`, `si(ronde, …)`), avec symétries, copies et conditions. Les formules sont lues par un **calculateur borné** écrit à la main : jamais de code exécuté (200 caractères, 120 éléments, profondeur 24 ; 400 pièces au plus) ;
   - `toGlb` écrit un `.glb` (1 unité = 1 m) qui contient aussi le plan (`asset.extras.forgePlan`) : le même plan donne **le même fichier, octet pour octet**.
-- **21 familles de départ** : chaise (fauteuil, chaise haute, chaise d'enfant), tabouret, table, bureau, banc, étagère, lit, armoire, lampe, maison, arbre, sapin ; et neuf **pour les jeux** : héros, fantôme, coffre au trésor, pièce d'or, champignon, rocher (14p-1), fruit, panier, bombe (14p-2).
+- **24 familles de départ** : chaise (fauteuil, chaise haute, chaise d'enfant), tabouret, table, bureau, banc, étagère, lit, armoire, lampe, maison, arbre, sapin ; et douze **pour les jeux** : héros, fantôme, coffre au trésor, pièce d'or, champignon, rocher (14p-1), fruit, panier, bombe (14p-2), drapeau, petit monstre, nuage (14p-3).
 - **La page** : la vue 3D (scène « ressources » du moteur, en orbite) avec les mesures, les **réglages** en cm (curseur et champ), la **matière et la couleur** de chaque partie, le **style** avec intensité (§4 bis 2 ; il change l'image, pas l'objet ni l'export) ; la **collection** gardée sur l'appareil (plans seulement, 200 au plus ; appui long → corbeille, avec annulation ; aussi Suppr ou clic droit) ; **« Placer dans ma scène »** ouvre l'éditeur (§4 quater) et y pose l'objet **à sa vraie taille** (option `realSize` : 1 m du modèle = 1 m dans la scène), reconstruit d'après son plan quand la scène est rouverte ; **« Exporter .glb »**.
 - **Ce que Forge apprend** (sur l'appareil) : un mot inconnu (« pouf ») avec la famille choisie devient un **synonyme** (300 au plus) ; **« Garder ces réglages par défaut »** fait commencer les prochaines créations d'une famille avec tes mesures et tes matières (la phrase garde le dernier mot) ; tout s'oublie dans « Ce que Forge a appris ».
 - **La bibliothèque de formes** (`#/conception/formes`) : les familles de départ se regardent et se **dupliquent** (elles ne changent jamais) ; le nom de la copie sert de mot pour la demander (« une chaise de comptoir ») ; l'éditeur montre l'**aperçu 3D en direct** et des tableaux (cotes, valeurs calculées, parties, pièces) ; ce qui ne va pas est dit, et la famille n'est gardée qu'une fois acceptée ; import et export **JSON**, vérifiés en entier.
@@ -491,7 +492,43 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
   - **au bit près** : une scène de référence (des fruits qui tombent de plus en plus, des loups qui sortent d'un nid une fois sur deux, des balles qui rebondissent) se joue seule 20 s et finit avec **la même empreinte** (`34e8e0fc6a5212b3`) dans le moteur natif et dans le navigateur ; l'émulateur Android de la CI la rejoue à son tour (étape 7 quater) ;
   - **le jeu entier** : créé d'un geste dans Forge, joué au clavier jusqu'à la dernière vie, son record gardé ;
   - **sans code** : une pluie de pommes réglée dans Forge à la souris, jouée deux fois avec le même tirage (la même fin), puis exportée.
-- **Pas encore** : une vraie vue de côté ou de dessus (étape 3 du plan : ici, la scène est en 3D et la caméra ne bouge pas), des copies qui changent de taille ou de forme, personnages animés (étape 4).
+- **Pas encore** : des copies qui changent de taille ou de forme, personnages animés (étape 4).
+
+## 6 quaterdecies. Vu de côté, vu de dessus, et « Cap sur le drapeau » (14p-3)
+
+> **En clair** : un jeu se regarde maintenant **de biais** (comme avant), **de côté**, comme un jeu de plateforme, ou **de dessus**. C'est toujours la même scène en 3D, et un simple choix dans une liste, niveau par niveau. L'éditeur prend la même vue : tu glisses les objets directement dans l'image. Sans IA.
+
+**Ce qui se choisit** (« Règles du jeu ») :
+
+| Choix | Ce qu'on règle | Ce qui se passe |
+|---|---|---|
+| **On regarde le jeu** | de biais, de côté, de dessus | De côté, la caméra est en face, à peine plus haut (5°) : le fond défile un peu moins vite que le chemin. De dessus, elle est penchée (55°) : on voit le plan, et encore le devant des personnages |
+| **Ce qu'on voit autour du héros** | de près à très loin | La même largeur de jeu sur chaque écran |
+| **Quand le héros tombe sur…** | un objet ou un groupe | Retomber sur un ennemi n'est **pas** le toucher : une règle pour le vaincre, une autre pour se faire mal |
+| **Reprendre d'ici** (« Alors ») | qui, et où (souvent le drapeau qu'il vient de toucher) | « Remettre à sa place » le ramène là, jusqu'à la fin de la partie |
+| **Gravité « Sauts vifs »** | dans la liste des gravités | Presque deux fois la Terre : le héros retombe vite, on le dirige mieux |
+
+- **De côté, le héros reste sur son chemin** : il va à droite et à gauche, jamais vers le fond. La flèche du haut saute aussi. Un obstacle tourné l'arrête sans le faire dévier, et ce qui tombe reste dans le même plan.
+- **Le saut pardonne** : il compte encore un dixième de seconde après le bord, et un dixième de seconde avant de se poser. **Une planche qui bouge emmène le héros**, et il garde son élan en sautant.
+- **La caméra attend** : elle ne monte pas à chaque saut, seulement quand il se pose plus haut ou qu'il tombe.
+- **Dans l'éditeur** : trois boutons au-dessus de la scène, « De biais », « De côté », « De dessus ». De côté et de dessus, glisser un objet le déplace dans l'image, glisser le vide fait glisser la vue, et un nouvel objet se pose sur le chemin du héros. Le sol quadrillé de l'atelier s'efface vu de côté : il cacherait les trous.
+- **Trouvé en jouant** : courir contre un mur coupait le saut (1 m devenait 19 cm), parce qu'un écart de quelques centièmes de millimètre passait pour un plafond. Corrigé dans les deux nouvelles vues.
+- **Les jeux déjà faits ne changent pas** : vus de biais, ils gardent exactement leurs calculs d'avant, saut contre un mur et planches qui glissent sous les pieds compris.
+- **Formats** : fichier de scène **v9** et jeu `.forgejeu` **v12**, écrits **seulement** si l'on s'en sert. Tous les autres jeux gardent **les mêmes octets**. Un Boreal plus ancien refuse un jeu v12 en le disant.
+- **Comment le moteur calcule** : `engine-scene/src/sight.rs` (les vues, communes au jeu et à l'éditeur), `play/physics.rs` (chemin, plateformes) et `play/mod.rs` (saut, « tomber sur », reprise).
+
+**« Cap sur le drapeau »** (page « Créer », troisième jeu déjà jouable, et la carte « Plateforme 2D ») :
+
+- **Le jeu** : trois niveaux, une idée de plus à chaque fois. **La prairie** : courir, sauter par-dessus l'eau, retomber sur un monstre. **Les îles** : des planches mobiles et des champignons qui font sauter très haut. **La montagne** : grimper, et ne pas sauter sur les monstres à piquants. Trois vies par niveau, des drapeaux où reprendre, un record de points.
+- **La carte « Plateforme 2D »** ouvre directement ce jeu, au lieu d'un projet vide. Pour partir de zéro : écrire son idée, ou « Toutes les questions ».
+- **Trois formes de plus** dans la Conception 3D : **drapeau** (levé ou baissé), **petit monstre** (avec ou sans piquants) et **nuage**.
+- **Comme les deux autres** : un projet ordinaire, fabriqué sur l'appareil, sans Internet (≈ 320 Ko, trois fois moins une fois compressé), avec six idées pour en faire le sien.
+- **Réglé en jouant** : trois joueurs simulés, 24 parties chacun par niveau, avec le vrai moteur et trois vies. Un débutant gagne toujours les niveaux 1 et 2, et 14 fois sur 24 le niveau 3 ; un habitué et un expert gagnent toujours.
+- **Vérifié** (critère de sortie) :
+  - **au bit près** : une scène de référence (une planche porte le héros, il tombe, reprend au drapeau, rebondit sur des ennemis) finit avec **la même empreinte** (`2b4a3af01b56846d`) dans le moteur natif et dans le navigateur ; l'émulateur Android de la CI la rejoue à son tour (étape 7 quinquies) ;
+  - **sans code** : un petit jeu vu de côté fait dans Forge, à la souris et dans les listes, joué jusqu'au bout, puis exporté ;
+  - **la carte** : « Plateforme 2D » → le jeu ouvert vu de côté, joué jusqu'à la dernière vie.
+- **Pas encore** : 2D dessinée à la main, échelles, pentes glissantes, double saut ; les personnages glissent sans bouger les jambes (étape 4).
 
 ## 6 quater. Plusieurs niveaux (14n-1)
 
@@ -629,6 +666,7 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 | **14o-3 · Photos pour ces écrans** ✅ | 📸 prépare d'un seul toucher les cinq formes que Google demande, rangées par appareil (§6 decies) | Les tailles et les poids demandés, vérifiés dans le dossier de la fiche ; une photo prise en pleine course montre le même instant dans les cinq formes |
 | **14p-1 · Ennemis et premier jeu prêt** ✅ | Poursuivre, fuir, aller et venir, se tourner vers où l'on va ; « La chasse au trésor », créée d'un geste et modifiable ; scène v7, jeu v10 (§6 duodecies) | La même partie au bit près dans le moteur natif et le navigateur, rejouée par l'émulateur Android ; le jeu créé, gagné, modifié et rouvert dans Boreal |
 | **14p-2 · Apparitions, hasard et deuxième jeu prêt** ✅ | Faire apparaître des copies, « seulement si… », un temps au hasard, même tirage ou non, caméra fixe ; « La pluie de fruits », créée d'un geste et modifiable ; scène v8, jeu v11 (§6 terdecies) | La même partie au bit près dans le moteur natif et le navigateur, rejouée par l'émulateur Android ; une pluie réglée sans code, jouée deux fois avec le même tirage ; le jeu prêt créé, joué, record gardé |
+| **14p-3 · Vues de côté et de dessus, jeu de plateforme prêt** ✅ | Un choix de vue par niveau, « ce qu'on voit autour du héros », « tomber sur… », « reprendre d'ici », planches qui portent, saut qui pardonne ; l'éditeur dans la même vue ; « Cap sur le drapeau », aussi depuis « Plateforme 2D » ; scène v9, jeu v12 (§6 quaterdecies) | La même partie au bit près dans le moteur natif et le navigateur, rejouée par l'émulateur Android ; un jeu vu de côté fait sans code, joué et exporté ; les trois niveaux gagnés par des joueurs simulés ; les anciens jeux inchangés |
 
 ## 7 bis. Conception 3D (demande du 19/12/2026, ADR-118 et ADR-120)
 
@@ -687,6 +725,7 @@ La CSP de l'application autorisait déjà le WebAssembly (`'wasm-unsafe-eval'`),
 - **Photos pour ces écrans (14o-3)** : Vitest : les rapports exacts et les limites de Google, huit photos au plus par case, une photo d'avant relue telle quelle, un appareil plein qui ne garde pas un moment à moitié. Navigateur (`tests/e2e/listing.engine.spec.ts`) : un héros photographié **en pleine course** est à la même place, à 0,4 % près, dans les cinq formes, et rien n'est coupé (sans l'arrêt du jeu, il avance de 12 % de la piste entre la première et la dernière) ; chaque photo du dossier a sa taille et son poids, sur ordinateur et sur téléphone ; une fiche d'avant donne son conseil. `tests/e2e/screens.engine.spec.ts` : un héros qui part d'un côté, sur un écran étroit.
 - **Ennemis et jeu prêt (14p-1)** : Rust (`play/steer_tests.rs`) : attraper, fuir, faire sa ronde, être arrêté par un mur, tomber, monter une marche, 60 marcheurs, ordres refusés, et l'empreinte de référence. Vitest : formats, mêmes octets sans ces actions, phrases et réglages de l'éditeur ; pour le jeu prêt : règles justes, poids, toutes les pièces atteignables à pied et jardin fermé, projet créé ou refusé sans rien laisser. Navigateur : `tests/e2e/steering.engine.spec.ts` et `tests/e2e/ready.engine.spec.ts` (les parties sont vraiment jouées). Émulateur : étape 7 ter.
 - **Apparitions, hasard et pluie de fruits (14p-2)** : Rust (`play/appear_tests.rs`) : un tirage juste et borné, même numéro = même partie, un modèle jamais vu ni touché, jamais plus de copies que demandé, réserve qui ressert, zones rondes ou tournées, conditions, rythme entre ses deux temps, copies perdues, physique, limites, ordres refusés, et l'empreinte de référence. Vitest : formats, mêmes octets sans ces choix, phrases et réglages de l'éditeur, cadrage d'une scène entière ; pour le jeu prêt : règles justes, poids, toujours le même fichier, idées qui nomment ce qui existe. Navigateur : `tests/e2e/appear.engine.spec.ts`
+- **Vues de côté et de dessus (14p-3)** : Rust (`play/side_tests.rs`, `editor/tests.rs`, `demo.rs`) : le héros reste dans son plan, même contre un obstacle tourné ; saut juste après le bord, juste avant de se poser, jamais deux fois ; saut complet contre un mur (trois formes de héros, vingt départs) ; tomber sur n'est pas toucher ; planche qui porte, arrêtée par un mur ou un plafond ; reprise au drapeau ; caméra qui attend ; glisser dans l'image ; sol de l'atelier caché vu de côté ; et l'empreinte de référence. Vitest : formats, mêmes octets sans ces choix, phrases, réglages ; pour le jeu prêt : chaque île, planche et pièce à portée d'un saut avec de la marge, la place de passer sous les planches, monstres et drapeaux posés sur le sol, poids, idées qui nomment ce qui existe. Navigateur : `tests/e2e/side.engine.spec.ts`
 - **Photo refusée par la carte graphique** (vu sur l'émulateur Android, corrigé en 14n-1) : WebGL2 ne prévient pas quand il refuse la zone de dessin d'une photo ; elle était **noire**, et pourtant annoncée comme enregistrée. La façade demande maintenant à la carte graphique si elle a refusé : la photo est refaite **une fois** avec une zone neuve, puis l'échec est dit et rien n'est enregistré. Vérifié en faisant refuser la carte graphique exprès, dans le navigateur.
 - **Programmes sur un vrai pilote de téléphone** : certaines cartes OpenGL ES 3.0 (dont celle de l'émulateur Android) perdent les réglages d'un programme qui a un **tableau constant global**, et **rabotent les entiers plus grands que 2 147 483 647**. Un test Rust (`the_shaders_translate_to_webgl2`) refuse les deux dans tous nos programmes.
 - **Limite connue** : dans Chromium **sans écran**, configurer un canvas WebGPU détruit la carte virtuelle. Le test WebGPU dessine donc **hors écran** (« Vérifier WebGPU »). Sur un vrai appareil, le canvas WebGPU fonctionne normalement ; c'est à vérifier sur ton téléphone et ton ordinateur.
