@@ -48,6 +48,7 @@ fn coins_setup() -> PlaySetup {
         hero: Some(Hero {
             object: ObjectId(0),
             speed: 2000,
+            turn: false,
         }),
         counters: vec![score()],
         rules: vec![
@@ -340,6 +341,7 @@ fn touching_starts_once_and_hidden_objects_touch_nothing() {
         hero: Some(Hero {
             object: ObjectId(0),
             speed: 1000,
+            turn: false,
         }),
         counters: vec![score()],
         rules: vec![Rule {
@@ -408,6 +410,7 @@ fn restart_and_return_bring_things_back() {
         hero: Some(Hero {
             object: ObjectId(0),
             speed: 1000,
+            turn: false,
         }),
         counters: vec![Counter {
             start: 5,

@@ -20,6 +20,8 @@
 # 7. 14j · critère de sortie : la scène de référence de la physique (mise à jour 1.4.0) se joue
 #    seule et finit avec la même empreinte qu'en Rust natif et que dans le navigateur ; puis le jeu
 #    des sons (1.5.0) décode ses sons sur le téléphone et va jusqu'au bout, sans erreur.
+#    7 ter. 14p : la scène de référence des ennemis (1.5.1 : poursuivre, fuir, faire sa ronde) finit elle
+#    aussi avec le même compte et la même empreinte.
 # 8. 14k-2 · critère de sortie : le jeu du début, avec le style « crayonné » choisi dans Forge (mise
 #    à jour 1.6.0), est dessiné sur du papier sur le téléphone aussi, à l'écran et en photo.
 # 9. 14k-3 · critère de sortie : le même jeu, le cube en lave et la boule en eau (mise à jour 1.7.0),
@@ -73,13 +75,16 @@ adb push "$ICONE" "$dev/icone.png" > /dev/null
 adb push "$LECTEUR_GOOGLE" "$dev/lecteur-google.bin" > /dev/null
 node --experimental-transform-types tests/android/make-game.ts "$OUT/pieces.forgejeu" pieces
 adb push "$OUT/pieces.forgejeu" "$dev/pieces.forgejeu" > /dev/null
-for game in physique concert crayonne matieres recette aventure record; do
+for game in physique meute concert crayonne matieres recette aventure record; do
   node --experimental-transform-types tests/android/make-game.ts "$OUT/$game.forgejeu" "$game"
   adb push "$OUT/$game.forgejeu" "$dev/$game.forgejeu" > /dev/null
 done
 # L'empreinte de la scène de référence (packages/engine/test/physics.ts, engine-scene : REFERENCE_PRINT).
 print="$(node --experimental-transform-types -e "import('./packages/engine/test/physics.ts').then((m) => console.log(m.PHYSICS_PRINT))")"
 [ -n "$print" ]
+# La même chose pour la scène de référence des ennemis (14p) : toute la ligne attendue.
+steered="$(node --experimental-transform-types -e "import('./tests/android/steer-game.ts').then((m) => console.log(m.STEER_END))")"
+[ -n "$steered" ]
 adb shell chmod 755 "$dev/publier"
 # La première fois qu'une application passe en plein écran, Android montre une fois le message
 # « Affichage en plein écran — balayez vers le bas pour quitter » (le joueur appuie sur « OK ») ; ici
@@ -219,21 +224,25 @@ tap_text() {
 }
 
 # Touche ce texte dans une page longue : on fait défiler avec le doigt jusqu'à le voir, loin des bords (le menu
-# de Forge est en bas).
+# de Forge est en bas). Au bout de la page, il ne monte plus : on le touche là où il est, s'il est au-dessus du
+# menu (15 % du bas). Un bouton posé tout en bas passait à 2 points près, puis plus du tout (14p-1).
 scroll_and_tap() {
-  local wanted=$1 at height
+  local wanted=$1 at height y before=""
   height="$(adb shell wm size | tr -d '\r' | grep -oE '[0-9]+$' | tail -1)"
   for _ in $(seq 1 30); do
-    if at="$(find_text "$wanted")" && [ "${at#* }" -gt $((height / 10)) ] && [ "${at#* }" -lt $((height * 4 / 5)) ]; then
+    at="$(find_text "$wanted")" || at=""
+    y="${at#* }"
+    if [ -n "$at" ] && [ "$y" -gt $((height / 10)) ] && { [ "$y" -lt $((height * 4 / 5)) ] || { [ "$at" = "$before" ] && [ "$y" -lt $((height * 17 / 20)) ]; }; }; then
       echo "« $wanted » touché en $at"
       # shellcheck disable=SC2086
       adb shell input tap $at
       return 0
     fi
+    before=$at
     adb shell input swipe 540 $((height * 7 / 10)) 540 $((height * 9 / 20)) 400
     sleep 1
   done
-  echo "« $wanted » n'est pas à l'écran, même en faisant défiler la page."
+  echo "« $wanted » n'est pas à l'écran, même en faisant défiler la page (vu en dernier : ${before:-nulle part})."
   return 1
 }
 
@@ -641,6 +650,13 @@ adb shell pm install -r "$dev/jeu-1.5.0.apk"
 play_until "forge-lecteur: partie : sans compteur · fin : gagné (Fin)"
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-concert.txt"
 if grep -a -F "empreinte" "$OUT/journal-concert.txt" > /dev/null; then echo "Le jeu des sons n'a pas de physique : pas d'empreinte attendue."; exit 1; fi
+
+echo "== 7 ter. 14p : poursuivre, fuir, faire sa ronde (1.5.1) finissent comme dans le moteur natif"
+publish 1.5.1 "$dev/meute.forgejeu"
+adb shell pm install -r "$dev/jeu-1.5.1.apk"
+play_until "$steered"
+adb exec-out screencap -p > "$OUT/meute-fin.png"
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-meute.txt"
 
 echo "== 8. 14k-2 : le jeu en crayonné, mis à jour en 1.6.0, est dessiné sur du papier"
 publish 1.6.0 "$dev/crayonne.forgejeu"

@@ -415,3 +415,46 @@ fn the_editor_reference_scene_matches() {
     let plain = draw(&gpu, &options(), &editor_frame(false));
     assert!(differing(&image, &plain) > 150, "le contour se voit");
 }
+
+/// Le sol d'un jeu, posé à la hauteur 0, cache le damier de l'éditeur : vu de loin et dessiné en petit,
+/// aucun carreau ne doit passer au travers (vu en 14p, quand le damier n'était que 2 mm plus bas).
+#[test]
+fn a_game_floor_hides_the_editor_tiles_even_from_afar() {
+    use engine_core::camera::Orbit;
+    use engine_scene::{EntityDesc, Material, SceneCamera, Shape, Transform};
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    for far in [30.0, 45.0] {
+        for turn in 0..8 {
+            let mut scene = Scene::new();
+            demo::load(&mut scene, demo::Demo::Editor);
+            let angle = turn as f32 * 0.71 + 0.2;
+            scene.set_camera(SceneCamera::Orbit(Orbit::looking_at(
+                Vec3::new(angle.sin() * far, far * 0.5, angle.cos() * far),
+                Vec3::ZERO,
+                45.0,
+            )));
+            // Le sol du jeu, bien plus grand que le damier : rien de gris-bleu ne doit rester.
+            for (x, z) in [(-10.0, -10.0), (10.0, -10.0), (-10.0, 10.0), (10.0, 10.0)] {
+                scene.spawn(EntityDesc::shape(
+                    Shape::Cube,
+                    Transform {
+                        scale: Vec3::new(20.0, 0.2, 20.0),
+                        ..Transform::at(Vec3::new(x, -0.1, z))
+                    },
+                    Material::color(srgb(60, 200, 60)),
+                ));
+            }
+            let mut frame = FrameData::default();
+            scene.frame(&mut frame);
+            let image = draw(&gpu, &options(), &frame);
+            let tiles = image
+                .pixels
+                .iter()
+                .filter(|&&[_, g, b, _]| b > 40 && g < b)
+                .count();
+            assert_eq!(tiles, 0, "à {far} m, angle {angle}");
+        }
+    }
+}

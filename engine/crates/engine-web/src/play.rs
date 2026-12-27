@@ -59,6 +59,25 @@ fn flag(js: &JsValue, key: &str) -> Result<bool, JsError> {
     get(js, key).as_bool().ok_or_else(|| bad(key))
 }
 
+/// Un oui ou non facultatif (absent : non).
+fn option(js: &JsValue, key: &str) -> Result<bool, JsError> {
+    if get(js, key).is_undefined() {
+        return Ok(false);
+    }
+    flag(js, key)
+}
+
+/// Trois nombres entiers (X, Y, Z).
+fn vector(js: &JsValue, key: &str) -> Result<IVec3, JsError> {
+    let v = get(js, key);
+    let a: &Array = v.dyn_ref().ok_or_else(|| bad(key))?;
+    if a.length() != 3 {
+        return Err(bad(key));
+    }
+    let c = |i: u32| integer::<i32>(&a.get(i), key);
+    Ok(IVec3::new(c(0)?, c(1)?, c(2)?))
+}
+
 /// Une liste, refusée au-delà de `max` éléments (avant même de la lire).
 fn list(js: &JsValue, key: &str, max: usize, problem: RuleProblem) -> Result<Array, JsError> {
     let v = get(js, key);
@@ -119,18 +138,10 @@ fn action(js: &JsValue) -> Result<Action, JsError> {
     Ok(match kind(js)?.as_str() {
         "hide" => Action::Hide(t()?),
         "show" => Action::Show(t()?),
-        "move" => {
-            let v = get(js, "velocity");
-            let a: &Array = v.dyn_ref().ok_or_else(|| bad("velocity"))?;
-            if a.length() != 3 {
-                return Err(bad("velocity"));
-            }
-            let c = |i: u32| integer::<i32>(&a.get(i), "velocity");
-            Action::Move {
-                target: t()?,
-                velocity: IVec3::new(c(0)?, c(1)?, c(2)?),
-            }
-        }
+        "move" => Action::Move {
+            target: t()?,
+            velocity: vector(js, "velocity")?,
+        },
         "spin" => Action::Spin {
             target: t()?,
             speed: int(js, "speed")?,
@@ -174,6 +185,24 @@ fn action(js: &JsValue) -> Result<Action, JsError> {
             v if v.is_undefined() || v.is_null() => None,
             v => Some(v.as_string().ok_or_else(|| bad("sound"))?),
         }),
+        // Se conduire tout seul (14p) : `range` (absent : toujours) et `turn` sont facultatifs.
+        k @ ("chase" | "flee") => Action::Follow {
+            target: t()?,
+            goal: target(&get(js, "goal"))?,
+            speed: int(js, "speed")?,
+            away: k == "flee",
+            range: match get(js, "range") {
+                v if v.is_undefined() => 0,
+                v => integer(&v, "range")?,
+            },
+            turn: option(js, "turn")?,
+        },
+        "patrol" => Action::Patrol {
+            target: t()?,
+            by: vector(js, "by")?,
+            speed: int(js, "speed")?,
+            turn: option(js, "turn")?,
+        },
         _ => return Err(bad("action")),
     })
 }
@@ -188,6 +217,7 @@ pub fn setup_from_js(js: &JsValue) -> Result<PlaySetup, JsError> {
         v => Some(Hero {
             object: ObjectId(int(&v, "object")?),
             speed: int(&v, "speed")?,
+            turn: option(&v, "turn")?,
         }),
     };
     // La physique (14j) : `{ gravity }` en mm/s² ; absente, la partie se joue comme en 14i.

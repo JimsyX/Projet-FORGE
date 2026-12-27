@@ -5,7 +5,7 @@
  *
  * Les règles restent des données (@eco/engine : play.ts) : on choisit dans des listes, on n'écrit
  * jamais de code. 14j : la gravité du jeu, et les actions « faire sauter », « jouer un son » et
- * « musique ».
+ * « musique ». 14p : « faire poursuivre », « faire fuir » et « faire aller et venir ».
  */
 import { GRAVITIES, PLAY_LIMITS, type EditorObject, type PlayAction, type PlayCompare, type PlayCounter, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
 
@@ -33,6 +33,9 @@ export const ACTION_KINDS: readonly Choice<PlayAction['kind']>[] = [
   { id: 'say', label: 'afficher un texte' },
   { id: 'end', label: 'finir la partie' },
   { id: 'move', label: 'faire avancer' },
+  { id: 'chase', label: 'faire poursuivre' },
+  { id: 'flee', label: 'faire fuir' },
+  { id: 'patrol', label: 'faire aller et venir' },
   { id: 'spin', label: 'faire tourner' },
   { id: 'return', label: 'remettre à sa place' },
   { id: 'color', label: 'changer la couleur de' },
@@ -47,6 +50,13 @@ export interface SoundChoice {
   key: string;
   name: string;
 }
+
+/** Ce qui se conduit tout seul (14p), au départ : un peu moins vite que le héros, on peut lui échapper. */
+export const DEFAULT_PACE = 1500;
+/** On fuit ce qui approche à moins de 4 m. */
+export const DEFAULT_FLEE_RANGE = 4000;
+/** Un aller-retour de 3 m. */
+export const DEFAULT_PATH = 3000;
 
 /** La hauteur de saut proposée, en mm (1 m). */
 export const DEFAULT_JUMP = 1000;
@@ -80,6 +90,9 @@ export const MOVE_DIRECTIONS: readonly (Choice<string> & { axis: [number, number
   { id: 'y-', label: 'vers le bas', axis: [0, -1, 0] },
   { id: 'stop', label: 'arrêter', axis: [0, 0, 0] },
 ];
+
+/** Les directions d'un aller-retour (14p) : les mêmes, sauf « arrêter ». */
+export const PATH_DIRECTIONS = MOVE_DIRECTIONS.filter((d) => d.id !== 'stop');
 
 /** Une cible de règle → la valeur de sa liste (« hero », « it », « o:12 », « g:Pièce »). */
 export function targetKey(target: PlayTarget): string {
@@ -127,17 +140,23 @@ export function targetLabel(target: PlayTarget, objects: readonly EditorObject[]
  * Les cibles proposées dans une liste : le héros (s'il y en a un), « celui-ci » (si la règle le
  * permet), les groupes, puis les objets. La cible actuelle est toujours proposée, même si elle ne
  * convient plus (l'éditeur dit alors pourquoi) : rien ne change sans qu'on le choisisse.
+ * `fits` : celles que l'action accepte (voir {@link steerable} et {@link single}).
  */
-export function targetOptions(objects: readonly EditorObject[], setup: PlaySetup, withIt: boolean, current?: PlayTarget): { value: string; label: string }[] {
+export function targetOptions(objects: readonly EditorObject[], setup: PlaySetup, withIt: boolean, current?: PlayTarget, fits: (target: PlayTarget, setup: PlaySetup) => boolean = () => true): { value: string; label: string }[] {
   const options: PlayTarget[] = [];
   if (setup.hero) options.push({ kind: 'hero' });
   if (withIt) options.push({ kind: 'it' });
   for (const name of sceneGroups(objects)) options.push({ kind: 'group', name });
   for (const o of objects) options.push({ kind: 'object', id: o.id });
-  const list = options.map((t) => ({ value: targetKey(t), label: targetLabel(t, objects) }));
+  const list = options.filter((t) => fits(t, setup)).map((t) => ({ value: targetKey(t), label: targetLabel(t, objects) }));
   if (current && !list.some((o) => o.value === targetKey(current))) list.unshift({ value: targetKey(current), label: `${targetLabel(current, objects)} ⚠` });
   return list;
 }
+
+/** Ce qui peut se conduire tout seul (14p) : tout, sauf le héros, que le joueur dirige. */
+export const steerable = (target: PlayTarget, setup: PlaySetup) => target.kind !== 'hero' && !(target.kind === 'object' && target.id === setup.hero?.object);
+/** Ce qu'on peut poursuivre ou fuir (14p) : une seule chose à la fois, pas un groupe. */
+export const single = (target: PlayTarget) => target.kind !== 'group';
 
 /** La cible proposée d'abord pour une règle neuve : le héros, sinon un groupe, sinon le premier objet. */
 function firstTarget(objects: readonly EditorObject[], setup: PlaySetup): PlayTarget {
@@ -182,6 +201,8 @@ export function newWhen(kind: PlayWhen['kind'], objects: readonly EditorObject[]
  */
 export function newAction(kind: PlayAction['kind'], objects: readonly EditorObject[], setup: PlaySetup, when: PlayWhen, sounds: readonly string[] = []): PlayAction {
   const target: PlayTarget = itAllowed(when) ? { kind: 'it' } : firstTarget(objects, setup);
+  // Celui qui se conduit tout seul (14p) : jamais le héros.
+  const steered = (): PlayTarget => (steerable(target, setup) ? target : otherTarget(objects, setup, target));
   switch (kind) {
     case 'hide':
     case 'show':
@@ -189,6 +210,15 @@ export function newAction(kind: PlayAction['kind'], objects: readonly EditorObje
       return { kind, target };
     case 'move':
       return { kind, target, velocity: [1000, 0, 0] };
+    case 'chase':
+    case 'flee': {
+      const t = steered();
+      const other = objects.find((o) => !(t.kind === 'object' && t.id === o.id) && !(t.kind === 'group' && t.name === o.group));
+      const goal: PlayTarget = setup.hero ? { kind: 'hero' } : { kind: 'object', id: (other ?? objects[0])?.id ?? 0 };
+      return { kind, target: t, goal, speed: DEFAULT_PACE, ...(kind === 'flee' ? { range: DEFAULT_FLEE_RANGE } : {}), turn: true };
+    }
+    case 'patrol':
+      return { kind, target: steered(), by: [DEFAULT_PATH, 0, 0], speed: DEFAULT_PACE, turn: true };
     case 'spin':
       return { kind, target, speed: 90 };
     case 'color':
@@ -306,6 +336,16 @@ export function actionSentence(action: PlayAction, objects: readonly EditorObjec
       const label = MOVE_DIRECTIONS.find((d) => d.id === direction)?.label ?? 'en biais';
       return `faire avancer ${t(action.target)} ${label} à ${thousandths(speed)} m/s`;
     }
+    case 'chase':
+    case 'flee': {
+      const how = `à ${thousandths(action.speed)} m/s${action.range ? `, à moins de ${thousandths(action.range)} m` : ''}`;
+      return `${action.kind === 'chase' ? `lancer ${t(action.target)} à la poursuite` : `faire fuir ${t(action.target)} loin`} ${from(t(action.goal))} (${how})`;
+    }
+    case 'patrol': {
+      const { direction, speed } = moveParts(action.by);
+      const label = PATH_DIRECTIONS.find((d) => d.id === direction)?.label ?? 'en biais';
+      return `faire aller et venir ${t(action.target)} ${label}, sur ${thousandths(speed)} m (à ${thousandths(action.speed)} m/s)`;
+    }
     case 'spin':
       return action.speed === 0 ? `arrêter de faire tourner ${t(action.target)}` : `faire tourner ${t(action.target)} (${action.speed} °/s)`;
     case 'color':
@@ -326,6 +366,9 @@ export function actionSentence(action: PlayAction, objects: readonly EditorObjec
       return action.sound === undefined ? 'arrêter la musique' : `lancer la musique ${quoted(soundName(sounds, action.sound))}`;
   }
 }
+
+/** « de » devant une cible : « du héros », « de « Cube 2 » », « d’un objet du groupe… ». */
+const from = (label: string) => (label.startsWith('le ') ? `du ${label.slice(3)}` : label.startsWith('un ') ? `d’${label}` : `de ${label}`);
 
 /** Toute la règle en une phrase : « Quand … → …, … ». */
 export function ruleSentence(rule: PlayRule, objects: readonly EditorObject[], setup: PlaySetup, sounds: readonly SoundChoice[] = []): string {

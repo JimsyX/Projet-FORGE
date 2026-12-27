@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { COIN_OBJECTS, COIN_PLAY, SOUND_PLAY } from './coins.ts';
 import { PHYSICS_OBJECTS, PHYSICS_PLAY } from './physics.ts';
-import { applyLook, checkMatter, checkObject, isMatterId, matterLabel, MATTERS, usualMatter, EDITOR_LIMITS, loadLocalSceneData, lookLabel, lookOf, readScene, sceneFileVersion, EditorError, EditorGestures, loadLocalScene, projectSceneKey, readSceneFile, saveLocalScene, sceneModelKeys, SCENE_STORAGE_KEY, TAP_SLOP_PX, toEditorError, writeSceneFile, type EditorObject, type EditorTool, type GestureTarget, type NdcPoint } from '../src/index.ts';
+import { applyLook, checkMatter, checkObject, isMatterId, matterLabel, MATTERS, usualMatter, EDITOR_LIMITS, loadLocalSceneData, lookLabel, lookOf, readScene, sceneFileVersion, EditorError, EditorGestures, loadLocalScene, projectSceneKey, readSceneFile, saveLocalScene, sceneModelKeys, SCENE_STORAGE_KEY, TAP_SLOP_PX, toEditorError, writeSceneFile, type EditorObject, type EditorTool, type GestureTarget, type NdcPoint, type PlaySetup } from '../src/index.ts';
 
 const cube = (id: number, extra: Partial<EditorObject> = {}): EditorObject => ({
   id,
@@ -198,6 +198,27 @@ describe('fichier de scène v5 (14k-3) : les matières vivantes', () => {
   });
 });
 
+describe('fichier de scène v7 (14p) : se conduire tout seul', () => {
+  const guard = cube(50, { group: 'Gardien' });
+  const objects = [...COIN_OBJECTS, guard];
+  const chased: PlaySetup = { ...COIN_PLAY, rules: [...COIN_PLAY.rules, { when: { kind: 'start' }, actions: [{ kind: 'chase', target: { kind: 'group', name: 'Gardien' }, goal: { kind: 'hero' }, speed: 1500, turn: true }] }] };
+
+  it('poursuivre passe en version 7 et se relit à l’identique, avec un style et une matière', () => {
+    const look = { style: 'anime' as const, intensity: 80 };
+    const lava = objects.map((o) => (o.id === 50 ? { ...o, matter: usualMatter('lava') } : o));
+    const text = writeSceneFile(lava, chased, look);
+    expect(JSON.parse(text).version).toBe(7);
+    expect(readScene(text)).toEqual({ objects: lava, play: chased, look, version: 7 });
+    expect(sceneFileVersion(COIN_OBJECTS, { ...COIN_PLAY, hero: { ...COIN_PLAY.hero!, turn: true } })).toBe(7);
+  });
+
+  it('sans ces actions, une scène garde sa version ; elles sont refusées dans une version plus ancienne', () => {
+    expect(sceneFileVersion(COIN_OBJECTS, COIN_PLAY)).toBe(2);
+    const old = { ...JSON.parse(writeSceneFile(objects, chased)), version: 6 };
+    expect(() => readScene(JSON.stringify(old))).toThrow(/actions de la version 7 dans un fichier de version 6/);
+  });
+});
+
 describe('fichier de scène', () => {
   it('s’écrit et se relit à l’identique, rangé par numéro', () => {
     const objects = [cube(4, { name: 'Table', position: [1200, 0, -300] }), cube(1), { ...cube(2), kind: 'asset' as const, asset: '00ff-12', color: '#FFFFFF' }];
@@ -222,7 +243,7 @@ describe('fichier de scène', () => {
     };
     expect(refused('{')).toBe('bad-file');
     expect(refused(JSON.stringify({ format: 'autre', version: 1, objects: [] }))).toBe('bad-file');
-    expect(refused(JSON.stringify({ format: 'forge-scene', version: 7, objects: [] }))).toBe('bad-file');
+    expect(refused(JSON.stringify({ format: 'forge-scene', version: 8, objects: [] }))).toBe('bad-file');
     expect(refused(wrap([cube(1), cube(1)]))).toBe('duplicate-id');
     expect(refused(wrap(Array.from({ length: EDITOR_LIMITS.maxObjects + 1 }, (_, i) => cube(i))))).toBe('too-many-objects');
     for (const bad of [

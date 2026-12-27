@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { COIN_OBJECTS, COIN_PLAY, SOUND_PLAY } from './coins.ts';
 import { PHYSICS_OBJECTS, PHYSICS_PLAY } from './physics.ts';
-import { GAME_LIMITS, gameFileName, gameVersion, GameFileError, missingAssets, missingSounds, readGame, sha256Hex, writeGame, type EditorObject, type Game } from '../src/index.ts';
+import { GAME_LIMITS, gameFileName, gameVersion, GameFileError, missingAssets, missingSounds, readGame, sha256Hex, writeGame, type EditorObject, type Game, type PlaySetup } from '../src/index.ts';
 import { crc32, isSafePath, readZip, writeZip, ZipError } from '../src/zip.ts';
 
 const LIMITS = { maxEntries: 10, maxTotalBytes: 1024 * 1024, maxPathChars: 100 };
@@ -131,7 +131,7 @@ describe('jeu .forgejeu (format v2)', () => {
     expect(() => readGame(rezip(entries.filter((e) => e.path !== 'cover.png')))).toThrow(/introuvable/);
     // Un champ inconnu dans la fiche, une autre version, un autre format.
     expect(() => readGame(editManifest((m) => (m.run = 'code')))).toThrow(/champ inconnu/);
-    expect(() => readGame(editManifest((m) => (m.version = 10)))).toThrow(/format 10/);
+    expect(() => readGame(editManifest((m) => (m.version = 11)))).toThrow(/format 11/);
     expect(() => readGame(editManifest((m) => (m.format = 'autre')))).toThrow(/format inconnu/);
     // Un objet de la scène désigne un modèle qui n'est pas dans le jeu.
     const scene = JSON.parse(dec.decode(entries.find((e) => e.path === 'scenes/main.forge-scene.json')!.bytes));
@@ -234,8 +234,8 @@ describe('jeu .forgejeu v5 (14k-2) : le style graphique voyage avec le jeu', () 
     const m = JSON.parse(dec.decode(entries[0]!.bytes));
     m.version = 4;
     expect(() => readGame(writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], zipLimits))).toThrow(/trop récente/);
-    m.version = 10;
-    expect(() => readGame(writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], zipLimits))).toThrow(/attendu de 2 à 9/);
+    m.version = 11;
+    expect(() => readGame(writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], zipLimits))).toThrow(/attendu de 2 à 10/);
     const wrong = { style: 'neon', intensity: 70 } as never;
     expect(() => writeGame({ ...STYLED, scenes: STYLED.scenes.map((s) => ({ ...s, look: wrong })) })).toThrow(/style de la scène/);
   });
@@ -338,7 +338,7 @@ describe('jeux à plusieurs niveaux (14n-1, version 8)', () => {
     }
     expect(() => readGame(withVersion(7))).toThrow(/fichier inattendu : flow\.json/);
     // Un format à venir le dit clairement, même avec des champs encore inconnus.
-    expect(() => readGame(withVersion(10, { nouveau: 1 }))).toThrow(/attendu de 2 à 9\) : il vient d’une version plus récente, mets l’application à jour/);
+    expect(() => readGame(withVersion(11, { nouveau: 1 }))).toThrow(/attendu de 2 à 10\) : il vient d’une version plus récente, mets l’application à jour/);
   });
 });
 
@@ -368,5 +368,38 @@ describe('un jeu avec un record (14n-2, version 9)', () => {
     expect(() => readGame(edited({ record: { counter: 'Temps', best: 'low' } }))).toThrow(/le record parle d’un compteur qui n’existe pas/);
     for (const record of [undefined, null, { counter: 'Score' }, { ...ONE.record, best: 'moyen' }, { ...ONE.record, plus: 1 }]) expect(() => readGame(edited({ record }))).toThrow(/record invalide/);
     expect(() => readGame(edited({ version: 7 }))).toThrow(/champ inconnu « record »/);
+  });
+});
+
+describe('jeu .forgejeu v10 (14p) : des objets se conduisent tout seuls', () => {
+  const zipLimits = { maxEntries: 600, maxTotalBytes: 64 * 1024 * 1024, maxPathChars: 180 };
+  const manifestOf = (bytes: Uint8Array) => JSON.parse(dec.decode(readZip(bytes, zipLimits)[0]!.bytes));
+  const CHASED: PlaySetup = {
+    ...COIN_PLAY,
+    hero: { ...COIN_PLAY.hero!, turn: true },
+    rules: [...COIN_PLAY.rules, { when: { kind: 'start' }, actions: [{ kind: 'patrol', target: { kind: 'object', id: 50 }, by: [3000, 0, 0], speed: 1000, turn: true }] }],
+  };
+  const FOREST = { id: 'foret', name: 'La forêt', objects: [...COIN_OBJECTS, object(50)], play: CHASED };
+  const ONE: Game = { name: 'Trésors', version: '1.0.0', entry: 'foret', scenes: [FOREST], assets: [] };
+  const RECORD = { counter: COIN_PLAY.counters[0]!.name, best: 'high' as const };
+  const SEVERAL: Game = { ...ONE, scenes: [FOREST, { id: 'parc', name: 'Le parc', objects: COIN_OBJECTS, play: COIN_PLAY }], flow: { order: 'win', carry: [] } };
+
+  it('se relit à l’identique, avec ou sans record, avec un ou plusieurs niveaux', () => {
+    for (const game of [ONE, { ...ONE, record: RECORD }, SEVERAL, { ...SEVERAL, record: RECORD }]) {
+      const bytes = writeGame(game);
+      expect(manifestOf(bytes).version).toBe(10);
+      expect(readGame(bytes)).toEqual(game);
+      expect(writeGame(readGame(bytes))).toEqual(bytes);
+    }
+  });
+
+  it('un jeu sans ces actions garde sa version ; elles sont refusées dans un jeu plus ancien', () => {
+    expect(gameVersion([SEVERAL.scenes[1]!])).toBe(3);
+    expect(gameVersion([SEVERAL.scenes[1]!], RECORD)).toBe(9);
+    expect(gameVersion([SEVERAL.scenes[1]!, SEVERAL.scenes[1]!])).toBe(8);
+    const older = (game: Game, version: number) => writeZip(readZip(writeGame(game), zipLimits).map((e) => (e.path === 'game.json' ? { path: e.path, bytes: enc.encode(JSON.stringify({ ...manifestOf(writeGame(game)), version })) } : e)), zipLimits);
+    expect(() => readGame(older({ ...ONE, record: RECORD }, 9))).toThrow(/trop récente/);
+    expect(() => readGame(older(SEVERAL, 8))).toThrow(/trop récente/);
+    expect(() => readGame(older(ONE, 7))).toThrow(/trop récente/);
   });
 });

@@ -52,6 +52,7 @@ fn with_hero(mut setup: PlaySetup, object: u32) -> PlaySetup {
     setup.hero = Some(Hero {
         object: ObjectId(object),
         speed: 2000,
+        turn: false,
     });
     setup
 }

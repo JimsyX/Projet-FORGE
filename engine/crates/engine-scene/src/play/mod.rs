@@ -20,12 +20,18 @@
 //! saute contre les obstacles, les plateformes avancent, puis Rapier fait un pas (les objets
 //! mobiles tombent, rebondissent, se poussent) ; les contacts sont ceux que Rapier a trouvés.
 //! Les étapes 3 à 5 restent les mêmes.
+//!
+//! Un objet peut aussi se conduire tout seul (14p, [`steer`]) : poursuivre, fuir, faire des
+//! allers-retours. Avec la physique, celui qui poursuit ou fuit marche comme le héros.
 
 mod physics;
 #[cfg(test)]
 mod physics_tests;
 mod rules;
 mod shape;
+mod steer;
+#[cfg(test)]
+mod steer_tests;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -33,8 +39,9 @@ mod view;
 pub use rules::{
     Action, Compare, CountOp, Counter, EARTH_GRAVITY, Hero, MAX_ACTIONS, MAX_COUNT,
     MAX_COUNTER_NAME_CHARS, MAX_COUNTERS, MAX_GRAVITY, MAX_HERO_SPEED, MAX_JUMP_MM, MAX_MOBILE,
-    MAX_RULES, MAX_SPIN, MAX_TEXT_CHARS, MAX_TIMER_MS, MAX_VELOCITY, MIN_HERO_SPEED, MIN_JUMP_MM,
-    MIN_TIMER_MS, Physics, PlaySetup, Rule, RuleError, RuleProblem, Target, When, sound_key_ok,
+    MAX_PACE, MAX_RANGE_MM, MAX_RULES, MAX_SPIN, MAX_TEXT_CHARS, MAX_TIMER_MS, MAX_VELOCITY,
+    MAX_WALKERS, MIN_HERO_SPEED, MIN_JUMP_MM, MIN_PACE, MIN_RANGE_MM, MIN_TIMER_MS, Physics,
+    PlaySetup, Rule, RuleError, RuleProblem, Target, When, sound_key_ok,
 };
 pub use view::PlayView;
 
@@ -46,6 +53,7 @@ use glam::{DVec2, DVec3, I64Vec3, IVec3, Mat4, Quat, Vec3};
 use crate::editor::{MAX_POSITION_MM, Object, ObjectId, SceneDoc, hit_placed};
 use physics::World;
 use shape::Footprint;
+use steer::{Steer, Way, turned};
 
 /// Subdivisions d'un millimètre et d'un degré : à `v` mm/s, un objet avance de `v` unités par pas.
 pub const FINE: i64 = 60;
@@ -88,6 +96,11 @@ pub struct Body {
     /// du quaternion × 2³⁰ ; `None` : seulement l'angle `yaw`.
     pub tilt: Option<[i32; 4]>,
     group: Option<u16>,
+    /// Se conduit tout seul (14p).
+    steer: Option<Steer>,
+    /// Avec la physique, pour ce qui marche : la vitesse vers le haut (µm/s), et s'il est posé.
+    rise: i64,
+    grounded: bool,
 }
 
 impl Body {
@@ -102,7 +115,22 @@ impl Body {
             spin: 0,
             tilt: None,
             group,
+            steer: None,
+            rise: 0,
+            grounded: false,
         }
+    }
+
+    /// Se tourne vers où il va, d'un cran. Renvoie `true` si son angle a changé.
+    fn face(&mut self, way: I64Vec3) -> bool {
+        let yaw = turned(self.yaw, way);
+        std::mem::replace(&mut self.yaw, yaw) != yaw
+    }
+
+    /// Tourne sur lui-même, d'un pas. Renvoie `true` si son angle a changé.
+    fn whirl(&mut self) -> bool {
+        self.yaw = (self.yaw + i64::from(self.spin)).rem_euclid(FULL_TURN);
+        self.spin != 0
     }
 
     /// Position (le milieu du dessous) en mètres.
@@ -180,6 +208,22 @@ enum Effect {
     Sound(u16, Option<Sel>),
     /// Lance la musique n°, ou l'arrête.
     Music(Option<u16>),
+    /// Poursuit ou fuit (14p).
+    Follow {
+        sel: Sel,
+        goal: Sel,
+        speed: i64,
+        away: bool,
+        range: i64,
+        turn: bool,
+    },
+    /// Fait des allers-retours (14p) : le bout du chemin, en 1/60 de mm depuis la place de départ.
+    Patrol {
+        sel: Sel,
+        by: I64Vec3,
+        speed: i64,
+        turn: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -199,6 +243,8 @@ struct Tables {
     /// Les corps de chaque groupe, dans l'ordre des identifiants.
     groups: Vec<Vec<usize>>,
     hero: Option<usize>,
+    /// Le héros se tourne-t-il vers où il va (14p) ?
+    hero_turns: bool,
     /// Le déplacement du héros par pas, pour chaque position de la manette.
     moves: [I64Vec3; 9],
     /// Les corps qu'une règle « touche » peut concerner.
@@ -207,6 +253,13 @@ struct Tables {
     gravity: Option<i32>,
     /// Les corps qu'une règle peut faire avancer, tourner ou revenir.
     movable: Vec<bool>,
+    /// Avec la physique : les corps qui marchent (14p) : le héros, et ce qui poursuit ou fuit.
+    walkers: Vec<bool>,
+    /// Les numéros de ceux qui marchent d'eux-mêmes (sans le héros).
+    foes: Vec<usize>,
+    /// Ceux d'entre eux qui se tournent vers où ils vont : leur forme devient ronde, sinon un coin
+    /// entrerait dans les murs.
+    round: Vec<bool>,
     /// Les clés des sons que les règles jouent (14j), rangées.
     sounds: Vec<String>,
 }
@@ -242,9 +295,6 @@ struct State {
     message: Option<(String, Option<u64>)>,
     ended: Option<Ending>,
     overloaded: bool,
-    /// Avec la physique : la vitesse du héros vers le haut (µm/s), et s'il est posé.
-    hero_vy: i64,
-    grounded: bool,
     /// La musique de fond (n° dans `Tables::sounds`).
     music: Option<u16>,
 }
@@ -261,8 +311,6 @@ impl State {
             message: None,
             ended: None,
             overloaded: false,
-            hero_vy: 0,
-            grounded: false,
             music: None,
         }
     }
@@ -450,6 +498,32 @@ impl Play {
                             Effect::Sound(sound(key), at.as_ref().map(sel))
                         }
                         Action::Music(key) => Effect::Music(key.as_deref().map(sound)),
+                        Action::Follow {
+                            target,
+                            goal,
+                            speed,
+                            away,
+                            range,
+                            turn,
+                        } => Effect::Follow {
+                            sel: sel(target),
+                            goal: sel(goal),
+                            speed: i64::from(*speed),
+                            away: *away,
+                            range: i64::from(*range) * FINE,
+                            turn: *turn,
+                        },
+                        Action::Patrol {
+                            target,
+                            by,
+                            speed,
+                            turn,
+                        } => Effect::Patrol {
+                            sel: sel(target),
+                            by: by.as_i64vec3() * FINE,
+                            speed: i64::from(*speed),
+                            turn: *turn,
+                        },
                     })
                     .collect(),
             })
@@ -461,12 +535,23 @@ impl Play {
             start,
             groups,
             hero,
+            hero_turns: setup.hero.is_some_and(|h| h.turn),
             moves: hero_moves(setup.hero.map_or(0, |h| h.speed), camera_yaw_deg),
             rules,
             gravity: setup.physics.map(|p| p.gravity),
             movable: Vec::new(),
+            walkers: objects
+                .iter()
+                .enumerate()
+                .map(|(i, o)| setup.physics.is_some() && (hero == Some(i) || setup.walks(o)))
+                .collect(),
+            foes: Vec::new(),
+            round: Vec::new(),
             sounds,
         };
+        tables.foes = (0..objects.len())
+            .filter(|&i| tables.walkers[i] && hero != Some(i))
+            .collect();
         let mut watched = vec![false; tables.start.len()];
         for rule in &tables.rules {
             if let Trigger::Touch(a, b) = rule.trigger {
@@ -480,6 +565,7 @@ impl Play {
         // Ce qu'une règle peut faire bouger : « celui-ci » est un objet de la cible du déclencheur
         // (`b` pour « quand a touche b », l'objet touché du doigt sinon).
         let mut movable = vec![false; tables.start.len()];
+        let mut round = vec![false; tables.start.len()];
         for rule in &tables.rules {
             let it = match rule.trigger {
                 Trigger::Touch(_, b) => Some(b),
@@ -487,19 +573,35 @@ impl Play {
                 _ => None,
             };
             for effect in &rule.effects {
-                if let Effect::Move(sel, _) | Effect::Spin(sel, _) | Effect::Return(sel) = effect {
+                let turns = match effect {
+                    Effect::Follow { turn, .. } | Effect::Patrol { turn, .. } => *turn,
+                    _ => false,
+                };
+                if let Effect::Move(sel, _)
+                | Effect::Spin(sel, _)
+                | Effect::Return(sel)
+                | Effect::Follow { sel, .. }
+                | Effect::Patrol { sel, .. } = effect
+                {
                     let sel = match (sel, it) {
                         (Sel::It, Some(source)) => source,
                         (Sel::It, None) => continue,
                         (other, _) => *other,
                     };
-                    for (i, m) in movable.iter_mut().enumerate() {
-                        *m |= tables.member(&tables.start, sel, i, None);
+                    for i in 0..tables.start.len() {
+                        if tables.member(&tables.start, sel, i, None) {
+                            movable[i] = true;
+                            round[i] |= turns && hero != Some(i);
+                        }
                     }
                 }
             }
         }
         tables.movable = movable;
+        if let Some(h) = hero {
+            round[h] = tables.hero_turns;
+        }
+        tables.round = round;
         let state = State::initial(&tables);
         let world = Self::world(&tables);
         Ok(Self {
@@ -551,7 +653,7 @@ impl Play {
     /// Le monde de Rapier au départ, si la physique est allumée.
     fn world(t: &Tables) -> Option<World> {
         t.gravity
-            .map(|g| World::new(&t.start, &t.movable, &t.watched, t.hero, g))
+            .map(|g| World::new(&t.start, &t.movable, &t.watched, &t.walkers, &t.round, g))
     }
 
     /// La physique est-elle allumée ?
@@ -594,20 +696,8 @@ impl Play {
             s.contacts = now;
             fresh
         } else {
-            for (i, b) in s.bodies.iter_mut().enumerate() {
-                let mut d = b.velocity.as_i64vec3();
-                if t.hero == Some(i) {
-                    d += hero_move;
-                }
-                if d != I64Vec3::ZERO {
-                    b.position =
-                        (b.position + d).clamp(I64Vec3::splat(-LIMIT), I64Vec3::splat(LIMIT));
-                    visual = true;
-                }
-                if b.spin != 0 {
-                    b.yaw = (b.yaw + i64::from(b.spin)).rem_euclid(FULL_TURN);
-                    visual = true;
-                }
+            for i in 0..s.bodies.len() {
+                visual |= glide(t, s, i, hero_move, Way::Slide);
             }
 
             // 2. Les contacts qui commencent.
@@ -720,7 +810,9 @@ impl Play {
                     | Effect::Spin(sel, _)
                     | Effect::Return(sel)
                     | Effect::Color(sel, _)
-                    | Effect::Jump(sel, _) => t.targets(*sel, it),
+                    | Effect::Jump(sel, _)
+                    | Effect::Follow { sel, .. }
+                    | Effect::Patrol { sel, .. } => t.targets(*sel, it),
                     _ => &[],
                 };
                 effects += targets.len().max(1);
@@ -728,6 +820,11 @@ impl Play {
                     s.overloaded = true;
                     break 'firings;
                 }
+                // Celui qu'on poursuit ou qu'on fuit (14p).
+                let goal = match effect {
+                    Effect::Follow { goal, .. } => t.targets(*goal, it).first().copied(),
+                    _ => None,
+                };
                 for &i in targets {
                     let world = self.world.as_mut();
                     let mobile = world.as_ref().is_some_and(|w| w.is_mobile(i));
@@ -746,16 +843,61 @@ impl Play {
                             }
                         }
                         // Un objet mobile est lancé ; ensuite, la physique décide.
-                        (Effect::Move(_, v), Some(w)) if mobile => w.launch(i, v.as_dvec3()),
-                        (Effect::Move(_, v), _) => b.velocity = *v,
+                        (Effect::Move(_, v), Some(w)) if mobile => {
+                            b.steer = None;
+                            w.launch(i, v.as_dvec3());
+                        }
+                        (Effect::Move(_, v), _) => {
+                            b.steer = None;
+                            b.velocity = *v;
+                        }
+                        // Le héros suit le joueur, même s'il est du groupe visé.
+                        (Effect::Follow { .. } | Effect::Patrol { .. }, _) if t.hero == Some(i) => {
+                        }
+                        (
+                            Effect::Follow {
+                                speed,
+                                away,
+                                range,
+                                turn,
+                                ..
+                            },
+                            _,
+                        ) => {
+                            b.velocity = IVec3::ZERO;
+                            b.steer = goal.map(|goal| Steer::Follow {
+                                goal,
+                                speed: *speed,
+                                away: *away,
+                                range: *range,
+                                turn: *turn,
+                            });
+                        }
+                        (
+                            Effect::Patrol {
+                                by, speed, turn, ..
+                            },
+                            _,
+                        ) => {
+                            let from = t.start[i].position;
+                            b.velocity = IVec3::ZERO;
+                            b.steer = Some(Steer::Patrol {
+                                ends: [from, within(from + *by)],
+                                to: 1,
+                                speed: *speed,
+                                turn: *turn,
+                            });
+                        }
                         (Effect::Spin(_, v), Some(w)) if mobile => w.twirl(i, *v),
                         (Effect::Spin(_, v), _) => b.spin = *v,
                         (Effect::Return(_), w) => {
                             b.position = t.start[i].position;
                             b.yaw = t.start[i].yaw;
                             b.tilt = None;
-                            if t.hero == Some(i) {
-                                s.hero_vy = 0;
+                            b.rise = 0;
+                            // Un aller-retour repart de sa place.
+                            if let Some(Steer::Patrol { to, .. }) = &mut b.steer {
+                                *to = 1;
                             }
                             if let Some(w) = w {
                                 w.place(i, b);
@@ -763,16 +905,16 @@ impl Play {
                         }
                         (Effect::Color(_, c), _) => b.color = *c,
                         (Effect::Jump(_, height), Some(w)) => {
-                            if t.hero == Some(i) {
-                                if s.grounded {
+                            if t.walkers[i] {
+                                if b.grounded {
                                     // La vitesse qui monte à cette hauteur : v² = 2 g h, plus
                                     // g·dt/2 pour le calcul pas à pas (sans quoi chaque saut
                                     // serait trop court de v·dt/2, 4 cm pour 1 m).
                                     let g = f64::from(t.gravity.unwrap_or(0));
                                     let up = (2.0 * g * f64::from(*height)).sqrt()
                                         + g / (2.0 * STEPS_PER_SECOND as f64);
-                                    s.hero_vy = (up * 1000.0).round() as i64;
-                                    s.grounded = false;
+                                    b.rise = (up * 1000.0).round() as i64;
+                                    b.grounded = false;
                                 }
                             } else if mobile {
                                 w.hop(i, *height);
@@ -955,8 +1097,38 @@ impl Play {
     }
 }
 
-/// Les étapes 1 et 2 avec la physique : le héros (contre les obstacles), les plateformes, puis un
-/// pas de Rapier. Renvoie si quelque chose a bougé, et les corps que le héros a heurtés.
+/// Une place dans la zone permise (500 m sur chaque axe).
+fn within(p: I64Vec3) -> I64Vec3 {
+    p.clamp(I64Vec3::splat(-LIMIT), I64Vec3::splat(LIMIT))
+}
+
+/// Un corps avance d'un pas sans que rien ne l'arrête : sans physique, tous les corps ; avec elle,
+/// les plateformes et les fantômes. Renvoie si quelque chose a changé.
+fn glide(t: &Tables, s: &mut State, i: usize, hero_move: I64Vec3, way: Way) -> bool {
+    let hero = t.hero == Some(i);
+    let pace = steer::pace(&s.bodies, i, way);
+    let b = &mut s.bodies[i];
+    let own = if hero { hero_move } else { pace.step };
+    let d = b.velocity.as_i64vec3() + own;
+    let mut changed = false;
+    if d != I64Vec3::ZERO {
+        b.position = within(b.position + d);
+        changed = true;
+    }
+    if pace.arrived {
+        steer::turn_back(b);
+    }
+    if if hero { t.hero_turns } else { pace.turn } {
+        changed |= b.face(own);
+    } else {
+        changed |= b.whirl();
+    }
+    changed
+}
+
+/// Les étapes 1 et 2 avec la physique : ce qui marche (contre les obstacles), les plateformes,
+/// puis un pas de Rapier. Renvoie si quelque chose a bougé, et les corps que les marcheurs ont
+/// heurtés.
 fn physics_step(
     t: &Tables,
     s: &mut State,
@@ -965,67 +1137,97 @@ fn physics_step(
 ) -> (bool, Vec<(usize, usize)>) {
     let mut visual = false;
     let mut hits = Vec::new();
-    let clamp = |p: I64Vec3| p.clamp(I64Vec3::splat(-LIMIT), I64Vec3::splat(LIMIT));
     for i in 0..s.bodies.len() {
         if world.is_mobile(i) {
-            continue;
-        }
-        if t.hero == Some(i) {
-            // La gravité, en µm/s par pas.
-            let fall = i64::from(t.gravity.unwrap_or(0)) * 1000 / STEPS_PER_SECOND as i64;
-            s.hero_vy -= fall;
-            let v = s.bodies[i].velocity.as_dvec3();
-            let wanted = DVec3::new(
-                hero_move.x as f64 + v.x,
-                s.hero_vy as f64 / 1000.0 + v.y,
-                hero_move.z as f64 + v.z,
-            );
-            let step = world.move_hero(i, &s.bodies[i], wanted);
-            let b = &mut s.bodies[i];
-            if step.moved != I64Vec3::ZERO {
-                b.position = clamp(b.position + step.moved);
-                visual = true;
-            }
-            if b.spin != 0 {
-                b.yaw = (b.yaw + i64::from(b.spin)).rem_euclid(FULL_TURN);
-                visual = true;
-            }
-            s.grounded = step.grounded;
-            if s.grounded && s.hero_vy < 0 {
-                s.hero_vy = 0;
-            } else if s.hero_vy > 0 && (step.moved.y as f64) < wanted.y - 1.0 {
-                // La tête a heurté un plafond.
-                s.hero_vy = 0;
-            }
-            world.drive(i, b);
-            if t.watched[i] && b.visible {
-                for j in step.hit {
-                    if j != i && t.watched[j] && s.bodies[j].visible {
-                        hits.push((i.min(j), i.max(j)));
-                    }
+            // Un objet mobile qui poursuit ou fuit roule dans cette direction ; il tombe toujours.
+            if s.bodies[i].steer.is_some() && s.bodies[i].visible {
+                let pace = steer::pace(&s.bodies, i, Way::Ground);
+                if pace.step != I64Vec3::ZERO {
+                    world.launch(i, pace.step.as_dvec3());
+                }
+                if pace.arrived {
+                    steer::turn_back(&mut s.bodies[i]);
                 }
             }
-            continue;
-        }
-        let b = &mut s.bodies[i];
-        let d = b.velocity.as_i64vec3();
-        let mut changed = false;
-        if d != I64Vec3::ZERO {
-            b.position = clamp(b.position + d);
-            changed = true;
-        }
-        if b.spin != 0 {
-            b.yaw = (b.yaw + i64::from(b.spin)).rem_euclid(FULL_TURN);
-            changed = true;
-        }
-        if changed {
+        } else if t.walkers[i] {
+            visual |= walk(t, s, world, i, hero_move, &mut hits);
+        } else if glide(t, s, i, hero_move, Way::Fly) {
             visual = true;
-            world.drive(i, b);
+            world.drive(i, &s.bodies[i]);
         }
     }
     world.step();
     visual |= world.read(&mut s.bodies);
     (visual, hits)
+}
+
+/// Un corps qui marche (le héros, un poursuivant) fait un pas contre les obstacles. Ajoute à `hits`
+/// ce qu'il a heurté ; renvoie s'il a bougé.
+fn walk(
+    t: &Tables,
+    s: &mut State,
+    world: &mut World,
+    i: usize,
+    hero_move: I64Vec3,
+    hits: &mut Vec<(usize, usize)>,
+) -> bool {
+    let hero = t.hero == Some(i);
+    if !hero && !s.bodies[i].visible {
+        return false;
+    }
+    let pace = steer::pace(&s.bodies, i, Way::Ground);
+    let own = if hero { hero_move } else { pace.step };
+    // Un poursuivant qui avance s'écarte des autres, d'au plus un pas.
+    let aside = if hero || own == I64Vec3::ZERO {
+        I64Vec3::ZERO
+    } else {
+        steer::apart(&s.bodies, &t.foes, i, pace.speed)
+    };
+    let b = &mut s.bodies[i];
+    // La gravité, en µm/s par pas.
+    b.rise -= i64::from(t.gravity.unwrap_or(0)) * 1000 / STEPS_PER_SECOND as i64;
+    let v = b.velocity.as_dvec3();
+    let wanted = DVec3::new(
+        (own.x + aside.x) as f64 + v.x,
+        b.rise as f64 / 1000.0 + v.y,
+        (own.z + aside.z) as f64 + v.z,
+    );
+    let step = world.walk(i, b, wanted);
+    let mut changed = false;
+    if step.moved != I64Vec3::ZERO {
+        b.position = within(b.position + step.moved);
+        changed = true;
+    }
+    // Arrivé au bout, ou arrêté par un obstacle (moins de la moitié du pas) : demi-tour.
+    let blocked = own != I64Vec3::ZERO && {
+        let went = (step.moved.x * own.x + step.moved.z * own.z) as f64;
+        went * 2.0 < (own.x * own.x + own.z * own.z) as f64
+    };
+    if pace.arrived || blocked {
+        steer::turn_back(b);
+    }
+    if if hero { t.hero_turns } else { pace.turn } {
+        // Coincé entre deux murs, un aller-retour ne tournoie pas sur place.
+        if !(blocked && matches!(b.steer, Some(Steer::Patrol { .. }))) {
+            changed |= b.face(own);
+        }
+    } else {
+        changed |= b.whirl();
+    }
+    b.grounded = step.grounded;
+    if (b.grounded && b.rise < 0) || (b.rise > 0 && (step.moved.y as f64) < wanted.y - 1.0) {
+        // Posé, ou la tête a heurté un plafond.
+        b.rise = 0;
+    }
+    world.drive(i, b);
+    if t.watched[i] && b.visible {
+        for j in step.hit {
+            if j != i && t.watched[j] && s.bodies[j].visible {
+                hits.push((i.min(j), i.max(j)));
+            }
+        }
+    }
+    changed
 }
 
 /// Met à jour les contacts et renvoie ceux qui commencent (paires de corps, la plus petite

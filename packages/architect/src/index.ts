@@ -22,6 +22,7 @@ import { understand, type LearnedWords, type Understanding } from './understand.
 export * from './build.ts';
 export { DEFAULT_LIBRARY_FILE } from './families.ts';
 export * from './formula.ts';
+export { GAME_FAMILIES } from './game-families.ts';
 export * from './glb.ts';
 export * from './library.ts';
 export * from './materials.ts';
@@ -32,7 +33,7 @@ export * from './understand.ts';
 
 let cached: Library | null = null;
 
-/** La bibliothèque de départ (12 familles), vérifiée une fois. */
+/** La bibliothèque de départ (12 familles d'objets et 6 de jeu), vérifiée une fois. */
 export function defaultLibrary(): Library {
   return (cached ??= checkLibrary(DEFAULT_LIBRARY_FILE));
 }

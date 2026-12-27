@@ -66,6 +66,10 @@ pub fn load(scene: &mut Scene, demo: Demo) -> usize {
 
 /// Le sol de l'éditeur : des dalles de 1 m sur 1 m, en damier, sur 20 m de côté.
 pub const EDITOR_FLOOR_TILES: i32 = 20;
+/// Le damier est juste sous la hauteur 0 : une dalle posée au sol, ou le sol d'un jeu, reste visible.
+/// À 2 mm, il passait au travers vu de loin sur une image dessinée en petit (14p) : le bord d'un triangle
+/// est arrondi à 1/16 de pixel, soit plusieurs millimètres de hauteur à cette distance.
+pub const EDITOR_FLOOR_HEIGHT: f32 = -0.008;
 /// D'où l'éditeur regarde au départ.
 pub const EDITOR_EYE: Vec3 = Vec3::new(4.5, 4.5, 7.0);
 pub const EDITOR_TARGET: Vec3 = Vec3::new(0.0, 0.3, 0.0);
@@ -88,8 +92,7 @@ pub fn editor(scene: &mut Scene) -> usize {
     let (dark, light) = (srgb(52, 58, 72), srgb(66, 73, 90));
     for x in -half..half {
         for z in -half..half {
-            // Juste sous la hauteur 0 : une dalle posée au sol par l'utilisateur reste visible.
-            let at = Vec3::new(x as f32 + 0.5, -0.002, z as f32 + 0.5);
+            let at = Vec3::new(x as f32 + 0.5, EDITOR_FLOOR_HEIGHT, z as f32 + 0.5);
             let color = if (x + z).rem_euclid(2) == 0 {
                 dark
             } else {

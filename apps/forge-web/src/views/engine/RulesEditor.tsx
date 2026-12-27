@@ -18,10 +18,13 @@ import {
   nextCounterId,
   parseInteger,
   parseThousandths,
+  PATH_DIRECTIONS,
   removeAt,
   replaceAt,
   ruleSentence,
+  single,
   soundName,
+  steerable,
   targetFromKey,
   targetKey,
   targetOptions,
@@ -139,9 +142,27 @@ function Choose<T extends string>({ label, value, options, onChange, testId }: {
   );
 }
 
-/** Une liste d'objets à viser : le héros, « celui-ci », un groupe ou un objet. */
-function TargetChoice({ label, target, objects, setup, withIt, onChange, testId }: { label: string; target: PlayTarget; objects: readonly EditorObject[]; setup: PlaySetup; withIt: boolean; onChange: (t: PlayTarget) => void; testId: string }) {
-  const options = targetOptions(objects, setup, withIt, target);
+/** Une liste d'objets à viser : le héros, « celui-ci », un groupe ou un objet (`fits` : ceux qui conviennent). */
+function TargetChoice({
+  label,
+  target,
+  objects,
+  setup,
+  withIt,
+  fits,
+  onChange,
+  testId,
+}: {
+  label: string;
+  target: PlayTarget;
+  objects: readonly EditorObject[];
+  setup: PlaySetup;
+  withIt: boolean;
+  fits?: (t: PlayTarget, setup: PlaySetup) => boolean;
+  onChange: (t: PlayTarget) => void;
+  testId: string;
+}) {
+  const options = targetOptions(objects, setup, withIt, target, fits);
   return (
     <label className="editor-field">
       <span>{label}</span>
@@ -223,11 +244,33 @@ function SoundSelect({ label, value, sounds, none, onChange, testId }: { label: 
   );
 }
 
+/** « Se tourne vers où il va » (14p) : l'avant d'un objet regarde vers Z + quand il n'est pas tourné. */
+function TurnCheck({ turn, onChange, testId }: { turn: boolean; onChange: (turn: boolean) => void; testId: string }) {
+  return (
+    <label className="check" title="L’avant d’un objet est le côté Z + (celui que l’on voit en premier dans l’éditeur).">
+      <input type="checkbox" checked={turn} onChange={(e) => onChange(e.target.checked)} data-testid={testId} />
+      <span>se tourne vers où il va</span>
+    </label>
+  );
+}
+
+/** Sans se tourner, l'action ou le héros n'a pas de réglage du tout : il s'écrit comme avant 14p. */
+function turned<T extends { turn?: boolean }>(value: T, turn: boolean): T {
+  const { turn: _before, ...rest } = value;
+  return (turn ? { ...rest, turn: true } : rest) as T;
+}
+
 /** Les réglages d'une action, selon sa sorte. */
 function ActionFields({ action, when, objects, setup, sounds, onChange }: { action: PlayAction; when: PlayWhen; objects: readonly EditorObject[]; setup: PlaySetup; sounds: readonly SoundChoice[]; onChange: (a: PlayAction) => void }) {
   const withIt = itAllowed(when);
-  const target = (a: Extract<PlayAction, { target: PlayTarget }>) => (
-    <TargetChoice label="Qui" target={a.target} objects={objects} setup={setup} withIt={withIt} onChange={(t) => onChange({ ...a, target: t })} testId="action-target" />
+  const target = (a: Extract<PlayAction, { target: PlayTarget }>, fits?: typeof steerable) => (
+    <TargetChoice label="Qui" target={a.target} objects={objects} setup={setup} withIt={withIt} {...(fits ? { fits } : {})} onChange={(t) => onChange({ ...a, target: t })} testId="action-target" />
+  );
+  const pace = (a: Extract<PlayAction, { kind: 'chase' | 'flee' | 'patrol' }>) => (
+    <>
+      <ThousandthsField label="Vitesse" unit="m/s" value={a.speed} min={L.minPace} max={L.maxPace} onChange={(speed) => onChange({ ...a, speed })} testId="action-speed" />
+      <TurnCheck turn={a.turn === true} onChange={(turn) => onChange(turned(a, turn))} testId="action-turn" />
+    </>
   );
   switch (action.kind) {
     case 'hide':
@@ -244,6 +287,44 @@ function ActionFields({ action, when, objects, setup, sounds, onChange }: { acti
           {direction !== 'stop' && direction !== 'other' && (
             <ThousandthsField label="Vitesse" unit="m/s" value={speed} min={1} max={L.maxVelocity} onChange={(n) => onChange({ ...action, velocity: moveVelocity(direction, n) })} testId="action-speed" />
           )}
+        </>
+      );
+    }
+    case 'chase':
+    case 'flee':
+      return (
+        <>
+          {target(action, steerable)}
+          <TargetChoice label={action.kind === 'chase' ? 'Il poursuit' : 'Il fuit'} target={action.goal} objects={objects} setup={setup} withIt={withIt} fits={single} onChange={(goal) => onChange({ ...action, goal })} testId="action-goal" />
+          <Field
+            label="À moins de (0 : toujours)"
+            unit="m"
+            decimal
+            value={thousandths(action.range ?? 0)}
+            parse={(text) => {
+              const n = parseThousandths(text);
+              return n === null ? null : thousandths(n <= 0 ? 0 : clamp(n, L.minRangeMm, L.maxRangeMm));
+            }}
+            onCommit={(text) => {
+              const { range: _before, ...rest } = action;
+              const range = parseThousandths(text)!;
+              onChange(range === 0 ? rest : { ...rest, range });
+            }}
+            testId="action-range"
+          />
+          {pace(action)}
+        </>
+      );
+    case 'patrol': {
+      // Le chemin se choisit comme un déplacement : une direction, et jusqu'où.
+      const { direction, speed: far } = moveParts(action.by);
+      const directions = direction === 'other' ? [...PATH_DIRECTIONS, { id: 'other', label: 'en biais (gardé tel quel)' }] : PATH_DIRECTIONS;
+      return (
+        <>
+          {target(action, steerable)}
+          <Choose label="Direction" value={direction} options={directions} onChange={(d) => onChange({ ...action, by: moveVelocity(d, far) })} testId="action-direction" />
+          {direction !== 'other' && <ThousandthsField label="Jusqu’à" unit="m" value={far} min={L.minRangeMm} max={L.maxPathMm} onChange={(n) => onChange({ ...action, by: moveVelocity(direction, n) })} testId="action-path" />}
+          {pace(action)}
         </>
       );
     }
@@ -509,7 +590,7 @@ export default function RulesEditor({
     if (value === '') {
       const { hero: _gone, ...rest } = setup;
       onChange(rest);
-    } else onChange({ ...setup, hero: { object: Number(value), speed: hero?.speed ?? DEFAULT_HERO_SPEED } });
+    } else onChange({ ...setup, hero: { speed: DEFAULT_HERO_SPEED, ...hero, object: Number(value) } });
   };
   return (
     <section className="rules" aria-label="Règles du jeu" data-testid="rules" data-rules={setup.rules.length} data-problems={problems.length}>
@@ -534,6 +615,7 @@ export default function RulesEditor({
           </select>
         </label>
         {hero && <ThousandthsField label="Vitesse du héros" unit="m/s" value={hero.speed} min={L.minHeroSpeed} max={L.maxHeroSpeed} onChange={(speed) => onChange({ ...setup, hero: { ...hero, speed } })} testId="rules-hero-speed" />}
+        {hero && <TurnCheck turn={hero.turn === true} onChange={(turn) => onChange({ ...setup, hero: turned(hero, turn) })} testId="rules-hero-turn" />}
         <Choose
           label="Gravité (physique)"
           value={gravityChoice(setup)}
@@ -545,6 +627,15 @@ export default function RulesEditor({
       {setup.physics && (
         <p className="muted">
           <small>Avec la physique, chaque objet a un corps (dans ses propriétés) : fixe (le sol, les murs), mobile (il tombe, rebondit, se fait pousser) ou fantôme (on le traverse, mais il sent qu’on le touche : une pièce à ramasser).</small>
+        </p>
+      )}
+      {setup.rules.some((r) => r.actions.some((a) => a.kind === 'chase' || a.kind === 'flee')) && (
+        <p className="muted" data-testid="rules-steering-hint">
+          <small>
+            {setup.physics
+              ? 'Un objet fixe qui poursuit ou qui fuit se met à marcher : il va tout droit, les murs l’arrêtent (il ne sait pas les contourner), il monte une marche et peut tomber d’un bord.'
+              : 'Sans physique, un objet qui poursuit ou qui fuit va tout droit et traverse les murs. Allume la gravité pour que les murs l’arrêtent.'}
+          </small>
         </p>
       )}
       <Counters setup={setup} onChange={(counters) => onChange({ ...setup, counters })} />

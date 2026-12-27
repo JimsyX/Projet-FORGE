@@ -2,7 +2,7 @@
  * Les règles d'un jeu (14i), vues de la page : des phrases « Quand … → … » choisies dans des listes.
  *
  * En clair : ce sont des **données**, jamais du code. Elles sont rangées avec la scène (fichier de
- * scène v2, jeu `.forgejeu` v3) et appliquées par le moteur (engine-scene : play), au pas fixe et en
+ * scène v2 et plus, jeu `.forgejeu` v3 et plus) et appliquées par le moteur (engine-scene : play), au pas fixe et en
  * nombres entiers. Ce fichier vérifie les règles comme le moteur le fera (le moteur revérifie tout
  * quand même), lit les touches du clavier et la croix à l'écran.
  */
@@ -46,7 +46,15 @@ export type PlayAction =
    */
   | { kind: 'sound'; sound: string; target?: PlayTarget }
   /** Lance cette musique de fond en boucle (14j) ; sans `sound`, l'arrête. */
-  | { kind: 'music'; sound?: string };
+  | { kind: 'music'; sound?: string }
+  /**
+   * Va tout droit vers `goal`, ou s'en éloigne (14p), en mm/s, jusqu'à nouvel ordre. `goal` : le héros,
+   * un objet ou « celui-ci », jamais un groupe. `range` : seulement à moins de cette distance (en mm) ;
+   * absente : toujours. `turn` : il se tourne vers où il va.
+   */
+  | { kind: 'chase' | 'flee'; target: PlayTarget; goal: PlayTarget; speed: number; range?: number; turn?: boolean }
+  /** Va de sa place de départ jusqu'à `by` plus loin (en mm), revient, et recommence (14p). */
+  | { kind: 'patrol'; target: PlayTarget; by: [number, number, number]; speed: number; turn?: boolean };
 
 export interface PlayRule {
   when: PlayWhen;
@@ -66,6 +74,8 @@ export interface PlayHero {
   object: number;
   /** En mm/s. */
   speed: number;
+  /** Il se tourne vers où il va (14p) ; absent : il garde son angle. */
+  turn?: boolean;
 }
 
 /** La physique d'un jeu (14j) : sans elle, rien ne tombe et les objets se traversent. */
@@ -145,6 +155,12 @@ export const PLAY_LIMITS = {
   maxMobile: 300,
   minJumpMm: 10,
   maxJumpMm: 10_000,
+  minPace: 100,
+  maxPace: 20_000,
+  minRangeMm: 100,
+  maxRangeMm: 1_000_000,
+  maxPathMm: 500_000,
+  maxWalkers: 60,
 } as const;
 
 /** Les gravités proposées (mm/s²). */
@@ -180,6 +196,12 @@ export const PLAY_MESSAGES: Record<string, string> = {
   'no-gravity': '« Sauter » demande la gravité : allume la physique du jeu, avec une gravité.',
   'invalid-sound': 'Le son choisi n’est pas valable.',
   'unknown-sound': 'Ce son n’est plus dans le jeu.',
+  'invalid-pace': 'Une poursuite, une fuite ou un aller-retour va de 0,1 à 20 m/s.',
+  'invalid-range': 'Une distance va de 10 cm à 1 km (ou 0 : toujours).',
+  'invalid-goal': 'On poursuit ou on fuit le héros ou un seul objet, pas un groupe.',
+  'invalid-path': 'Un aller-retour doit aller quelque part, à 500 m au plus sur chaque axe.',
+  'hero-steered': 'Le héros suit le joueur : il ne peut ni poursuivre, ni fuir, ni faire des allers-retours tout seul.',
+  'too-many-walkers': `Avec la physique, au plus ${PLAY_LIMITS.maxWalkers} objets peuvent poursuivre ou fuir.`,
   'invalid-rules': 'Les règles du jeu sont illisibles.',
   'not-editing': 'Une partie se joue dans la scène « éditeur ».',
 };
@@ -245,6 +267,35 @@ export function playSoundKeys(setup: PlaySetup | undefined): string[] {
 /** Les actions venues avec 14j : une scène qui en a s'écrit en version 3. */
 export const usesPhysicsOrSound = (setup: PlaySetup | undefined) => setup?.physics !== undefined || (setup?.rules ?? []).some((r) => r.actions.some((a) => a.kind === 'jump' || a.kind === 'sound' || a.kind === 'music'));
 
+/** Ce qui est venu avec 14p (poursuivre, fuir, aller-retour, se tourner) : une scène qui en a s'écrit en version 7. */
+export const usesSteering = (setup: PlaySetup | undefined) =>
+  setup?.hero?.turn === true || (setup?.rules ?? []).some((r) => r.actions.some((a) => a.kind === 'chase' || a.kind === 'flee' || a.kind === 'patrol'));
+
+/** Cette cible peut-elle désigner cet objet ? « Celui-ci » est un objet du déclencheur. */
+function mayAim(rule: PlayRule, target: PlayTarget, object: EditorObject): boolean {
+  switch (target.kind) {
+    case 'object':
+      return target.id === object.id;
+    case 'group':
+      return target.name === object.group;
+    case 'hero':
+      return false;
+    case 'it': {
+      const from = rule.when.kind === 'tap' ? rule.when.target : rule.when.kind === 'touch' ? rule.when.b : undefined;
+      return from !== undefined && from.kind !== 'it' && mayAim(rule, from, object);
+    }
+  }
+}
+
+/**
+ * Avec la physique, combien d'objets marchent d'eux-mêmes (14p) : les objets fixes qu'une règle peut
+ * faire poursuivre ou fuir. Le moteur compte pareil (engine-scene : `PlaySetup::walks`).
+ */
+export function countWalkers(setup: PlaySetup, objects: readonly EditorObject[]): number {
+  if (!setup.physics) return 0;
+  return objects.filter((o) => o.body === undefined && o.id !== setup.hero?.object && setup.rules.some((r) => r.actions.some((a) => (a.kind === 'chase' || a.kind === 'flee') && mayAim(r, a.target, o)))).length;
+}
+
 /** Le jeu a-t-il une règle « quand on appuie sur le bouton » ? */
 export const usesButton = (setup: PlaySetup) => setup.rules.some((r) => r.when.kind === 'button');
 
@@ -293,11 +344,12 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
   if (value.hero !== undefined) {
     const h = value.hero;
     if (!isRecord(h)) throw unreadable('héros');
-    only(h, ['object', 'speed'], 'le héros');
+    only(h, ['object', 'speed', 'turn'], 'le héros');
+    if (h.turn !== undefined && typeof h.turn !== 'boolean') throw unreadable('le héros se tourne');
     if (!isInt(h.object, 0, 0xffff_ffff) || (strict && !ids.has(h.object)) || !isInt(h.speed, L.minHeroSpeed, L.maxHeroSpeed)) {
       throw new PlayError('invalid-hero', PLAY_MESSAGES['invalid-hero']!);
     }
-    hero = { object: h.object, speed: h.speed };
+    hero = { object: h.object, speed: h.speed, ...(h.turn ? { turn: true } : {}) };
   }
 
   let physics: PlayPhysics | undefined;
@@ -343,6 +395,17 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
         default:
           throw unreadable(`règle ${index + 1} : cible`);
       }
+    };
+    // Ce qui se conduit tout seul (14p) : jamais le héros, que le joueur dirige.
+    const steered = (t: unknown, speed: unknown, itAllowed: boolean): PlayTarget => {
+      const found = target(t, itAllowed);
+      if (strict && (found.kind === 'hero' || (found.kind === 'object' && found.id === hero?.object))) throw fail('hero-steered');
+      if (!isInt(speed, L.minPace, L.maxPace)) throw fail('invalid-pace');
+      return found;
+    };
+    const turns = (turn: unknown) => {
+      if (turn !== undefined && typeof turn !== 'boolean') throw unreadable(`règle ${index + 1} : se tourne`);
+      return turn ? { turn: true } : {};
     };
     if (!isRecord(raw)) throw unreadable(`règle ${index + 1}`);
     only(raw, ['when', 'actions'], 'une règle');
@@ -451,13 +514,32 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
           if (strict && !gravity) throw fail('no-gravity');
           return { kind: 'jump', target: t, height: a.height };
         }
+        case 'chase':
+        case 'flee': {
+          only(a, ['kind', 'target', 'goal', 'speed', 'range', 'turn'], 'une action');
+          const t = steered(a.target, a.speed, itAllowed);
+          if (isRecord(a.goal) && a.goal.kind === 'group') throw fail('invalid-goal');
+          const goal = target(a.goal, itAllowed);
+          if (a.range !== undefined && a.range !== 0 && !isInt(a.range, L.minRangeMm, L.maxRangeMm)) throw fail('invalid-range');
+          return { kind: a.kind, target: t, goal, speed: a.speed as number, ...(a.range ? { range: a.range } : {}), ...turns(a.turn) };
+        }
+        case 'patrol': {
+          only(a, ['kind', 'target', 'by', 'speed', 'turn'], 'une action');
+          const t = steered(a.target, a.speed, itAllowed);
+          const by = a.by;
+          if (!Array.isArray(by) || by.length !== 3 || !by.every((n) => isInt(n, -L.maxPathMm, L.maxPathMm)) || by.every((n) => n === 0)) throw fail('invalid-path');
+          const [x, y, z] = by as [number, number, number];
+          return { kind: 'patrol', target: t, by: [x, y, z], speed: a.speed as number, ...turns(a.turn) };
+        }
         default:
           throw unreadable(`règle ${index + 1} : action`);
       }
     });
     return { when, actions };
   });
-  return { ...(hero ? { hero } : {}), ...(physics ? { physics } : {}), counters, rules };
+  const setup: PlaySetup = { ...(hero ? { hero } : {}), ...(physics ? { physics } : {}), counters, rules };
+  if (strict && countWalkers(setup, objects) > L.maxWalkers) throw new PlayError('too-many-walkers', PLAY_MESSAGES['too-many-walkers']!);
+  return setup;
 }
 
 /**
@@ -530,9 +612,12 @@ export function playProblems(setup: PlaySetup, objects: readonly EditorObject[])
     try {
       checkPlay({ ...(hero ? { hero } : {}), ...(physics ? { physics } : {}), counters: setup.counters, rules: [rule] }, ruleObjects);
     } catch (e) {
-      problems.push(asError(e, index));
+      const error = asError(e, index);
+      // Les poursuivants se comptent sur tout le jeu, une fois, plus bas.
+      if (error.code !== 'too-many-walkers') problems.push(error);
     }
   });
+  if (countWalkers(setup, objects) > PLAY_LIMITS.maxWalkers) problems.push(new PlayError('too-many-walkers', PLAY_MESSAGES['too-many-walkers']!));
   return problems;
 }
 

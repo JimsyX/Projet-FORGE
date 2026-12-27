@@ -4,7 +4,7 @@ _Statut : **phases 14a à 14j terminées** (fondations, ECS et boucle de jeu, re
 
 > **En clair** : un moteur graphique est le programme qui dessine une scène (des objets, une caméra, de la lumière) plusieurs dizaines de fois par seconde. Forge construit le sien, en **Rust**, pour qu'il soit rapide, sûr et identique sur le web, l'ordinateur et Android. Le jeu ou l'application que tu crées avec Forge, et que Boreal lira, tournera sur ce moteur.
 
-## 1. Ce qui existe après 14l-2
+## 1. Ce qui existe après 14p-1
 
 - Cinq **scènes d'essai** :
   - **Cubes** : de 1 à 10 000 cubes colorés qui tournent, éclairés, sur un fond sombre. Chaque cube est un **objet du jeu** (une entité de l'ECS) mis à jour 60 fois par seconde, et tous sont dessinés en un seul appel à la carte graphique.
@@ -35,6 +35,8 @@ _Statut : **phases 14a à 14j terminées** (fondations, ECS et boucle de jeu, re
 - **🎨 Style du jeu** (éditeur, 14k-2) : le style graphique et son intensité sont gardés avec la scène et suivent le jeu dans ▶ Jouer, dans Boreal et dans l'application Android (§4 bis 2).
 - **Matière d'un objet** (éditeur, 14k-3a) : eau, lave, hologramme ou métal, réglés par trois barres (§4 bis 3) ; scène d'essai « Matières » dans le Laboratoire.
 - **🧪 Mes matières** (éditeur, mode Expert, 14k-3b) : fabriquer une matière en reliant des boîtes, et la donner à plusieurs objets (§4 bis 4).
+- **Des ennemis** (14p-1) : dans les règles, un objet **poursuit**, **fuit**, **va et vient**, et se tourne vers où il va ; toujours en choisissant dans des listes, sans IA (§6 duodecies).
+- **Un jeu prêt à modifier** (page « Créer », 14p-1) : **« Créer ce jeu »** ouvre « La chasse au trésor », un jeu complet en trois niveaux, avec cinq idées pour en faire le tien (§6 duodecies).
 - **Plusieurs niveaux** (scène d'un projet, 14n-1) : ajouter, copier, renommer, ranger, supprimer (et annuler) ; choisir **comment on avance** (gagner, à la suite, ou au choix du joueur) et les compteurs qui continuent (§6 quater).
 - **Progression et records** (14n-2) : un jeu fermé se reprend où l'on en était (« Continuer » ou « Recommencer ») ; le record du jeu, choisi dans Forge parmi ses compteurs, se montre à la fin et dans la ludothèque de Boreal ; tout reste sur l'appareil et s'efface (§6 quinquies).
 - **Manette et pause** (14n-3) : chaque jeu se joue à la manette, sans rien régler dans Forge, et se met en pause au clavier, au doigt, à la manette, ou tout seul quand la page passe derrière (§6 sexies).
@@ -276,7 +278,7 @@ Dans l'éditeur de scène, **🎨 Style du jeu** choisit le style et son intensi
   - `makePlan` en fait un **plan** `forge-plan` v1 : valeurs par défaut, réglages appris, variante, adjectifs, tailles dites, puis chaque cote ramenée dans ses limites **en le disant** (« Hauteur : 400 cm dépasse le maximum (140 cm) ; j'ai mis 140 cm ») ;
   - `build` construit l'objet avec la **bibliothèque** `forge-shape-library` v1 : pour chaque famille, des cotes, des valeurs calculées, des parties (avec leur matière) et des **pièces** (boîte, cylindre, sphère, cône, prisme) placées par de petites formules (`hauteurAssise - epaisseur / 2`, `si(ronde, …)`), avec symétries, copies et conditions. Les formules sont lues par un **calculateur borné** écrit à la main : jamais de code exécuté (200 caractères, 120 éléments, profondeur 24 ; 400 pièces au plus) ;
   - `toGlb` écrit un `.glb` (1 unité = 1 m) qui contient aussi le plan (`asset.extras.forgePlan`) : le même plan donne **le même fichier, octet pour octet**.
-- **12 familles de départ** : chaise (fauteuil, chaise haute, chaise d'enfant), tabouret, table, bureau, banc, étagère, lit, armoire, lampe, maison, arbre, sapin.
+- **18 familles de départ** : chaise (fauteuil, chaise haute, chaise d'enfant), tabouret, table, bureau, banc, étagère, lit, armoire, lampe, maison, arbre, sapin ; et six **pour les jeux** (14p-1) : héros, fantôme, coffre au trésor, pièce d'or, champignon, rocher.
 - **La page** : la vue 3D (scène « ressources » du moteur, en orbite) avec les mesures, les **réglages** en cm (curseur et champ), la **matière et la couleur** de chaque partie, le **style** avec intensité (§4 bis 2 ; il change l'image, pas l'objet ni l'export) ; la **collection** gardée sur l'appareil (plans seulement, 200 au plus ; appui long → corbeille, avec annulation ; aussi Suppr ou clic droit) ; **« Placer dans ma scène »** ouvre l'éditeur (§4 quater) et y pose l'objet **à sa vraie taille** (option `realSize` : 1 m du modèle = 1 m dans la scène), reconstruit d'après son plan quand la scène est rouverte ; **« Exporter .glb »**.
 - **Ce que Forge apprend** (sur l'appareil) : un mot inconnu (« pouf ») avec la famille choisie devient un **synonyme** (300 au plus) ; **« Garder ces réglages par défaut »** fait commencer les prochaines créations d'une famille avec tes mesures et tes matières (la phrase garde le dernier mot) ; tout s'oublie dans « Ce que Forge a appris ».
 - **La bibliothèque de formes** (`#/conception/formes`) : les familles de départ se regardent et se **dupliquent** (elles ne changent jamais) ; le nom de la copie sert de mot pour la demander (« une chaise de comptoir ») ; l'éditeur montre l'**aperçu 3D en direct** et des tableaux (cotes, valeurs calculées, parties, pièces) ; ce qui ne va pas est dit, et la famille n'est gardée qu'une fois acceptée ; import et export **JSON**, vérifiés en entier.
@@ -425,6 +427,39 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
   - **dans Forge, sans code** : une balle qui rebondit, un saut qui fait « bip » et une musique, réglés à la souris, puis joués et exportés.
 - **Pas encore** : sons placés en hauteur et devant/derrière (aujourd'hui gauche/droite et distance), effets (écho, réverbération), **studio audio** (séquenceur, instruments, mixage), objets articulés (portes, cordes), à confirmer sur ton téléphone.
 
+## 6 duodecies. Des ennemis et un jeu prêt à modifier (14p-1)
+
+> **En clair** : un ennemi peut maintenant **poursuivre** le héros, un trésor peut **fuir**, un garde peut **faire sa ronde**. Tu le choisis dans une liste, comme les autres règles. Et pour ne pas partir d'une page blanche, Forge crée en un geste un jeu **déjà jouable**, que tu changes ensuite.
+
+**Les actions** (« Alors » des règles) :
+
+| Action | Ce qu'on règle | Ce qui se passe |
+|---|---|---|
+| **Faire poursuivre** | qui, après qui, à moins de quelle distance (0 : toujours), la vitesse | Il va **tout droit** vers sa cible, et s'arrête si elle est cachée ou trop loin |
+| **Faire fuir** | la même chose | Il s'éloigne tout droit |
+| **Faire aller et venir** | qui, la direction, jusqu'où, la vitesse | Il va d'un bout à l'autre, et revient ; vers le haut, c'est un ascenseur |
+| **« Se tourne vers où il va »** | une case, sur ces actions et sur le héros | Son avant (Z +) suit sa route, en un quart de seconde pour un demi-tour |
+
+- **Il ne réfléchit pas** : aucun chemin n'est cherché, rien n'est tiré au hasard, aucune IA. **Un mur l'arrête**, il ne sait pas le contourner ; Forge l'écrit sous les règles. Une dernière action remplace celle d'avant ; « arrêter » (faire avancer), « cacher » et « remettre à sa place » marchent comme avant (un garde remis à sa place recommence sa ronde).
+- **Avec la physique**, un objet **fixe** qu'une règle fait poursuivre ou fuir se met à **marcher** comme le héros : les murs l'arrêtent, il monte une marche de 20 cm, il tombe d'un bord. Il **touche** le héros sans le pousser, et ceux d'une même bande s'écartent. Un **fantôme** traverse tout et monte ; un **mobile** (une balle) roule vers sa cible. Un objet qui va et vient glisse sur son rail : c'est une plateforme, qui emporte ce qu'elle porte. **Sans physique**, tout passe au travers des murs, et Forge le dit.
+- **Limites** : vitesse de 0,1 à 20 m/s, distance de 10 cm à 1 km, trajet de 500 m au plus, 60 marcheurs à la fois avec la physique (on ne poursuit qu'**une** chose à la fois, pas un groupe).
+- **Comment le moteur calcule** (`engine-scene/src/play/steer.rs`) : au pas fixe, avec seulement `+ − × ÷` et la racine carrée, exacts partout, puis en 1/60 de millimètre : la même partie donne les mêmes poursuites sur chaque appareil.
+- **Formats** : fichier de scène **v7** et jeu `.forgejeu` **v10**, écrits **seulement** si une règle s'en sert (ou si le héros se tourne). Tous les autres jeux gardent **les mêmes octets qu'avant** ; les versions plus anciennes sont toujours lues.
+
+**« La chasse au trésor »** (page « Créer », section « Partir d'un jeu déjà jouable ») :
+
+- **Le jeu** : ramasser les pièces sans se faire attraper, trois vies, trois niveaux (« La clairière » et ses deux gardes, « La forêt » et un fantôme rouge qui poursuit, « Les ruines » et un coffre qui s'enfuit), un record de vitesse, des sons.
+- **« Créer ce jeu »** en fait un projet comme les autres : sa scène, ses niveaux, ses règles en phrases, ses modèles et ses sons, tous modifiables, publiables comme les autres jeux. Rien ne vient d'Internet : les formes sont celles de la **Conception 3D**, les sons sont calculés, et tout est fabriqué **sur l'appareil** (`apps/forge-web/src/views/ready/`, chargé seulement quand on le demande : 8 Ko). Le même jeu, octet pour octet, à chaque fois (≈ 200 Ko).
+- **« Fais-en ton jeu »** : au-dessus de la scène, « ▶ Jouer d'abord », puis cinq idées avec le nom des boutons (rendre les fantômes plus rapides, ajouter une pièce, changer le décor, ouvrir un passage, inventer un quatrième niveau). « Cacher ces idées » les range pour de bon.
+- **Rien n'est écrasé** : si l'appareil n'a plus de place, le projet n'est pas créé, et Forge le dit.
+- **Réglé en jouant** : un joueur simulé, prudent, avec le vrai moteur, gagne le niveau 1 et le niveau 2 à chaque essai (8 sur 8), le niveau 3 environ trois fois sur quatre ; celui qui fonce sans regarder perd toujours.
+- **Au passage** : le sol d'un jeu, posé à la hauteur zéro, **clignotait** avec le damier de l'éditeur. Le damier est maintenant 8 mm plus bas (2 mm avant, trop peu pour une carte graphique vue de loin).
+- **Vérifié** (critère de sortie) :
+  - **au bit près** : une scène de référence (un loup, un lapin, un garde, un ascenseur chargé, une chauve-souris au travers d'un mur) se joue seule 10 s et finit avec **la même empreinte** (`fd1be826385a20ae`) dans le moteur natif et dans le navigateur ; l'émulateur Android de la CI la rejoue à son tour (étape 7 ter) ;
+  - **le jeu entier** : créé d'un geste dans Forge, niveau 1 **gagné au clavier**, niveau 2 ouvert avec le temps qui continue ; une pièce ajoutée, une règle changée, exporté, puis joué dans Boreal ;
+  - **sans code** : un loup qui poursuit et un garde qui fait sa ronde, réglés dans Forge à la souris, joués et exportés.
+- **Pas encore** : contourner un mur, voir ou non le héros derrière un obstacle, apparitions et hasard (étape 2 du plan), vues de côté et de dessus (étape 3), personnages animés (étape 4).
+
 ## 6 quater. Plusieurs niveaux (14n-1)
 
 > **En clair** : un jeu peut avoir jusqu'à 16 niveaux. Tous les jeux n'avancent pas de la même façon, donc **c'est toi qui choisis** : dans une aventure, il faut gagner pour ouvrir la suite ; dans des mini-jeux ou une histoire, on continue quoi qu'il arrive ; dans une visite, on va où l'on veut. Ce choix est un réglage du jeu, pas une règle du moteur.
@@ -559,6 +594,7 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 | **14o-1 · Remplir l'écran** ✅ | Le jeu prend toute la place sur chaque forme d'écran, sans rien couper du départ ; formes à essayer dans ▶ Jouer (§6 undecies) | Cinq formes d'écran vérifiées au pixel ; un appareil déplié en pleine partie garde la partie |
 | **14o-2 · Android plié, tourné, partagé** ✅ | Ne plus recréer l'écran quand on plie ; rotation libre sur tablette et pliable ouvert ; image jusque sous la caméra (§6 undecies) | L'émulateur se déplie, se tourne, partage son écran et se replie en pleine partie : c'est la même partie, et elle se gagne au doigt |
 | **14o-3 · Photos pour ces écrans** ✅ | 📸 prépare d'un seul toucher les cinq formes que Google demande, rangées par appareil (§6 decies) | Les tailles et les poids demandés, vérifiés dans le dossier de la fiche ; une photo prise en pleine course montre le même instant dans les cinq formes |
+| **14p-1 · Ennemis et premier jeu prêt** ✅ | Poursuivre, fuir, aller et venir, se tourner vers où l'on va ; « La chasse au trésor », créée d'un geste et modifiable ; scène v7, jeu v10 (§6 duodecies) | La même partie au bit près dans le moteur natif et le navigateur, rejouée par l'émulateur Android ; le jeu créé, gagné, modifié et rouvert dans Boreal |
 
 ## 7 bis. Conception 3D (demande du 19/12/2026, ADR-118 et ADR-120)
 
@@ -615,6 +651,7 @@ La CSP de l'application autorisait déjà le WebAssembly (`'wasm-unsafe-eval'`),
 - **Le jeu remplit l'écran (14o-1)** : Rust : l'angle ouvert garde la largeur choisie, et ne change rien sur un écran plus large ; valeurs impossibles refusées. Vitest : la largeur mesurée d'un objet seul, d'une rangée, d'un mur tourné, d'un objet derrière la caméra. Navigateur (`tests/e2e/screens.engine.spec.ts`) : sur cinq formes d'écran, le jeu va d'un bord à l'autre, les objets du départ sont entiers et les commandes ne se couvrent pas ; plus large que 16:9, l'image du centre est la même (moins de 0,2 % de points différents, au bord des formes) ; un appareil déplié puis tourné en pleine partie garde les vies, et la partie se gagne au doigt ; un toucher vise juste sur un écran étroit ; les six formes de « ▶ Jouer » sans relancer ; Boreal dans l'application Android simulée.
 - **L'appareil qui se plie (14o-2)** : navigateur : l'image va d'un bord à l'autre, et la croix, le score, ⏸ et 📷 s'écartent de la caméra, à gauche, puis à droite après un demi-tour, puis en haut ; des bords illisibles ne cassent rien. Émulateur (`tests/android/emulator.sh`, étape 15) : en une seule partie, l'appareil passe de 2340 × 1080 à un grand écran debout (1768 × 2208, autre finesse), tourne, partage son écran avec les réglages d'Android, puis redevient un téléphone ; le jeu remplit chaque écran, le score continue, et ni la page ni le moteur ne redémarrent.
 - **Photos pour ces écrans (14o-3)** : Vitest : les rapports exacts et les limites de Google, huit photos au plus par case, une photo d'avant relue telle quelle, un appareil plein qui ne garde pas un moment à moitié. Navigateur (`tests/e2e/listing.engine.spec.ts`) : un héros photographié **en pleine course** est à la même place, à 0,4 % près, dans les cinq formes, et rien n'est coupé (sans l'arrêt du jeu, il avance de 12 % de la piste entre la première et la dernière) ; chaque photo du dossier a sa taille et son poids, sur ordinateur et sur téléphone ; une fiche d'avant donne son conseil. `tests/e2e/screens.engine.spec.ts` : un héros qui part d'un côté, sur un écran étroit.
+- **Ennemis et jeu prêt (14p-1)** : Rust (`play/steer_tests.rs`) : attraper, fuir, faire sa ronde, être arrêté par un mur, tomber, monter une marche, 60 marcheurs, ordres refusés, et l'empreinte de référence. Vitest : formats, mêmes octets sans ces actions, phrases et réglages de l'éditeur ; pour le jeu prêt : règles justes, poids, toutes les pièces atteignables à pied et jardin fermé, projet créé ou refusé sans rien laisser. Navigateur : `tests/e2e/steering.engine.spec.ts` et `tests/e2e/ready.engine.spec.ts` (les parties sont vraiment jouées). Émulateur : étape 7 ter.
 - **Photo refusée par la carte graphique** (vu sur l'émulateur Android, corrigé en 14n-1) : WebGL2 ne prévient pas quand il refuse la zone de dessin d'une photo ; elle était **noire**, et pourtant annoncée comme enregistrée. La façade demande maintenant à la carte graphique si elle a refusé : la photo est refaite **une fois** avec une zone neuve, puis l'échec est dit et rien n'est enregistré. Vérifié en faisant refuser la carte graphique exprès, dans le navigateur.
 - **Programmes sur un vrai pilote de téléphone** : certaines cartes OpenGL ES 3.0 (dont celle de l'émulateur Android) perdent les réglages d'un programme qui a un **tableau constant global**, et **rabotent les entiers plus grands que 2 147 483 647**. Un test Rust (`the_shaders_translate_to_webgl2`) refuse les deux dans tous nos programmes.
 - **Limite connue** : dans Chromium **sans écran**, configurer un canvas WebGPU détruit la carte virtuelle. Le test WebGPU dessine donc **hors écran** (« Vérifier WebGPU »). Sur un vrai appareil, le canvas WebGPU fonctionne normalement ; c'est à vérifier sur ton téléphone et ton ordinateur.

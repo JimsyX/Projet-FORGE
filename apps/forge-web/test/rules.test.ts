@@ -20,6 +20,8 @@ import {
   GRAVITY_CHOICES,
   ruleSentence,
   sceneGroups,
+  single,
+  steerable,
   withGravity,
   targetFromKey,
   targetKey,
@@ -179,5 +181,51 @@ describe('physique et sons dans les règles (14j)', () => {
     expect(gravityChoice(withGravity(COINS, '0'))).toBe('0');
     expect(withGravity(moon, 'off')).toEqual(COINS);
     expect(gravityChoice({ ...COINS, physics: { gravity: 3000 } })).toBe('3000');
+  });
+});
+
+describe('poursuivre, fuir, aller et venir dans les règles (14p)', () => {
+  const FOE: EditorObject[] = [...OBJECTS, object(6, { name: 'Fantôme', group: 'Gardien' })];
+
+  it('ces actions se lisent comme des phrases', () => {
+    const rule: PlayRule = {
+      when: { kind: 'touch', a: { kind: 'hero' }, b: { kind: 'object', id: 6 } },
+      actions: [
+        { kind: 'chase', target: { kind: 'group', name: 'Gardien' }, goal: { kind: 'hero' }, speed: 1500, range: 6000, turn: true },
+        { kind: 'chase', target: { kind: 'it' }, goal: { kind: 'object', id: 5 }, speed: 2000 },
+        { kind: 'flee', target: { kind: 'object', id: 2 }, goal: { kind: 'it' }, speed: 800, range: 500 },
+        { kind: 'flee', target: { kind: 'object', id: 2 }, goal: { kind: 'object', id: 42 }, speed: 800 },
+        { kind: 'patrol', target: { kind: 'object', id: 6 }, by: [0, 0, -4500], speed: 1000 },
+        { kind: 'patrol', target: { kind: 'object', id: 6 }, by: [3000, 4000, 0], speed: 1000 },
+      ],
+    };
+    expect(ruleSentence(rule, FOE, COINS).split(' → ')[1]).toBe(
+      'lancer un objet du groupe « Gardien » à la poursuite du héros (à 1,5 m/s, à moins de 6 m), ' +
+        'lancer celui-ci à la poursuite de « Mur » (à 2 m/s), ' +
+        'faire fuir « Pièce 1 » loin de celui-ci (à 0,8 m/s, à moins de 0,5 m), ' +
+        'faire fuir « Pièce 1 » loin d’un objet supprimé (à 0,8 m/s), ' +
+        'faire aller et venir « Fantôme » vers Z −, sur 4,5 m (à 1 m/s), ' +
+        'faire aller et venir « Fantôme » en biais, sur 5 m (à 1 m/s)',
+    );
+  });
+
+  it('on ne propose ni le héros à conduire, ni un groupe à poursuivre', () => {
+    const who = targetOptions(FOE, COINS, true, undefined, steerable).map((o) => o.value);
+    expect(who).not.toContain('hero');
+    expect(who).not.toContain('o:1');
+    expect(who).toEqual(expect.arrayContaining(['it', 'g:Gardien', 'o:6']));
+    const goals = targetOptions(FOE, COINS, false, undefined, single).map((o) => o.value);
+    expect(goals).toEqual(['hero', 'o:1', 'o:2', 'o:3', 'o:4', 'o:5', 'o:6']);
+    // Un choix qui ne convient plus reste montré, marqué ⚠.
+    expect(targetOptions(FOE, COINS, false, { kind: 'hero' }, steerable)[0]).toEqual({ value: 'hero', label: 'le héros ⚠' });
+  });
+
+  it('une action neuve poursuit le héros, jamais elle-même', () => {
+    expect(newAction('chase', FOE, COINS, { kind: 'start' })).toEqual({ kind: 'chase', target: { kind: 'group', name: 'Décor' }, goal: { kind: 'hero' }, speed: 1500, turn: true });
+    expect(newAction('flee', FOE, COINS, COINS.rules[0]!.when)).toEqual({ kind: 'flee', target: { kind: 'it' }, goal: { kind: 'hero' }, speed: 1500, range: 4000, turn: true });
+    const two = [object(1), object(2)];
+    expect(newAction('chase', two, EMPTY_PLAY, { kind: 'start' })).toMatchObject({ target: { kind: 'object', id: 1 }, goal: { kind: 'object', id: 2 } });
+    const heroOnly = { ...EMPTY_PLAY, hero: { object: 1, speed: 2000 } };
+    expect(newAction('patrol', two, heroOnly, { kind: 'start' })).toMatchObject({ target: { kind: 'object', id: 2 }, by: [3000, 0, 0] });
   });
 });
