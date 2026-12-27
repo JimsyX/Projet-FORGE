@@ -1,6 +1,9 @@
 # Moteur graphique (phase 14a, docs/ENGINE.md) : compile engine/ (Rust) en WebAssembly dans
 # packages/engine/pkg/, avant toute construction de l'interface de Forge (web, ordinateur, Android).
 # wasm-bindgen est installé à la version exacte de engine/Cargo.lock (binaire précompilé et vérifié).
+# Un moteur déjà construit est repris tel quel, puis vérifié, quand rien de ce qui le compose n'a
+# changé (14q-3a) : le même fichier sert à toutes les machines. Il est rangé juste après sa
+# construction, avant tout autre programme : un test ne peut pas le modifier pour la fois suivante.
 name: Moteur graphique (WebAssembly)
 description: Installe la cible WebAssembly et wasm-bindgen, puis compile le moteur (pnpm engine:build).
 runs:
@@ -9,21 +12,41 @@ runs:
     - uses: dtolnay/rust-toolchain@stable
       with:
         targets: wasm32-unknown-unknown
+    - uses: actions/cache/restore@v4
+      id: pret
+      with:
+        path: packages/engine/pkg
+        key: engine-pkg-${{ hashFiles('engine/Cargo.toml', 'engine/Cargo.lock', 'engine/crates/**', 'packages/engine/package.json', 'packages/engine/scripts/**', 'pnpm-lock.yaml', '.github/actions/engine/action.yml') }}
+        enableCrossOsArchive: true
+    - name: Moteur déjà construit (vérification)
+      if: steps.pret.outputs.cache-hit == 'true'
+      shell: bash
+      run: node packages/engine/scripts/build.mjs --check
     - name: Version de wasm-bindgen (engine/Cargo.lock)
       id: wasm-bindgen
+      if: steps.pret.outputs.cache-hit != 'true'
       shell: bash
       run: |
         version="$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/version = |"/, ""); print; exit }' engine/Cargo.lock)"
         test -n "$version"
         echo "version=$version" >> "$GITHUB_OUTPUT"
     - uses: taiki-e/install-action@v2
+      if: steps.pret.outputs.cache-hit != 'true'
       with:
         tool: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }}
     - uses: actions/cache@v4
+      if: steps.pret.outputs.cache-hit != 'true'
       with:
         path: engine/target
         key: engine-wasm-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}-${{ hashFiles('engine/**/*.rs', 'engine/**/*.wgsl', 'engine/**/Cargo.toml') }}
         restore-keys: engine-wasm-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}-
     - name: Compilation du moteur
+      if: steps.pret.outputs.cache-hit != 'true'
       shell: bash
       run: pnpm engine:build
+    - uses: actions/cache/save@v4
+      if: steps.pret.outputs.cache-hit != 'true'
+      with:
+        path: packages/engine/pkg
+        key: ${{ steps.pret.outputs.cache-primary-key }}
+        enableCrossOsArchive: true

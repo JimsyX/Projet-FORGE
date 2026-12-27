@@ -36,6 +36,7 @@ _Statut : **approuvée** · Rien n'est installé tant que la phase concernée n'
 | **wgpu** 31 | Dessin du moteur graphique | ✅ Adopté (14a, ADR-111) | 14 | Une seule interface pour WebGPU, WebGL2, Vulkan, Metal et DirectX ; nuanceurs en WGSL. Utilisé seul (sans moteur complet). |
 | **glam** 0.34 | Mathématiques 3D du moteur | ✅ Adopté (14a, ADR-112) | 14 | Vecteurs, matrices, caméra (profondeur 0..1 de wgpu). Bibliothèque de référence de l'écosystème Rust du jeu. |
 | **wasm-bindgen** 0.2 | Pont entre le moteur Rust et la page | ✅ Adopté (14a, ADR-116) | 14 | Avec `js-sys`, `web-sys`, `wasm-bindgen-futures`. Version de l'outil liée à `Cargo.lock`. |
+| **Binaryen** 134.0.0 (`wasm-opt`) | Alléger le moteur après sa compilation | ✅ Adopté (construction seulement, 14q-3a, ADR-161) | 14 | L'outil de référence de WebAssembly, licence Apache-2.0, en paquet npm (le même sous Linux, Windows et macOS). Retire le code en double sans changer les calculs. Jamais livré. |
 | **naga** 31 | Vérification des nuanceurs | ✅ Adopté (tests seulement) | 14 | Valide le WGSL et vérifie sa traduction en GLSL ES 3.0 (WebGL2). |
 | **bevy_ecs** 0.20 | Entités, composants et systèmes du moteur | ✅ Adopté (14b, ADR-112, ADR-117) | 14 | Utilisé seul, derrière la façade `engine-scene` ; sans réflexion ni exécution parallèle (≈ 0,5 Mo de WebAssembly). Demande Rust 1.95. |
 | **font8x8** 0.3 | Police du texte du moteur | ✅ Adopté (14c, ADR-119) | 14 | Police bitmap 8 × 8 (licence MIT) : ASCII et Latin-1, accents du français compris ; intégrée, aucun fichier à charger. |
