@@ -1,10 +1,11 @@
 import { MemoryStorage } from '@eco/core';
 import { completeWithDefaults, createForge } from '@eco/forge';
-import { contentKey, memoryStore, playProblems, playSoundKeys, readGame, writeGame, type EditorObject, type GameScene, type PlayAction } from '@eco/engine';
+import { contentKey, countCopies, isModel, memoryStore, PLAY_LIMITS, playProblems, playSoundKeys, readGame, writeGame, type EditorObject, type GameScene, type PlayAction, type PlayRule } from '@eco/engine';
 import { describe, expect, it } from 'vitest';
 import { LevelShelf, readBook } from '../src/views/engine/levels.ts';
 import { ModelShelf, type KeptModel } from '../src/views/engine/models.ts';
 import { createReadyGame } from '../src/views/ready/create.ts';
+import { FIRST_BOMBS, fruitRain, STAGES } from '../src/views/ready/fruit-rain.ts';
 import { READY_GAMES, readyGame } from '../src/views/ready/list.ts';
 import { treasureHunt } from '../src/views/ready/treasure-hunt.ts';
 
@@ -98,6 +99,40 @@ describe('les jeux prêts à modifier (14p)', () => {
     expect(kinds.map((k) => ['patrol', 'chase', 'flee'].filter((x) => k.has(x as PlayAction['kind'])))).toEqual([['patrol'], ['patrol', 'chase'], ['patrol', 'chase', 'flee']]);
   });
 
+  it('la pluie de fruits : des copies tombent de la branche, et les bombes attendent les premiers points', () => {
+    const game = fruitRain();
+    expect(game.record).toEqual({ counter: 'Points', best: 'high' });
+    const { objects, play } = game.scenes[0]!;
+    // L'image ne bouge pas avec le panier, et chaque partie a son propre tirage.
+    expect(play).toMatchObject({ view: 'scene', hero: { object: 1 } });
+    expect(play).not.toHaveProperty('seed');
+    const models = objects.filter((o) => isModel(play, o));
+    expect(models.map((o) => [o.name, o.group])).toEqual([['Pomme', 'Fruit'], ['Poire', 'Fruit'], ['Orange', 'Fruit'], ['Fruit d’or', 'Fruit d’or'], ['Bombe', 'Bombe']]);
+    expect(models.every((o) => o.body === 'ghost')).toBe(true);
+    expect(objects.reduce((n, o) => n + countCopies(play, o), 0)).toBeLessThan(PLAY_LIMITS.maxCopies);
+
+    const falls = play!.rules.flatMap((r) => r.actions.flatMap((a) => (a.kind === 'spawn' ? [{ r, a, what: a.what.kind === 'group' ? a.what.name : '' }] : [])));
+    const branch = objects.find((o) => o.name === 'Branche')!;
+    for (const { a } of falls) expect(a).toMatchObject({ at: { kind: 'object', id: branch.id }, spread: true });
+    // Aucune bombe avant les premiers points, et toujours plus vite d'une étape à l'autre.
+    const from = (r: PlayRule) => r.if?.flatMap((c) => (c.kind === 'counter' ? [c.value] : []))[0] ?? 0;
+    const bombs = falls.filter((f) => f.what === 'Bombe');
+    expect(bombs.map((f) => from(f.r))).toEqual([FIRST_BOMBS, ...STAGES]);
+    const speeds = bombs.map((f) => -f.a.velocity![1]);
+    expect(speeds).toEqual([...speeds].sort((x, y) => x - y));
+    // On a le temps de traverser tout le couloir pendant qu'un fruit tombe, même le plus rapide.
+    const wide = objects.find((o) => o.name === 'Haie du fond')!.size[0];
+    for (const { a } of falls) expect(branch.position[1] / -a.velocity![1], 'chute').toBeGreaterThan(wide / play!.hero!.speed / 2);
+    // Le panier passe dans le couloir, mais n'a pas la place d'y éviter un fruit.
+    const basket = objects[0]!;
+    expect(basket.size[2]).toBeLessThan(900);
+    expect(basket.size[2]).toBeGreaterThan(900 * 0.8);
+    // Tout ce qui tombe disparaît par terre : les copies ne s'accumulent pas.
+    const ground = objects.find((o) => o.name === 'Sol')!.id;
+    const swept = play!.rules.flatMap((r) => (r.when.kind === 'touch' && r.when.a.kind === 'object' && r.when.a.id === ground && r.when.b.kind === 'group' ? [r.when.b.name] : []));
+    expect(swept.sort()).toEqual(['Bombe', 'Fruit', 'Fruit d’or']);
+  });
+
   it('« Créer ce jeu » : un projet, ses niveaux, ses modèles et ses sons', async () => {
     const forge = createForge({ storage: new MemoryStorage() });
     await forge.start();
@@ -129,6 +164,15 @@ describe('les jeux prêts à modifier (14p)', () => {
     // Sans place pour les niveaux, le message dit que le projet existe.
     const models = new ModelShelf(memoryStore<KeptModel>(), memoryLocal());
     await expect(createReadyGame(READY_GAMES[0]!, forge.core(), models, { saveScene: async () => false, saveBook: async () => true })).rejects.toThrow(/est créé, mais ses niveaux/);
+  });
+
+  it('les idées parlent de ce qui est dans le jeu', async () => {
+    for (const ready of READY_GAMES) {
+      const game = await ready.make();
+      // Chaque groupe cité entre guillemets par une idée existe vraiment.
+      const groups = new Set(game.scenes.flatMap((s) => s.objects.flatMap((o) => [o.name, ...(o.group ? [o.group] : [])])));
+      for (const { how } of ready.ideas) for (const [, name] of how.matchAll(/(?:groupe|écris|règle « Quand) « ([^»]+) »/g)) expect(groups, how).toContain(name);
+    }
   });
 
   it('le questionnaire d’un jeu prêt est complet', () => {

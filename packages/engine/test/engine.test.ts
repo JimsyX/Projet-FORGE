@@ -8,7 +8,7 @@ const ASSET: AssetInfo = { id: 42, name: 'maison.glb', kind: 'model', format: 'g
 
 function fakeRaw(overrides: Partial<RawEngine> = {}) {
   let frames = 0;
-  const calls = { loads: [] as [string, number, string[], number][], shown: [] as number[], released: [] as number[], resize: [] as number[][], freed: 0, counts: [] as number[], scenes: [] as string[], orbits: [] as number[][], zooms: [] as number[], kept: [] as number[], effects: [] as [string, number][], recipes: [] as unknown[], editor: [] as string[], play: [] as string[] };
+  const calls = { loads: [] as [string, number, string[], number][], shown: [] as number[], released: [] as number[], resize: [] as number[][], freed: 0, counts: [] as number[], scenes: [] as string[], orbits: [] as number[][], zooms: [] as number[], aimed: [] as number[][], kept: [] as number[], effects: [] as [string, number][], recipes: [] as unknown[], editor: [] as string[], play: [] as string[] };
   const raw: RawEngine = {
     frame: () => (frames++, false),
     wake: () => {},
@@ -19,6 +19,7 @@ function fakeRaw(overrides: Partial<RawEngine> = {}) {
     setScene: (id) => (calls.scenes.push(id), 7),
     orbit: (a, b) => (calls.orbits.push([a, b]), true),
     zoom: (f) => (calls.zooms.push(f), true),
+    aim: (...at) => (calls.aimed.push(at), true),
     keepWidth: (a) => (calls.kept.push(a), true),
     setEffect: (id, i) => void calls.effects.push([id, i]),
     setRecipes: (recipes) => void calls.recipes.push(recipes),
@@ -65,9 +66,9 @@ function fakeRaw(overrides: Partial<RawEngine> = {}) {
     editorState: () => ({ objects: [], selection: 5, canUndo: true, canRedo: false, snap: true, revision: 3, gesture: false, missing: [] }),
     editorLoad: (objects) => objects.length,
     editorProject: (x, y) => new Float32Array([x / 10, y / 10]),
-    playStart: (setup) => {
+    playStart: (setup, luck) => {
       if (setup.rules.length > 1) throw new Error('unknown-group: Règle 2 : Aucun objet de la scène n’est dans ce groupe.');
-      calls.play.push(`start ${setup.rules.length}`);
+      calls.play.push(`start ${setup.rules.length}${luck === undefined ? '' : ` hasard ${luck}`}`);
     },
     playStop: () => void calls.play.push('stop'),
     playRestart: () => void calls.play.push('restart'),
@@ -431,6 +432,7 @@ describe('scène (ECS)', () => {
     expect(handle.zoom(Number.POSITIVE_INFINITY)).toBe(false);
     expect(calls.zooms).toEqual([0.9]);
     // La largeur gardée (14o) : 0 veut dire « rien à garder » ; une valeur impossible n'arrive pas au moteur.
+    expect([handle.aim(1, 2.5, -3), handle.aim(0, Number.NaN, 0)]).toEqual([true, false]);
     expect([1.5, 0, -1, Number.NaN, Number.POSITIVE_INFINITY].map((a) => handle.keepWidth(a))).toEqual([true, true, false, false, false]);
     expect(calls.kept).toEqual([1.5, 0]);
     handle.setEffect('noir-et-blanc', 1.7);
@@ -616,6 +618,8 @@ describe('mode jeu de la façade (14i)', () => {
     expect(handle.play.sounds()).toEqual({ listener: [0, 1, 5, 0, 0, -1], music: null, sounds: [{ sound: 'ding', at: [1, 0, 0], step: 2 }], step: 3 });
     handle.play.restart();
     handle.play.stop();
+    handle.play.start({ counters: [], rules: [] }, 7);
+    expect(calls.play.pop()).toBe('start 0 hasard 7');
     expect(calls.play).toEqual(['start 1', 'input 1 0', 'input 0 -1', 'button', 'restart', 'stop']);
     const two = { counters: [], rules: [{ when: { kind: 'start' as const }, actions: [{ kind: 'restart' as const }] }, { when: { kind: 'button' as const }, actions: [{ kind: 'restart' as const }] }] };
     expect(() => handle.play.start(two)).toThrow(expect.objectContaining({ name: 'PlayError', code: 'unknown-group', rule: 1 }));

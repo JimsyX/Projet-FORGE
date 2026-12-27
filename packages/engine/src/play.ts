@@ -16,12 +16,20 @@ export type PlayCompare = 'atLeast' | 'equal' | 'atMost';
 /** Quand une règle se déclenche. */
 export type PlayWhen =
   | { kind: 'start' }
-  | { kind: 'every'; ms: number }
+  /** `to` (14p-2) : un temps tiré au sort de `ms` à `to`, à chaque fois ; absent : toujours `ms`. */
+  | { kind: 'every'; ms: number; to?: number }
   | { kind: 'after'; ms: number }
   | { kind: 'button' }
   | { kind: 'tap'; target: PlayTarget }
   | { kind: 'touch'; a: PlayTarget; b: PlayTarget }
   | { kind: 'counter'; counter: number; cmp: PlayCompare; value: number };
+
+/** « Seulement si… » (14p-2) : ce qu'il faut en plus quand la règle se déclenche. */
+export type PlayCondition =
+  /** Ce compteur a la bonne valeur à ce moment-là. */
+  | { kind: 'counter'; counter: number; cmp: PlayCompare; value: number }
+  /** Une chance sur `of`, tirée à chaque fois. */
+  | { kind: 'chance'; of: number };
 
 /** Une action d'une règle. */
 export type PlayAction =
@@ -54,10 +62,20 @@ export type PlayAction =
    */
   | { kind: 'chase' | 'flee'; target: PlayTarget; goal: PlayTarget; speed: number; range?: number; turn?: boolean }
   /** Va de sa place de départ jusqu'à `by` plus loin (en mm), revient, et recommence (14p). */
-  | { kind: 'patrol'; target: PlayTarget; by: [number, number, number]; speed: number; turn?: boolean };
+  | { kind: 'patrol'; target: PlayTarget; by: [number, number, number]; speed: number; turn?: boolean }
+  /**
+   * Fait apparaître une copie (14p-2). `what` : un objet, ou un groupe (l'un de ses objets est tiré au
+   * sort), jamais le héros ; il devient un **modèle** : dans la partie, on ne voit que ses copies, qui
+   * suivent ses règles. `at` : où, un objet ou l'un des objets d'un groupe ; `spread` : quelque part
+   * sur lui, au hasard, sinon exactement à sa place. `velocity` : sa vitesse de départ en mm/s ;
+   * absente : les ordres donnés au modèle. `most` : au plus tant à la fois, au-delà rien n'apparaît.
+   */
+  | { kind: 'spawn'; what: PlayTarget; at: PlayTarget; spread?: boolean; velocity?: [number, number, number]; most: number };
 
 export interface PlayRule {
   when: PlayWhen;
+  /** « Seulement si… » (14p-2) : tout doit être vrai ; absent : toujours. */
+  if?: PlayCondition[];
   actions: PlayAction[];
 }
 
@@ -90,7 +108,13 @@ export interface PlaySetup {
   physics?: PlayPhysics;
   counters: PlayCounter[];
   rules: PlayRule[];
+  /** Le hasard (14p-2) : le même tirage à chaque partie ; absent : un autre à chaque fois. */
+  seed?: number;
+  /** La caméra (14p-2) : `scene`, elle reste fixe et montre toute la scène ; absent : elle suit le héros. */
+  view?: PlayViewpoint;
 }
+
+export type PlayViewpoint = 'scene';
 
 /** Un son à jouer (14j), venu du moteur. */
 export interface PlaySoundCue {
@@ -161,6 +185,11 @@ export const PLAY_LIMITS = {
   maxRangeMm: 1_000_000,
   maxPathMm: 500_000,
   maxWalkers: 60,
+  maxConditions: 3,
+  maxOdds: 1_000,
+  maxAlive: 50,
+  maxCopies: 300,
+  maxSeed: 0xffff_ffff,
 } as const;
 
 /** Les gravités proposées (mm/s²). */
@@ -191,7 +220,7 @@ export const PLAY_MESSAGES: Record<string, string> = {
   'invalid-value': 'Une valeur va de moins à plus un milliard.',
   'invalid-text': 'Un texte a au plus 120 caractères, sans retour à la ligne ni caractère de contrôle.',
   'invalid-gravity': 'La gravité va de 0 à 50 m/s².',
-  'too-many-mobile': `Un jeu a au plus ${PLAY_LIMITS.maxMobile} objets mobiles.`,
+  'too-many-mobile': `Un jeu a au plus ${PLAY_LIMITS.maxMobile} objets mobiles, copies comprises.`,
   'invalid-jump': 'Un saut va de 1 cm à 10 m de haut.',
   'no-gravity': '« Sauter » demande la gravité : allume la physique du jeu, avec une gravité.',
   'invalid-sound': 'Le son choisi n’est pas valable.',
@@ -201,7 +230,13 @@ export const PLAY_MESSAGES: Record<string, string> = {
   'invalid-goal': 'On poursuit ou on fuit le héros ou un seul objet, pas un groupe.',
   'invalid-path': 'Un aller-retour doit aller quelque part, à 500 m au plus sur chaque axe.',
   'hero-steered': 'Le héros suit le joueur : il ne peut ni poursuivre, ni fuir, ni faire des allers-retours tout seul.',
-  'too-many-walkers': `Avec la physique, au plus ${PLAY_LIMITS.maxWalkers} objets peuvent poursuivre ou fuir.`,
+  'too-many-walkers': `Avec la physique, au plus ${PLAY_LIMITS.maxWalkers} objets peuvent poursuivre ou fuir, copies comprises.`,
+  'too-many-conditions': `Une règle a au plus ${PLAY_LIMITS.maxConditions} « seulement si ».`,
+  'invalid-chance': 'Une chance va d’une sur 2 à une sur 1 000.',
+  'invalid-rhythm': 'Pour un temps au hasard, le second doit être plus long que le premier.',
+  'invalid-spawn': 'On fait apparaître un objet ou un groupe d’objets, jamais le héros ni « celui-ci ».',
+  'invalid-most': `On garde de 1 à ${PLAY_LIMITS.maxAlive} copies à la fois.`,
+  'too-many-copies': `Un jeu a au plus ${PLAY_LIMITS.maxCopies} copies en réserve : baisse un « au plus … à la fois ».`,
   'invalid-rules': 'Les règles du jeu sont illisibles.',
   'not-editing': 'Une partie se joue dans la scène « éditeur ».',
 };
@@ -271,6 +306,34 @@ export const usesPhysicsOrSound = (setup: PlaySetup | undefined) => setup?.physi
 export const usesSteering = (setup: PlaySetup | undefined) =>
   setup?.hero?.turn === true || (setup?.rules ?? []).some((r) => r.actions.some((a) => a.kind === 'chase' || a.kind === 'flee' || a.kind === 'patrol'));
 
+/** Ce qui est venu avec 14p-2 (les apparitions, le hasard, « seulement si… », la caméra fixe) : une scène qui en a s'écrit en version 8. */
+export const usesAppearing = (setup: PlaySetup | undefined) => usesLuck(setup) || setup?.view !== undefined;
+
+/** Le jeu tire au sort, ou fait apparaître des copies (14p-2) : faire apparaître, « seulement si… », un temps au hasard, un tirage fixe. */
+export const usesLuck = (setup: PlaySetup | undefined) =>
+  setup?.seed !== undefined || (setup?.rules ?? []).some((r) => (r.if?.length ?? 0) > 0 || (r.when.kind === 'every' && r.when.to !== undefined) || r.actions.some((a) => a.kind === 'spawn'));
+
+/**
+ * Combien de copies de cet objet la partie garde en réserve (14p-2) ; 0 : aucune règle ne le fait
+ * apparaître, il est dans la partie lui-même. Le moteur compte pareil (engine-scene : `PlaySetup::copies`).
+ */
+export function countCopies(setup: PlaySetup | undefined, object: Pick<EditorObject, 'id' | 'group'>): number {
+  const spawns = (setup?.rules ?? []).flatMap((r) => r.actions.flatMap((a) => (a.kind === 'spawn' ? [a] : [])));
+  return Math.max(0, ...spawns.filter(({ what }) => (what.kind === 'object' && what.id === object.id) || (what.kind === 'group' && what.name === object.group)).map((a) => a.most));
+}
+
+/** Cet objet sert-il de modèle ? On ne le voit pas dans la partie : on voit ses copies (14p-2). */
+export const isModel = (setup: PlaySetup | undefined, object: Pick<EditorObject, 'id' | 'group'>) => countCopies(setup, object) > 0;
+
+/** Combien de ces objets peuvent être dans la partie à la fois : un modèle compte pour ses copies. */
+const inPlay = (setup: PlaySetup, objects: readonly EditorObject[]) => objects.reduce((n, o) => n + Math.max(1, countCopies(setup, o)), 0);
+
+/** Combien d'objets mobiles la partie peut avoir à la fois, copies comprises. */
+const countMobile = (setup: PlaySetup, objects: readonly EditorObject[]) => (setup.physics ? inPlay(setup, objects.filter((o) => o.body === 'mobile')) : 0);
+
+/** Combien de copies la partie garde en réserve, tous modèles compris. */
+const countReserve = (setup: PlaySetup, objects: readonly EditorObject[]) => objects.reduce((n, o) => n + countCopies(setup, o), 0);
+
 /** Cette cible peut-elle désigner cet objet ? « Celui-ci » est un objet du déclencheur. */
 function mayAim(rule: PlayRule, target: PlayTarget, object: EditorObject): boolean {
   switch (target.kind) {
@@ -289,11 +352,22 @@ function mayAim(rule: PlayRule, target: PlayTarget, object: EditorObject): boole
 
 /**
  * Avec la physique, combien d'objets marchent d'eux-mêmes (14p) : les objets fixes qu'une règle peut
- * faire poursuivre ou fuir. Le moteur compte pareil (engine-scene : `PlaySetup::walks`).
+ * faire poursuivre ou fuir, copies comprises. Le moteur compte pareil (engine-scene : `PlaySetup::walks`).
  */
 export function countWalkers(setup: PlaySetup, objects: readonly EditorObject[]): number {
   if (!setup.physics) return 0;
-  return objects.filter((o) => o.body === undefined && o.id !== setup.hero?.object && setup.rules.some((r) => r.actions.some((a) => (a.kind === 'chase' || a.kind === 'flee') && mayAim(r, a.target, o)))).length;
+  const walkers = objects.filter((o) => o.body === undefined && o.id !== setup.hero?.object && setup.rules.some((r) => r.actions.some((a) => (a.kind === 'chase' || a.kind === 'flee') && mayAim(r, a.target, o))));
+  return inPlay(setup, walkers);
+}
+
+/** Les limites qui se comptent sur tout le jeu (14p-2), copies comprises. */
+function wholeGame(setup: PlaySetup, objects: readonly EditorObject[]): PlayError[] {
+  const over: [string, boolean][] = [
+    ['too-many-copies', countReserve(setup, objects) > PLAY_LIMITS.maxCopies],
+    ['too-many-mobile', countMobile(setup, objects) > PLAY_LIMITS.maxMobile],
+    ['too-many-walkers', countWalkers(setup, objects) > PLAY_LIMITS.maxWalkers],
+  ];
+  return over.flatMap(([code, yes]) => (yes ? [new PlayError(code, PLAY_MESSAGES[code]!)] : []));
 }
 
 /** Le jeu a-t-il une règle « quand on appuie sur le bouton » ? */
@@ -322,7 +396,9 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
     for (const k of Object.keys(o)) if (!keys.includes(k)) throw unreadable(`${what} : « ${k} » inconnu`);
   };
   if (!isRecord(value)) throw unreadable('pas un objet');
-  only(value, ['hero', 'physics', 'counters', 'rules'], 'les règles');
+  only(value, ['hero', 'physics', 'counters', 'rules', 'seed', 'view'], 'les règles');
+  if (value.seed !== undefined && !isInt(value.seed, 0, L.maxSeed)) throw unreadable('le tirage');
+  if (value.view !== undefined && value.view !== 'scene') throw unreadable('la caméra');
   const ids = new Set(objects.map((o) => o.id));
   const groups = new Set(objects.flatMap((o) => (o.group ? [o.group] : [])));
 
@@ -403,12 +479,22 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
       if (!isInt(speed, L.minPace, L.maxPace)) throw fail('invalid-pace');
       return found;
     };
+    const compare = (c: Record<string, unknown>) => {
+      if (c.cmp !== 'atLeast' && c.cmp !== 'equal' && c.cmp !== 'atMost') throw unreadable(`règle ${index + 1} : comparaison`);
+      const id = counter(c.counter);
+      if (!valueOk(c.value)) throw fail('invalid-value');
+      return { kind: 'counter' as const, counter: id, cmp: c.cmp as PlayCompare, value: c.value };
+    };
+    const speed = (v: unknown): [number, number, number] => {
+      if (!Array.isArray(v) || v.length !== 3 || !v.every((n) => isInt(n, -L.maxVelocity, L.maxVelocity))) throw fail('invalid-velocity');
+      return [v[0], v[1], v[2]] as [number, number, number];
+    };
     const turns = (turn: unknown) => {
       if (turn !== undefined && typeof turn !== 'boolean') throw unreadable(`règle ${index + 1} : se tourne`);
       return turn ? { turn: true } : {};
     };
     if (!isRecord(raw)) throw unreadable(`règle ${index + 1}`);
-    only(raw, ['when', 'actions'], 'une règle');
+    only(raw, ['when', 'if', 'actions'], 'une règle');
     const w = raw.when;
     if (!isRecord(w)) throw unreadable(`règle ${index + 1} : déclencheur`);
     let when: PlayWhen;
@@ -419,10 +505,15 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
         when = { kind: w.kind };
         break;
       case 'every':
+        only(w, ['kind', 'ms', 'to'], 'un déclencheur');
+        if (!timerOk(w.ms) || (w.to !== undefined && !timerOk(w.to))) throw fail('invalid-timer');
+        if (w.to !== undefined && w.to <= w.ms) throw fail('invalid-rhythm');
+        when = { kind: 'every', ms: w.ms, ...(w.to !== undefined ? { to: w.to } : {}) };
+        break;
       case 'after':
         only(w, ['kind', 'ms'], 'un déclencheur');
         if (!timerOk(w.ms)) throw fail('invalid-timer');
-        when = { kind: w.kind, ms: w.ms };
+        when = { kind: 'after', ms: w.ms };
         break;
       case 'tap':
         only(w, ['kind', 'target'], 'un déclencheur');
@@ -434,17 +525,29 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
         break;
       case 'counter':
         only(w, ['kind', 'counter', 'cmp', 'value'], 'un déclencheur');
-        if (w.cmp !== 'atLeast' && w.cmp !== 'equal' && w.cmp !== 'atMost') throw unreadable(`règle ${index + 1} : comparaison`);
-        {
-          const c = counter(w.counter);
-          if (!valueOk(w.value)) throw fail('invalid-value');
-          when = { kind: 'counter', counter: c, cmp: w.cmp, value: w.value };
-        }
+        when = compare(w);
         break;
       default:
         throw unreadable(`règle ${index + 1} : déclencheur`);
     }
     const itAllowed = when.kind === 'tap' || when.kind === 'touch';
+    const rawConditions = raw.if ?? [];
+    if (!Array.isArray(rawConditions)) throw unreadable(`règle ${index + 1} : seulement si`);
+    if (rawConditions.length > L.maxConditions) throw fail('too-many-conditions');
+    const conditions = rawConditions.map((c): PlayCondition => {
+      if (!isRecord(c)) throw unreadable(`règle ${index + 1} : seulement si`);
+      switch (c.kind) {
+        case 'counter':
+          only(c, ['kind', 'counter', 'cmp', 'value'], 'un « seulement si »');
+          return compare(c);
+        case 'chance':
+          only(c, ['kind', 'of'], 'un « seulement si »');
+          if (!isInt(c.of, 2, L.maxOdds)) throw fail('invalid-chance');
+          return { kind: 'chance', of: c.of };
+        default:
+          throw unreadable(`règle ${index + 1} : seulement si`);
+      }
+    });
     if (!Array.isArray(raw.actions)) throw unreadable(`règle ${index + 1} : actions`);
     if (raw.actions.length === 0) throw fail('no-action');
     if (raw.actions.length > L.maxActions) throw fail('too-many-actions');
@@ -459,10 +562,7 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
         case 'move': {
           only(a, ['kind', 'target', 'velocity'], 'une action');
           const t = target(a.target, itAllowed);
-          const v = a.velocity;
-          if (!Array.isArray(v) || v.length !== 3 || !v.every((n) => isInt(n, -L.maxVelocity, L.maxVelocity))) throw fail('invalid-velocity');
-          const [x, y, z] = v as [number, number, number];
-          return { kind: 'move', target: t, velocity: [x, y, z] };
+          return { kind: 'move', target: t, velocity: speed(a.velocity) };
         }
         case 'spin': {
           only(a, ['kind', 'target', 'speed'], 'une action');
@@ -531,14 +631,26 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
           const [x, y, z] = by as [number, number, number];
           return { kind: 'patrol', target: t, by: [x, y, z], speed: a.speed as number, ...turns(a.turn) };
         }
+        case 'spawn': {
+          only(a, ['kind', 'what', 'at', 'spread', 'velocity', 'most'], 'une action');
+          if (isRecord(a.what) && (a.what.kind === 'hero' || a.what.kind === 'it')) throw fail('invalid-spawn');
+          const what = target(a.what, false);
+          const heroObject = hero && objects.find((o) => o.id === hero.object);
+          if (strict && heroObject && ((what.kind === 'object' && what.id === heroObject.id) || (what.kind === 'group' && what.name === heroObject.group))) throw fail('invalid-spawn');
+          const at = target(a.at, itAllowed);
+          if (a.spread !== undefined && typeof a.spread !== 'boolean') throw unreadable(`règle ${index + 1} : quelque part`);
+          const v = a.velocity === undefined ? [0, 0, 0] : speed(a.velocity);
+          if (!isInt(a.most, 1, L.maxAlive)) throw fail('invalid-most');
+          return { kind: 'spawn', what, at, ...(a.spread ? { spread: true } : {}), ...(v.some((n) => n !== 0) ? { velocity: v as [number, number, number] } : {}), most: a.most };
+        }
         default:
           throw unreadable(`règle ${index + 1} : action`);
       }
     });
-    return { when, actions };
+    return { when, ...(conditions.length > 0 ? { if: conditions } : {}), actions };
   });
-  const setup: PlaySetup = { ...(hero ? { hero } : {}), ...(physics ? { physics } : {}), counters, rules };
-  if (strict && countWalkers(setup, objects) > L.maxWalkers) throw new PlayError('too-many-walkers', PLAY_MESSAGES['too-many-walkers']!);
+  const setup: PlaySetup = { ...(hero ? { hero } : {}), ...(physics ? { physics } : {}), counters, rules, ...(value.seed !== undefined ? { seed: value.seed } : {}), ...(value.view !== undefined ? { view: value.view } : {}) };
+  if (strict) for (const error of wholeGame(setup, objects)) throw error;
   return setup;
 }
 
@@ -613,11 +725,11 @@ export function playProblems(setup: PlaySetup, objects: readonly EditorObject[])
       checkPlay({ ...(hero ? { hero } : {}), ...(physics ? { physics } : {}), counters: setup.counters, rules: [rule] }, ruleObjects);
     } catch (e) {
       const error = asError(e, index);
-      // Les poursuivants se comptent sur tout le jeu, une fois, plus bas.
-      if (error.code !== 'too-many-walkers') problems.push(error);
+      // Les poursuivants et les copies se comptent sur tout le jeu, une fois, plus bas.
+      if (error.code !== 'too-many-walkers' && error.code !== 'too-many-copies' && error.code !== 'too-many-mobile') problems.push(error);
     }
   });
-  if (countWalkers(setup, objects) > PLAY_LIMITS.maxWalkers) problems.push(new PlayError('too-many-walkers', PLAY_MESSAGES['too-many-walkers']!));
+  problems.push(...wholeGame(setup, objects).filter(({ code }) => !problems.some((p) => p.code === code)));
   return problems;
 }
 

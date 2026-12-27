@@ -23,6 +23,8 @@ pub struct Playing {
     pub view: PlayView,
     /// La caméra d'avant la partie, remise à la fin.
     pub camera: SceneCamera,
+    /// La caméra reste où elle est et montre toute la scène (14p-2) ; sinon, elle suit le héros.
+    pub still: bool,
 }
 
 fn bad(what: &str) -> JsError {
@@ -308,7 +310,8 @@ impl Engine {
         };
         p.view
             .sync(&p.play, &mut self.scene, &self.models, assets_changed);
-        if let Some(hero) = p.play.hero()
+        if !p.still
+            && let Some(hero) = p.play.hero()
             && let SceneCamera::Orbit(mut orbit) = self.scene.camera()
         {
             orbit.target = hero.center_m();
@@ -316,17 +319,17 @@ impl Engine {
         }
     }
 
-    /// Une partie avec un héros : la caméra le suit, on ne la fait plus tourner.
+    /// Une partie avec un héros (la caméra le suit) ou une vue fixe : on ne la fait plus tourner.
     pub(crate) fn camera_locked(&self) -> bool {
         self.playing
             .as_ref()
-            .is_some_and(|p| p.play.hero().is_some())
+            .is_some_and(|p| p.still || p.play.hero().is_some())
     }
 }
 
 #[wasm_bindgen]
 impl Engine {
-    /// Lance une partie de la scène de l'éditeur avec ces règles (`{ hero?, counters, rules }`).
+    /// Lance une partie de la scène de l'éditeur avec ces règles (`{ hero?, counters, rules, view? }`).
     /// Tout est vérifié : une seule valeur fausse, et la partie ne démarre pas (l'erreur dit
     /// quelle règle et pourquoi). `luck` : le nombre d'où part le hasard (14p-2) ; le même donne la
     /// même partie.
@@ -338,6 +341,11 @@ impl Engine {
                 "une partie se joue dans la scène « éditeur »",
             ));
         }
+        let still = match get(&setup, "view") {
+            v if v.is_undefined() => false,
+            v if v.as_string().as_deref() == Some("scene") => true,
+            _ => return Err(bad("vue")),
+        };
         let setup = setup_from_js(&setup)?;
         self.play_stop();
         let camera = self.scene.camera();
@@ -352,6 +360,7 @@ impl Engine {
             play,
             view: PlayView::new(),
             camera,
+            still,
         });
         self.sync_play(false);
         self.collect();

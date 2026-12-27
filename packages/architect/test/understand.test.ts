@@ -149,6 +149,12 @@ const CASES: [string, Case][] = [
   ['', { family: null, notes: /Dis-moi quel objet/ }],
   ['un meuble', { family: null, suggestions: ['etagere', 'maison'] }],
   ['une chaisse longue', { family: 'chaise' }],
+  // Les formes des jeux prêts à modifier (14p).
+  ['une pomme', { family: 'jeu-fruit', variant: null, params: { poire: 0, feuille: 1 } }],
+  ['une pomme verte sans feuille', { family: 'jeu-fruit', params: { feuille: 0 }, materials: { peau: color('vert') } }],
+  ['une grande poire', { family: 'jeu-fruit', variant: 'Poire', params: { poire: 1 } }],
+  ['un panier sans anse', { family: 'jeu-panier', params: { anse: 0 } }],
+  ['une bombe rouge', { family: 'jeu-bombe', params: { allumee: 1 }, materials: { corps: color('rouge') } }],
 ];
 
 const check = (phrase: string, expected: Case) => {

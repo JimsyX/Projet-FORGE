@@ -921,7 +921,7 @@ impl Engine {
 
     /// Tourne la caméra en orbite autour de la scène (angles en radians : à gauche/droite, en
     /// haut/bas). Renvoie `false` si la scène n'a pas de caméra en orbite, ou pendant une partie
-    /// avec un héros (la caméra le suit).
+    /// avec un héros (la caméra le suit) ou une vue fixe.
     pub fn orbit(&mut self, d_yaw: f32, d_pitch: f32) -> bool {
         // Avec un héros, « vers la droite » dépend de la caméra : elle reste où elle est.
         if self.camera_locked() {
@@ -937,6 +937,16 @@ impl Engine {
     /// Rapproche (`factor` < 1) ou éloigne (`factor` > 1) la caméra en orbite, dans ses limites.
     pub fn zoom(&mut self, factor: f32) -> bool {
         let moved = self.scene.zoom(factor);
+        if moved {
+            self.collect();
+        }
+        moved
+    }
+
+    /// La caméra en orbite regarde ce point (en mètres), sans tourner ni s'approcher (14p-2).
+    /// Oublié au changement de scène.
+    pub fn aim(&mut self, x: f32, y: f32, z: f32) -> bool {
+        let moved = self.scene.aim(engine_core::glam::Vec3::new(x, y, z));
         if moved {
             self.collect();
         }

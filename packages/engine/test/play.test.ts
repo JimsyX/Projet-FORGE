@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { checkPlay, counterText, countWalkers, GRAVITIES, hasPlay, gamepadHelp, playerHelp, playProblems, keysDirection, padDirection, PAD_DEAD_ZONE, PlayError, playGestures, PLAY_LIMITS, playSoundKeys, playSummary, soundKeyOk, toPlayError, usesButton, usesPhysicsOrSound, usesSteering, type EditorObject, type PlayAction, type PlaySetup } from '../src/index.ts';
+import { checkPlay, countCopies, counterText, countWalkers, GRAVITIES, hasPlay, gamepadHelp, isModel, playerHelp, playProblems, keysDirection, padDirection, PAD_DEAD_ZONE, PlayError, playGestures, PLAY_LIMITS, playSoundKeys, playSummary, soundKeyOk, toPlayError, usesButton, usesLuck, usesPhysicsOrSound, usesSteering, type EditorObject, type PlayAction, type PlayRule, type PlaySetup } from '../src/index.ts';
+import { APPEAR_OBJECTS, APPEAR_PLAY } from './appear.ts';
 import { COIN_OBJECTS, COIN_PLAY, SOUND_PLAY } from './coins.ts';
 import { PHYSICS_OBJECTS, PHYSICS_PLAY } from './physics.ts';
 
@@ -232,7 +233,7 @@ describe('physique (14j)', () => {
 
   it('une erreur de physique du moteur garde son code', () => {
     expect(toPlayError(new Error('no-gravity: Règle 2 : « Sauter » demande la gravité : allume la physique du jeu, avec une gravité.'))).toMatchObject({ code: 'no-gravity', rule: 1 });
-    expect(toPlayError(new Error('too-many-mobile: Un jeu a au plus 300 objets mobiles.')).message).toBe('Un jeu a au plus 300 objets mobiles.');
+    expect(toPlayError(new Error('too-many-mobile: Un jeu a au plus 300 objets mobiles.')).message).toBe('Un jeu a au plus 300 objets mobiles, copies comprises.');
   });
 });
 
@@ -306,6 +307,99 @@ describe('se conduire tout seul (14p)', () => {
     expect(countWalkers({ ...play({ ...PATROL, target: CHASE.target }), physics: { gravity: 9810 } }, crowd(61))).toBe(0);
     const touch: PlaySetup = { ...setup, rules: [{ when: { kind: 'touch', a: { kind: 'hero' }, b: { kind: 'group', name: 'Gardien' } }, actions: [{ ...CHASE, target: { kind: 'it' } }] }] };
     expect(countWalkers(touch, crowd(7))).toBe(7);
+  });
+});
+
+describe('apparitions et hasard (14p-2)', () => {
+  const setup = APPEAR_PLAY;
+  const spawn = setup.rules[1]!.actions[0] as Extract<PlayAction, { kind: 'spawn' }>;
+  const with1 = (rule: Partial<PlayRule>): PlaySetup => ({ ...setup, rules: [{ when: { kind: 'every', ms: 1000 }, actions: [spawn], ...rule }] });
+  const check = (value: unknown, objects = APPEAR_OBJECTS, strict = true) => {
+    try {
+      checkPlay(clone(value), objects, { strict });
+      return 'accepté';
+    } catch (e) {
+      expect(e).toBeInstanceOf(PlayError);
+      return (e as PlayError).code;
+    }
+  };
+
+  it('tout se relit tel quel ; « à sa place », « les ordres du modèle » et « toujours » ne s’écrivent pas', () => {
+    expect(checkPlay(clone(setup), APPEAR_OBJECTS)).toEqual(setup);
+    const plain = with1({ actions: [{ kind: 'spawn', what: spawn.what, at: spawn.at, most: 3 }] });
+    expect(checkPlay({ ...with1({ actions: [{ ...spawn, spread: false, velocity: [0, 0, 0], most: 3 }] }), rules: [{ ...with1({}).rules[0], if: [], actions: [{ ...spawn, spread: false, velocity: [0, 0, 0], most: 3 }] }] }, APPEAR_OBJECTS)).toEqual(plain);
+    expect(usesLuck(setup)).toBe(true);
+    expect(usesLuck(COIN_PLAY)).toBe(false);
+    expect(usesLuck(undefined)).toBe(false);
+  });
+
+  it('chaque valeur est vérifiée comme dans le moteur', () => {
+    const action = (change: Record<string, unknown>) => check(with1({ actions: [{ ...spawn, ...change } as PlayAction] }));
+    for (const what of [{ kind: 'hero' }, { kind: 'it' }, { kind: 'object', id: 1 }]) expect(action({ what })).toBe('invalid-spawn');
+    expect(action({ what: { kind: 'object', id: 99 } })).toBe('unknown-object');
+    expect(action({ what: { kind: 'group', name: 'Rien' } })).toBe('unknown-group');
+    expect(action({ at: { kind: 'it' } })).toBe('it-outside-trigger');
+    expect(action({ at: { kind: 'hero' } })).toBe('accepté');
+    expect(action({ velocity: [0, 50_001, 0] })).toBe('invalid-velocity');
+    for (const most of [0, 51, 1.5, '3', undefined]) expect(action({ most })).toBe('invalid-most');
+    expect(action({ spread: 1 })).toBe('invalid-rules');
+    expect(action({ where: 'là' })).toBe('invalid-rules');
+    // Le héros est dans le groupe : il ne peut pas servir de modèle.
+    expect(check(setup, APPEAR_OBJECTS.map((o) => (o.id === 1 ? { ...o, group: 'Tombe' } : o)))).toBe('invalid-spawn');
+
+    const when = (w: Record<string, unknown>) => check(with1({ when: { kind: 'every', ms: 1000, ...w } as PlayRule['when'] }));
+    for (const to of [1000, 500]) expect(when({ to })).toBe('invalid-rhythm');
+    for (const to of [3_600_001, 99, '2000', null]) expect(when({ to })).toBe('invalid-timer');
+    expect(when({ to: 1001 })).toBe('accepté');
+    expect(when({ kind: 'after', to: 2000 })).toBe('invalid-rules');
+
+    const only = (...c: unknown[]) => check(with1({ if: c as PlayRule['if'] }));
+    const chance = (of: unknown) => ({ kind: 'chance', of });
+    for (const of of [1, 1001, 2.5, undefined]) expect(only(chance(of))).toBe('invalid-chance');
+    expect(only(chance(2), chance(1000), chance(3))).toBe('accepté');
+    expect(only(chance(2), chance(2), chance(2), chance(2))).toBe('too-many-conditions');
+    const counter = { kind: 'counter', counter: 1, cmp: 'equal', value: 0 };
+    expect(only({ ...counter, counter: 9 })).toBe('unknown-counter');
+    expect(only({ ...counter, value: 1_000_000_001 })).toBe('invalid-value');
+    for (const bad of [{ ...counter, cmp: 'plus' }, { ...counter, of: 2 }, { kind: 'humeur' }, 3]) expect(only(bad)).toBe('invalid-rules');
+    expect(check({ ...setup, rules: [{ ...setup.rules[0], if: 'oui' }] })).toBe('invalid-rules');
+    for (const seed of [-1, 1.5, 4_294_967_296, '7']) expect(check({ ...setup, seed })).toBe('invalid-rules');
+    expect(check({ ...setup, seed: 4_294_967_295 })).toBe('accepté');
+    // La caméra : fixe sur toute la scène, ou (absente) sur le héros.
+    for (const view of ['hero', '', true, null]) expect(check({ ...setup, view })).toBe('invalid-rules');
+    expect(check({ ...setup, view: 'scene' })).toBe('accepté');
+  });
+
+  it('un modèle compte pour ses copies : la réserve, les objets mobiles, ceux qui marchent', () => {
+    const [, apple, , , , , ball, wolf] = APPEAR_OBJECTS;
+    expect([apple!, ball!, wolf!, APPEAR_OBJECTS[0]!].map((o) => countCopies(setup, o))).toEqual([12, 8, 4, 0]);
+    expect(isModel(setup, ball!)).toBe(true);
+    expect(isModel(undefined, ball!)).toBe(false);
+    expect(countWalkers(setup, APPEAR_OBJECTS)).toBe(4);
+
+    const many = (n: number, extra: Partial<EditorObject>) => [...APPEAR_OBJECTS, ...Array.from({ length: n }, (_, i) => ({ ...apple!, id: 100 + i, group: 'Foule', body: undefined, ...extra }))];
+    const crowd = (most: number, ...more: PlayAction[]) => ({ ...with1({ actions: [{ ...spawn, what: { kind: 'group', name: 'Foule' }, most }, ...more] }) });
+    const chase: PlayAction = { kind: 'chase', target: { kind: 'group', name: 'Foule' }, goal: { kind: 'hero' }, speed: 1000 };
+    for (const [value, objects, expected] of [
+      [crowd(43), many(7, {}), 'too-many-copies'],
+      [crowd(42), many(7, {}), 'accepté'],
+      [crowd(9, chase), many(7, {}), 'too-many-walkers'],
+      [crowd(8, chase), many(7, {}), 'accepté'],
+      [crowd(50), [...many(6, { body: 'mobile' }), { ...ball!, id: 900 }], 'too-many-mobile'],
+    ] as const) {
+      expect(check(value, [...objects])).toBe(expected);
+      // Dans l'éditeur : dit une seule fois, pour tout le jeu, et le brouillon se garde.
+      const twice = { ...value, rules: [...value.rules, ...value.rules] };
+      expect(playProblems(twice, objects).map((p) => [p.code, p.rule])).toEqual(expected === 'accepté' ? [] : [[expected, undefined]]);
+      expect(check(value, [...objects], false)).toBe('accepté');
+    }
+  });
+
+  it('un brouillon garde une apparition à reprendre, et dit laquelle', () => {
+    const draft = with1({ actions: [{ ...spawn, what: { kind: 'object', id: 1 } }] });
+    expect(check(draft, APPEAR_OBJECTS, false)).toBe('accepté');
+    expect(playProblems(draft, APPEAR_OBJECTS).map((p) => [p.code, p.rule])).toEqual([['invalid-spawn', 0]]);
+    expect(playProblems(setup, APPEAR_OBJECTS)).toEqual([]);
   });
 });
 

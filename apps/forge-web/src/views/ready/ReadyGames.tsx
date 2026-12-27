@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { forge } from '../../forge.ts';
 import { navigate } from '../../router.ts';
-import picture from './chasse-au-tresor.webp';
+import treasure from './chasse-au-tresor.webp';
 import { READY_GAMES, type ReadyGame } from './list.ts';
+import fruits from './pluie-de-fruits.webp';
 
-const PICTURES: Readonly<Record<string, string>> = { 'chasse-au-tresor': picture };
+const PICTURES: Readonly<Record<string, string>> = { 'chasse-au-tresor': treasure, 'pluie-de-fruits': fruits };
 
 /** « Partir d'un jeu déjà jouable » (14p) : un geste, et le jeu complet s'ouvre dans l'éditeur. */
 export function ReadyGames() {

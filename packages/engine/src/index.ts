@@ -252,6 +252,7 @@ export interface RawEngine {
   setScene(id: string): number;
   orbit(dYaw: number, dPitch: number): boolean;
   zoom(factor: number): boolean;
+  aim(x: number, y: number, z: number): boolean;
   keepWidth(aspect: number): boolean;
   setEffect(id: string, intensity: number): void;
   setRecipes(recipes: readonly Recipe[]): void;
@@ -273,7 +274,7 @@ export interface RawEngine {
   editorState(): EditorState;
   editorLoad(objects: EditorObject[]): number;
   editorProject(x: number, y: number, z: number): Float32Array | undefined;
-  playStart(setup: PlaySetup): void;
+  playStart(setup: PlaySetup, luck?: number): void;
   playStop(): void;
   playRestart(): void;
   playInput(dx: number, dy: number): void;
@@ -424,6 +425,8 @@ export interface EngineHandle {
   orbit(dxPixels: number, dyPixels: number): boolean;
   /** Zoom de la caméra en orbite (`factor` < 1 : plus près) ; `false` si la scène n'en a pas. */
   zoom(factor: number): boolean;
+  /** La caméra en orbite regarde ce point (en mètres), sans tourner ni s'approcher (14p-2) ; `setScene` l'oublie. */
+  aim(x: number, y: number, z: number): boolean;
   /**
    * Garde visible, sur un écran plus étroit, toute la largeur que montre un écran de forme `aspect`
    * (largeur / hauteur, 14o) : l'image s'ouvre en haut et en bas au lieu de perdre ses côtés. Un écran
@@ -491,8 +494,11 @@ export interface EditorApi extends GestureTarget {
 
 /** Le mode jeu (14i). Les points de l'écran sont normalisés (de -1 à 1, Y vers le haut). */
 export interface PlayApi {
-  /** Lance une partie de la scène de l'éditeur. Des règles refusées lèvent une {@link PlayError}. */
-  start(setup: PlaySetup): void;
+  /**
+   * Lance une partie de la scène de l'éditeur. Des règles refusées lèvent une {@link PlayError}.
+   * `luck` : le nombre (entier, 0 à 2³² - 1) d'où part le hasard (14p-2) ; le même donne la même partie.
+   */
+  start(setup: PlaySetup, luck?: number): void;
   /** Arrête la partie : la scène et la caméra reviennent telles qu'avant. */
   stop(): void;
   /** La partie repart du début. */
@@ -635,10 +641,10 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
 
   const unit = (v: number) => (Number.isFinite(v) ? Math.max(-1, Math.min(1, Math.round(v))) : 0);
   const play: PlayApi = {
-    start: (setup) => {
+    start: (setup, luck) => {
       if (stopped) return;
       try {
-        raw.playStart(setup);
+        raw.playStart(setup, luck);
       } catch (e) {
         throw toPlayError(e);
       }
@@ -749,6 +755,15 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
       if (stopped || !(factor > 0) || !Number.isFinite(factor)) return false;
       try {
         return raw.zoom(factor);
+      } catch (e) {
+        crash(e);
+        return false;
+      }
+    },
+    aim(x, y, z) {
+      if (stopped || ![x, y, z].every(Number.isFinite)) return false;
+      try {
+        return raw.aim(x, y, z);
       } catch (e) {
         crash(e);
         return false;
