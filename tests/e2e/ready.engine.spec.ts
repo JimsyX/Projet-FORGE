@@ -167,7 +167,7 @@ test('14p-1 : la carte du jeu et ses idées tiennent sur un téléphone', async 
   await create(page);
   await expect(page.getByTestId('ready-ideas')).toBeVisible();
   await page.goto('/#/creer');
-  await expect(page.getByTestId('ready-game')).toHaveCount(2);
+  await expect(page.getByTestId('ready-game')).toHaveCount(3);
   for (const card of await page.getByTestId('ready-game').all()) await expect(card.getByTestId('ready-create')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   expect(errors).toEqual([]);

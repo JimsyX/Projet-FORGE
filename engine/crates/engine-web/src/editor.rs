@@ -5,16 +5,16 @@
 use std::collections::BTreeMap;
 
 use engine_assets::{Asset, AssetId, Status};
-use engine_core::camera::Ray;
+use engine_core::camera::{Orbit, Ray, opened_fov_y};
 use engine_core::glam::{IVec3, Vec2, Vec3};
 use engine_core::matter::{Matter, MatterKind};
 use engine_core::recipe::{MAX_NODES, MAX_RECIPES, Node, NodeKind, Recipe, RecipeProblem};
 use engine_render::UploadedModel;
-use engine_scene::demo;
 use engine_scene::editor::{
     AssetShape, AssetSource, BodyKind, DocError, Editor, MAX_SIZE_MM, MIN_SIZE_MM, Object,
     ObjectId, ObjectKind, SceneDoc, Tool,
 };
+use engine_scene::{Angle, MAX_AIM, SceneCamera, demo, show_width};
 use js_sys::{Array, Float32Array, Object as JsObject, Reflect};
 use wasm_bindgen::prelude::*;
 
@@ -302,6 +302,34 @@ impl Engine {
         self.config.width as f32 / self.config.height.max(1) as f32
     }
 
+    /// Change la caméra en orbite. Renvoie `false` si la scène n'en a pas.
+    pub(crate) fn turn_camera(&mut self, change: impl FnOnce(&mut Orbit)) -> bool {
+        let SceneCamera::Orbit(mut orbit) = self.scene.camera() else {
+            return false;
+        };
+        change(&mut orbit);
+        self.scene.set_camera(SceneCamera::Orbit(orbit));
+        true
+    }
+
+    /// Où poser un nouvel objet de cette taille : au milieu de la vue. Une dalle se pose là où l'on
+    /// regarde, un autre objet à côté de ceux qui y sont déjà.
+    fn new_spot(&self, size: IVec3, slab: bool) -> IVec3 {
+        if self.editor.upright()
+            && let SceneCamera::Orbit(orbit) = self.scene.camera()
+        {
+            return self.editor.upright_spot(orbit.target, size);
+        }
+        let at = self
+            .ray(0.0, 0.0)
+            .map_or(IVec3::ZERO, |ray| self.editor.floor_point(&ray));
+        if slab {
+            at
+        } else {
+            self.editor.free_spot(at, size)
+        }
+    }
+
     /// Le rayon sous un point de l'écran.
     pub(crate) fn ray(&self, x: f32, y: f32) -> Option<Ray> {
         self.scene
@@ -429,8 +457,71 @@ impl Engine {
     }
 }
 
+impl Engine {
+    /// Le sol en damier : là, sauf si l'on regarde de côté, l'éditeur ou la partie (14p-3).
+    pub(crate) fn lay_floor(&mut self) {
+        if !self.editing() {
+            return;
+        }
+        let angle = self.playing.as_ref().map_or(self.angle, |p| p.angle);
+        self.floor.show(&mut self.scene, angle != Angle::Side);
+    }
+}
+
 #[wasm_bindgen]
 impl Engine {
+    /// D'où l'on regarde (14p-3) : « slant » (de biais), « side » (de côté) ou « top » (de dessus). La
+    /// caméra vise le même point et montre la même largeur. De côté, les gestes de l'éditeur se font
+    /// dans le plan debout. Oublié au changement de scène ; sans effet pendant une partie.
+    #[wasm_bindgen(js_name = lookFrom)]
+    pub fn look_from(&mut self, angle: &str) -> Result<bool, JsError> {
+        let angle = Angle::parse(angle)
+            .ok_or_else(|| fail("bad-angle", format!("vue inconnue : {angle}")))?;
+        if self.playing.is_some() || !self.turn_camera(|orbit| angle.apply(orbit)) {
+            return Ok(false);
+        }
+        self.angle = angle;
+        self.editor.set_upright(angle == Angle::Side);
+        self.lay_floor();
+        self.refresh_editor(false);
+        self.collect();
+        Ok(true)
+    }
+
+    /// Met la caméra en orbite à la distance d'où l'on voit `metres` de large autour du point visé, sur
+    /// un écran 16:9 (14p-3). Renvoie `false` si ce n'est pas possible.
+    #[wasm_bindgen(js_name = showWidth)]
+    pub fn show_width(&mut self, metres: f32) -> bool {
+        let mut shown = false;
+        self.turn_camera(|orbit| shown = show_width(orbit, metres));
+        if shown {
+            self.collect();
+        }
+        shown
+    }
+
+    /// Fait glisser la vue sans la tourner (14p-3) : ce qui est sous le doigt le suit. `dx`, `dy` : le
+    /// chemin du doigt en part de l'écran (de -1 à 1, Y vers le haut).
+    pub fn slide(&mut self, dx: f32, dy: f32) -> bool {
+        if self.playing.is_some() || !dx.is_finite() || !dy.is_finite() {
+            return false;
+        }
+        let (aspect, angle) = (self.aspect(), self.angle);
+        let slid = self.turn_camera(|orbit| {
+            let fov = opened_fov_y(orbit.fov_y_degrees, orbit.keep_aspect, aspect);
+            let half = orbit.distance * (fov * 0.5).tan();
+            let from = orbit.target;
+            angle.slide(orbit, -dx * half * aspect, -dy * half);
+            if orbit.target.abs().max_element() > MAX_AIM {
+                orbit.target = from;
+            }
+        });
+        if slid {
+            self.collect();
+        }
+        slid
+    }
+
     /// L'objet sous ce point de l'écran (`-1` : aucun).
     #[wasm_bindgen(js_name = editorPick)]
     pub fn editor_pick(&self, x: f32, y: f32) -> i32 {
@@ -505,13 +596,7 @@ impl Engine {
     pub fn editor_add(&mut self, kind: &str) -> Result<u32, JsError> {
         let kind = ObjectKind::builtin(kind)
             .ok_or_else(|| fail("bad-kind", format!("forme inconnue : {kind}")))?;
-        let mut at = self
-            .ray(0.0, 0.0)
-            .map_or(IVec3::ZERO, |ray| self.editor.floor_point(&ray));
-        // Une dalle se pose où l'on regarde ; un autre objet, à côté de ceux qui y sont déjà.
-        if kind != ObjectKind::Plane {
-            at = self.editor.free_spot(at, Editor::default_size(&kind));
-        }
+        let at = self.new_spot(Editor::default_size(&kind), kind == ObjectKind::Plane);
         let id = self.editor.add(kind, at).map_err(doc_error)?;
         self.refresh_editor(false);
         Ok(id.0)
@@ -541,10 +626,7 @@ impl Engine {
             .filter(|c| !c.is_control())
             .take(engine_scene::editor::MAX_NAME_CHARS)
             .collect::<String>();
-        let at = self
-            .ray(0.0, 0.0)
-            .map_or(IVec3::ZERO, |ray| self.editor.floor_point(&ray));
-        let at = self.editor.free_spot(at, size);
+        let at = self.new_spot(size, false);
         let id = self
             .editor
             .add_object(Object {

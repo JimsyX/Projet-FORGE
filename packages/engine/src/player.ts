@@ -25,7 +25,7 @@ import { EngineError, followPage, startEngine, type EditorApi, type EngineHandle
 import { GameAudio, type GameAudioOptions } from './audio.ts';
 import { applyLook, type SceneLook } from './look.ts';
 import { attachControls, type PauseReason } from './controls.ts';
-import { gamepadHelp, isModel, playerHelp, playSoundKeys, usesLuck, type PlaySetup, type PlayState } from './play.ts';
+import { gamepadHelp, isModel, playerHelp, playSoundKeys, shownAround, usesLuck, type PlaySetup, type PlayState } from './play.ts';
 import { attachLevelMenu, attachOpening, attachPause, attachPauseButton, attachPlayOverlay, type GameWait, type LevelControls, type LevelMenu, type PlayOverlay, type QuitChoice } from './play-ui.ts';
 import { recordLabel, recordLine, type PlayerSave, type RecordEntry } from './record.ts';
 import { openPanel } from './screen-kit.ts';
@@ -417,6 +417,9 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
       engine.releaseAsset(asset.id);
       models.delete(key);
     }
+    if (setup?.angle) engine.lookFrom(setup.angle);
+    /** La caméra suit le héros de près (14p-3) : elle montre cette largeur, sur tous les écrans. */
+    const around = shownAround(setup);
     // Ce qu'on verra au départ : un modèle (14p-2) ne se montre pas, seules ses copies arriveront.
     const seen = scene.objects.filter((o) => !isModel(setup, o));
     /** Sur un écran plus étroit, l'image s'ouvre en haut et en bas : aucun objet du départ n'est coupé. */
@@ -426,7 +429,10 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
       engine.keepWidth(neededWidth(engine.editor, seen));
       engine.resize(canvas.clientWidth, canvas.clientHeight);
     };
-    if (setup?.view === 'scene') {
+    if (around !== undefined) {
+      engine.showWidth(around / 1000);
+      engine.keepWidth(KEPT_WIDTH.max);
+    } else if (setup?.view === 'scene') {
       // La caméra ne bougera pas : elle vise le milieu, et les objets sont mesurés comme ils sont posés.
       keepObjects(() => {
         engine.aim(...sceneMiddle(seen));
@@ -488,7 +494,7 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
       }
       engine.play.start(setup, usesLuck(setup) ? (options.luck ?? deviceLuck)() : undefined);
       // La caméra vient d'aller sur le héros : ce qu'elle montre au départ se mesure de là.
-      if (setup.hero) keepObjects();
+      if (setup.hero && around === undefined) keepObjects();
       let ended = false;
       const onState = (state: PlayState) => {
         menu?.update(state);

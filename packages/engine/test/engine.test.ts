@@ -8,7 +8,7 @@ const ASSET: AssetInfo = { id: 42, name: 'maison.glb', kind: 'model', format: 'g
 
 function fakeRaw(overrides: Partial<RawEngine> = {}) {
   let frames = 0;
-  const calls = { loads: [] as [string, number, string[], number][], shown: [] as number[], released: [] as number[], resize: [] as number[][], freed: 0, counts: [] as number[], scenes: [] as string[], orbits: [] as number[][], zooms: [] as number[], aimed: [] as number[][], kept: [] as number[], effects: [] as [string, number][], recipes: [] as unknown[], editor: [] as string[], play: [] as string[] };
+  const calls = { loads: [] as [string, number, string[], number][], shown: [] as number[], released: [] as number[], resize: [] as number[][], freed: 0, counts: [] as number[], scenes: [] as string[], orbits: [] as number[][], zooms: [] as number[], aimed: [] as number[][], kept: [] as number[], views: [] as unknown[], effects: [] as [string, number][], recipes: [] as unknown[], editor: [] as string[], play: [] as string[] };
   const raw: RawEngine = {
     frame: () => (frames++, false),
     wake: () => {},
@@ -21,6 +21,9 @@ function fakeRaw(overrides: Partial<RawEngine> = {}) {
     zoom: (f) => (calls.zooms.push(f), true),
     aim: (...at) => (calls.aimed.push(at), true),
     keepWidth: (a) => (calls.kept.push(a), true),
+    lookFrom: (angle) => (calls.views.push(angle), true),
+    showWidth: (m) => (calls.views.push(m), true),
+    slide: (x, y) => (calls.views.push([x, y]), true),
     setEffect: (id, i) => void calls.effects.push([id, i]),
     setRecipes: (recipes) => void calls.recipes.push(recipes),
     free: () => void calls.freed++,
@@ -435,6 +438,10 @@ describe('scène (ECS)', () => {
     expect([handle.aim(1, 2.5, -3), handle.aim(0, Number.NaN, 0)]).toEqual([true, false]);
     expect([1.5, 0, -1, Number.NaN, Number.POSITIVE_INFINITY].map((a) => handle.keepWidth(a))).toEqual([true, true, false, false, false]);
     expect(calls.kept).toEqual([1.5, 0]);
+    // Les vues (14p-3) : le glissement part en pixels, et arrive en parts de l'écran, vers le haut.
+    expect([handle.lookFrom('side'), handle.showWidth(9), handle.showWidth(0), handle.showWidth(Number.NaN)]).toEqual([true, true, false, false]);
+    expect([handle.slide(canvas.clientWidth / 2, canvas.clientHeight / 4), handle.slide(Number.NaN, 0)]).toEqual([true, false]);
+    expect(calls.views).toEqual(['side', 9, [1, -0.5]]);
     handle.setEffect('noir-et-blanc', 1.7);
     handle.setEffect('noir-et-blanc', Number.NaN);
     handle.setEffect('crayonné' as 'aucun', 0.5);

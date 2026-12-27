@@ -33,7 +33,16 @@ import {
   targetOptions,
   thousandths,
   WHEN_KINDS,
+  AROUND_CHOICES,
+  aroundOptions,
+  DEFAULT_AROUND,
+  itAllowed,
+  MOVE_DIRECTIONS,
+  seenAs,
+  withAngle,
+  withAround,
 } from '../src/views/engine/rules.ts';
+import { editorAim, fillsView } from '../src/views/engine/view.ts';
 
 const object = (id: number, extra: Partial<EditorObject> = {}): EditorObject => ({ id, name: `Objet ${id}`, kind: 'cube', position: [0, 0, 0], yaw: 0, size: [500, 500, 500], color: '#e07a5f', ...extra });
 const OBJECTS: EditorObject[] = [object(1, { name: 'Héros' }), ...[2, 3, 4].map((id) => object(id, { name: `Pièce ${id - 1}`, kind: 'sphere', group: 'Pièce' })), object(5, { name: 'Mur', group: 'Décor' })];
@@ -177,8 +186,8 @@ describe('physique et sons dans les règles (14j)', () => {
     expect(playProblems(withGravity(noGravity, '9810'), OBJECTS)).toEqual([]);
   });
 
-  it('la gravité se choisit : sans physique, Terre, Lune, aucune ; une valeur à part est gardée', () => {
-    expect(GRAVITY_CHOICES.map((g) => g.id)).toEqual(['off', '9810', '1620', '0']);
+  it('la gravité se choisit : sans physique, Terre, sauts vifs, Lune, aucune ; une valeur à part est gardée', () => {
+    expect(GRAVITY_CHOICES.map((g) => g.id)).toEqual(['off', '9810', '18000', '1620', '0']);
     expect(gravityChoice(COINS)).toBe('off');
     const moon = withGravity(COINS, '1620');
     expect(moon.physics).toEqual({ gravity: 1620 });
@@ -283,5 +292,73 @@ describe('apparitions et hasard dans les règles (14p-2)', () => {
     const setup: PlaySetup = { ...COINS, rules: [{ when: { kind: 'start' }, actions: [{ kind: 'spawn', what: { kind: 'group', name: 'Pièce' }, at: { kind: 'hero' }, most: 2 }, { kind: 'spawn', what: { kind: 'object', id: 7 }, at: { kind: 'hero' }, most: 2 }] }] };
     expect(sceneModels(YARD, setup).map((o) => o.id)).toEqual([2, 3, 4, 7]);
     expect(sceneModels(YARD, COINS)).toEqual([]);
+  });
+});
+
+describe('vues de côté et de dessus dans les règles (14p-3)', () => {
+  const hero = { kind: 'hero' } as const;
+  const it_ = { kind: 'it' } as const;
+  const foes = { kind: 'group', name: 'Pièce' } as const;
+  const side: PlaySetup = { ...COINS, physics: { gravity: 9810 }, angle: 'side' };
+
+  it('« tomber sur » et « reprendre d’ici » se lisent comme des phrases', () => {
+    const stomp: PlayRule = { when: { kind: 'land', target: foes }, actions: [{ kind: 'hide', target: it_ }, { kind: 'jump', target: hero, height: 800 }] };
+    expect(ruleSentence(stomp, OBJECTS, side)).toBe('Quand le héros tombe sur un objet du groupe « Pièce » → cacher celui-ci, faire sauter le héros de 0,8 m');
+    const flag: PlayRule = { when: { kind: 'touch', a: hero, b: { kind: 'object', id: 5 } }, actions: [{ kind: 'resume', target: hero, at: it_ }] };
+    expect(ruleSentence(flag, OBJECTS, side)).toBe('Quand le héros touche « Mur » → faire reprendre le héros à la place de celui-ci, la prochaine fois');
+    expect(ruleSentence({ ...flag, actions: [{ kind: 'resume', target: foes, at: hero }] }, OBJECTS, side)).toContain('faire reprendre un objet du groupe « Pièce » à la place du héros');
+  });
+
+  it('une règle neuve qui en parle marche tout de suite', () => {
+    const when = newWhen('land', OBJECTS, side);
+    expect(when).toEqual({ kind: 'land', target: { kind: 'group', name: 'Décor' } });
+    expect(itAllowed(when)).toBe(true);
+    expect(newAction('resume', OBJECTS, side, when)).toEqual({ kind: 'resume', target: hero, at: it_ });
+    const start = newWhen('start', OBJECTS, side);
+    for (const actions of [[newAction('resume', OBJECTS, side, when)], [newAction('hide', OBJECTS, side, when)]]) expect(playProblems({ ...side, rules: [{ when, actions }] }, OBJECTS)).toEqual([]);
+    expect(playProblems({ ...side, rules: [{ when: start, actions: [newAction('resume', OBJECTS, side, start)] }] }, OBJECTS)).toEqual([]);
+    for (const { id } of WHEN_KINDS) expect(playProblems({ ...side, rules: [{ when: newWhen(id, OBJECTS, side), actions: [{ kind: 'restart' }] }] }, OBJECTS), id).toEqual([]);
+  });
+
+  it('les directions se disent comme on les voit', () => {
+    const labels = (setup: PlaySetup) => seenAs(MOVE_DIRECTIONS, setup).map((d) => d.label);
+    expect(labels(COINS)).toEqual(MOVE_DIRECTIONS.map((d) => d.label));
+    expect(labels(side)).toEqual(['vers la droite', 'vers la gauche', 'vers nous', 'vers le fond', 'vers le haut', 'vers le bas', 'arrêter']);
+    expect(labels({ ...COINS, angle: 'top' })).toEqual(['vers la droite', 'vers la gauche', 'vers le bas de l’écran', 'vers le haut de l’écran', 'en l’air', 'vers le sol', 'arrêter']);
+    const lift: PlayRule = { when: { kind: 'start' }, actions: [{ kind: 'patrol', target: { kind: 'object', id: 5 }, by: [3000, 0, 0], speed: 1500 }] };
+    expect(ruleSentence(lift, OBJECTS, side)).toContain('faire aller et venir « Mur » vers la droite, sur 3 m');
+  });
+
+  it('choisir la vue : de côté, le héros de près ; revenir de biais rend le jeu d’avant', () => {
+    const chosen = withAngle(COINS, 'side');
+    expect(chosen).toEqual({ ...COINS, angle: 'side', around: DEFAULT_AROUND });
+    expect(withAngle(chosen, 'slant')).toEqual(COINS);
+    expect(withAngle(chosen, 'top')).toEqual({ ...COINS, angle: 'top' });
+    // Une largeur choisie soi-même est gardée d'une vue à l'autre.
+    const wide = withAround(chosen, '14000');
+    expect(withAngle(wide, 'top')).toEqual({ ...COINS, angle: 'top', around: 14_000 });
+    expect(withAngle(withAngle(wide, 'top'), 'slant')).toEqual({ ...COINS, around: 14_000 });
+    expect(withAround(wide, '0')).toEqual({ ...COINS, angle: 'side' });
+    expect(aroundOptions(wide)).toBe(AROUND_CHOICES);
+    expect(aroundOptions({ ...wide, around: 7500 }).at(-1)).toEqual({ id: '7500', label: '7,5 m de large' });
+    for (const { id } of AROUND_CHOICES) expect(playProblems(withAround(chosen, id), OBJECTS)).toEqual([]);
+  });
+
+  it('l’éditeur regarde l’objet choisi, à la profondeur du héros', () => {
+    const scene = [object(1, { position: [1000, 0, 2000] }), object(2, { position: [8000, 3000, -4000], size: [500, 1000, 500] })];
+    const play = { ...EMPTY_PLAY, hero: { object: 1, speed: 2000 } };
+    expect(editorAim(scene, play, null)).toEqual({ at: [1, 0.25, 2], width: 12.6 });
+    expect(editorAim(scene, { ...play, around: 30_000 }, 2)).toEqual({ at: [8, 3.5, 2], width: 40 });
+    expect(editorAim(scene, EMPTY_PLAY, 2).at).toEqual([8, 3.5, -4]);
+    expect(editorAim([], EMPTY_PLAY, null).at).toEqual([0, 0.5, 0]);
+  });
+
+  it('un décor qui déborde de l’image des deux côtés ne se déplace pas par mégarde', () => {
+    // Une image de 10 m de large, centrée sur x = 0.
+    const camera = { project: (x: number, y: number, z: number) => (z > 50 ? null : { x: x / 5, y: y / 5 }) };
+    expect(fillsView(camera, object(1, { size: [12_000, 500, 200] }))).toBe(true);
+    expect(fillsView(camera, object(1, { size: [12_000, 500, 200], position: [3000, 0, 0] }))).toBe(false);
+    expect(fillsView(camera, object(1, { size: [12_000, 500, 200], yaw: 90 }))).toBe(false);
+    expect(fillsView(camera, object(1, { size: [12_000, 500, 200], position: [0, 0, 60_000] }))).toBe(false);
   });
 });

@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 
 use glam::IVec3;
 
+use crate::Angle;
 use crate::editor::{
     BodyKind, MAX_ASSET_KEY, MAX_GROUP_CHARS, MAX_POSITION_MM, Object, ObjectId, SceneDoc,
 };
@@ -77,6 +78,9 @@ pub struct PlaySetup {
     pub physics: Option<Physics>,
     /// Le hasard (14p-2) : `None`, différent à chaque partie ; sinon, toujours le même tirage.
     pub seed: Option<u32>,
+    /// D'où l'on regarde le jeu (14p-3). De côté, le héros reste sur son chemin : il ne va ni vers
+    /// le fond, ni vers l'avant.
+    pub angle: Angle,
 }
 
 /// La physique du jeu (14j) : allumée, chaque objet suit son corps (fixe, mobile, fantôme).
@@ -194,12 +198,28 @@ pub enum When {
     Tap { target: Target },
     /// Quand un objet de `a` se met à toucher un objet de `b` : « celui-ci » est l'objet de `b`.
     Touch { a: Target, b: Target },
+    /// Quand le héros retombe sur l'un de ces objets (14p-3), par le dessus : « celui-ci » est cet
+    /// objet. Pour eux, « quand … touche … » ne se déclenche alors pas : sauter sur un ennemi n'est
+    /// pas le toucher.
+    Land { target: Target },
     /// Quand le compteur se met à remplir la condition (une fois, jusqu'à ce qu'elle cesse).
     Counter {
         counter: u8,
         cmp: Compare,
         value: i64,
     },
+}
+
+impl When {
+    /// Parmi quels objets est « celui-ci » ; `None` : cette règle ne peut pas le dire.
+    fn it(&self) -> Option<&Target> {
+        match self {
+            When::Tap { target: t } | When::Touch { b: t, .. } | When::Land { target: t } => {
+                Some(t)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// Que fait-on d'un compteur.
@@ -226,8 +246,15 @@ pub enum Action {
         target: Target,
         speed: i32,
     },
-    /// Revient à sa place et à son angle de départ.
+    /// Revient à sa place et à son angle de départ, ou là où il doit reprendre.
     Return(Target),
+    /// Il reprendra d'ici (14p-3) : « remettre à sa place » le ramènera là où est `at` (sur lui, s'il
+    /// est plein), jusqu'à ce que la partie recommence.
+    Resume {
+        target: Target,
+        /// Le héros, un objet précis ou « celui-ci » : jamais un groupe.
+        at: Target,
+    },
     Color {
         target: Target,
         color: [u8; 3],
@@ -249,8 +276,9 @@ pub enum Action {
     },
     /// La partie repart du début.
     Restart,
-    /// Saute de cette hauteur, en millimètres (14j) : le héros seulement s'il est posé, un objet
-    /// mobile à tout moment ; les autres objets ne sautent pas.
+    /// Saute de cette hauteur, en millimètres (14j) : le héros seulement s'il est posé (ou s'il vient
+    /// de retomber sur ce qui a déclenché la règle, 14p-3), un objet mobile à tout moment ; les
+    /// autres objets ne sautent pas.
     Jump {
         target: Target,
         height: i32,
@@ -337,6 +365,7 @@ pub enum RuleProblem {
     BadSpawn,
     BadMost,
     TooManyCopies,
+    BadPlace,
 }
 
 /// Une erreur dans les règles : laquelle (numérotée à partir de 1 pour la page) et pourquoi.
@@ -390,6 +419,7 @@ impl RuleError {
             RuleProblem::BadSpawn => "invalid-spawn",
             RuleProblem::BadMost => "invalid-most",
             RuleProblem::TooManyCopies => "too-many-copies",
+            RuleProblem::BadPlace => "invalid-place",
         }
     }
 }
@@ -418,8 +448,8 @@ impl std::fmt::Display for RuleError {
             }
             RuleProblem::NoHero => "Cette règle parle du héros, mais le jeu n'en a pas.",
             RuleProblem::ItOutsideTrigger => {
-                "« Celui-ci » ne se dit que dans une règle « quand … touche … » ou « quand on \
-                 touche … »."
+                "« Celui-ci » ne se dit que dans une règle « quand … touche … », « quand on \
+                 touche … » ou « quand le héros tombe sur … »."
             }
             RuleProblem::BadTimer => "Une durée va de 0,1 seconde à une heure.",
             RuleProblem::BadVelocity => "Une vitesse va jusqu'à 50 m/s sur chaque axe.",
@@ -433,7 +463,8 @@ impl std::fmt::Display for RuleError {
             RuleProblem::TooManyMobile => "Un jeu a au plus 300 objets mobiles, copies comprises.",
             RuleProblem::BadJump => "Un saut va de 1 cm à 10 m de haut.",
             RuleProblem::NoGravity => {
-                "« Sauter » demande la gravité : allume la physique du jeu, avec une gravité."
+                "« Sauter » et « tomber sur » demandent la gravité : allume la physique du jeu, avec \
+                 une gravité."
             }
             RuleProblem::BadSound => "Le son choisi n'est pas valable.",
             RuleProblem::BadPace => {
@@ -465,6 +496,9 @@ impl std::fmt::Display for RuleError {
             RuleProblem::BadMost => "On garde de 1 à 50 copies à la fois.",
             RuleProblem::TooManyCopies => {
                 "Un jeu a au plus 300 copies en réserve : baisse un « au plus … à la fois »."
+            }
+            RuleProblem::BadPlace => {
+                "On reprend à la place du héros ou d'un seul objet, pas d'un groupe."
             }
         })
     }
@@ -582,6 +616,17 @@ impl Check<'_> {
                 self.target(a, false)?;
                 self.target(b, false)
             }
+            When::Land { target } => {
+                if self.hero.is_none() {
+                    return Err(RuleProblem::NoHero);
+                }
+                self.target(target, false)?;
+                if self.gravity {
+                    Ok(())
+                } else {
+                    Err(RuleProblem::NoGravity)
+                }
+            }
             When::Counter { counter, value, .. } => {
                 self.counter(*counter)?;
                 if value_ok(*value) {
@@ -625,6 +670,13 @@ impl Check<'_> {
     fn action(&self, action: &Action, it_allowed: bool) -> Result<(), RuleProblem> {
         match action {
             Action::Hide(t) | Action::Show(t) | Action::Return(t) => self.target(t, it_allowed),
+            Action::Resume { target, at } => {
+                self.target(target, it_allowed)?;
+                if matches!(at, Target::Group(_)) {
+                    return Err(RuleProblem::BadPlace);
+                }
+                self.target(at, it_allowed)
+            }
             Action::Move { target, velocity } => {
                 self.target(target, it_allowed)?;
                 Self::velocity(velocity)
@@ -818,7 +870,7 @@ impl PlaySetup {
             for condition in &rule.only {
                 check.condition(condition).map_err(at)?;
             }
-            let it_allowed = matches!(rule.when, When::Tap { .. } | When::Touch { .. });
+            let it_allowed = rule.when.it().is_some();
             for action in &rule.actions {
                 check.action(action, it_allowed).map_err(at)?;
             }
@@ -880,12 +932,9 @@ impl Rule {
             Target::Object(id) => *id == object.id,
             Target::Group(name) => !name.is_empty() && *name == object.group,
             Target::Hero => false,
-            Target::It => match &self.when {
-                When::Tap { target: b } | When::Touch { b, .. } => {
-                    *b != Target::It && self.may_aim(b, object)
-                }
-                _ => false,
-            },
+            Target::It => {
+                (self.when.it()).is_some_and(|b| *b != Target::It && self.may_aim(b, object))
+            }
         }
     }
 }

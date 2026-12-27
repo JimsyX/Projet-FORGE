@@ -84,7 +84,7 @@ pub(super) struct Spawn {
 }
 
 /// Où la copie d'un objet de taille `size` arrive.
-fn place(luck: &mut Luck, zone: &Body, spread: bool, size: IVec3) -> I64Vec3 {
+fn place(luck: &mut Luck, zone: &Body, spread: bool, size: IVec3, side: bool) -> I64Vec3 {
     if !spread {
         return zone.position;
     }
@@ -104,10 +104,12 @@ fn place(luck: &mut Luck, zone: &Body, spread: bool, size: IVec3) -> I64Vec3 {
         _ => (luck.offset(w) as f64, luck.offset(d) as f64),
     };
     let (s, c) = sin_cos(yaw_radians(zone.yaw));
+    // Vu de côté (14p-3), la copie arrive dans le plan du jeu : celui de la zone.
+    let away = if side { 0.0 } else { z * c - x * s };
     let aside = I64Vec3::new(
         (x * c + z * s).round() as i64,
         i64::from(zone.object.size.y) * FINE,
-        (z * c - x * s).round() as i64,
+        away.round() as i64,
     );
     within(zone.position + aside)
 }
@@ -158,7 +160,7 @@ pub(super) fn appear(
         return false;
     };
     let size = s.bodies[copy].object.size;
-    let position = place(&mut s.luck, &s.bodies[zone], spawn.spread, size);
+    let position = place(&mut s.luck, &s.bodies[zone], spawn.spread, size, t.side);
 
     let from = s.bodies[model].clone();
     let thrown = spawn.velocity != IVec3::ZERO;

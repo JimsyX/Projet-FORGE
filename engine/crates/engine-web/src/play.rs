@@ -5,12 +5,13 @@
 //! la page l'a déjà fait (ce sont des données, jamais du code).
 
 use engine_core::glam::IVec3;
-use engine_scene::SceneCamera;
 use engine_scene::editor::ObjectId;
 use engine_scene::play::{
-    Action, Compare, Condition, CountOp, Counter, Hero, MAX_ACTIONS, MAX_CONDITIONS, MAX_COUNTERS,
-    MAX_RULES, Physics, Play, PlaySetup, PlayView, Rule, RuleError, RuleProblem, Target, When,
+    Action, Compare, Condition, CountOp, Counter, Follow, Hero, MAX_ACTIONS, MAX_CONDITIONS,
+    MAX_COUNTERS, MAX_RULES, Physics, Play, PlaySetup, PlayView, Rule, RuleError, RuleProblem,
+    Target, When,
 };
+use engine_scene::{Angle, SceneCamera, shown_width};
 use js_sys::{Array, Object as JsObject, Reflect};
 use wasm_bindgen::prelude::*;
 
@@ -25,6 +26,10 @@ pub struct Playing {
     pub camera: SceneCamera,
     /// La caméra reste où elle est et montre toute la scène (14p-2) ; sinon, elle suit le héros.
     pub still: bool,
+    /// D'où l'on regarde (14p-3).
+    pub angle: Angle,
+    /// De côté, la caméra suit le héros sans sauter avec lui.
+    pub follow: Follow,
 }
 
 fn bad(what: &str) -> JsError {
@@ -138,6 +143,9 @@ fn when(js: &JsValue) -> Result<When, JsError> {
             a: target(&get(js, "a"))?,
             b: target(&get(js, "b"))?,
         },
+        "land" => When::Land {
+            target: target(&get(js, "target"))?,
+        },
         "counter" => When::Counter {
             counter: int(js, "counter")?,
             cmp: Compare::parse(&text(js, "cmp")?).ok_or_else(|| bad("cmp"))?,
@@ -174,6 +182,10 @@ fn action(js: &JsValue) -> Result<Action, JsError> {
             speed: int(js, "speed")?,
         },
         "return" => Action::Return(t()?),
+        "resume" => Action::Resume {
+            target: t()?,
+            at: target(&get(js, "at"))?,
+        },
         "color" => Action::Color {
             target: t()?,
             color: parse_hex(&text(js, "color")?).ok_or_else(|| bad("color"))?,
@@ -244,7 +256,7 @@ fn action(js: &JsValue) -> Result<Action, JsError> {
     })
 }
 
-/// Lit tout ce qu'il faut pour jouer : `{ hero?, physics?, seed?, counters, rules }`.
+/// Lit tout ce qu'il faut pour jouer : `{ hero?, physics?, seed?, angle?, counters, rules }`.
 pub fn setup_from_js(js: &JsValue) -> Result<PlaySetup, JsError> {
     if !js.is_object() {
         return Err(bad("pas un objet"));
@@ -299,6 +311,12 @@ pub fn setup_from_js(js: &JsValue) -> Result<PlaySetup, JsError> {
         counters,
         rules,
         seed: maybe(js, "seed")?,
+        angle: match get(js, "angle") {
+            v if v.is_undefined() => Angle::Slant,
+            v => (v.as_string().as_deref())
+                .and_then(Angle::parse)
+                .ok_or_else(|| bad("angle"))?,
+        },
     })
 }
 
@@ -314,22 +332,29 @@ impl Engine {
             && let Some(hero) = p.play.hero()
             && let SceneCamera::Orbit(mut orbit) = self.scene.camera()
         {
-            orbit.target = hero.center_m();
+            orbit.target = if p.angle == Angle::Side {
+                let height = shown_width(&orbit) * 9.0 / 16.0;
+                (p.follow).aim(hero, p.play.hero_rests(), p.play.steps(), height)
+            } else {
+                hero.center_m()
+            };
             self.scene.set_camera(SceneCamera::Orbit(orbit));
         }
     }
 
-    /// Une partie avec un héros (la caméra le suit) ou une vue fixe : on ne la fait plus tourner.
+    /// Une partie avec un héros (la caméra le suit), une vue fixe, de côté ou de dessus : on ne la fait
+    /// plus tourner.
     pub(crate) fn camera_locked(&self) -> bool {
         self.playing
             .as_ref()
-            .is_some_and(|p| p.still || p.play.hero().is_some())
+            .is_some_and(|p| p.still || p.angle != Angle::Slant || p.play.hero().is_some())
     }
 }
 
 #[wasm_bindgen]
 impl Engine {
-    /// Lance une partie de la scène de l'éditeur avec ces règles (`{ hero?, counters, rules, view? }`).
+    /// Lance une partie de la scène de l'éditeur avec ces règles (`{ hero?, counters, rules, view?,
+    /// angle? }`).
     /// Tout est vérifié : une seule valeur fausse, et la partie ne démarre pas (l'erreur dit
     /// quelle règle et pourquoi). `luck` : le nombre d'où part le hasard (14p-2) ; le même donne la
     /// même partie.
@@ -349,6 +374,10 @@ impl Engine {
         let setup = setup_from_js(&setup)?;
         self.play_stop();
         let camera = self.scene.camera();
+        // De côté ou de dessus (14p-3), l'angle est celui du jeu, quoi que montre l'éditeur.
+        if setup.angle != Angle::Slant {
+            self.turn_camera(|orbit| setup.angle.apply(orbit));
+        }
         let yaw = match camera {
             SceneCamera::Orbit(o) => o.yaw.to_degrees().round() as i32,
             SceneCamera::Fixed(_) => 0,
@@ -361,7 +390,10 @@ impl Engine {
             view: PlayView::new(),
             camera,
             still,
+            angle: setup.angle,
+            follow: Follow::default(),
         });
+        self.lay_floor();
         self.sync_play(false);
         self.collect();
         Ok(())
@@ -375,6 +407,7 @@ impl Engine {
         };
         p.view.clear(&mut self.scene);
         self.scene.set_camera(p.camera);
+        self.lay_floor();
         self.refresh_editor(false);
         self.collect();
     }

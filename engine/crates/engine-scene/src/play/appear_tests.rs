@@ -111,6 +111,7 @@ fn game(physics: bool, rules: Vec<Rule>) -> PlaySetup {
             gravity: EARTH_GRAVITY,
         }),
         seed: None,
+        angle: Angle::Slant,
     }
 }
 

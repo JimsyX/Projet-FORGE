@@ -316,6 +316,8 @@ pub async fn start_engine(
         show_error: None,
         asset_ms: Smoothed::default(),
         editor: engine_scene::editor::Editor::new(),
+        angle: engine_scene::Angle::default(),
+        floor: demo::Floor::default(),
         editor_view: engine_scene::editor::EditorView::new(),
         models: editor::EditorModels::default(),
         playing: None,
@@ -567,6 +569,10 @@ pub struct Engine {
     asset_ms: Smoothed,
     /// L'éditeur de scène (14e) : son document reste en mémoire quand on change de scène.
     editor: engine_scene::editor::Editor,
+    /// D'où l'on regarde la scène de l'éditeur (14p-3).
+    angle: engine_scene::Angle,
+    /// Le sol en damier de l'éditeur, retiré quand on regarde de côté (14p-3).
+    floor: demo::Floor,
     editor_view: engine_scene::editor::EditorView,
     /// Les modèles importés placés avec l'éditeur, envoyés à la carte graphique.
     models: editor::EditorModels,
@@ -616,10 +622,17 @@ impl Engine {
 
     fn load(&mut self, which: demo::Demo) -> u32 {
         self.demo = which;
+        self.angle = engine_scene::Angle::Slant;
+        self.editor.set_upright(false);
         self.sharpness.forget();
         // Changer de scène arrête la partie (ses objets disparaissent avec la scène).
         self.playing = None;
-        demo::load(&mut self.scene, which);
+        self.floor = if which == demo::Demo::Editor {
+            demo::editor(&mut self.scene)
+        } else {
+            demo::load(&mut self.scene, which);
+            demo::Floor::default()
+        };
         // La scène a été vidée : la vue de l'éditeur repart de zéro.
         self.editor_view = engine_scene::editor::EditorView::new();
         if which == demo::Demo::Showcase {

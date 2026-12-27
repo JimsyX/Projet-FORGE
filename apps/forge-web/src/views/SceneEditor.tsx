@@ -54,6 +54,7 @@ import {
   type Recipe,
   type SceneLook,
   type SoundSamples,
+  type ViewAngle,
 } from '@eco/engine';
 import { describeSize, type Plan } from '@eco/architect';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
@@ -69,6 +70,7 @@ import { modelShelf } from './engine/models.ts';
 import { loadWithSource, sourceOf } from './engine/sources.ts';
 import RulesEditor from './engine/RulesEditor.tsx';
 import { EMPTY_PLAY, sceneGroups, type SoundChoice } from './engine/rules.ts';
+import { EDITOR_VIEWS, editorAim, fillsView } from './engine/view.ts';
 import { setMode, useMode } from './project/mode.ts';
 
 const MatterGraph = lazy(() => import('./engine/MatterGraph.tsx'));
@@ -513,6 +515,9 @@ const isEditable = (el: EventTarget | null) => el instanceof HTMLElement && (el.
  *
  * 14k-3b : les matières faites soi-même aussi. Leur atelier (MatterGraph, mode Expert) a son propre
  * « Annuler ».
+ *
+ * 14p-3 : la scène se regarde de biais, de côté ou de dessus. L'éditeur prend la vue du jeu, et on en
+ * change quand on veut : cela ne change pas le jeu.
  */
 export default function SceneEditor({
   engine,
@@ -559,6 +564,7 @@ export default function SceneEditor({
   const [workshop, setWorkshop] = useState<number>();
   const toolRef = useRef(tool);
   toolRef.current = tool;
+  const [view, setView] = useState<ViewAngle>(engine.view);
   const savedRevision = useRef<number>(-1);
   const pendingModel = useRef<Placing>(undefined);
   const sceneInput = useRef<HTMLInputElement>(null);
@@ -596,14 +602,30 @@ export default function SceneEditor({
     }
   }, [editor, keepScene]);
 
+  /** Regarde la scène de là (14p-3) : autour de l'objet choisi, sinon du héros. */
+  const lookFrom = useCallback(
+    (angle: ViewAngle) => {
+      const { objects, selection } = editor.state();
+      const { at, width } = editorAim(objects, playRef.current, selection);
+      // De biais, la vue garde sa distance : c'est celle d'avant, on tourne autour comme on veut.
+      if (engine.aim(...at) && engine.lookFrom(angle) && angle !== 'slant') engine.showWidth(width);
+      setView(engine.view);
+    },
+    [engine, editor],
+  );
+
   /** Change les règles du jeu (14i) et les garde tout de suite avec la scène. */
   const setPlay = useCallback(
     (next: PlaySetup, keep = true) => {
+      // La vue du jeu a changé (ou un autre jeu est ouvert) : l'éditeur la prend aussi.
+      const angle = next.angle ?? 'slant';
+      const turned = keep ? angle !== (playRef.current.angle ?? 'slant') : angle !== engine.view;
       playRef.current = next;
       setPlayState(next);
+      if (turned) lookFrom(angle);
       if (keep) keepScene(editor.state().objects, next);
     },
-    [editor, keepScene],
+    [engine, editor, keepScene, lookFrom],
   );
 
   /** Change le style graphique du jeu (14k-2) : le moteur le montre aussitôt. */
@@ -666,7 +688,7 @@ export default function SceneEditor({
       setMatters(saved.matters ?? [], false);
       // Le moteur peut encore montrer un autre niveau (14n-1) : même vide, la scène gardée le remplace.
       if (editor.state().objects.length || saved.objects.length) editor.load(saved.objects);
-      if (saved.play) setPlay(saved.play, false);
+      setPlay(saved.play ?? EMPTY_PLAY, false);
     } catch (e) {
       setLook(undefined, false);
       setMatters([], false);
@@ -741,12 +763,16 @@ export default function SceneEditor({
     const safe: GestureTarget = {
       pick: guard(editor.pick, null),
       select: guard(editor.select, undefined),
-      begin: guard(editor.begin, false),
+      // De côté et de dessus (14p-3), glisser sur un décor qui remplit le fond fait glisser la vue.
+      begin: guard((id, tool, p) => {
+        const backdrop = engine.view !== 'slant' && editor.selection() !== id && editor.state().objects.find((o) => o.id === id);
+        return !(backdrop && fillsView(editor, backdrop)) && editor.begin(id, tool, p);
+      }, false),
       drag: guard(editor.drag, undefined),
       resizeBy: guard(editor.resizeBy, undefined),
       end: guard(editor.end, undefined),
       cancel: guard(editor.cancel, undefined),
-      orbit: guard(editor.orbit, undefined),
+      orbit: guard((dx, dy) => void (engine.view === 'slant' ? editor.orbit(dx, dy) : engine.slide(dx, dy)), undefined),
       zoom: guard(editor.zoom, undefined),
       selection: guard(editor.selection, null),
     };
@@ -788,7 +814,7 @@ export default function SceneEditor({
       target.removeEventListener('contextmenu', menu);
       editor.cancel();
     };
-  }, [canvas, editor, refresh]);
+  }, [canvas, engine, editor, refresh]);
 
   const selected = state.objects.find((o) => o.id === state.selection);
   const models = assets.filter((a) => a.kind === 'model' && a.status === 'ready');
@@ -1166,6 +1192,13 @@ export default function SceneEditor({
             </button>
           ))}
         </div>
+        <div className="editor-tools" role="group" aria-label="Regarder la scène">
+          {EDITOR_VIEWS.map((v) => (
+            <button key={v.id} className={view === v.id ? 'btn btn-small btn-primary' : 'btn btn-small'} aria-pressed={view === v.id} title={v.hint} onClick={() => lookFrom(v.id)} data-testid={`editor-view-${v.id}`}>
+              <span aria-hidden="true">{v.icon}</span> {v.label}
+            </button>
+          ))}
+        </div>
         <div className="editor-tools" role="group" aria-label="Historique et objet choisi">
           <button className="btn btn-small" onClick={() => act(() => editor.undo())} disabled={!state.canUndo} title="Annuler (Ctrl+Z)" data-testid="editor-undo">
             ↶ Annuler
@@ -1187,7 +1220,7 @@ export default function SceneEditor({
       </div>
       <p className="muted editor-hint">
         <small>
-          {toolHint} Toucher un objet le choisit ; glisser sur le vide tourne la vue ; pincer (ou molette) zoome, et pincer un objet change sa taille (Maj + molette à la souris).
+          {toolHint} Toucher un objet le choisit ; glisser sur le vide {view === 'slant' ? 'tourne la vue' : 'fait glisser la vue (un décor qui remplit l’image ne bouge que s’il est choisi)'} ; pincer (ou molette) zoome, et pincer un objet change sa taille (Maj + molette à la souris).
         </small>
       </p>
 

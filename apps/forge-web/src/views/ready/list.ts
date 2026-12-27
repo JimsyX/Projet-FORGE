@@ -64,6 +64,24 @@ export const READY_GAMES: readonly ReadyGame[] = [
     ],
     make: async () => (await import('./fruit-rain.ts')).fruitRain(),
   },
+  {
+    id: 'cap-sur-le-drapeau',
+    name: 'Cap sur le drapeau',
+    projectName: 'Mon jeu de plateforme',
+    description: 'Cours et saute jusqu’au drapeau : des pièces à ramasser, des trous à passer, des monstres sur lesquels sauter.',
+    facts: ['vu de côté', '3 niveaux', 'des planches qui bougent', 'des drapeaux où reprendre', 'un record de points'],
+    pitch: 'Un jeu de plateforme vu de côté : courir, sauter par-dessus l’eau et sur les monstres, et atteindre le drapeau de chaque niveau',
+    genre: 'platformer',
+    ideas: [
+      { title: 'Agrandis le niveau', how: 'Touche « De côté » au-dessus de la scène. Choisis une « Planche », puis « Dupliquer », et glisse la nouvelle où tu veux : tu vois tout de suite le chemin.' },
+      { title: 'Fais sauter le héros plus haut', how: 'Dans « Règles du jeu », la règle « Quand on appuie sur le bouton A » fait sauter le héros : change la hauteur du saut. Pour des sauts plus lents, change la gravité.' },
+      { title: 'Ajoute un monstre', how: 'Touche « Monstre 1 », puis « Dupliquer », et pose le nouveau sur une île. Pour qu’il marche, ajoute « faire aller et venir » dans la dernière règle, celle qui fait bouger les autres.' },
+      { title: 'Rends une planche plus rapide', how: 'Dans les niveaux 2 et 3, la dernière règle fait bouger « Planche mobile 1 » : change sa vitesse, ou jusqu’où elle va.' },
+      { title: 'Vois plus loin', how: 'Dans « Règles du jeu », change « Ce qu’on voit autour du héros ». Et sur « La chasse au trésor », essaie « On regarde le jeu : de dessus » !' },
+      { title: 'Invente un quatrième niveau', how: 'Ouvre le niveau 3, touche « Copier ce niveau », puis déplace les îles, les pièces et le drapeau d’arrivée.' },
+    ],
+    make: async () => (await import('./platform-game.ts')).platformGame(),
+  },
 ];
 
 export const readyGame = (id: string | undefined): ReadyGame | undefined => READY_GAMES.find((g) => g.id === id);

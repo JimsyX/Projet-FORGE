@@ -20,7 +20,7 @@ import type { GameAudio } from './audio.ts';
 import type { NdcPoint } from './editor.ts';
 import type { LevelChoice, LevelOutcome } from './flow.ts';
 import type { EngineHandle } from './index.ts';
-import { ACTION_KEYS, DIRECTION_KEYS, keysDirection, padDirection, playSoundKeys, usesButton, type PlaySetup, type PlayState } from './play.ts';
+import { ACTION_KEYS, DIRECTION_KEYS, keysDirection, padDirection, playSoundKeys, upIsAction, usesButton, type PlaySetup, type PlayState } from './play.ts';
 import type { RecordLine } from './record.ts';
 import { asPanel, button, BUTTON, element, END_KEYS_WAIT_MS, fitPanel, fromEdge, isNarrow, onSize, overIt, PANEL, PRIMARY, SCREEN_FONT, SECONDARY, type Style } from './screen-kit.ts';
 
@@ -293,6 +293,8 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
     const t = e.target as HTMLElement | null;
     return t?.tagName === 'BUTTON' && container.contains(t) && t.dataset.testid !== 'play-action';
   };
+  // De côté, « haut » ne déplace pas le héros : il sert à l'action, presque toujours un saut (14p-3).
+  const up = upIsAction(setup);
   let endedAt: number | null = null;
   const keydown = (e: KeyboardEvent) => {
     if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -300,7 +302,10 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
       if (endedAt !== null && (e.repeat || win.performance.now() - endedAt < END_KEYS_WAIT_MS)) e.preventDefault();
       return;
     }
-    if (DIRECTION_KEYS[e.code]) {
+    if (up && DIRECTION_KEYS[e.code]?.[1] === 1) {
+      e.preventDefault();
+      if (!e.repeat) engine.play.button();
+    } else if (DIRECTION_KEYS[e.code]) {
       e.preventDefault();
       pressed.add(e.code);
       send();

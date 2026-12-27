@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { forge } from '../../forge.ts';
 import { navigate } from '../../router.ts';
 import treasure from './chasse-au-tresor.webp';
+import platform from './cap-sur-le-drapeau.webp';
 import { READY_GAMES, type ReadyGame } from './list.ts';
 import fruits from './pluie-de-fruits.webp';
 
-const PICTURES: Readonly<Record<string, string>> = { 'chasse-au-tresor': treasure, 'pluie-de-fruits': fruits };
+const PICTURES: Readonly<Record<string, string>> = { 'chasse-au-tresor': treasure, 'pluie-de-fruits': fruits, 'cap-sur-le-drapeau': platform };
 
-/** « Partir d'un jeu déjà jouable » (14p) : un geste, et le jeu complet s'ouvre dans l'éditeur. */
-export function ReadyGames() {
+/** Créer un jeu prêt et l'ouvrir dans l'éditeur : lequel se prépare, et ce qui a empêché. */
+export function useReadyGame() {
   const [busy, setBusy] = useState<string>();
   const [problem, setProblem] = useState<string>();
 
@@ -25,6 +26,12 @@ export function ReadyGames() {
       setBusy(undefined);
     }
   };
+  return { busy, problem, create };
+}
+
+/** « Partir d'un jeu déjà jouable » (14p) : un geste, et le jeu complet s'ouvre dans l'éditeur. */
+export function ReadyGames() {
+  const { busy, problem, create } = useReadyGame();
 
   return (
     <section aria-labelledby="titre-prets">

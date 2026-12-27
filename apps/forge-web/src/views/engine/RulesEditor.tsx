@@ -2,6 +2,8 @@ import { cleanName, PLAY_LIMITS, usesLuck, type EditorObject, type PlayAction, t
 import { useRef, useState } from 'react';
 import {
   ACTION_KINDS,
+  ANGLES,
+  aroundOptions,
   COMPARES,
   CONDITION_KINDS,
   DEFAULT_HERO_SPEED,
@@ -28,6 +30,7 @@ import {
   replaceAt,
   ruleSentence,
   sceneModels,
+  seenAs,
   single,
   soundName,
   spawnable,
@@ -37,6 +40,8 @@ import {
   targetOptions,
   thousandths,
   WHEN_KINDS,
+  withAngle,
+  withAround,
   withConditions,
   withGravity,
   type SoundChoice,
@@ -234,6 +239,8 @@ function WhenFields({ when, objects, setup, onChange }: { when: PlayWhen; object
           <TargetChoice label="L’objet touché (« celui-ci »)" target={when.b} objects={objects} setup={setup} withIt={false} onChange={(b) => onChange({ ...when, b })} testId="rule-when-b" />
         </>
       );
+    case 'land':
+      return <TargetChoice label="Il tombe sur (« celui-ci »)" target={when.target} objects={objects} setup={setup} withIt={false} onChange={(target) => onChange({ ...when, target })} testId="rule-when-target" />;
     case 'counter':
       return (
         <>
@@ -292,6 +299,9 @@ function turned<T extends { turn?: boolean }>(value: T, turn: boolean): T {
   return (turn ? { ...rest, turn: true } : rest) as T;
 }
 
+/** Les directions, dites comme on les voit dans ce jeu ; une direction en biais (venue d'un fichier) est gardée. */
+const directionChoices = (directions: readonly { id: string; label: string }[], now: string, setup: PlaySetup) => [...seenAs(directions, setup), ...(now === 'other' ? [{ id: 'other', label: 'en biais (gardé tel quel)' }] : [])];
+
 /** Les réglages d'une action, selon sa sorte. */
 function ActionFields({ action, when, objects, setup, sounds, onChange }: { action: PlayAction; when: PlayWhen; objects: readonly EditorObject[]; setup: PlaySetup; sounds: readonly SoundChoice[]; onChange: (a: PlayAction) => void }) {
   const withIt = itAllowed(when);
@@ -309,9 +319,17 @@ function ActionFields({ action, when, objects, setup, sounds, onChange }: { acti
     case 'show':
     case 'return':
       return target(action);
+    case 'resume':
+      return (
+        <>
+          {target(action)}
+          <TargetChoice label="À la place de" target={action.at} objects={objects} setup={setup} withIt={withIt} fits={single} onChange={(at) => onChange({ ...action, at })} testId="action-at" />
+          <small className="muted">« Remettre à sa place » le ramènera là, jusqu’à la fin de la partie : un drapeau, une porte…</small>
+        </>
+      );
     case 'move': {
       const { direction, speed } = moveParts(action.velocity);
-      const directions = direction === 'other' ? [...MOVE_DIRECTIONS, { id: 'other', label: 'en biais (gardé tel quel)' }] : MOVE_DIRECTIONS;
+      const directions = directionChoices(MOVE_DIRECTIONS, direction, setup);
       return (
         <>
           {target(action)}
@@ -350,7 +368,7 @@ function ActionFields({ action, when, objects, setup, sounds, onChange }: { acti
     case 'patrol': {
       // Le chemin se choisit comme un déplacement : une direction, et jusqu'où.
       const { direction, speed: far } = moveParts(action.by);
-      const directions = direction === 'other' ? [...PATH_DIRECTIONS, { id: 'other', label: 'en biais (gardé tel quel)' }] : PATH_DIRECTIONS;
+      const directions = directionChoices(PATH_DIRECTIONS, direction, setup);
       return (
         <>
           {target(action, steerable)}
@@ -362,7 +380,7 @@ function ActionFields({ action, when, objects, setup, sounds, onChange }: { acti
     }
     case 'spawn': {
       const { direction, speed } = moveParts(action.velocity ?? [0, 0, 0]);
-      const directions = direction === 'other' ? [...LAUNCH_DIRECTIONS, { id: 'other', label: 'en biais (gardé tel quel)' }] : LAUNCH_DIRECTIONS;
+      const directions = directionChoices(LAUNCH_DIRECTIONS, direction, setup);
       const launch = (d: string, n: number) => {
         const { velocity: _before, ...rest } = action;
         onChange(d === 'stop' ? rest : { ...rest, velocity: moveVelocity(d, n) });
@@ -700,6 +718,7 @@ export default function RulesEditor({
         </label>
         {hero && <ThousandthsField label="Vitesse du héros" unit="m/s" value={hero.speed} min={L.minHeroSpeed} max={L.maxHeroSpeed} onChange={(speed) => onChange({ ...setup, hero: { ...hero, speed } })} testId="rules-hero-speed" />}
         {hero && <TurnCheck turn={hero.turn === true} onChange={(turn) => onChange({ ...setup, hero: turned(hero, turn) })} testId="rules-hero-turn" />}
+        <Choose label="On regarde le jeu" value={setup.angle ?? 'slant'} options={ANGLES} onChange={(angle) => onChange(withAngle(setup, angle))} testId="rules-angle" />
         <Choose
           label="Caméra"
           value={setup.view ?? ''}
@@ -713,6 +732,7 @@ export default function RulesEditor({
           }}
           testId="rules-view"
         />
+        {hero && setup.view === undefined && <Choose label="Ce qu’on voit autour du héros" value={String(setup.around ?? 0)} options={aroundOptions(setup)} onChange={(choice) => onChange(withAround(setup, choice))} testId="rules-around" />}
         <Choose
           label="Gravité (physique)"
           value={gravityChoice(setup)}
@@ -721,6 +741,15 @@ export default function RulesEditor({
           testId="rules-gravity"
         />
       </div>
+      {setup.angle === 'side' && hero && (
+        <p className="muted" data-testid="rules-side-hint">
+          <small>
+            {setup.physics && setup.physics.gravity > 0
+              ? 'Vu de côté, le héros va à droite et à gauche, et reste toujours à la même profondeur : place ce qu’il doit toucher sur son chemin. Pour qu’il saute : « Quand on appuie sur le bouton A → faire sauter le héros » (la flèche du haut marche aussi).'
+              : 'Vu de côté sans gravité, le héros vole : à droite, à gauche, en haut et en bas. Allume la gravité pour qu’il marche et qu’il saute.'}
+          </small>
+        </p>
+      )}
       {setup.physics && (
         <p className="muted">
           <small>Avec la physique, chaque objet a un corps (dans ses propriétés) : fixe (le sol, les murs), mobile (il tombe, rebondit, se fait pousser) ou fantôme (on le traverse, mais il sent qu’on le touche : une pièce à ramasser).</small>

@@ -65,6 +65,7 @@ fn patrol(by: [i32; 3], speed: i32) -> Action {
 fn game(physics: bool, actions: Vec<Action>) -> PlaySetup {
     PlaySetup {
         seed: None,
+        angle: Angle::Slant,
         hero: Some(Hero {
             object: ObjectId(HERO),
             speed: 2000,
@@ -148,10 +149,10 @@ fn a_direction_becomes_an_angle_everywhere_the_same() {
 fn turning_takes_the_short_way_round() {
     let left = I64Vec3::new(-1, 0, 0);
     // De 10° à 270° : par 0°, 12° par pas.
-    assert_eq!(turned(10 * FINE, left), 358 * FINE);
-    assert_eq!(turned(275 * FINE, left), 270 * FINE);
+    assert_eq!(turned(10 * FINE, left, false), 358 * FINE);
+    assert_eq!(turned(275 * FINE, left, false), 270 * FINE);
     // Sans direction (ou droit vers le haut), l'angle reste.
-    assert_eq!(turned(10 * FINE, I64Vec3::new(0, 5, 0)), 10 * FINE);
+    assert_eq!(turned(10 * FINE, I64Vec3::new(0, 5, 0), false), 10 * FINE);
 }
 
 #[test]
