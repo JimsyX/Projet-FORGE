@@ -45,3 +45,44 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 panic = "abort"
+
+# Allègement (phase 14q-3a, ADR-161) : les bibliothèques sont rangées au plus serré (« z »)…
+[profile.release.package."*"]
+opt-level = "z"
+
+# … sauf celles qui travaillent à chaque pas de jeu, à chaque image ou à chaque fichier ouvert.
+# Tout mettre en « z » rendait la physique 70 % plus lente : avant d'en retirer une ici, mesurer.
+[profile.release.package.bevy_ecs]
+opt-level = "s"
+[profile.release.package.glam]
+opt-level = "s"
+[profile.release.package.glamx]
+opt-level = "s"
+[profile.release.package.nalgebra]
+opt-level = "s"
+[profile.release.package.parry3d]
+opt-level = "s"
+[profile.release.package.rapier3d]
+opt-level = "s"
+[profile.release.package.simba]
+opt-level = "s"
+[profile.release.package.fdeflate]
+opt-level = "s"
+[profile.release.package.lewton]
+opt-level = "s"
+[profile.release.package.miniz_oxide]
+opt-level = "s"
+[profile.release.package.png]
+opt-level = "s"
+[profile.release.package.zune-core]
+opt-level = "s"
+[profile.release.package.zune-jpeg]
+opt-level = "s"
+[profile.release.package.glow]
+opt-level = "s"
+[profile.release.package.wgpu]
+opt-level = "s"
+[profile.release.package.wgpu-core]
+opt-level = "s"
+[profile.release.package.wgpu-hal]
+opt-level = "s"
