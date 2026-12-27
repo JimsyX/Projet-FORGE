@@ -4,7 +4,8 @@
  * modifier, et se demandent aussi dans la Conception 3D (« un héros au chapeau bleu », « un petit fantôme rouge », « une pomme verte »).
  *
  * 14p-4 : `move` dit ce qui bouge dans une forme. Les personnages d'avant (héros, fantôme, monstre) n'en ont pas
- * besoin : le moteur connaît le nom de leurs pièces, et les modèles déjà faits bougent aussi.
+ * besoin : le moteur connaît le nom de leurs pièces, et les modèles déjà faits bougent aussi. Depuis 14q, le
+ * héros a des genoux et des coudes ; ceux déjà faits gardent leur démarche.
  *
  * Mêmes règles que les autres familles : cotes en centimètres, milieu du sol en (0, 0, 0), l'avant vers
  * +Z. Leurs identifiants commencent par « jeu- » : une famille que quelqu'un aurait déjà faite sous
@@ -37,12 +38,18 @@ const heros: FamilyDef = {
     { id: 'sac', label: 'Sac à dos', words: ['sac'], material: 'cuir', color: '#c98a3a' },
   ],
   parts: [
-    { name: 'Chaussure', shape: 'sphere', role: 'chaussures', at: ['12 * u', '6 * u', '3 * u'], size: ['18 * u', '12 * u', '27 * u'], mirror: 'x' },
-    { name: 'Jambe', shape: 'cylinder', role: 'pantalon', at: ['11 * u', '18 * u', 0], size: ['13 * u', '20 * u', '13 * u'], mirror: 'x' },
+    // 14q : il a des genoux et des coudes. Ce qui est sous le genou et après le coude le dit (`shin`, `forearm`).
+    // Les noms restent ceux d'avant : une application pas encore mise à jour ne connaît pas ces deux mots, et
+    // fait alors marcher toute la jambe d'un bloc.
+    { name: 'Chaussure', shape: 'sphere', role: 'chaussures', at: ['12 * u', '6 * u', '3 * u'], size: ['18 * u', '12 * u', '27 * u'], mirror: 'x', move: 'shin' },
+    { name: 'Jambe', shape: 'cylinder', role: 'pantalon', at: ['11 * u', '12.5 * u', 0], size: ['12 * u', '11 * u', '12 * u'], mirror: 'x', move: 'shin' },
+    { name: 'Jambe', shape: 'sphere', role: 'pantalon', at: ['11 * u', '18 * u', 0], size: ['13 * u', '13 * u', '13 * u'], mirror: 'x', move: 'leg' },
+    { name: 'Jambe', shape: 'cylinder', role: 'pantalon', at: ['11 * u', '24 * u', 0], size: ['13 * u', '12 * u', '13 * u'], mirror: 'x', move: 'leg' },
     { name: 'Corps', shape: 'sphere', role: 'habit', at: [0, '45 * u', 0], size: ['44 * u', '50 * u', '36 * u'] },
     { name: 'Ceinture', shape: 'cylinder', role: 'chaussures', at: [0, '35 * u', 0], size: ['42.5 * u', '5 * u', '35 * u'] },
-    { name: 'Bras', shape: 'sphere', role: 'habit', at: ['25 * u', '46 * u', '3 * u'], size: ['13 * u', '30 * u', '14 * u'], rotate: [-15, 0, 20], mirror: 'x' },
-    { name: 'Main', shape: 'sphere', role: 'peau', at: ['30 * u', '33 * u', '7 * u'], size: ['11 * u', '11 * u', '11 * u'], mirror: 'x' },
+    { name: 'Bras', shape: 'sphere', role: 'habit', at: ['22.5 * u', '52 * u', '1 * u'], size: ['13 * u', '21 * u', '14 * u'], rotate: [-10, 0, 20], mirror: 'x', move: 'arm' },
+    { name: 'Bras', shape: 'sphere', role: 'habit', at: ['27.5 * u', '40.5 * u', '4.5 * u'], size: ['12 * u', '19 * u', '13 * u'], rotate: [-15, 0, 20], mirror: 'x', move: 'forearm' },
+    { name: 'Main', shape: 'sphere', role: 'peau', at: ['30.5 * u', '32 * u', '7 * u'], size: ['11 * u', '11 * u', '11 * u'], mirror: 'x', move: 'forearm' },
     { name: 'Foulard', shape: 'cylinder', role: 'foulard', at: [0, '65 * u', 0], size: ['30 * u', '7 * u', '28 * u'] },
     { name: 'Tête', shape: 'sphere', role: 'peau', at: [0, '86 * u', 0], size: ['48 * u', '46 * u', '46 * u'] },
     { name: 'Œil', shape: 'sphere', role: 'yeux', at: ['9 * u', '86 * u', '21 * u'], size: ['6.5 * u', '10 * u', '5 * u'], mirror: 'x' },

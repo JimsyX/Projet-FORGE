@@ -15,14 +15,14 @@ mod pick;
 mod view;
 
 pub use doc::{
-    BodyKind, DocError, MAX_ASSET_KEY, MAX_BOUNCE, MAX_GROUP_CHARS, MAX_NAME_CHARS, MAX_OBJECTS,
-    MAX_POSITION_MM, MAX_SIZE_MM, MIN_SIZE_MM, Object, ObjectId, ObjectKind, SceneDoc,
-    srgb_to_linear,
+    BodyKind, DocError, Life, MAX_ASSET_KEY, MAX_BOUNCE, MAX_CLIP_CHARS, MAX_GROUP_CHARS,
+    MAX_NAME_CHARS, MAX_OBJECTS, MAX_POSITION_MM, MAX_SIZE_MM, MIN_SIZE_MM, Object, ObjectId,
+    ObjectKind, SceneDoc, srgb_to_linear,
 };
 pub use pick::{hit, hit_placed, pick};
 pub(crate) use view::unit_fit;
-pub use view::{AssetShape, AssetSource, EditorView, NoAssets};
-pub(crate) use view::{Paint, despawn, object_entities};
+pub use view::{AssetRig, AssetShape, AssetSource, EditorView, NoAssets};
+pub(crate) use view::{Look, Paint, despawn, object_entities, pieces_of};
 
 use engine_core::camera::Ray;
 use glam::{IVec3, Vec3};
@@ -281,6 +281,7 @@ impl Editor {
             body: BodyKind::Fixed,
             bounce: 0,
             matter: None,
+            life: None,
         })
     }
 

@@ -31,13 +31,12 @@ use engine_core::caps::{self, Device, GraphicsApi, Quality};
 use engine_core::clock::FrameClock;
 use engine_core::demo::cube_model;
 use engine_core::frame::{DrawItem, FrameData, MaterialData, MeshKind, TextureId};
-use engine_core::glam::{Mat4, Quat, Vec2, Vec3};
+use engine_core::glam::{Quat, Vec2, Vec3};
 use engine_core::sharpness::Sharpness;
 use engine_core::step::{FixedStep, Smoothed};
-use engine_render::{PostEffect, Renderer, UploadedModel, supported_sample_count};
+use engine_render::{PostEffect, Renderer, supported_sample_count};
 use engine_scene::{
     EntityDesc, EntityId, MAX_ENTITIES, Material, Rehearsal, Scene, Shape, Transform, demo,
-    fit_on_floor,
 };
 use js_sys::{Array, Object, Promise, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
@@ -133,6 +132,7 @@ pub async fn webgpu_self_test(
                 matter,
                 ..Default::default()
             },
+            bones: None,
         }],
         ..Default::default()
     };
@@ -461,10 +461,8 @@ enum Shown {
     /// Un modèle 3D, posé au centre sur le sol.
     Model {
         asset: AssetId,
-        uploaded: UploadedModel,
-        placement: Mat4,
-        /// Sa boîte, et ses morceaux dans la scène : de quoi le faire bouger (14p-4).
-        bounds: (Vec3, Vec3),
+        model: editor::EditorModel,
+        /// Ses morceaux dans la scène : de quoi le faire bouger (14p-4).
         entities: Vec<EntityId>,
     },
     /// Une image, sur un panneau debout.
@@ -518,6 +516,26 @@ fn asset_object(info: &AssetInfo, asset: Option<&Asset>) -> JsValue {
             set(&o, "triangles", model.triangles() as u32);
             set(&o, "images", model.images.len() as u32);
             set(&o, "lively", model.lively());
+            // Un personnage à squelette (14q) : ses mouvements, et si Forge y reconnaît un corps humain. Un
+            // squelette que Forge ne sait pas faire bouger dit pourquoi (`stiff`).
+            if let Some(skeleton) = &model.skeleton {
+                let rig = Object::new();
+                set(&rig, "human", skeleton.rig.human.is_some());
+                set(&rig, "bones", skeleton.rig.bones.len() as u32);
+                let clips: Array = (skeleton.rig.clips.iter())
+                    .map(|c| {
+                        let clip = Object::new();
+                        set(&clip, "name", c.name.as_str());
+                        set(&clip, "seconds", c.seconds);
+                        JsValue::from(clip)
+                    })
+                    .collect();
+                set(&rig, "clips", clips);
+                set(&o, "rig", rig);
+            }
+            if let Some(reason) = &model.stiff {
+                set(&o, "stiff", reason.as_str());
+            }
         }
         Some(Asset::Sound(sound)) => {
             set(&o, "seconds", sound.seconds());
@@ -661,12 +679,9 @@ impl Engine {
     fn spawn_shown(&mut self) {
         match &mut self.shown {
             Some(Shown::Model {
-                uploaded,
-                placement,
-                entities,
-                ..
+                model, entities, ..
             }) => {
-                *entities = self.scene.spawn_model(&uploaded.pieces, *placement);
+                *entities = (self.scene).show_model(&model.shape(), demo::SHOWCASE_SIZE);
             }
             Some(Shown::Image { texture, size, .. }) => {
                 // Le plan de base, relevé face à la caméra : l'image garde ses proportions.
@@ -694,11 +709,7 @@ impl Engine {
         let (
             Some(moving),
             Some(Shown::Model {
-                uploaded,
-                placement,
-                bounds,
-                entities,
-                ..
+                model, entities, ..
             }),
         ) = (&mut self.moving, &self.shown)
         else {
@@ -706,10 +717,9 @@ impl Engine {
         };
         let mut going = true;
         for _ in 0..steps {
-            going = going && moving.advance(&uploaded.pieces);
+            going = going && moving.advance(&model.uploaded.pieces);
         }
-        let pieces = &uploaded.pieces;
-        (self.scene).move_model(entities, pieces, *bounds, *placement, moving);
+        (self.scene).move_model(entities, &model.shape(), demo::SHOWCASE_SIZE, moving);
         if !going {
             self.moving = None;
         }
@@ -718,10 +728,8 @@ impl Engine {
     /// Ne montre plus rien : libère les copies sur la carte graphique.
     fn hide(&mut self) {
         match self.shown.take() {
-            Some(Shown::Model {
-                asset, uploaded, ..
-            }) => {
-                self.renderer.remove_model(&uploaded);
+            Some(Shown::Model { asset, model, .. }) => {
+                self.renderer.remove_model(&model.uploaded);
                 self.assets.release(asset);
             }
             Some(Shown::Image { asset, texture, .. }) => {
@@ -759,12 +767,12 @@ impl Engine {
         let shown = match asset {
             Asset::Model(model) => Shown::Model {
                 asset: id,
-                uploaded: self
-                    .renderer
-                    .upload_model(&self.device, &self.queue, &model)
-                    .map_err(upload)?,
-                placement: fit_on_floor(model.bounds.min, model.bounds.max, demo::SHOWCASE_SIZE),
-                bounds: (model.bounds.min, model.bounds.max),
+                model: editor::EditorModel::new(
+                    self.renderer
+                        .upload_model(&self.device, &self.queue, &model)
+                        .map_err(upload)?,
+                    &model,
+                ),
                 entities: Vec::new(),
             },
             Asset::Image(image) => {
@@ -1163,12 +1171,16 @@ impl Engine {
     }
 
     /// Fait bouger le modèle montré (14p-4, « Voir bouger ») : il marche sur place, saute, salue, puis
-    /// s'arrête tout seul. Renvoie `false` si rien ne bouge en lui.
+    /// s'arrête tout seul. `clip` (14q) : le nom d'un mouvement de son fichier, à jouer plutôt que cette
+    /// démonstration. Renvoie `false` si rien ne bouge en lui.
     #[wasm_bindgen(js_name = moveAsset)]
-    pub fn move_asset(&mut self) -> bool {
-        let lively = matches!(&self.shown, Some(Shown::Model { uploaded, .. })
-            if uploaded.pieces.iter().any(|p| p.limb.is_some()));
-        self.moving = (lively && self.demo == demo::Demo::Showcase).then(Rehearsal::default);
+    pub fn move_asset(&mut self, clip: Option<String>) -> bool {
+        self.moving = match &self.shown {
+            Some(Shown::Model { model, .. }) if self.demo == demo::Demo::Showcase => {
+                Rehearsal::of(&model.shape(), clip.as_deref())
+            }
+            _ => None,
+        };
         self.moving.is_some()
     }
 

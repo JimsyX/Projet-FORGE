@@ -384,6 +384,7 @@ fn clips(
             name: clean(animation.name().unwrap_or_default(), n),
             role: Role::of(animation.name().unwrap_or_default()),
             seconds: 0.0,
+            pace: 0.0,
             tracks: Vec::new(),
         };
         for channel in animation.channels() {
@@ -424,6 +425,11 @@ fn clips(
         if clip.tracks.is_empty() {
             continue;
         }
+        // Dans un saut, c'est le jeu qui le fait monter et redescendre.
+        if clip.role == Some(Role::Air) {
+            clip.tracks
+                .retain(|t| t.channel != Channel::Translation || reach(t) < 0.1 * tall);
+        }
         if matches!(clip.role, Some(Role::Walk | Role::Run)) {
             clip.stay_in_place(|joint| {
                 let from = rig.joints[usize::from(joint)].parent;
@@ -432,6 +438,7 @@ fn clips(
                 });
                 0.2 * tall / scale
             });
+            clip.pace = pace(rig, &clip, tall);
         }
         while out.iter().any(|c| c.name == clip.name) {
             clip.name.push('\'');
@@ -439,6 +446,63 @@ fn clips(
         out.push(clip);
     }
     Ok(out)
+}
+
+/// Sur combien s'étend un déplacement.
+fn reach(track: &Track) -> f32 {
+    let (lo, hi) = (track.values.iter()).fold((f32::MAX, f32::MIN), |(lo, hi), v| {
+        let far = Vec3::new(v[0], v[1], v[2]).length();
+        (lo.min(far), hi.max(far))
+    });
+    hi - lo
+}
+
+/// À quelle allure avance ce personnage qui marche sur place : la vitesse d'un pied qui recule tant qu'il
+/// touche le sol. 0 : aucun pied trouvé.
+fn pace(rig: &Rig, clip: &Clip, tall: f32) -> f32 {
+    const SHOTS: usize = 48;
+    let turn = rig.human.as_ref().map_or(Quat::IDENTITY, |h| h.turn);
+    let shots: Vec<Vec<Vec3>> = (0..SHOTS)
+        .map(|n| {
+            let mut places = rig.rest();
+            clip.pose(clip.seconds * n as f32 / SHOTS as f32, &mut places);
+            (rig.worlds(&places).iter())
+                .map(|w| turn * Vec3::from(w.translation))
+                .collect()
+        })
+        .collect();
+    let path = |j: usize| shots.iter().map(move |s| s[j]);
+    let low = |j: usize| path(j).fold(f32::MAX, |a, p| a.min(p.y));
+    let feet: Vec<usize> = match &rig.human {
+        Some(human) => [true, false]
+            .iter()
+            .filter_map(|&left| {
+                let foot = part(FOOT, left) as u8;
+                human.follows.iter().position(|f| *f == foot)
+            })
+            .collect(),
+        None => {
+            let floor = (0..rig.joints.len()).map(low).fold(f32::MAX, f32::min);
+            (0..rig.joints.len())
+                .filter(|&j| low(j) < floor + 0.08 * tall)
+                .collect()
+        }
+    };
+    let step = clip.seconds / SHOTS as f32;
+    let mut speeds: Vec<f32> = Vec::new();
+    for j in feet {
+        let high = path(j).fold(f32::MIN, |a, p| a.max(p.y));
+        let limit = low(j) + 0.15 * (high - low(j));
+        for n in 0..SHOTS {
+            let (before, after) = (shots[(n + SHOTS - 1) % SHOTS][j], shots[(n + 1) % SHOTS][j]);
+            let back = (before.z - after.z) / (2.0 * step);
+            if shots[n][j].y <= limit && back > 0.02 * tall {
+                speeds.push(back);
+            }
+        }
+    }
+    speeds.sort_by(f32::total_cmp);
+    speeds.get(speeds.len() / 2).copied().unwrap_or(0.0)
 }
 
 /// Le nom d'un mouvement, sans celui du squelette (« Armature|Walk ») ni signe invisible.

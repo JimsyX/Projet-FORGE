@@ -155,6 +155,9 @@ pub struct Limb {
     pub pivot: Vec3,
     /// Le rayon d'une roue (0 pour le reste).
     pub radius: f32,
+    /// Il est au bout d'une seconde articulation, le genou ou le coude (14q) : le mollet, l'avant-bras et
+    /// ce qui les suit se plient là, en plus de tourner avec le haut du membre.
+    pub fold: Option<Vec3>,
 }
 
 /// Une lumière ponctuelle (ampoule) : elle éclaire jusqu'à `range` unités.

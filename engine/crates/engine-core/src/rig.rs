@@ -229,7 +229,7 @@ impl Role {
             }
             () if has(&[
                 "jump", "jumping", "fall", "falling", "air", "airborne", "saut",
-            ]) =>
+            ]) && !has(&["start", "land", "landing", "end"]) =>
             {
                 Self::Air
             }
@@ -268,6 +268,9 @@ pub struct Clip {
     pub name: String,
     pub role: Option<Role>,
     pub seconds: f32,
+    /// Une marche ou une course : à quelle allure (en unités du modèle par seconde) ses pieds ne glissent
+    /// pas ; 0 : on ne sait pas.
+    pub pace: f32,
     pub tracks: Vec<Track>,
 }
 
@@ -371,9 +374,37 @@ impl Rig {
         }
     }
 
-    /// Le premier mouvement du fichier qui sert à cela.
+    /// Où est chaque articulation par rapport à celle d'où elle part : l'inverse de [`Rig::worlds`].
+    pub fn locals(&self, worlds: &[Affine3A]) -> Vec<Place> {
+        (self.joints.iter().zip(worlds))
+            .map(|(joint, world)| {
+                let from = joint.parent.map(|p| worlds[usize::from(p)].inverse());
+                let local = from.map_or(*world, |m| m * *world);
+                let (scale, rotation, translation) = local.to_scale_rotation_translation();
+                Place {
+                    translation,
+                    rotation,
+                    scale,
+                }
+            })
+            .collect()
+    }
+
+    /// Le mouvement du fichier qui sert à cela. S'il y en a plusieurs : celui qui tourne en boucle, puis
+    /// le plus ordinaire (« Walk » avant « Walk_Formal »).
     pub fn clip_for(&self, role: Role) -> Option<&Clip> {
-        self.clips.iter().find(|c| c.role == Some(role))
+        (self.clips.iter())
+            .filter(|c| c.role == Some(role))
+            .min_by_key(|c| {
+                let words = words(&c.name);
+                let has = |w: &str| words.iter().any(|x| x == w);
+                let odd = match role {
+                    Role::Air => !(has("loop") || has("idle") || has("air")),
+                    Role::Run => has("sprint"),
+                    _ => false,
+                };
+                (odd, words.len())
+            })
     }
 
     pub fn clip(&self, name: &str) -> Option<&Clip> {
@@ -497,6 +528,7 @@ mod tests {
             name: "Walk".into(),
             role: Role::of("Walk"),
             seconds: 2.0,
+            pace: 0.0,
             tracks: vec![track(
                 Between::Linear,
                 Channel::Translation,

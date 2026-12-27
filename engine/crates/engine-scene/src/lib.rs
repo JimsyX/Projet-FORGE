@@ -19,8 +19,9 @@ pub mod play;
 mod pose;
 mod scene;
 mod sight;
+mod walk;
 
-pub use components::{Light, Material, Shape, Spin, Sprite, SpriteShape, Text, Transform};
+pub use components::{Bones, Light, Material, Shape, Spin, Sprite, SpriteShape, Text, Transform};
 pub use model::{ModelPiece, fit_on_floor};
 pub use pose::{Gesture, Motion, Pose, Rehearsal};
 pub use scene::{EntityDesc, EntityId, MAX_AIM, MAX_ENTITIES, Scene, SceneCamera};

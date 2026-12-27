@@ -116,6 +116,49 @@ impl ObjectKind {
     }
 }
 
+/// La longueur maximale du nom d'un mouvement, en caractères.
+pub const MAX_CLIP_CHARS: usize = 100;
+
+/// Ce qui fait bouger un personnage à squelette (14q).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Life {
+    /// Les mouvements de son fichier s'il sait marcher, sinon ceux de Forge.
+    Auto,
+    /// La démarche et les gestes de Forge, pour un corps humain.
+    Forge,
+    /// Un mouvement de son fichier, en boucle.
+    Clip(String),
+}
+
+impl Life {
+    /// Le texte utilisé dans les fichiers et par la page : `auto`, `forge` ou `clip:Danse`.
+    pub fn text(&self) -> String {
+        match self {
+            Life::Auto => "auto".into(),
+            Life::Forge => "forge".into(),
+            Life::Clip(name) => format!("clip:{name}"),
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Some(match text {
+            "auto" => Life::Auto,
+            "forge" => Life::Forge,
+            _ => Life::Clip(text.strip_prefix("clip:")?.into()),
+        })
+    }
+
+    fn valid(&self) -> bool {
+        match self {
+            Life::Clip(name) => {
+                let chars = name.chars().count();
+                (1..=MAX_CLIP_CHARS).contains(&chars) && !name.chars().any(char::is_control)
+            }
+            _ => true,
+        }
+    }
+}
+
 /// Un objet placé. Sa position est le **centre du dessous** de l'objet : un objet à la hauteur 0
 /// est posé sur le sol.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -140,6 +183,8 @@ pub struct Object {
     pub bounce: u8,
     /// Sa matière vivante (14k-3) : eau, lave… Aucune : une surface simple de sa couleur.
     pub matter: Option<Matter>,
+    /// Ce qui fait bouger son squelette (14q). Aucun : le modèle est dessiné tel que son fichier le range.
+    pub life: Option<Life>,
 }
 
 /// Ce qui ne va pas dans un objet ou un document.
@@ -154,6 +199,7 @@ pub enum DocError {
     InvalidGroup,
     InvalidBounce,
     InvalidMatter,
+    InvalidLife,
     DuplicateId,
     UnknownObject,
 }
@@ -171,6 +217,7 @@ impl DocError {
             DocError::InvalidGroup => "invalid-group",
             DocError::InvalidBounce => "invalid-bounce",
             DocError::InvalidMatter => "invalid-matter",
+            DocError::InvalidLife => "invalid-motion",
             DocError::DuplicateId => "duplicate-id",
             DocError::UnknownObject => "unknown-object",
         }
@@ -198,6 +245,7 @@ impl std::fmt::Display for DocError {
             DocError::InvalidMatter => {
                 "La matière est inconnue ou un de ses réglages sort de 0 à 100 %."
             }
+            DocError::InvalidLife => "Le mouvement choisi n'est pas valable.",
             DocError::DuplicateId => "Deux objets ont le même identifiant.",
             DocError::UnknownObject => "Cet objet n'existe pas.",
         })
@@ -236,6 +284,11 @@ impl Object {
         }
         if self.matter.is_some_and(|m| !m.is_valid()) {
             return Err(DocError::InvalidMatter);
+        }
+        if (self.life.as_ref())
+            .is_some_and(|l| !l.valid() || !matches!(self.kind, ObjectKind::Asset { .. }))
+        {
+            return Err(DocError::InvalidLife);
         }
         if let ObjectKind::Asset { key } = &self.kind {
             let ok = !key.is_empty()
@@ -375,6 +428,7 @@ mod tests {
             body: BodyKind::Fixed,
             bounce: 0,
             matter: None,
+            life: None,
         }
     }
 

@@ -22,6 +22,7 @@ fn thing(id: u32, position: [i32; 3], size: [i32; 3]) -> Object {
         body: BodyKind::Fixed,
         bounce: 0,
         matter: None,
+        life: None,
     }
 }
 
@@ -92,6 +93,7 @@ fn pieces() -> Vec<ModelPiece> {
             row: 0,
             pivot,
             radius,
+            fold: None,
         }),
         bend: Default::default(),
     };
@@ -148,6 +150,8 @@ fn walked(steps: u32, speed: i64) -> Pose {
                 height: 1000 * FINE,
                 aloft: false,
                 rising: false,
+                real: false,
+                looping: false,
             }),
             false,
         );
@@ -196,6 +200,69 @@ fn legs_swing_while_he_walks_and_rest_when_he_stops() {
     assert_eq!(p.revision(), still);
 }
 
+/// Le même, avec un genou et un coude de chaque côté (14q) : le pied et la main sont au bout.
+fn jointed() -> Vec<ModelPiece> {
+    let mut all = pieces();
+    for piece in &mut all[1..5] {
+        let limb = piece.limb.as_mut().unwrap();
+        let end = piece.transform.w_axis.truncate();
+        limb.fold = Some((limb.pivot + end) * 0.5);
+    }
+    all
+}
+
+#[test]
+fn knees_and_elbows_fold_and_models_without_them_move_as_before() {
+    let at = |pose: &Pose, all: &[ModelPiece], i: usize| {
+        let stance = pose.stance(all, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE);
+        let m = match &stance {
+            Some(s) => s.piece(&all[i], LOW, HIGH),
+            None => all[i].transform,
+        };
+        m.w_axis.truncate()
+    };
+    let (stiff, jointed) = (pieces(), jointed());
+    // La distance de la hanche au pied : elle change seulement s'il y a un genou.
+    let reach = |pose: &Pose, all: &[ModelPiece], i: usize| {
+        // Le corps se penche et rebondit : on compare à un morceau posé sur l'articulation.
+        let limb = all[i].limb.unwrap();
+        let mut hip = all[0];
+        hip.transform = Mat4::from_translation(limb.pivot);
+        let both = [&[hip], all].concat();
+        (at(pose, &both, i + 1) - at(pose, &both, 0)).length()
+    };
+    let (mut leg, mut arm) = ((9.0f32, 0.0f32), (9.0f32, 0.0f32));
+    for steps in 30..75 {
+        let pose = walked(steps, 2000);
+        assert!((reach(&pose, &stiff, 1) - 0.22).abs() < 1e-4);
+        let (l, a) = (reach(&pose, &jointed, 1), reach(&pose, &jointed, 3));
+        leg = (leg.0.min(l), leg.1.max(l));
+        arm = (arm.0.min(a), arm.1.max(a));
+    }
+    // La jambe qui revient se plie bien ; celle qui porte est presque droite. Le coude reste plié.
+    assert!(leg.0 < 0.19 && leg.1 > 0.2185, "{leg:?}");
+    assert!(arm.0 < 0.27 && arm.1 < 0.296, "{arm:?}");
+
+    // À l'arrêt, tout est exactement comme dans le fichier.
+    assert!(
+        Pose::default()
+            .stance(&jointed, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE)
+            .is_none()
+    );
+    // Il salue la main en l'air ; il arme son coup le coude plié, puis frappe le bras tendu.
+    let doing = |gesture: Gesture, steps: u32| {
+        let mut pose = Pose::default();
+        pose.start(gesture);
+        for _ in 0..steps {
+            pose.advance(None, false);
+        }
+        pose
+    };
+    assert!(at(&doing(Gesture::Wave, 40), &jointed, 4).y > 0.75);
+    assert!(reach(&doing(Gesture::Strike, 14), &jointed, 4) < 0.25);
+    assert!(reach(&doing(Gesture::Strike, 21), &jointed, 4) > 0.2999);
+}
+
 #[test]
 fn a_wheel_rolls_as_far_as_it_goes_and_back() {
     // Un tour fait 2π × 0,25 m : 1,5708 m, soit 47 pas à 2 m/s (1,5667 m) et une miette.
@@ -237,6 +304,8 @@ fn feet_do_not_slide_much() {
                     height: 1000 * FINE,
                     aloft: false,
                     rising: false,
+                    real: false,
+                    looping: false,
                 }),
                 false,
             );
@@ -432,6 +501,7 @@ impl AssetSource for Puppet {
             pieces: &self.0,
             min: LOW,
             max: HIGH,
+            rig: None,
         })
     }
 }

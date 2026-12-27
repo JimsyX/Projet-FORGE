@@ -4,7 +4,7 @@
 use glam::I64Vec3;
 
 use super::{Body, Play};
-use crate::editor::{AssetSource, Paint, despawn, object_entities};
+use crate::editor::{AssetSource, Look, Paint, despawn, object_entities};
 use crate::{EntityDesc, EntityId, Pose, Scene};
 
 #[derive(Debug)]
@@ -28,12 +28,15 @@ pub struct PlayView {
 fn descs(body: &Body, assets: &dyn AssetSource) -> (Vec<EntityDesc>, bool) {
     object_entities(
         &body.object.kind,
-        body.placement(),
-        body.rotation(),
-        body.object.size_m(),
-        Paint {
-            color: body.color,
-            matter: body.object.matter,
+        &Look {
+            placement: body.placement(),
+            rotation: body.rotation(),
+            size: body.object.size_m(),
+            paint: Paint {
+                color: body.color,
+                matter: body.object.matter,
+            },
+            life: body.object.life.as_ref(),
         },
         assets,
         &body.pose,
@@ -109,8 +112,11 @@ impl PlayView {
             {
                 let (descs, _) = descs(body, assets);
                 if descs.len() == s.entities.len() {
-                    for (e, d) in s.entities.iter().zip(&descs) {
+                    for (e, d) in s.entities.iter().zip(descs) {
                         scene.set_transform(*e, d.transform);
+                        if let Some(bones) = d.bones {
+                            scene.set_bones(*e, bones);
+                        }
                     }
                     s.position = body.position;
                     s.yaw = body.yaw;

@@ -3,16 +3,17 @@
 //! tous les calculs sont faits ici, dans la scène.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use engine_assets::{Asset, AssetId, Status};
+use engine_assets::{Asset, AssetId, ModelData, Skeleton, Status};
 use engine_core::camera::{Orbit, Ray, opened_fov_y};
 use engine_core::glam::{IVec3, Vec2, Vec3};
 use engine_core::matter::{Matter, MatterKind};
 use engine_core::recipe::{MAX_NODES, MAX_RECIPES, Node, NodeKind, Recipe, RecipeProblem};
 use engine_render::UploadedModel;
 use engine_scene::editor::{
-    AssetShape, AssetSource, BodyKind, DocError, Editor, MAX_SIZE_MM, MIN_SIZE_MM, Object,
-    ObjectId, ObjectKind, SceneDoc, Tool,
+    AssetRig, AssetShape, AssetSource, BodyKind, DocError, Editor, Life, MAX_SIZE_MM, MIN_SIZE_MM,
+    Object, ObjectId, ObjectKind, SceneDoc, Tool,
 };
 use engine_scene::{Angle, MAX_AIM, SceneCamera, demo, show_width};
 use js_sys::{Array, Float32Array, Object as JsObject, Reflect};
@@ -22,13 +23,18 @@ use crate::{Engine, fail, set};
 
 /// Taille (plus grande mesure) d'un modèle importé ajouté à la scène, en millimètres.
 pub const ASSET_SIZE_MM: f32 = 1600.0;
+/// Hauteur d'un personnage dont le fichier n'est pas en mètres, en millimètres.
+const HUMAN_MM: f32 = 1750.0;
 
 /// Millimètres par unité du modèle : un fichier glTF compte en mètres. Sans `real_size`, la
 /// plus grande mesure est ramenée à [`ASSET_SIZE_MM`] (un modèle venu d'ailleurs a souvent une
-/// échelle fantaisiste).
-fn asset_scale(extent: Vec3, real_size: bool) -> f32 {
-    if real_size {
+/// échelle fantaisiste). Un personnage garde sa taille si elle est plausible, sinon il mesure
+/// [`HUMAN_MM`].
+fn asset_scale(extent: Vec3, real_size: bool, human: bool) -> f32 {
+    if real_size || human && (0.5..=3.0).contains(&extent.y) {
         1000.0
+    } else if human {
+        HUMAN_MM / extent.y.max(1e-6)
     } else {
         ASSET_SIZE_MM / extent.max_element().max(1e-6)
     }
@@ -39,6 +45,33 @@ pub struct EditorModel {
     pub uploaded: UploadedModel,
     pub min: Vec3,
     pub max: Vec3,
+    /// Son squelette (14q), s'il en a un que Forge sait faire bouger.
+    pub skeleton: Option<Arc<Skeleton>>,
+}
+
+impl EditorModel {
+    pub fn new(uploaded: UploadedModel, model: &ModelData) -> Self {
+        Self {
+            uploaded,
+            min: model.bounds.min,
+            max: model.bounds.max,
+            skeleton: model.skeleton.clone(),
+        }
+    }
+
+    pub fn shape(&self) -> AssetShape<'_> {
+        AssetShape {
+            pieces: &self.uploaded.pieces,
+            min: self.min,
+            max: self.max,
+            rig: self.skeleton.as_ref().map(|s| AssetRig {
+                rig: &s.rig,
+                standing: &s.standing,
+                min: s.bounds.min,
+                max: s.bounds.max,
+            }),
+        }
+    }
 }
 
 /// Les modèles de l'éditeur, par clé de contenu.
@@ -47,11 +80,7 @@ pub struct EditorModels(pub BTreeMap<String, EditorModel>);
 
 impl AssetSource for EditorModels {
     fn shape(&self, key: &str) -> Option<AssetShape<'_>> {
-        self.0.get(key).map(|m| AssetShape {
-            pieces: &m.uploaded.pieces,
-            min: m.min,
-            max: m.max,
-        })
+        self.0.get(key).map(EditorModel::shape)
     }
 }
 
@@ -110,6 +139,10 @@ pub fn object_to_js(o: &Object) -> JsValue {
         let settings: Array = m.settings.iter().map(|&s| JsValue::from(s)).collect();
         set(&matter, "settings", settings);
         set(&js, "matter", matter);
+    }
+    // Et pour ce qui fait bouger un personnage à squelette (14q).
+    if let Some(life) = &o.life {
+        set(&js, "motion", life.text());
     }
     js.into()
 }
@@ -280,6 +313,14 @@ pub fn object_from_js(js: &JsValue) -> Result<Object, JsError> {
         v if v.is_object() => Some(matter_from_js(&v)?),
         _ => return Err(bad("matter")),
     };
+    let life = match field(js, "motion")? {
+        v if v.is_undefined() => None,
+        v => Some(
+            v.as_string()
+                .and_then(|s| Life::parse(&s))
+                .ok_or_else(|| doc_error(DocError::InvalidLife))?,
+        ),
+    };
     let object = Object {
         id: ObjectId(id),
         name,
@@ -292,6 +333,7 @@ pub fn object_from_js(js: &JsValue) -> Result<Object, JsError> {
         body,
         bounce,
         matter,
+        life,
     };
     object.validate().map_err(doc_error)?;
     Ok(object)
@@ -394,14 +436,9 @@ impl Engine {
             .upload_model(&self.device, &self.queue, &model)
             .map_err(|e| fail("upload-failed", e))?;
         self.assets.retain(id);
-        self.models.0.insert(
-            info.key.clone(),
-            EditorModel {
-                uploaded,
-                min: model.bounds.min,
-                max: model.bounds.max,
-            },
-        );
+        self.models
+            .0
+            .insert(info.key.clone(), EditorModel::new(uploaded, &model));
         Ok(info.key)
     }
 
@@ -609,8 +646,13 @@ impl Engine {
     pub fn editor_add_asset(&mut self, asset: u32, real_size: bool) -> Result<u32, JsError> {
         let key = self.upload_editor_model(AssetId(asset))?;
         let model = &self.models.0[&key];
-        let extent = (model.max - model.min).max(Vec3::splat(1e-6));
-        let size = (extent * asset_scale(extent, real_size))
+        // Un personnage à squelette (14q) se tient debout, les bras baissés, et bouge tout de suite.
+        let shape = model.shape();
+        let (min, max) = shape.rig.map_or((shape.min, shape.max), |r| (r.min, r.max));
+        let extent = (max - min).max(Vec3::splat(1e-6));
+        let human = shape.rig.is_some_and(|r| r.rig.human.is_some());
+        let life = shape.rig.map(|_| Life::Auto);
+        let size = (extent * asset_scale(extent, real_size, human))
             .round()
             .as_ivec3()
             .clamp(IVec3::splat(MIN_SIZE_MM), IVec3::splat(MAX_SIZE_MM));
@@ -645,6 +687,7 @@ impl Engine {
                 body: BodyKind::Fixed,
                 bounce: 0,
                 matter: None,
+                life,
             })
             .map_err(doc_error)?;
         self.refresh_editor(false);

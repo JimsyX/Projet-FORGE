@@ -23,6 +23,8 @@ const TOUCH: f32 = 0.015;
 pub(crate) struct Label {
     /// Écrit dans le fichier : `Some(None)` veut dire « ne bouge pas ».
     told: Option<Option<LimbKind>>,
+    /// Il est sous le genou, ou après le coude.
+    lower: bool,
     /// Deviné d'après un nom de morceau de Forge.
     named: Option<LimbKind>,
     eye: bool,
@@ -31,8 +33,11 @@ pub(crate) struct Label {
 impl Label {
     /// `extras` : le texte JSON rangé avec le morceau.
     pub(crate) fn of(name: Option<&str>, extras: Option<&str>) -> Self {
+        let word = extras.and_then(word);
+        let word = word.as_deref();
         Self {
-            told: extras.and_then(told),
+            told: word.and_then(told),
+            lower: matches!(word, Some("shin" | "forearm")),
             named: name.and_then(|n| match n {
                 "Jambe" | "Chaussure" | "Pied" => Some(LimbKind::Leg),
                 "Bras" | "Main" => Some(LimbKind::Arm),
@@ -45,13 +50,18 @@ impl Label {
     }
 }
 
-/// `{ "forgeMove": "leg" }`. Un mot inconnu (un Forge plus récent) est ignoré.
-fn told(extras: &str) -> Option<Option<LimbKind>> {
+/// `{ "forgeMove": "leg" }`.
+fn word(extras: &str) -> Option<String> {
     let json: gltf::json::Value = gltf::json::deserialize::from_str(extras).ok()?;
-    Some(match json.get("forgeMove")?.as_str()? {
+    json.get("forgeMove")?.as_str().map(str::to_owned)
+}
+
+/// Un mot inconnu (un Forge plus récent) est ignoré.
+fn told(word: &str) -> Option<Option<LimbKind>> {
+    Some(match word {
         "none" => None,
-        "leg" => Some(LimbKind::Leg),
-        "arm" => Some(LimbKind::Arm),
+        "leg" | "shin" => Some(LimbKind::Leg),
+        "arm" | "forearm" => Some(LimbKind::Arm),
         "wing" => Some(LimbKind::Wing),
         "tail" => Some(LimbKind::Tail),
         "wheel" => Some(LimbKind::Wheel),
@@ -66,6 +76,7 @@ fn told(extras: &str) -> Option<Option<LimbKind>> {
 struct Piece {
     index: usize,
     kind: LimbKind,
+    lower: bool,
     left: bool,
     center: Vec3,
     axes: [Vec3; 3],
@@ -90,6 +101,7 @@ impl Piece {
         Self {
             index,
             kind,
+            lower: false,
             left: center.x >= middle,
             center,
             axes,
@@ -152,7 +164,9 @@ pub(crate) fn find(
         .filter_map(|(i, label)| {
             let kind = label.told.unwrap_or(label.named.filter(|_| alive))?;
             let at = instances.get(i)?;
-            Some(Piece::new(i, kind, middle.x, parts.get(at.part)?, at))
+            let piece = Piece::new(i, kind, middle.x, parts.get(at.part)?, at);
+            let lower = label.lower;
+            Some(Piece { lower, ..piece })
         })
         .collect();
     if pieces.len() > MAX_LIMB_PIECES {
@@ -186,11 +200,20 @@ pub(crate) fn find(
 
     let mut found: Vec<(usize, Limb)> = Vec::new();
     for id in 0..limbs {
-        let limb: Vec<&Piece> = pieces.iter().filter(|p| p.limb == id).collect();
+        let mut limb: Vec<&Piece> = pieces.iter().filter(|p| p.limb == id).collect();
+        // Le mollet se plie au genou ; une jambe qui n'a que lui tourne d'un bloc, à la hanche.
+        let lower: Vec<&Piece> = limb.iter().copied().filter(|p| p.lower).collect();
+        if lower.len() < limb.len() {
+            limb.retain(|p| !p.lower);
+        }
         let Some(first) = limb.first() else { continue };
         let Some(pivot) = joint(first.kind, &limb, middle) else {
             continue;
         };
+        let fold = best(lower.iter().flat_map(|p| p.far_ends()), |e| {
+            e.distance(pivot)
+        });
+        let fold = fold.filter(|_| !first.lower);
         let radius = if first.kind == LimbKind::Wheel {
             (limb.iter()).fold(0.0f32, |r, p| r.max((p.max.y - p.min.y) * 0.5))
         } else {
@@ -205,6 +228,7 @@ pub(crate) fn find(
                 row: 0,
                 pivot,
                 radius,
+                fold,
             },
         ));
     }
@@ -217,7 +241,8 @@ pub(crate) fn find(
     }
     for (id, limb) in found {
         for p in pieces.iter().filter(|p| p.limb == id) {
-            instances[p.index].limb = Some(limb);
+            let fold = limb.fold.filter(|_| p.lower);
+            instances[p.index].limb = Some(Limb { fold, ..limb });
         }
     }
 }
@@ -373,6 +398,56 @@ mod tests {
         assert_eq!((hip.side, other.side), (1.0, -1.0));
         assert_eq!((hip.row, other.row), (0, 0));
         assert!((hip.pivot.x + other.pivot.x).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_new_hero_has_knees_and_elbows() {
+        let q = Quat::IDENTITY;
+        let (thigh, shin) = (r#"{"forgeMove":"leg"}"#, r#"{"forgeMove":"shin"}"#);
+        let forearm = r#"{"forgeMove":"forearm"}"#;
+        let found = limbs(&[
+            ("Œil", None, at([0.09, 0.86, 0.21], [0.06, 0.1, 0.05], q)),
+            (
+                "Cuisse",
+                Some(thigh),
+                at([0.11, 0.23, 0.0], [0.13, 0.14, 0.13], q),
+            ),
+            (
+                "Mollet",
+                Some(shin),
+                at([0.11, 0.13, 0.0], [0.1, 0.14, 0.1], q),
+            ),
+            (
+                "Chaussure",
+                Some(shin),
+                at([0.12, 0.06, 0.03], [0.18, 0.12, 0.27], q),
+            ),
+            ("Bras", None, at([-0.22, 0.53, 0.0], [0.13, 0.2, 0.13], q)),
+            (
+                "Avant-bras",
+                Some(forearm),
+                at([-0.22, 0.38, 0.0], [0.11, 0.2, 0.11], q),
+            ),
+            // Un mollet tout seul : sa jambe tourne d'un bloc.
+            (
+                "Mollet",
+                Some(shin),
+                at([-0.11, 0.13, 0.0], [0.1, 0.14, 0.1], q),
+            ),
+        ]);
+        let hip = found[1].unwrap();
+        assert_eq!(hip.fold, None);
+        assert!((hip.pivot.y - 0.2895).abs() < 1e-4, "{hip:?}");
+        let knee = found[2].unwrap();
+        assert_eq!(found[3], found[2], "la chaussure suit le mollet");
+        assert_eq!((knee.pivot, knee.side), (hip.pivot, 1.0));
+        let at = knee.fold.unwrap();
+        assert!((at - Vec3::new(0.11, 0.1895, 0.0)).length() < 1e-4, "{at}");
+        let (arm, elbow) = (found[4].unwrap(), found[5].unwrap());
+        assert_eq!((arm.kind, arm.fold), (LimbKind::Arm, None));
+        assert_eq!(elbow.pivot, arm.pivot);
+        assert!((elbow.fold.unwrap().y - 0.465).abs() < 1e-4, "{elbow:?}");
+        assert_eq!(found[6].unwrap().fold, None);
     }
 
     #[test]

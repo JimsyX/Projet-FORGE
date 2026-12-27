@@ -2,22 +2,36 @@
 //! document. Seuls les objets qui ont changé sont recréés.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use engine_core::frame::ModelPiece;
+use engine_core::frame::{Bend, ModelPiece};
 use engine_core::matter::{Matter, MatterKind};
+use engine_core::rig::{BoneRows, Rig, from_rows};
 use glam::{Mat4, Quat, Vec3};
 
 use super::Editor;
-use super::doc::{Object, ObjectId, ObjectKind};
-use crate::components::{Material, Shape, Transform};
+use super::doc::{Life, Object, ObjectId, ObjectKind};
+use crate::components::{Bones, Material, Shape, Transform};
 use crate::model::piece_place;
 use crate::pose::Pose;
+use crate::walk::alive;
 use crate::{EntityDesc, EntityId, Scene};
 
 /// Un modèle importé, prêt à être dessiné : ses morceaux et sa boîte (dans ses propres unités).
 #[derive(Debug, Clone, Copy)]
 pub struct AssetShape<'a> {
     pub pieces: &'a [ModelPiece],
+    pub min: Vec3,
+    pub max: Vec3,
+    /// De quoi le faire bouger (14q), s'il a un squelette.
+    pub rig: Option<AssetRig<'a>>,
+}
+
+/// Le squelette d'un modèle importé : ses mouvements, où sont ses os debout, et sa boîte debout.
+#[derive(Debug, Clone, Copy)]
+pub struct AssetRig<'a> {
+    pub rig: &'a Rig,
+    pub standing: &'a Arc<[BoneRows]>,
     pub min: Vec3,
     pub max: Vec3,
 }
@@ -146,12 +160,15 @@ pub fn unit_fit(min: Vec3, max: Vec3) -> Mat4 {
 fn spawn(scene: &mut Scene, object: &Object, assets: &dyn AssetSource) -> Shown {
     let (descs, placeholder) = object_entities(
         &object.kind,
-        object.placement(),
-        object.rotation(),
-        object.size_m(),
-        Paint {
-            color: object.color,
-            matter: object.matter,
+        &Look {
+            placement: object.placement(),
+            rotation: object.rotation(),
+            size: object.size_m(),
+            paint: Paint {
+                color: object.color,
+                matter: object.matter,
+            },
+            life: object.life.as_ref(),
         },
         assets,
         &Pose::default(),
@@ -170,16 +187,71 @@ pub(crate) struct Paint {
     pub matter: Option<Matter>,
 }
 
-/// Ce qu'il faut ajouter à la scène pour montrer un objet de cette forme, à cette place
-/// (`placement` : voir [`Object::placement`]), tourné de `rotation`, de ces dimensions (en mètres)
-/// et peint ainsi. Le booléen dit si c'est la boîte grise d'un modèle encore absent. Sert à l'éditeur et
+/// Comment montrer un objet : à cette place (voir [`Object::placement`]), tourné ainsi, de ces dimensions
+/// (en mètres), peint ainsi, et animé ainsi.
+pub(crate) struct Look<'a> {
+    pub placement: Mat4,
+    pub rotation: Quat,
+    pub size: Vec3,
+    pub paint: Paint,
+    pub life: Option<&'a Life>,
+}
+
+/// La place de chaque morceau d'un modèle qui a cette pose, et ses os si c'est une peau qui se plie.
+/// `None` : une place impossible.
+pub(crate) fn pieces_of(
+    shape: &AssetShape,
+    (position, rotation, size): (Vec3, Quat, Vec3),
+    life: Option<&Life>,
+    pose: &Pose,
+) -> Vec<Option<(Transform, Option<Bones>)>> {
+    let placement = Mat4::from_scale_rotation_translation(size, rotation, position);
+    if let (Some(rig), Some(life)) = (&shape.rig, life) {
+        let alive = alive(rig, life, pose, size);
+        let fit = Mat4::from_rotation_translation(rotation, position)
+            * alive.body
+            * Mat4::from_scale(size)
+            * unit_fit(rig.min, rig.max);
+        let turn = (rig.rig.human.as_ref()).map_or(Quat::IDENTITY, |h| h.turn);
+        let bones = Bones(alive.bones);
+        return (shape.pieces.iter())
+            .map(|piece| match piece.bend {
+                Bend::Skin => Some((piece_place(fit)?, Some(bones.clone()))),
+                Bend::Carried(b) => {
+                    let bone = from_rows(bones.0.get(usize::from(b))?);
+                    let place = fit * Mat4::from(bone) * piece.transform;
+                    Some((piece_place(place)?, None))
+                }
+                Bend::Stiff => {
+                    let place = fit * Mat4::from_quat(turn) * piece.transform;
+                    Some((piece_place(place)?, None))
+                }
+            })
+            .collect();
+    }
+    let fit = placement * unit_fit(shape.min, shape.max);
+    let stance = pose.stance(shape.pieces, position, rotation, size);
+    (shape.pieces.iter())
+        .map(|piece| {
+            let rest = piece_place(fit * piece.transform)?;
+            let moved =
+                (stance.as_ref()).and_then(|s| piece_place(s.piece(piece, shape.min, shape.max)));
+            Some((moved.unwrap_or(rest), None))
+        })
+        .collect()
+}
+
+/// Ce qu'il faut ajouter à la scène pour montrer un objet de cette forme. Le booléen dit si c'est la boîte grise d'un modèle encore absent. Sert à l'éditeur et
 /// au mode jeu, où il peut bouger (`pose`, 14p-4).
 pub(crate) fn object_entities(
     kind: &ObjectKind,
-    placement: Mat4,
-    rotation: Quat,
-    size_m: Vec3,
-    paint: Paint,
+    &Look {
+        placement,
+        rotation,
+        size: size_m,
+        paint,
+        life,
+    }: &Look,
     assets: &dyn AssetSource,
     pose: &Pose,
 ) -> (Vec<EntityDesc>, bool) {
@@ -195,15 +267,11 @@ pub(crate) fn object_entities(
         ObjectKind::Plane => Some(Shape::Cube),
         ObjectKind::Asset { key } => match assets.shape(key) {
             Some(shape) => {
-                let fit = placement * unit_fit(shape.min, shape.max);
-                let stance = pose.stance(shape.pieces, position, rotation, size_m);
-                for piece in shape.pieces {
-                    let Some(rest) = piece_place(fit * piece.transform) else {
+                let places = pieces_of(&shape, (position, rotation, size_m), life, pose);
+                for (piece, place) in shape.pieces.iter().zip(places) {
+                    let Some((transform, bones)) = place else {
                         continue;
                     };
-                    let transform = (stance.as_ref())
-                        .and_then(|s| piece_place(s.piece(piece, shape.min, shape.max)))
-                        .unwrap_or(rest);
                     let mut material = piece.material;
                     material.matter = paint.matter;
                     // Un métal ou une matière faite soi-même gardent les couleurs du modèle
@@ -216,11 +284,14 @@ pub(crate) fn object_entities(
                         material.color = tint;
                         material.texture = None;
                     }
-                    descs.push(EntityDesc::shape(
-                        Shape::Loaded(piece.mesh),
-                        transform,
-                        Material(material),
-                    ));
+                    descs.push(EntityDesc {
+                        bones,
+                        ..EntityDesc::shape(
+                            Shape::Loaded(piece.mesh),
+                            transform,
+                            Material(material),
+                        )
+                    });
                 }
                 None
             }

@@ -12,3 +12,7 @@ engine-core.workspace = true
 glam.workspace = true
 bevy_ecs.workspace = true
 rapier3d.workspace = true
+
+[dev-dependencies]
+# Pour les tests seulement : un vrai personnage à squelette, lu dans un fichier.
+engine-assets.workspace = true

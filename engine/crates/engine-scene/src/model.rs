@@ -1,10 +1,11 @@
 //! Poser un modèle chargé (phase 14d) dans la scène : chaque morceau devient un objet.
 
 pub use engine_core::frame::ModelPiece;
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Quat, Vec3};
 
 use crate::components::{Material, Shape, Transform};
-use crate::pose::Rehearsal;
+use crate::editor::{AssetShape, Life, pieces_of};
+use crate::pose::{Pose, Rehearsal};
 use crate::{EntityDesc, EntityId, Scene};
 
 /// La matrice qui pose un modèle (sa boîte va de `min` à `max`) au centre, sur le sol (y = 0),
@@ -31,6 +32,25 @@ pub(crate) fn piece_place(m: Mat4) -> Option<Transform> {
     })
 }
 
+/// Un modèle montré seul, au centre, à la taille voulue (« Ressources », « Conception 3D »).
+///
+/// Un personnage à squelette (14q) s'y tient debout, les bras baissés, comme il sera dans un jeu.
+pub fn show_size(shape: &AssetShape, size: f32) -> Vec3 {
+    let (min, max) = boxed(shape);
+    let extent = max - min;
+    let long = extent.max_element();
+    if long.is_finite() && long > 1e-6 {
+        extent * (size / long)
+    } else {
+        extent
+    }
+}
+
+/// La boîte du modèle tel qu'on le montre : debout s'il a un squelette.
+fn boxed(shape: &AssetShape) -> (Vec3, Vec3) {
+    (shape.rig).map_or((shape.min, shape.max), |r| (r.min, r.max))
+}
+
 impl Scene {
     /// Ajoute les morceaux d'un modèle, tous déplacés par `placement`. Renvoie les objets créés
     /// (un morceau dont la place est invalide est ignoré).
@@ -48,27 +68,44 @@ impl Scene {
             .collect()
     }
 
-    /// Fait bouger un modèle posé par [`Scene::spawn_model`] (14p-4, « Voir bouger ») : `entities`,
-    /// ce qu'elle a renvoyé ; `min` et `max`, la boîte du modèle.
+    /// Montre un modèle au centre, posé sur le sol, sa plus grande mesure ramenée à `size`. Renvoie les
+    /// objets créés.
+    pub fn show_model(&mut self, shape: &AssetShape, size: f32) -> Vec<EntityId> {
+        if shape.rig.is_none() {
+            return self.spawn_model(shape.pieces, fit_on_floor(shape.min, shape.max, size));
+        }
+        let place = (Vec3::ZERO, Quat::IDENTITY, show_size(shape, size));
+        let shown = pieces_of(shape, place, Some(&Life::Auto), &Pose::default());
+        (shape.pieces.iter().zip(shown))
+            .filter_map(|(piece, place)| {
+                let (transform, bones) = place?;
+                self.spawn(EntityDesc {
+                    bones,
+                    ..EntityDesc::shape(
+                        Shape::Loaded(piece.mesh),
+                        transform,
+                        Material(piece.material),
+                    )
+                })
+            })
+            .collect()
+    }
+
+    /// Fait bouger un modèle montré par [`Scene::show_model`] (14p-4, « Voir bouger ») : `entities`, ce
+    /// qu'elle a renvoyé.
     pub fn move_model(
         &mut self,
         entities: &[EntityId],
-        pieces: &[ModelPiece],
-        (min, max): (Vec3, Vec3),
-        placement: Mat4,
+        shape: &AssetShape,
+        size: f32,
         moves: &Rehearsal,
     ) {
-        let size = placement.transform_vector3(max - min);
-        let stance = moves.stance(pieces, size);
-        let shown = (pieces.iter()).filter_map(|p| {
-            let rest = piece_place(placement * p.transform)?;
-            Some(match &stance {
-                Some(s) => piece_place(s.piece(p, min, max)).unwrap_or(rest),
-                None => rest,
-            })
-        });
-        for (entity, transform) in entities.iter().zip(shown) {
+        let shown = moves.pieces(shape, show_size(shape, size));
+        for (entity, (transform, bones)) in entities.iter().zip(shown.into_iter().flatten()) {
             self.set_transform(*entity, transform);
+            if let Some(bones) = bones {
+                self.set_bones(*entity, bones);
+            }
         }
     }
 }
