@@ -1,6 +1,7 @@
 /**
  * « Mes personnages » (14q-3b) dans Forge installé, sur l'émulateur Android (emulator.sh) : on crée un personnage,
- * on modèle son visage d'un vrai doigt, on change son corps, puis on rouvre Forge et il est toujours là.
+ * on modèle son visage d'un vrai doigt, on change son corps et sa peau (14q-3c), puis on rouvre Forge et il est
+ * toujours là.
  *
  *   node --experimental-transform-types tests/android/characters.ts creer|retrouver
  *
@@ -62,7 +63,9 @@ const click = async (id: string) => {
   await until(id, at(id));
   await read(`${at(id)}.click()`);
 };
-const kept = () => read<{ name: string; recipe: { fine: Record<string, number>; height: number } }[]>(`JSON.parse(localStorage.getItem('forge.characters.v1') ?? '[]')`);
+const kept = () => read<{ name: string; recipe: { fine: Record<string, number>; height: number; veins: number; nails: string } }[]>(`JSON.parse(localStorage.getItem('forge.characters.v1') ?? '[]')`);
+/** Pousse un curseur jusqu'à cette valeur. */
+const push = (id: string, value: number) => read(`(() => { const s = ${at(id)}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(s, '${value}'); s.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 const counts = () => read<number[]>(`['full', 'light'].map((k) => Number(${at('character-view')}.dataset[k]))`);
 const check = (right: boolean, what: string) => {
   if (!right) throw new Error(what);
@@ -92,17 +95,30 @@ if (step === 'creer') {
   await until('sa tenue de sport', `${at('character-view')}.dataset.full === '2' && /m$/.test(${at('character-height')}?.textContent ?? '')`);
   const small = await read<string>(`${at('character-height')}.textContent`);
   const [full] = await counts();
-  await read(`(() => { const s = ${at('body-height')}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(s, '0.9'); s.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await push('body-height', 0.9);
   await until('plus grand', `${at('character-height')}.textContent !== ${JSON.stringify(small)}`, 20);
   await until('gardé', `JSON.parse(localStorage.getItem('forge.characters.v1'))[0].recipe.height === 0.9`, 20);
   const [again, light] = await counts();
   check(again === full && light! > 0, `Le personnage a été rechargé en entier (${full} → ${again}) au lieu d'être remodelé (${light}).`);
   console.log(`forge: corps vu en direct : ${small} → ${await read<string>(`${at('character-height')}.textContent`)}, sans rechargement`);
+
+  // Sa peau, vue de près : ses veines et ses ongles, toujours sans rechargement.
+  await click('tab-peau');
+  await click('skin-mains');
+  await until('le réglage des veines', at('skin-veins'), 20);
+  const [, before] = await counts();
+  const start = Date.now();
+  await push('skin-veins', 0.8);
+  await until('sa peau refaite', `Number(${at('character-view')}.dataset.light) > ${before}`, 30);
+  console.log(`forge: peau refaite en ${Date.now() - start} ms`);
+  await click('nails-1f8f8f');
+  await until('ses ongles', `JSON.parse(localStorage.getItem('forge.characters.v1'))[0].recipe.nails === '#1f8f8f'`, 20);
+  check((await counts())[0] === full, 'Le personnage a été rechargé en entier pour sa peau.');
 } else {
   await click('character-card');
   await until('le personnage', `${at('character-view')}?.dataset.ready`, 90);
   const [character] = await kept();
-  check(character?.name === 'Inès' && character.recipe.height === 0.9 && Object.keys(character.recipe.fine).length > 0, `Le personnage n'est plus le même : ${JSON.stringify(character)}`);
+  check(character?.name === 'Inès' && character.recipe.height === 0.9 && character.recipe.veins === 0.8 && character.recipe.nails === '#1f8f8f' && Object.keys(character.recipe.fine).length > 0, `Le personnage n'est plus le même : ${JSON.stringify(character)}`);
   console.log('forge: personnage retrouvé, le même');
 }
 check(errors.length === 0, `Erreurs dans la page :\n${errors.join('\n')}`);
