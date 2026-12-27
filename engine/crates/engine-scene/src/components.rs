@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use bevy_ecs::component::Component;
-use engine_core::frame::{MaterialData, MeshId, MeshKind};
+use engine_core::frame::{FaceData, MaterialData, MeshId, MeshKind};
 use engine_core::rig::BoneRows;
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3, Vec4};
 
@@ -143,6 +143,10 @@ impl Material {
 /// Les os d'une peau qui se plie (14q). Les morceaux d'un même personnage partagent les mêmes.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct Bones(pub Arc<[BoneRows]>);
+
+/// Ce qu'exprime un visage (14q-2). Les morceaux d'un même personnage ont le même.
+#[derive(Component, Debug, Clone, PartialEq)]
+pub struct Expression(pub FaceData);
 
 /// Une lumière ponctuelle (ampoule) à la position de l'objet. La scène en dessine au plus
 /// [`engine_core::frame::MAX_POINT_LIGHTS`].

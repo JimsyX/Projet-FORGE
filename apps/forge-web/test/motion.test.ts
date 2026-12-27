@@ -1,6 +1,6 @@
 import type { AssetRig, EditorObject } from '@eco/engine';
 import { describe, expect, it } from 'vitest';
-import { motionChoices, motionHint, rigSummary, withMotion } from '../src/views/engine/motion.ts';
+import { motionChoices, motionHint, rigSummary, withAlive, withMood, withMotion } from '../src/views/engine/motion.ts';
 
 const rig = (extra: Partial<AssetRig> = {}): AssetRig => ({ human: true, walks: false, bones: 68, clips: [], ...extra });
 const CLIPS = [{ name: 'Walk', seconds: 1 }, { name: 'Danse', seconds: 2.4 }];
@@ -31,10 +31,22 @@ describe('ce qui fait bouger un personnage à squelette (14q)', () => {
     expect(withMotion(withMotion(model, 'clip:Danse'), '')).toEqual(model);
   });
 
+  it('son visage : une expression au départ, vivant ou pas ; immobile, il n’en a plus', () => {
+    const moving = withMotion(model, 'auto');
+    expect(withMood(moving, 'angry')).toEqual({ ...moving, mood: 'angry' });
+    expect(withMood(withMood(moving, 'angry'), '')).toEqual(moving);
+    expect(withAlive(moving, true)).toEqual({ ...moving, alive: true });
+    expect(withAlive(withAlive(moving, true), false)).toEqual(moving);
+    const guard = withAlive(withMood(moving, 'angry'), true);
+    expect(withMotion(guard, 'forge')).toEqual({ ...guard, motion: 'forge' });
+    expect(withMotion(guard, '')).toEqual(model);
+  });
+
   it('résume un squelette, ou dit pourquoi il ne bouge pas', () => {
     expect(rigSummary({})).toBeUndefined();
     expect(rigSummary({ rig: rig() })).toBe('squelette de 68 os, corps humain · aucun mouvement dans le fichier');
     expect(rigSummary({ rig: rig({ human: false, clips: CLIPS }) })).toBe('squelette de 68 os · 2 mouvements');
+    expect(rigSummary({ rig: rig(), face: true })).toContain(' · visage expressif');
     expect(rigSummary({ stiff: 'pas encore pris en charge : trop d’os' })).toContain('ne sait pas faire bouger (pas encore');
   });
 });

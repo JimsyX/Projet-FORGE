@@ -22,7 +22,7 @@ pub use doc::{
 pub use pick::{hit, hit_placed, pick};
 pub(crate) use view::unit_fit;
 pub use view::{AssetRig, AssetShape, AssetSource, EditorView, NoAssets};
-pub(crate) use view::{Look, Paint, despawn, object_entities, pieces_of};
+pub(crate) use view::{Look, Paint, Placed, despawn, object_entities, pieces_of};
 
 use engine_core::camera::Ray;
 use glam::{IVec3, Vec3};
@@ -282,6 +282,8 @@ impl Editor {
             bounce: 0,
             matter: None,
             life: None,
+            mood: None,
+            alive: false,
         })
     }
 

@@ -7,10 +7,10 @@ use std::collections::HashMap;
 
 use engine_core::frame::Bend;
 use engine_core::glam::{Affine3A, Mat4, Quat, Vec3};
-use engine_core::human::{FOOT, Human, part};
+use engine_core::human::{FOOT, HEAD, Human, part};
 use engine_core::rig::{
     Between, Bone, BoneRows, Channel, Clip, Grip, Joint, MAX_BONES, Place, Rig, Role, Track,
-    from_rows,
+    from_rows, words,
 };
 use gltf::accessor::{DataType, Dimensions};
 use gltf::animation::{Interpolation, Property};
@@ -238,6 +238,14 @@ pub(crate) fn build(
     }
     rig.bones = palette.bones;
     rig.human = Human::find(&names, &rig.joints, &worlds);
+    if let Some(human) = &rig.human {
+        rig.eyes = (0..)
+            .zip(&names)
+            .zip(&human.follows)
+            .filter(|((_, name), part)| usize::from(**part) == HEAD && is_eye(name))
+            .map(|((at, _), _)| at)
+            .collect();
+    }
     rig.clips = clips(gltf, buffers, limits, &slots, &rig)?;
     if rig.human.is_none() && rig.clips.is_empty() {
         // Rien ne le ferait bouger : autant le dessiner comme n'importe quel objet.
@@ -268,6 +276,17 @@ pub(crate) fn build(
         }
     }
     Ok(Some((rig, bounds)))
+}
+
+/// Une articulation qui fait tourner un œil : ni une paupière, ni un sourcil, ni une aide d'animation.
+fn is_eye(name: &str) -> bool {
+    const OTHERS: [&str; 12] = [
+        "lid", "lids", "eyelid", "brow", "eyebrow", "lash", "eyelash", "target", "ctrl", "ik",
+        "end", "corner",
+    ];
+    let words = words(name);
+    let has = |list: &[&str]| words.iter().any(|w| list.contains(&w.as_str()));
+    has(&["eye", "eyeball", "oeil", "œil"]) && !has(&OTHERS)
 }
 
 fn rest(node: &gltf::Node) -> Result<Place, AssetError> {

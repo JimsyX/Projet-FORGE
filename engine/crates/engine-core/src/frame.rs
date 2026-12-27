@@ -2,6 +2,8 @@
 //! au rendu (wgpu). La scène remplit un [`FrameData`] ; le rendu le dessine. Aucun des deux ne
 //! connaît l'autre : on peut changer d'ECS ou de rendu sans toucher au reste.
 
+use std::sync::Arc;
+
 use glam::{Mat4, Vec2, Vec3, Vec4};
 
 use crate::camera::Camera;
@@ -49,6 +51,14 @@ impl MeshKind {
     pub fn builtin_index(self) -> Option<usize> {
         MeshKind::ALL.iter().position(|&k| k == self)
     }
+
+    /// Le numéro d'une forme chargée ; rien pour une forme de base.
+    pub fn loaded(self) -> Option<MeshId> {
+        match self {
+            MeshKind::Loaded(id) => Some(id),
+            _ => None,
+        }
+    }
 }
 
 /// L'aspect d'une surface. Les couleurs sont **linéaires** (voir [`srgb`]).
@@ -69,6 +79,9 @@ pub struct MaterialData {
     pub double_sided: bool,
     /// Une matière vivante (14k-3) : elle remplace alors reflets, lumière propre et éclairage.
     pub matter: Option<Matter>,
+    /// L'image est découpée (14q-2) : cils, cheveux, feuilles. Sous cette opacité, rien n'est dessiné.
+    /// 0 : une surface pleine.
+    pub cut: f32,
 }
 
 impl Default for MaterialData {
@@ -82,6 +95,7 @@ impl Default for MaterialData {
             texture: None,
             double_sided: false,
             matter: None,
+            cut: 0.0,
         }
     }
 }
@@ -94,6 +108,17 @@ pub struct DrawItem {
     pub material: MaterialData,
     /// Une peau qui se plie (14q) : où commencent ses os dans [`FrameData::bones`].
     pub bones: Option<u32>,
+    /// Un visage qui exprime quelque chose (14q-2) : sa place dans [`FrameData::faces`].
+    pub face: Option<u32>,
+}
+
+/// L'expression d'un personnage à cet instant (14q-2).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FaceData {
+    /// Quel personnage : le rendu garde son visage d'une image à l'autre.
+    pub who: u64,
+    /// La part de chaque déplacement de sa peau ([`crate::face::Face::weights`]).
+    pub weights: Arc<[f32]>,
 }
 
 /// Un morceau d'un modèle chargé, prêt à être placé dans une scène : sa forme (déjà envoyée au
@@ -107,6 +132,8 @@ pub struct ModelPiece {
     pub limb: Option<Limb>,
     /// Comment il suit le squelette du modèle (14q).
     pub bend: Bend,
+    /// Les expressions du visage le font bouger (14q-2).
+    pub morph: bool,
 }
 
 /// Comment un morceau suit le squelette de son modèle (14q).
@@ -232,6 +259,8 @@ pub struct FrameData {
     pub outlined: Vec<DrawItem>,
     /// Les os des personnages de l'image, à la suite.
     pub bones: Vec<BoneRows>,
+    /// Les visages qui expriment quelque chose.
+    pub faces: Vec<FaceData>,
 }
 
 impl Default for FrameData {
@@ -246,6 +275,7 @@ impl Default for FrameData {
             quads: Vec::new(),
             outlined: Vec::new(),
             bones: Vec::new(),
+            faces: Vec::new(),
         }
     }
 }

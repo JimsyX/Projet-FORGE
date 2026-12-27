@@ -47,8 +47,11 @@ export type PlayAction =
   | { kind: 'return'; target: PlayTarget }
   | { kind: 'color'; target: PlayTarget; color: string }
   | { kind: 'count'; counter: number; op: 'add' | 'set'; value: number }
-  /** `ms` = 0 : le texte reste jusqu'au suivant. */
-  | { kind: 'say'; text: string; ms: number }
+  /**
+   * `ms` = 0 : le texte reste jusqu'au suivant. `who` (14q-2) : qui le dit, dans une bulle près de sa tête, et
+   * sa bouche suit les lettres. `voice` : sa voix enregistrée (la clé d'un son) ; la bouche suit alors le son.
+   */
+  | { kind: 'say'; text: string; ms: number; who?: PlayTarget; voice?: string }
   | { kind: 'end'; win: boolean; text: string }
   | { kind: 'restart' }
   /** Saute de cette hauteur, en mm (14j) : le héros s'il est posé, un objet mobile à tout moment. */
@@ -82,7 +85,28 @@ export type PlayAction =
    */
   | { kind: 'resume'; target: PlayTarget; at: PlayTarget }
   /** Fait un geste (14p-4), pour le regarder seulement : ce sont les autres actions qui en décident l'effet. */
-  | { kind: 'gesture'; target: PlayTarget; gesture: PlayGesture };
+  | { kind: 'gesture'; target: PlayTarget; gesture: PlayGesture }
+  /**
+   * Montre une expression sur son visage (14q-2) pendant `ms`, puis revient à la sienne ; 0 : jusqu'à la
+   * prochaine. Sans effet sur ce qui n'a pas de visage.
+   */
+  | { kind: 'feel'; target: PlayTarget; mood: PlayFeeling; ms: number };
+
+/** Une expression (14q-2, engine-core : face::Mood). */
+export type PlayMood = 'joy' | 'laugh' | 'sad' | 'angry' | 'surprise' | 'fear' | 'wink';
+/** Celles qu'une règle peut demander : une expression, ou plus aucune. */
+export type PlayFeeling = PlayMood | 'calm';
+/** Leur nom dans une phrase (« Léa exprime … »), sur un bouton, et le visage qui les résume. */
+export const PLAY_MOODS: readonly { id: PlayMood; label: string; short: string; face: string }[] = [
+  { id: 'joy', label: 'la joie', short: 'Joie', face: '😊' },
+  { id: 'laugh', label: 'le rire', short: 'Rire', face: '😄' },
+  { id: 'sad', label: 'la tristesse', short: 'Tristesse', face: '😢' },
+  { id: 'angry', label: 'la colère', short: 'Colère', face: '😠' },
+  { id: 'surprise', label: 'la surprise', short: 'Surprise', face: '😮' },
+  { id: 'fear', label: 'la peur', short: 'Peur', face: '😨' },
+  { id: 'wink', label: 'un clin d’œil', short: 'Clin d’œil', face: '😉' },
+];
+export const isMood = (v: unknown): v is PlayMood => PLAY_MOODS.some((m) => m.id === v);
 
 /** Un geste (14p-4, engine-scene : pose::Gesture) : `fall`, il tombe puis se relève, sauf à la fin de la partie. */
 export type PlayGesture = 'wave' | 'cheer' | 'strike' | 'fall';
@@ -186,6 +210,11 @@ export interface PlayState {
   steps: number;
   counters: { id: number; name: string; value: number; shown: boolean }[];
   message: string | null;
+  /**
+   * Qui dit ce texte (14q-2), et où est le dessus de sa tête sur l'image (de -1 à 1, y vers le haut), s'il est
+   * devant la caméra. Il bouge sans que `revision` change.
+   */
+  speaker: { name: string; x?: number; y?: number } | null;
   ended: { win: boolean; text: string } | null;
   /** Quelqu'un fait un geste (14p-4) : la partie finie, on attend qu'il ait terminé pour montrer l'écran de fin. */
   acting: boolean;
@@ -339,7 +368,10 @@ export function hasPlay(setup: PlaySetup | undefined): setup is PlaySetup {
 export function playSoundKeys(setup: PlaySetup | undefined): string[] {
   const keys = new Set<string>();
   for (const rule of setup?.rules ?? []) {
-    for (const a of rule.actions) if ((a.kind === 'sound' || a.kind === 'music') && a.sound !== undefined) keys.add(a.sound);
+    for (const a of rule.actions) {
+      if ((a.kind === 'sound' || a.kind === 'music') && a.sound !== undefined) keys.add(a.sound);
+      if (a.kind === 'say' && a.voice !== undefined) keys.add(a.voice);
+    }
   }
   return [...keys].sort();
 }
@@ -360,6 +392,10 @@ export const usesViews = (setup: PlaySetup | undefined) =>
 
 /** Ce qui est venu avec 14p-4 (les personnages bougent, « faire un geste ») : une scène qui en a s'écrit en version 10. */
 export const usesLife = (setup: PlaySetup | undefined) => setup?.lively === true || (setup?.rules ?? []).some((r) => r.actions.some((a) => a.kind === 'gesture'));
+
+/** Ce qui est venu avec 14q-2 (exprimer, quelqu'un qui parle, une voix) : une scène qui en a s'écrit en version 12. */
+export const usesFaces = (setup: PlaySetup | undefined) =>
+  (setup?.rules ?? []).some((r) => r.actions.some((a) => a.kind === 'feel' || (a.kind === 'say' && (a.who !== undefined || a.voice !== undefined))));
 
 /** Le jeu tire au sort, ou fait apparaître des copies (14p-2) : faire apparaître, « seulement si… », un temps au hasard, un tirage fixe. */
 export const usesLuck = (setup: PlaySetup | undefined) =>
@@ -651,10 +687,18 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
           return { kind: 'count', counter: c, op: a.op, value: a.value };
         }
         case 'say':
-          only(a, ['kind', 'text', 'ms'], 'une action');
+          only(a, ['kind', 'text', 'ms', 'who', 'voice'], 'une action');
           if (!cleanText(a.text)) throw fail('invalid-text');
           if (a.ms !== 0 && !timerOk(a.ms)) throw fail('invalid-timer');
-          return { kind: 'say', text: a.text, ms: a.ms as number };
+          if (a.voice !== undefined && !soundKeyOk(a.voice)) throw fail('invalid-sound');
+          return { kind: 'say', text: a.text, ms: a.ms as number, ...(a.who === undefined ? {} : { who: target(a.who, itAllowed) }), ...(a.voice === undefined ? {} : { voice: a.voice }) };
+        case 'feel': {
+          only(a, ['kind', 'target', 'mood', 'ms'], 'une action');
+          const t = target(a.target, itAllowed);
+          if (a.mood !== 'calm' && !isMood(a.mood)) throw unreadable(`règle ${index + 1} : expression`);
+          if (a.ms !== 0 && !timerOk(a.ms)) throw fail('invalid-timer');
+          return { kind: 'feel', target: t, mood: a.mood, ms: a.ms as number };
+        }
         case 'end':
           only(a, ['kind', 'win', 'text'], 'une action');
           if (typeof a.win !== 'boolean') throw unreadable(`règle ${index + 1} : fin`);

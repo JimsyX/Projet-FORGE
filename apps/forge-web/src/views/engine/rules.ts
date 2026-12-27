@@ -8,8 +8,9 @@
  * « musique ». 14p : « faire poursuivre », « faire fuir » et « faire aller et venir ». 14p-2 : « faire
  * apparaître », « seulement si… » et un temps au hasard. 14p-3 : la vue du jeu (de biais, de côté, de
  * dessus), « le héros tombe sur… » et « reprendre d'ici ». 14p-4 : les personnages bougent, « faire un geste ».
+ * 14q-2 : « exprimer une émotion », et quelqu'un qui dit le texte, avec sa voix.
  */
-import { GRAVITIES, isModel, itFrom, PLAY_GESTURES, PLAY_LIMITS, type EditorObject, type PlayAction, type PlayAngle, type PlayCompare, type PlayCondition, type PlayCounter, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
+import { GRAVITIES, isModel, itFrom, PLAY_GESTURES, PLAY_LIMITS, PLAY_MOODS, type EditorObject, type PlayAction, type PlayAngle, type PlayCompare, type PlayCondition, type PlayCounter, type PlayFeeling, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
 
 export const EMPTY_PLAY: PlaySetup = { counters: [], rules: [] };
 /** Un jeu neuf (14p-4) : ses personnages bougent. Un jeu fait avant garde son choix, ils glissent. */
@@ -42,7 +43,7 @@ export const ACTION_KINDS: readonly Choice<PlayAction['kind']>[] = [
   { id: 'show', label: 'montrer' },
   { id: 'spawn', label: 'faire apparaître' },
   { id: 'count', label: 'compter' },
-  { id: 'say', label: 'afficher un texte' },
+  { id: 'say', label: 'afficher un texte, ou faire parler' },
   { id: 'end', label: 'finir la partie' },
   { id: 'move', label: 'faire avancer' },
   { id: 'chase', label: 'faire poursuivre' },
@@ -55,6 +56,7 @@ export const ACTION_KINDS: readonly Choice<PlayAction['kind']>[] = [
   { id: 'restart', label: 'recommencer la partie' },
   { id: 'jump', label: 'faire sauter' },
   { id: 'gesture', label: 'faire un geste' },
+  { id: 'feel', label: 'exprimer une émotion' },
   { id: 'sound', label: 'jouer un son' },
   { id: 'music', label: 'musique de fond' },
 ];
@@ -64,6 +66,26 @@ export const CONDITION_KINDS: readonly Choice<PlayCondition['kind']>[] = [
   { id: 'counter', label: 'un compteur a la bonne valeur' },
   { id: 'chance', label: 'la chance le veut : une fois sur …' },
 ];
+
+/** Ce qu'un visage peut exprimer (14q-2), ou plus rien. */
+export const FEELINGS: readonly Choice<PlayFeeling>[] = [...PLAY_MOODS.map((m) => ({ id: m.id, label: `${m.face} ${m.label}` })), { id: 'calm', label: '😐 plus rien : visage calme' }];
+/** « Exprime la joie pendant 2 secondes » : le temps proposé. */
+export const DEFAULT_FEELING_MS = 2000;
+
+/** Les modèles de la scène dont on sait s'ils ont un visage (14q-2), par clé. */
+export type Faces = ReadonlyMap<string, boolean>;
+
+/**
+ * Aucun de ceux que vise cette cible n'a de visage : l'expression, ou la bouche qui parle, ne se verra pas. Un
+ * modèle pas encore chargé garde le bénéfice du doute.
+ */
+export function faceless(target: PlayTarget, when: PlayWhen, objects: readonly EditorObject[], setup: PlaySetup, faces: Faces): boolean {
+  const from = target.kind === 'it' ? itFrom(when) : target;
+  if (!from || from.kind === 'it') return false;
+  const hero = setup.hero?.object;
+  const aimed = objects.filter((o) => (from.kind === 'hero' ? o.id === hero : from.kind === 'object' ? o.id === from.id : o.group === from.name));
+  return aimed.length > 0 && aimed.every((o) => (o.kind === 'asset' && o.asset !== undefined ? faces.get(o.asset) === false || (o.motion === undefined && faces.has(o.asset)) : true));
+}
 
 /** Un son du jeu (14j) à choisir dans une règle : sa clé (celle du fichier) et le nom montré. */
 export interface SoundChoice {
@@ -362,6 +384,11 @@ export function newAction(kind: PlayAction['kind'], objects: readonly EditorObje
     case 'gesture':
       // Le héros aussi : « quand le héros touche le drapeau → il saute de joie ».
       return { kind, target: setup.hero ? { kind: 'hero' } : target, gesture: 'cheer' };
+    case 'feel': {
+      // Celui qu'on touche, sinon le premier personnage à squelette : lui seul peut avoir un visage.
+      const someone = itAllowed(when) ? undefined : objects.find((o) => o.motion !== undefined);
+      return { kind, target: someone ? { kind: 'object', id: someone.id } : target, mood: 'joy', ms: DEFAULT_FEELING_MS };
+    }
   }
 }
 
@@ -492,8 +519,10 @@ export function actionSentence(action: PlayAction, objects: readonly EditorObjec
       return `peindre ${t(action.target)} en ${action.color}`;
     case 'count':
       return action.op === 'add' ? `${action.value < 0 ? `retirer ${-action.value} à` : `ajouter ${action.value} à`} ${counterName(setup, action.counter)}` : `mettre ${counterName(setup, action.counter)} à ${action.value}`;
-    case 'say':
-      return `afficher ${quoted(action.text)}${action.ms ? ` (${thousandths(action.ms)} s)` : ''}`;
+    case 'say': {
+      const voice = action.voice === undefined ? '' : `, avec la voix ${quoted(soundName(sounds, action.voice))}`;
+      return `${action.who ? `${t(action.who)} dit` : 'afficher'} ${quoted(action.text)}${action.ms ? ` (${thousandths(action.ms)} s)` : ''}${voice}`;
+    }
     case 'end':
       return `finir la partie : ${action.win ? 'gagné' : 'perdu'}${action.text ? ` (${quoted(action.text)})` : ''}`;
     case 'restart':
@@ -502,6 +531,10 @@ export function actionSentence(action: PlayAction, objects: readonly EditorObjec
       return `faire sauter ${t(action.target)} de ${thousandths(action.height)} m`;
     case 'gesture':
       return `${t(action.target)} ${PLAY_GESTURES.find((g) => g.id === action.gesture)!.does}`;
+    case 'feel': {
+      const how = action.mood === 'calm' ? 'reste calme' : `exprime ${PLAY_MOODS.find((m) => m.id === action.mood)!.label}`;
+      return `${t(action.target)} ${how}${action.ms ? ` pendant ${thousandths(action.ms)} s` : ''}`;
+    }
     case 'sound':
       return `jouer le son ${quoted(soundName(sounds, action.sound))}${action.target ? ` depuis ${t(action.target)}` : ''}`;
     case 'music':

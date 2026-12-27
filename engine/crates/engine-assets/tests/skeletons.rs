@@ -3,7 +3,8 @@
 mod common;
 
 use engine_assets::mannequin::mannequin_glb;
-use engine_assets::{Bundle, Limits, ModelData, decode_model};
+use engine_assets::{AlphaMode, Bundle, Limits, ModelData, decode_model};
+use engine_core::face::{MOODS, MOUTHS, Show};
 use engine_core::frame::Bend;
 use engine_core::glam::{Affine3A, Quat, Vec3};
 use engine_core::human::{FOOT, HAND, HEAD, PARTS, THIGH, part};
@@ -255,17 +256,35 @@ fn the_browser_tests_use_this_mannequin() {
     assert!((file.bounds.size() - here.bounds.size()).length() < 1e-4);
 }
 
-/// Léa, le personnage rangé dans Forge, se charge et tient debout.
+/// Les personnages rangés dans Forge se chargent, tiennent debout, et leur visage sait tout faire.
 #[test]
-fn the_ready_human_loads() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../apps/forge-web/src/views/engine/humans/lea.glb"
-    );
-    let model = load(&std::fs::read(path).unwrap());
-    assert_eq!(model.stiff, None);
-    let skeleton = model.skeleton.as_ref().unwrap();
-    assert!(skeleton.rig.human.is_some() && skeleton.rig.clips.is_empty());
-    let size = skeleton.bounds.size();
-    assert!((1.5..1.7).contains(&size.y) && size.x < 0.6, "{size}");
+fn the_ready_humans_load() {
+    let folder = "/../../../apps/forge-web/src/views/engine/humans/";
+    for (name, tall) in [("lea", 1.5..1.7), ("malik", 1.7..1.9)] {
+        let path = format!("{}{folder}{name}.glb", env!("CARGO_MANIFEST_DIR"));
+        let model = load(&std::fs::read(path).unwrap());
+        assert_eq!(model.stiff, None, "{name}");
+        let skeleton = model.skeleton.as_ref().unwrap();
+        assert!(skeleton.rig.human.is_some() && skeleton.rig.clips.is_empty());
+        assert_eq!(skeleton.rig.eyes.len(), 2, "{name} regarde");
+        let size = skeleton.bounds.size();
+        assert!(tall.contains(&size.y) && size.x < 0.8, "{name} {size}");
+        // Cils, sourcils et cheveux sont découpés ; chaque humeur, chaque son et les paupières bougent.
+        let cut = (model.materials.iter()).filter(|m| matches!(m.alpha, AlphaMode::Mask(_)));
+        assert!(cut.count() >= 3, "{name}");
+        let face = model.face.as_ref().expect("un visage");
+        assert_eq!(face.names.len(), 25, "{name}");
+        let shows = (0..MOODS + MOUTHS + 1).map(|i| {
+            let mut show = Show::default();
+            match i {
+                0..MOODS => show.moods[i] = 1.0,
+                _ if i < MOODS + MOUTHS => show.mouths[i - MOODS] = 1.0,
+                _ => show.lids = 1.0,
+            }
+            show
+        });
+        for show in shows {
+            assert!(face.weights(&show).is_some(), "{name} {show:?}");
+        }
+    }
 }

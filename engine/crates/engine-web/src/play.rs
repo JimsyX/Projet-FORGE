@@ -4,6 +4,7 @@
 //! Les règles arrivent de la page en objets simples ; chacune est relue et vérifiée ici, même si
 //! la page l'a déjà fait (ce sont des données, jamais du code).
 
+use engine_core::face::Mood;
 use engine_core::glam::IVec3;
 use engine_scene::editor::ObjectId;
 use engine_scene::play::{
@@ -202,6 +203,24 @@ fn action(js: &JsValue) -> Result<Action, JsError> {
         "say" => Action::Say {
             text: text(js, "text")?,
             ms: int(js, "ms")?,
+            // Qui le dit (14q-2), et avec quelle voix : facultatifs.
+            who: match get(js, "who") {
+                v if v.is_undefined() || v.is_null() => None,
+                v => Some(target(&v)?),
+            },
+            voice: match get(js, "voice") {
+                v if v.is_undefined() || v.is_null() => None,
+                v => Some(v.as_string().ok_or_else(|| bad("voice"))?),
+            },
+        },
+        // Une expression (14q-2) ; « calm » : plus aucune.
+        "feel" => Action::Feel {
+            target: t()?,
+            mood: match text(js, "mood")?.as_str() {
+                "calm" => None,
+                id => Some(Mood::parse(id).ok_or_else(|| bad("mood"))?),
+            },
+            ms: int(js, "ms")?,
         },
         "end" => Action::End {
             win: flag(js, "win")?,
@@ -388,7 +407,12 @@ impl Engine {
             SceneCamera::Fixed(_) => 0,
         };
         let luck = u64::from(luck.unwrap_or(0));
-        let play = Play::with_luck(self.editor.doc(), &setup, yaw, luck).map_err(rule_error)?;
+        let mut play = Play::with_luck(self.editor.doc(), &setup, yaw, luck).map_err(rule_error)?;
+        for key in play.voices().map(str::to_owned).collect::<Vec<_>>() {
+            if let Some(voice) = self.voices.get(&key) {
+                play.hear(&key, voice.clone());
+            }
+        }
         self.editor_view.clear(&mut self.scene);
         self.playing = Some(Playing {
             play,
@@ -506,7 +530,7 @@ impl Engine {
     }
 
     /// L'état de la partie à afficher, ou `null` hors partie : `{ steps, counters: [{ id, name,
-    /// value, shown }], message, ended: null | { win, text }, acting, overloaded, hero, physics,
+    /// value, shown }], message, speaker: null | { name, x?, y? }, ended: null | { win, text }, acting, overloaded, hero, physics,
     /// revision, fingerprint }`. `revision` change avec ce qu'il faut afficher. `acting` : quelqu'un fait un
     /// geste (14p-4) ; à la fin, la page attend qu'il ait fini pour montrer l'écran de fin.
     #[wasm_bindgen(js_name = playState)]
@@ -532,6 +556,21 @@ impl Engine {
         match play.message() {
             Some(m) => set(&o, "message", m),
             None => set(&o, "message", JsValue::NULL),
+        }
+        // Celui qui le dit (14q-2) : son nom, et où est le dessus de sa tête sur l'image (de -1 à 1), s'il est
+        // devant la caméra. La bulle le suit : à relire à chaque image, même si `revision` n'a pas changé.
+        match play.speaker() {
+            Some(who) => {
+                let js = JsObject::new();
+                set(&js, "name", who.object.name.as_str());
+                let camera = self.scene.camera().camera();
+                if let Some(at) = camera.project(who.top_m(), self.aspect()) {
+                    set(&js, "x", at.x);
+                    set(&js, "y", at.y);
+                }
+                set(&o, "speaker", js);
+            }
+            None => set(&o, "speaker", JsValue::NULL),
         }
         match play.ending() {
             Some(e) => {

@@ -9,6 +9,7 @@
 
 mod bundle;
 mod error;
+mod face;
 mod format;
 mod hash;
 pub mod image;

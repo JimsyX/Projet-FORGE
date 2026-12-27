@@ -25,7 +25,7 @@ pub struct PlayView {
     revision: Option<u64>,
 }
 
-fn descs(body: &Body, assets: &dyn AssetSource) -> (Vec<EntityDesc>, bool) {
+fn descs(who: usize, body: &Body, assets: &dyn AssetSource) -> (Vec<EntityDesc>, bool) {
     object_entities(
         &body.object.kind,
         &Look {
@@ -37,14 +37,15 @@ fn descs(body: &Body, assets: &dyn AssetSource) -> (Vec<EntityDesc>, bool) {
                 matter: body.object.matter,
             },
             life: body.object.life.as_ref(),
+            who: who as u64,
         },
         assets,
         &body.pose,
     )
 }
 
-fn spawn(scene: &mut Scene, body: &Body, assets: &dyn AssetSource) -> Shown {
-    let (descs, placeholder) = descs(body, assets);
+fn spawn(scene: &mut Scene, who: usize, body: &Body, assets: &dyn AssetSource) -> Shown {
+    let (descs, placeholder) = descs(who, body, assets);
     Shown {
         position: body.position,
         yaw: body.yaw,
@@ -92,7 +93,7 @@ impl PlayView {
             self.clear(scene);
             self.shown.resize_with(bodies.len(), || None);
         }
-        for (slot, body) in self.shown.iter_mut().zip(bodies) {
+        for (i, (slot, body)) in self.shown.iter_mut().zip(bodies).enumerate() {
             if !body.visible {
                 if let Some(old) = slot.take() {
                     despawn(scene, &old.entities);
@@ -110,13 +111,14 @@ impl PlayView {
                     || s.tilt != body.tilt
                     || s.pose != body.pose)
             {
-                let (descs, _) = descs(body, assets);
+                let (descs, _) = descs(i, body, assets);
                 if descs.len() == s.entities.len() {
                     for (e, d) in s.entities.iter().zip(descs) {
                         scene.set_transform(*e, d.transform);
                         if let Some(bones) = d.bones {
                             scene.set_bones(*e, bones);
                         }
+                        scene.set_face(*e, d.face);
                     }
                     s.position = body.position;
                     s.yaw = body.yaw;
@@ -130,7 +132,7 @@ impl PlayView {
             if let Some(old) = slot.take() {
                 despawn(scene, &old.entities);
             }
-            *slot = Some(spawn(scene, body, assets));
+            *slot = Some(spawn(scene, i, body, assets));
         }
     }
 

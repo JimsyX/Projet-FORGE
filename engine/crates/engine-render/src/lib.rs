@@ -1,12 +1,14 @@
 //! Rendu du moteur avec wgpu : formes de base et formes chargées éclairées, images de surface,
 //! couche 2D (sprites et texte), passe d'effets (14a à 14d), styles graphiques et matières vivantes
-//! (14k), peaux pliées par un squelette (14q). Il dessine un [`engine_core::frame::FrameData`] et ne connaît pas l'ECS.
+//! (14k), peaux pliées par un squelette et visages (14q). Il dessine un
+//! [`engine_core::frame::FrameData`] et ne connaît pas l'ECS.
 //!
 //! wgpu dessine avec WebGPU dans les navigateurs qui le permettent, avec WebGL2 sinon, et avec
 //! Vulkan, Direct3D 12, Metal ou OpenGL en natif. Ce crate ne sait rien de la page web : il
 //! reçoit un `Device`, une `Queue` et une texture où dessiner.
 
 mod bend;
+mod face;
 pub mod font;
 pub mod mesh;
 pub mod model;
@@ -64,8 +66,26 @@ pub const LIVING_STYLED_SHADER: &str = concat!(
     include_str!("living/styled.wgsl"),
     include_str!("living/surface.wgsl")
 );
+/// Les images découpées (14q-2) : cils, cheveux, feuilles. Les mêmes programmes, qui ne dessinent que là
+/// où l'image est opaque.
+pub const SCENE_CUT_SHADER: &str = concat!(include_str!("scene.wgsl"), include_str!("cut.wgsl"));
+pub const SURFACE_CUT_SHADER: &str = concat!(
+    include_str!("style/common.wgsl"),
+    include_str!("style/light.wgsl"),
+    include_str!("style/surface.wgsl"),
+    include_str!("cut.wgsl")
+);
+pub const SHADOW_CUT_SHADER: &str = concat!(
+    include_str!("style/common.wgsl"),
+    include_str!("style/shadow_cut.wgsl")
+);
+pub const FORMS_CUT_SHADER: &str = concat!(
+    include_str!("style/common.wgsl"),
+    include_str!("style/forms.wgsl"),
+    include_str!("style/forms_cut.wgsl")
+);
 /// Tous les shaders, avec leur nom.
-pub const SHADERS: [(&str, &str); 10] = [
+pub const SHADERS: [(&str, &str); 14] = [
     ("scene", SCENE_SHADER),
     ("contour", OUTLINE_SHADER),
     ("couche 2D", OVERLAY_SHADER),
@@ -76,6 +96,10 @@ pub const SHADERS: [(&str, &str); 10] = [
     ("image du style", IMAGE_SHADER),
     ("matières", LIVING_SHADER),
     ("matières avec style", LIVING_STYLED_SHADER),
+    ("découpe", SCENE_CUT_SHADER),
+    ("découpe avec style", SURFACE_CUT_SHADER),
+    ("ombre d'une découpe", SHADOW_CUT_SHADER),
+    ("formes d'une découpe", FORMS_CUT_SHADER),
 ];
 
 /// Couleur du fond, telle qu'on la voit à l'écran (sRGB).

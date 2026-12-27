@@ -9,7 +9,7 @@
 
 #[cfg(test)]
 #[path = "walk_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
@@ -18,11 +18,12 @@ use engine_core::human::{
     ARM, CHEST, CLAVICLE, FOOT, FOREARM, HEAD, HIPS, Human, NECK, PARTS, SHIN, SPINE, THIGH, TWIST,
     part,
 };
-use engine_core::rig::{BoneRows, Clip, Place, Rig, Role, rows};
+use engine_core::rig::{BoneRows, Clip, Place, Rig, Role, about, rows};
 use glam::{Affine3A, Mat4, Quat, Vec3};
 
 use crate::editor::{AssetRig, Life};
 use crate::pose::{Act, Gesture, Pose};
+use crate::visage::Air;
 
 /// Un personnage à cet instant : ce qui place son corps entier (en mètres, le milieu de ses pieds à
 /// zéro), et ses os.
@@ -217,6 +218,21 @@ impl Posture {
         lift: 0.0,
     };
 
+    /// La poitrine pleine (14q-2) : les épaules montent un peu, la tête reste droite.
+    const BREATH: Self = Self {
+        legs: [[0.0; 4]; 2],
+        arms: [[0.0, 0.5, 0.0, 0.0, 0.6, 0.0]; 2],
+        trunk: [
+            [0.0, 0.0, 0.0],
+            [-0.5, 0.0, 0.0],
+            [-0.5, 0.0, 0.0],
+            [0.6, 0.0, 0.0],
+            [0.4, 0.0, 0.0],
+        ],
+        aside: 0.0,
+        lift: 0.0,
+    };
+
     /// Accroupi, en touchant le sol.
     const CROUCH: Self = Self {
         legs: [[52.0, 4.0, 88.0, 32.0], [46.0, 4.0, 88.0, 36.0]],
@@ -378,6 +394,10 @@ fn forge(human: &Human, pose: &Pose, act: &Act, tall: f32) -> Vec<Affine3A> {
         p.add(&Posture::walk(f, k), 1.0 - seen.run);
         p.add(&Posture::run(f), k * seen.run);
     }
+    p.add(
+        &Posture::BREATH,
+        pose.visage.air().breath * (1.0 - act.fall),
+    );
     p.add(&Posture::UP, seen.up);
     p.add(&Posture::DOWN, seen.down);
     p.add(
@@ -413,8 +433,12 @@ fn mix(places: &mut [Place], to: &[Place], k: f32) {
 fn by_file(rig: &Rig, pose: &Pose, tall: f32, unit: f32) -> Vec<Place> {
     let seen = pose.seen();
     let mut places = match rig.clip_for(Role::Idle) {
-        // À l'arrêt, il ne bouge pas : l'image n'est pas redessinée pour rien.
-        Some(idle) => still_of(rig, idle, 0.0),
+        // À l'arrêt, il ne bouge pas (l'image n'est pas redessinée pour rien), sauf s'il vit (14q-2).
+        Some(idle) => {
+            let seconds = f64::from(idle.seconds.max(1e-3));
+            let t = f64::from(pose.visage.clock) / 30.0;
+            still_of(rig, idle, t.rem_euclid(seconds) as f32)
+        }
         None => rig.locals(&unturned(rig, rig.standing())),
     };
     // Le mouvement avance avec le chemin parcouru, à l'allure où ses pieds ne glissent pas.
@@ -469,6 +493,41 @@ fn unturned(rig: &Rig, mut worlds: Vec<Affine3A>) -> Vec<Affine3A> {
     worlds
 }
 
+/// Tourne la tête, puis les yeux (14q-2), une fois tout le reste en place. `head` : la tête suit ; sinon, les
+/// yeux seulement.
+fn look(rig: &Rig, human: &Human, air: &Air, head: bool, worlds: &mut [Affine3A]) {
+    let turned = |[lean, turn, tilt]: [f32; 3], k: f32| {
+        Quat::from_rotation_y((turn * k).to_radians())
+            * Quat::from_rotation_x((lean * k).to_radians())
+            * Quat::from_rotation_z((tilt * k).to_radians())
+    };
+    let mut whole = Quat::IDENTITY;
+    if head {
+        let neck = if human.found[NECK] { 0.35 } else { 0.0 };
+        for (p, k) in [(NECK, neck), (HEAD, 1.0 - neck)] {
+            let first = (human.follows.iter()).position(|f| usize::from(*f) == p);
+            let Some(at) = first.filter(|_| k > 0.0) else {
+                continue;
+            };
+            let turn = turned(air.head, k);
+            let around = about(worlds[at].translation.into(), turn);
+            for (world, part) in worlds.iter_mut().zip(&human.follows) {
+                if (p..=HEAD).contains(&usize::from(*part)) {
+                    *world = around * *world;
+                }
+            }
+            whole = turn * whole;
+        }
+    }
+    let [down, aside] = air.eyes;
+    let turn = whole * turned([down, aside, 0.0], 1.0) * whole.inverse();
+    for eye in &rig.eyes {
+        if let Some(world) = worlds.get_mut(usize::from(*eye)) {
+            *world = about(world.translation.into(), turn) * *world;
+        }
+    }
+}
+
 /// Le personnage à cet instant. `size` : ses dimensions dans la scène, en mètres.
 pub(crate) fn alive(asset: &AssetRig, life: &Life, pose: &Pose, size: Vec3) -> Alive {
     let rig = asset.rig;
@@ -497,7 +556,8 @@ pub(crate) fn alive(asset: &AssetRig, life: &Life, pose: &Pose, size: Vec3) -> A
         body = whole(&act, human.is_some(), size);
     }
 
-    let still = pose.is_still();
+    let air = pose.visage.air();
+    let still = pose.is_still() && pose.visage.rests();
     if still && !file && named.is_none() {
         return Alive {
             body,
@@ -510,7 +570,7 @@ pub(crate) fn alive(asset: &AssetRig, life: &Life, pose: &Pose, size: Vec3) -> A
     };
     let none = Act::default();
     let mine = if clip.is_some() { &none } else { &act };
-    let worlds = if !file && named.is_none() && clip.is_none() {
+    let mut worlds = if !file && named.is_none() && clip.is_none() {
         by_forge(mine)
     } else {
         let mut places = if let Some(clip) = named {
@@ -541,6 +601,12 @@ pub(crate) fn alive(asset: &AssetRig, life: &Life, pose: &Pose, size: Vec3) -> A
         }
         worlds
     };
+    if let Some(human) = human
+        && !pose.visage.rests()
+    {
+        // Un mouvement choisi dans le fichier garde sa tête.
+        look(rig, human, &air, named.is_none(), &mut worlds);
+    }
     let bones = (rig.bones.iter())
         .map(|b| rows(&(worlds[usize::from(b.joint)] * b.bind)))
         .collect();

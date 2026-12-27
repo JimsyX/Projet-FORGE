@@ -210,6 +210,8 @@ fn the_document_has_a_limit() {
             bounce: 0,
             matter: None,
             life: None,
+            mood: None,
+            alive: false,
         })
         .collect();
     let mut e = Editor::new();
@@ -422,6 +424,7 @@ impl AssetSource for OneModel {
             min: Vec3::new(-2.0, 1.0, -1.0),
             max: Vec3::new(2.0, 3.0, 1.0),
             rig: None,
+            face: None,
         })
     }
 }
@@ -445,6 +448,7 @@ fn the_view_follows_the_document_and_the_selection() {
         transform: glam::Mat4::IDENTITY,
         limb: None,
         bend: Default::default(),
+        morph: false,
     };
     // D'abord sans le modèle : une boîte grise le remplace.
     view.sync(&e, &mut scene, &NoAssets, false);
@@ -514,6 +518,7 @@ fn a_matter_covers_the_whole_object() {
         transform: glam::Mat4::IDENTITY,
         limb: None,
         bend: Default::default(),
+        morph: false,
     }]);
     let mut materials = |e: &Editor| {
         view.sync(e, &mut scene, &model, false);

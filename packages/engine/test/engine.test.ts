@@ -78,9 +78,10 @@ function fakeRaw(overrides: Partial<RawEngine> = {}) {
     playInput: (dx, dy) => void calls.play.push(`input ${dx} ${dy}`),
     playButton: () => void calls.play.push('button'),
     playTap: (x) => (x > 0 ? 4 : -1),
-    playState: () => ({ steps: 3, counters: [], message: null, ended: null, acting: false, overloaded: false, hero: false, physics: false, revision: 1, fingerprint: '00' }),
+    playState: () => ({ steps: 3, counters: [], message: null, speaker: null, ended: null, acting: false, overloaded: false, hero: false, physics: false, revision: 1, fingerprint: '00' }),
     playSounds: () => ({ listener: [0, 1, 5, 0, 0, -1], music: null, sounds: [{ sound: 'ding', at: [1, 0, 0], step: 2 }], step: 3 }),
     moveAsset: (clip) => (calls.moves.push(clip), clip !== 'Absent'),
+    faceAsset: (mood, text) => (calls.moves.push(`visage ${mood}|${text}`), true),
     assetMoving: () => calls.moves.length > 0,
     assetSound: (id) => (id === 42 ? { sampleRate: 8000, channels: 1, samples: new Float32Array([0, 0.5, -0.5]) } : null),
     ...overrides,
@@ -563,6 +564,9 @@ describe('ressources importées', () => {
     // « Voir bouger » : la démonstration, ou un mouvement du fichier (14q).
     expect([handle.moveAsset(), handle.moveAsset('Danse'), handle.moveAsset('Absent')]).toEqual([true, true, false]);
     expect(calls.moves).toEqual([undefined, 'Danse', 'Absent']);
+    // Son visage (14q-2) : une expression, ou une phrase.
+    expect([handle.faceAsset({ mood: 'joy' }), handle.faceAsset({ text: 'Oh !' })]).toEqual([true, true]);
+    expect(calls.moves.slice(3)).toEqual(['visage joy|', 'visage |Oh !']);
     handle.releaseAsset(42);
     expect(calls.released).toEqual([42]);
     // Un refus n'arrête pas le moteur.

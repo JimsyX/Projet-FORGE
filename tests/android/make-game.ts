@@ -2,7 +2,7 @@
  * Écrit un jeu d'essai dans un fichier `.forgejeu` : la CI le range dans le lecteur modèle
  * (forge-apk), installe l'APK sur un émulateur et le fait jouer.
  *
- *   node --experimental-transform-types tests/android/make-game.ts <fichier.forgejeu> [formes|crayonne|matieres|recette|pieces|physique|meute|averse|traversee|parade|balade|concert|aventure|minijeux|musee|record]
+ *   node --experimental-transform-types tests/android/make-game.ts <fichier.forgejeu> [formes|crayonne|matieres|recette|pieces|physique|meute|averse|traversee|parade|balade|rencontre|concert|aventure|minijeux|musee|record]
  *
  * « formes » (par défaut, 14h) : le petit jeu de `shapes-game.ts`, regardé au pixel.
  * « crayonne » (14k-2) : le même, dessiné sur du papier, regardé au pixel aussi.
@@ -15,6 +15,7 @@
  * « traversee » (14p-3) : la scène de référence de `side-game.ts` (vue de côté), même principe.
  * « parade » (14p-4) : la scène de référence de `lively-game.ts` (personnages animés), même principe.
  * « balade » (14q) : la scène de référence de `human-game.ts` (vrais corps, à squelette), même principe.
+ * « rencontre » (14q-2) : la scène de référence de `face-game.ts` (les visages), même principe.
  * « concert » (14j) : le jeu des sons de `sound-game.ts`, ses sons décodés sur le téléphone.
  * « aventure », « minijeux », « musee » (14n-1) : les jeux à plusieurs niveaux de `levels-game.ts`.
  * « record » (14n-2) : l'aventure, avec un record (le plus grand Score).
@@ -22,6 +23,7 @@
 import { writeFileSync } from 'node:fs';
 import { appearGame } from './appear-game.ts';
 import { coinsGame } from './coins-game.ts';
+import { faceGame } from './face-game.ts';
 import { humanGame } from './human-game.ts';
 import { levelsGame } from './levels-game.ts';
 import { livelyGame } from './lively-game.ts';
@@ -43,6 +45,7 @@ const GAMES: Record<string, () => Uint8Array> = {
   traversee: sideGame,
   parade: () => livelyGame(),
   balade: humanGame,
+  rencontre: faceGame,
   concert: soundGame,
   aventure: () => levelsGame('aventure'),
   minijeux: () => levelsGame('minijeux'),

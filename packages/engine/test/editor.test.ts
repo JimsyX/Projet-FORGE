@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { APPEAR_OBJECTS, APPEAR_PLAY } from './appear.ts';
+import { FACE_OBJECTS, FACE_PLAY } from './faces.ts';
 import { HUMAN_OBJECTS, HUMAN_PLAY } from './human.ts';
 import { LIVELY_OBJECTS, LIVELY_PLAY } from './lively.ts';
 import { SIDE_OBJECTS, SIDE_PLAY } from './side.ts';
 import { COIN_OBJECTS, COIN_PLAY, SOUND_PLAY } from './coins.ts';
 import { PHYSICS_OBJECTS, PHYSICS_PLAY } from './physics.ts';
-import { applyLook, motionClip, checkMatter, checkObject, isMatterId, matterLabel, MATTERS, usualMatter, EDITOR_LIMITS, loadLocalSceneData, lookLabel, lookOf, readScene, sceneFileVersion, EditorError, EditorGestures, loadLocalScene, projectSceneKey, readSceneFile, saveLocalScene, sceneModelKeys, SCENE_STORAGE_KEY, TAP_SLOP_PX, toEditorError, writeSceneFile, type EditorObject, type EditorTool, type GestureTarget, type NdcPoint, type PlaySetup } from '../src/index.ts';
+import { applyLook, motionClip, checkMatter, checkObject, isMatterId, matterLabel, MATTERS, usualMatter, EDITOR_LIMITS, loadLocalSceneData, lookLabel, lookOf, readScene, sceneFileVersion, EditorError, EditorGestures, loadLocalScene, PLAY_MOODS, projectSceneKey, readSceneFile, saveLocalScene, sceneModelKeys, SCENE_STORAGE_KEY, TAP_SLOP_PX, toEditorError, writeSceneFile, type EditorObject, type EditorTool, type GestureTarget, type NdcPoint, type PlaySetup } from '../src/index.ts';
 
 const cube = (id: number, extra: Partial<EditorObject> = {}): EditorObject => ({
   id,
@@ -312,6 +313,35 @@ describe('fichier de scène v11 (14q) : les personnages à squelette', () => {
   });
 });
 
+describe('fichier de scène v12 (14q-2) : les visages', () => {
+  it('ce qu’ils expriment et disent passe en version 12 et se relit à l’identique', () => {
+    const text = writeSceneFile(FACE_OBJECTS, FACE_PLAY);
+    expect(JSON.parse(text).version).toBe(12);
+    expect(readScene(text)).toEqual({ objects: FACE_OBJECTS, play: FACE_PLAY, version: 12 });
+    // Une seule chose suffit : une expression au départ, un visage qui vit, ou une règle.
+    const plain = FACE_OBJECTS.map(({ mood: _mood, alive: _alive, ...o }) => o);
+    const one = (extra: Partial<EditorObject>) => plain.map((o, i) => (i === 0 ? { ...o, ...extra } : o));
+    expect([sceneFileVersion(plain, HUMAN_PLAY), sceneFileVersion(one({ mood: 'joy' })), sceneFileVersion(one({ alive: true })), sceneFileVersion(plain, FACE_PLAY)]).toEqual([11, 12, 12, 12]);
+    // Un personnage d'un jeu déjà fait garde sa version : une application plus ancienne le lit.
+    expect(sceneFileVersion(HUMAN_OBJECTS, HUMAN_PLAY)).toBe(11);
+  });
+
+  it('un visage illisible, sans squelette, ou dans une version plus ancienne, est refusé', () => {
+    const file = JSON.parse(writeSceneFile(FACE_OBJECTS, FACE_PLAY));
+    expect(() => readScene(JSON.stringify({ ...file, version: 11 }))).toThrow(/objet n°1 invalide/);
+    const plain = file.objects.map(({ mood: _mood, alive: _alive, ...o }: EditorObject) => o);
+    expect(() => readScene(JSON.stringify({ ...file, version: 11, objects: plain }))).toThrow(/visages de la version 12/);
+    const { motion: _motion, alive: _alive, ...still } = FACE_OBJECTS[0]!;
+    const model: EditorObject = { ...still, motion: 'auto' };
+    for (const mood of ['', 'calm', 'content', 3, null]) expect(checkObject({ ...model, mood }), String(mood)).toBeNull();
+    for (const { id } of PLAY_MOODS) expect(checkObject({ ...model, mood: id })).toEqual({ ...model, mood: id });
+    for (const alive of ['oui', 1, null]) expect(checkObject({ ...model, alive }), String(alive)).toBeNull();
+    expect(checkObject({ ...model, alive: false })).toEqual(model);
+    // Immobile, ou un cube : il n'a pas de visage.
+    for (const o of [still, cube(1)]) for (const extra of [{ mood: 'joy' }, { alive: true }]) expect(checkObject({ ...o, ...extra })).toBeNull();
+  });
+});
+
 describe('fichier de scène', () => {
   it('s’écrit et se relit à l’identique, rangé par numéro', () => {
     const objects = [cube(4, { name: 'Table', position: [1200, 0, -300] }), cube(1), { ...cube(2), kind: 'asset' as const, asset: '00ff-12', color: '#FFFFFF' }];
@@ -336,7 +366,7 @@ describe('fichier de scène', () => {
     };
     expect(refused('{')).toBe('bad-file');
     expect(refused(JSON.stringify({ format: 'autre', version: 1, objects: [] }))).toBe('bad-file');
-    expect(refused(JSON.stringify({ format: 'forge-scene', version: 12, objects: [] }))).toBe('bad-file');
+    expect(refused(JSON.stringify({ format: 'forge-scene', version: 13, objects: [] }))).toBe('bad-file');
     expect(refused(wrap([cube(1), cube(1)]))).toBe('duplicate-id');
     expect(refused(wrap(Array.from({ length: EDITOR_LIMITS.maxObjects + 1 }, (_, i) => cube(i))))).toBe('too-many-objects');
     for (const bad of [

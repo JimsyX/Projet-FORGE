@@ -22,6 +22,7 @@ mod editor;
 mod play;
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -30,13 +31,15 @@ use engine_assets::{Asset, AssetId, AssetInfo, Assets, Bundle, Limits, Status};
 use engine_core::caps::{self, Device, GraphicsApi, Quality};
 use engine_core::clock::FrameClock;
 use engine_core::demo::cube_model;
+use engine_core::face::Mood;
 use engine_core::frame::{DrawItem, FrameData, MaterialData, MeshKind, TextureId};
 use engine_core::glam::{Quat, Vec2, Vec3};
 use engine_core::sharpness::Sharpness;
 use engine_core::step::{FixedStep, Smoothed};
 use engine_render::{PostEffect, Renderer, supported_sample_count};
 use engine_scene::{
-    EntityDesc, EntityId, MAX_ENTITIES, Material, Rehearsal, Scene, Shape, Transform, demo,
+    EntityDesc, EntityId, MAX_ENTITIES, Material, Rehearsal, Scene, SceneCamera, Shape, Transform,
+    Voice, close_to_face, demo,
 };
 use js_sys::{Array, Object, Promise, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
@@ -133,6 +136,7 @@ pub async fn webgpu_self_test(
                 ..Default::default()
             },
             bones: None,
+            face: None,
         }],
         ..Default::default()
     };
@@ -323,6 +327,8 @@ pub async fn start_engine(
         models: editor::EditorModels::default(),
         playing: None,
         moving: None,
+        voices: BTreeMap::new(),
+        far: None,
         frame: FrameData::default(),
         update_ms: Smoothed::default(),
         performance: web_sys::window().and_then(|w| w.performance()),
@@ -516,6 +522,7 @@ fn asset_object(info: &AssetInfo, asset: Option<&Asset>) -> JsValue {
             set(&o, "triangles", model.triangles() as u32);
             set(&o, "images", model.images.len() as u32);
             set(&o, "lively", model.lively());
+            set(&o, "face", model.face.is_some());
             // Un personnage à squelette (14q) : ses mouvements, et si Forge y reconnaît un corps humain. Un
             // squelette que Forge ne sait pas faire bouger dit pourquoi (`stiff`).
             if let Some(skeleton) = &model.skeleton {
@@ -605,6 +612,10 @@ pub struct Engine {
     playing: Option<play::Playing>,
     /// Le modèle montré est en train de bouger (« Voir bouger », 14p-4).
     moving: Option<Rehearsal>,
+    /// Les voix enregistrées (14q-2), par clé de son : quand la bouche s'ouvre.
+    voices: BTreeMap<String, Voice>,
+    /// D'où l'on regardait le modèle avant de s'approcher de son visage (14q-2).
+    far: Option<SceneCamera>,
 }
 
 impl Engine {
@@ -658,6 +669,7 @@ impl Engine {
         // Changer de scène arrête la partie (ses objets disparaissent avec la scène).
         self.playing = None;
         self.moving = None;
+        self.far = None;
         self.floor = if which == demo::Demo::Editor {
             demo::editor(&mut self.scene)
         } else {
@@ -808,7 +820,8 @@ impl Engine {
         self.shown = Some(shown);
         // Un modèle en remplace un autre (une cote corrigée dans la Conception 3D) : on garde
         // le point de vue choisi au doigt ou à la souris.
-        let view = (self.demo == demo::Demo::Showcase).then(|| self.scene.camera());
+        let view = (self.demo == demo::Demo::Showcase)
+            .then(|| self.far.take().unwrap_or(self.scene.camera()));
         self.load(demo::Demo::Showcase);
         if let Some(view) = view {
             self.scene.set_camera(view);
@@ -1138,10 +1151,21 @@ impl Engine {
     /// Les échantillons d'un son prêt (14j), décodé par le moteur (WAV, Ogg Vorbis), pour que la
     /// page le joue : `{ sampleRate, channels, samples }` (entrelacés, de -1 à 1), ou `null`.
     #[wasm_bindgen(js_name = assetSound)]
-    pub fn asset_sound(&self, id: u32) -> JsValue {
-        let Some(Asset::Sound(sound)) = self.assets.peek(AssetId(id)) else {
+    pub fn asset_sound(&mut self, id: u32) -> JsValue {
+        let id = AssetId(id);
+        let Some(Asset::Sound(sound)) = self.assets.peek(id) else {
             return JsValue::NULL;
         };
+        // Si quelqu'un le dit (14q-2), sa bouche le suivra, même une fois le son rendu à la page.
+        let channels = usize::from(sound.channels);
+        if let Some(info) = self.assets.info(id)
+            && let Some(voice) = Voice::listen(&sound.samples, channels, sound.sample_rate)
+        {
+            if let Some(p) = &mut self.playing {
+                p.play.hear(&info.key, voice.clone());
+            }
+            self.voices.insert(info.key, voice);
+        }
         let o = Object::new();
         set(&o, "sampleRate", sound.sample_rate);
         set(&o, "channels", u32::from(sound.channels));
@@ -1176,12 +1200,38 @@ impl Engine {
     /// démonstration. Renvoie `false` si rien ne bouge en lui.
     #[wasm_bindgen(js_name = moveAsset)]
     pub fn move_asset(&mut self, clip: Option<String>) -> bool {
+        if let Some(view) = self.far.take() {
+            self.scene.set_camera(view);
+        }
         self.moving = match &self.shown {
             Some(Shown::Model { model, .. }) if self.demo == demo::Demo::Showcase => {
                 Rehearsal::of(&model.shape(), clip.as_deref())
             }
             _ => None,
         };
+        self.moving.is_some()
+    }
+
+    /// Montre le visage du modèle affiché (14q-2) : cette humeur un moment (`mood`, vide : aucune), ou il dit
+    /// cette phrase, puis il s'arrête tout seul. On s'approche de lui la première fois, jusqu'à ce qu'on le
+    /// regarde bouger en entier. Renvoie `false` s'il n'a pas de visage.
+    #[wasm_bindgen(js_name = faceAsset)]
+    pub fn face_asset(&mut self, mood: &str, text: &str) -> bool {
+        self.moving = match &self.shown {
+            Some(Shown::Model { model, .. }) if self.demo == demo::Demo::Showcase => {
+                Rehearsal::face(&model.shape(), Mood::parse(mood), text)
+            }
+            _ => None,
+        };
+        if self.moving.is_some()
+            && self.far.is_none()
+            && let Some(Shown::Model { model, .. }) = &self.shown
+            && let SceneCamera::Orbit(mut orbit) = self.scene.camera()
+        {
+            self.far = Some(SceneCamera::Orbit(orbit));
+            close_to_face(&model.shape(), demo::SHOWCASE_SIZE, &mut orbit);
+            self.scene.set_camera(SceneCamera::Orbit(orbit));
+        }
         self.moving.is_some()
     }
 

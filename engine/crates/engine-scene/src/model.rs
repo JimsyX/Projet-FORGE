@@ -1,5 +1,6 @@
 //! Poser un modèle chargé (phase 14d) dans la scène : chaque morceau devient un objet.
 
+use engine_core::camera::Orbit;
 pub use engine_core::frame::ModelPiece;
 use glam::{Mat4, Quat, Vec3};
 
@@ -46,6 +47,18 @@ pub fn show_size(shape: &AssetShape, size: f32) -> Vec3 {
     }
 }
 
+/// S'approche du visage d'un personnage montré debout, au centre, à cette taille (14q-2) : de face, à peine de
+/// côté, sa tête au milieu de l'image.
+pub fn close_to_face(shape: &AssetShape, size: f32, orbit: &mut Orbit) {
+    let height = show_size(shape, size).y;
+    orbit.target = Vec3::new(0.0, height * 0.925, 0.0);
+    // La hauteur vue : deux fois et demie celle de sa tête.
+    let half = (orbit.fov_y_degrees.to_radians() * 0.5).tan();
+    orbit.distance = height * 0.33 / (2.0 * half);
+    orbit.min_distance = orbit.min_distance.min(orbit.distance * 0.6);
+    (orbit.yaw, orbit.pitch) = (0.2, 0.04);
+}
+
 /// La boîte du modèle tel qu'on le montre : debout s'il a un squelette.
 fn boxed(shape: &AssetShape) -> (Vec3, Vec3) {
     (shape.rig).map_or((shape.min, shape.max), |r| (r.min, r.max))
@@ -75,15 +88,16 @@ impl Scene {
             return self.spawn_model(shape.pieces, fit_on_floor(shape.min, shape.max, size));
         }
         let place = (Vec3::ZERO, Quat::IDENTITY, show_size(shape, size));
-        let shown = pieces_of(shape, place, Some(&Life::Auto), &Pose::default());
+        let shown = pieces_of(shape, place, Some(&Life::Auto), &Pose::default(), 0);
         (shape.pieces.iter().zip(shown))
             .filter_map(|(piece, place)| {
-                let (transform, bones) = place?;
+                let place = place?;
                 self.spawn(EntityDesc {
-                    bones,
+                    bones: place.bones,
+                    face: place.face,
                     ..EntityDesc::shape(
                         Shape::Loaded(piece.mesh),
-                        transform,
+                        place.transform,
                         Material(piece.material),
                     )
                 })
@@ -101,11 +115,12 @@ impl Scene {
         moves: &Rehearsal,
     ) {
         let shown = moves.pieces(shape, show_size(shape, size));
-        for (entity, (transform, bones)) in entities.iter().zip(shown.into_iter().flatten()) {
-            self.set_transform(*entity, transform);
-            if let Some(bones) = bones {
+        for (entity, place) in entities.iter().zip(shown.into_iter().flatten()) {
+            self.set_transform(*entity, place.transform);
+            if let Some(bones) = place.bones {
                 self.set_bones(*entity, bones);
             }
+            self.set_face(*entity, place.face);
         }
     }
 }
@@ -136,6 +151,7 @@ mod tests {
             transform: Mat4::from_translation(Vec3::new(x, 0.0, 0.0)),
             limb: None,
             bend: Default::default(),
+            morph: false,
         };
         let bad = ModelPiece {
             transform: Mat4::from_cols_array(&[f32::NAN; 16]),

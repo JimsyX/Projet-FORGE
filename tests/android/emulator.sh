@@ -77,7 +77,7 @@ adb push "$ICONE" "$dev/icone.png" > /dev/null
 adb push "$LECTEUR_GOOGLE" "$dev/lecteur-google.bin" > /dev/null
 node --experimental-transform-types tests/android/make-game.ts "$OUT/pieces.forgejeu" pieces
 adb push "$OUT/pieces.forgejeu" "$dev/pieces.forgejeu" > /dev/null
-for game in physique meute averse traversee parade balade concert crayonne matieres recette aventure record; do
+for game in physique meute averse traversee parade balade rencontre concert crayonne matieres recette aventure record; do
   node --experimental-transform-types tests/android/make-game.ts "$OUT/$game.forgejeu" "$game"
   adb push "$OUT/$game.forgejeu" "$dev/$game.forgejeu" > /dev/null
 done
@@ -99,6 +99,9 @@ paraded="$(node --experimental-transform-types -e "import('./tests/android/livel
 # Et pour celle des vrais corps, à squelette (14q).
 strolled="$(node --experimental-transform-types -e "import('./tests/android/human-game.ts').then((m) => console.log(m.HUMAN_END))")"
 [ -n "$strolled" ]
+# Et pour celle des visages (14q-2).
+met="$(node --experimental-transform-types -e "import('./tests/android/face-game.ts').then((m) => console.log(m.FACE_END))")"
+[ -n "$met" ]
 adb shell chmod 755 "$dev/publier"
 # La première fois qu'une application passe en plein écran, Android montre une fois le message
 # « Affichage en plein écran — balayez vers le bas pour quitter » (le joueur appuie sur « OK ») ; ici
@@ -535,7 +538,10 @@ missed=""
 for game in carres.swf carres.love carres.sb3; do
   adb push "$OUT/$game" "/sdcard/Download/$game" > /dev/null
   adb shell content call --uri content://media --method scan_file --arg "/sdcard/Download/$game" > /dev/null 2>&1 || true
-  # Une ludothèque vide : un seul bouton « Jouer ».
+  # Une ludothèque vide : un seul bouton « Jouer ». Boreal est fermé d'abord : si l'on vide une application dont
+  # l'écran est ouvert, Android laisse une seconde à cet écran, puis tue tout ce qui porte son nom, même ce qu'on
+  # vient de rouvrir (« remove task », vu sur la CI, 14q-2 : Boreal rouvert 0,3 s trop tôt, plus rien à l'écran).
+  adb shell am force-stop app.ecosysteme.boreal
   adb shell pm clear app.ecosysteme.boreal > /dev/null
   launch app.ecosysteme.boreal
   wait_log "forge-lecteur: ludothèque prête"
@@ -699,6 +705,13 @@ adb shell pm install -r "$dev/jeu-1.5.5.apk"
 play_until "$strolled"
 adb exec-out screencap -p > "$OUT/balade-fin.png"
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-balade.txt"
+
+echo "== 7 octies. 14q-2 : les visages vivent (1.5.6) : Malik parle, la gardienne rit avec sa voix, la même partie que dans le moteur natif"
+publish 1.5.6 "$dev/rencontre.forgejeu"
+adb shell pm install -r "$dev/jeu-1.5.6.apk"
+play_until "$met"
+adb exec-out screencap -p > "$OUT/rencontre-fin.png"
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-rencontre.txt"
 
 echo "== 8. 14k-2 : le jeu en crayonné, mis à jour en 1.6.0, est dessiné sur du papier"
 publish 1.6.0 "$dev/crayonne.forgejeu"

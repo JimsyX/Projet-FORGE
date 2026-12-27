@@ -8,6 +8,8 @@ import {
   CONDITION_KINDS,
   DEFAULT_HERO_SPEED,
   DEFAULT_RHYTHM,
+  faceless,
+  FEELINGS,
   GRAVITY_CHOICES,
   gravityChoice,
   HOLDS,
@@ -45,10 +47,12 @@ import {
   withConditions,
   withGravity,
   withLife,
+  type Faces,
   type SoundChoice,
 } from './rules.ts';
 
 const L = PLAY_LIMITS;
+const NO_FACES: Faces = new Map();
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
 /** Un champ qui n'envoie sa valeur qu'à la fin de la saisie ; une saisie refusée revient à la valeur. */
@@ -304,7 +308,7 @@ function turned<T extends { turn?: boolean }>(value: T, turn: boolean): T {
 const directionChoices = (directions: readonly { id: string; label: string }[], now: string, setup: PlaySetup) => [...seenAs(directions, setup), ...(now === 'other' ? [{ id: 'other', label: 'en biais (gardé tel quel)' }] : [])];
 
 /** Les réglages d'une action, selon sa sorte. */
-function ActionFields({ action, when, objects, setup, sounds, onChange }: { action: PlayAction; when: PlayWhen; objects: readonly EditorObject[]; setup: PlaySetup; sounds: readonly SoundChoice[]; onChange: (a: PlayAction) => void }) {
+function ActionFields({ action, when, objects, setup, sounds, faces, onChange }: { action: PlayAction; when: PlayWhen; objects: readonly EditorObject[]; setup: PlaySetup; sounds: readonly SoundChoice[]; faces: Faces; onChange: (a: PlayAction) => void }) {
   const withIt = itAllowed(when);
   const target = (a: Extract<PlayAction, { target: PlayTarget }>, fits?: typeof steerable) => (
     <TargetChoice label="Qui" target={a.target} objects={objects} setup={setup} withIt={withIt} {...(fits ? { fits } : {})} onChange={(t) => onChange({ ...a, target: t })} testId="action-target" />
@@ -315,6 +319,27 @@ function ActionFields({ action, when, objects, setup, sounds, onChange }: { acti
       <TurnCheck turn={a.turn === true} onChange={(turn) => onChange(turned(a, turn))} testId="action-turn" />
     </>
   );
+  /** Combien de temps cela dure ; 0 : jusqu'à la prochaine fois. */
+  const lasting = (a: Extract<PlayAction, { kind: 'say' | 'feel' }>) => (
+    <Field
+      label="Pendant (0 : reste)"
+      unit="s"
+      decimal
+      value={thousandths(a.ms)}
+      parse={(text) => {
+        const n = parseThousandths(text);
+        return n === null ? null : thousandths(n <= 0 ? 0 : clamp(n, L.minTimerMs, L.maxTimerMs));
+      }}
+      onCommit={(text) => onChange({ ...a, ms: parseThousandths(text)! })}
+      testId="action-ms"
+    />
+  );
+  const noFace = (who: PlayTarget, effect: string) =>
+    faceless(who, when, objects, setup, faces) && (
+      <small className="status-warn" role="status" data-testid="action-no-face">
+        ⚠ Ce personnage n’a pas d’expressions dans son fichier : {effect}
+      </small>
+    );
   switch (action.kind) {
     case 'hide':
     case 'show':
@@ -435,18 +460,52 @@ function ActionFields({ action, when, objects, setup, sounds, onChange }: { acti
       return (
         <>
           <Field label="Texte" value={action.text} wide maxLength={L.maxTextChars} parse={(t) => (textOk(t) ? t.trim() : null)} onCommit={(text) => onChange({ ...action, text })} testId="action-text" />
-          <Field
-            label="Pendant (0 : reste)"
-            unit="s"
-            decimal
-            value={thousandths(action.ms)}
-            parse={(text) => {
-              const n = parseThousandths(text);
-              return n === null ? null : thousandths(n <= 0 ? 0 : clamp(n, L.minTimerMs, L.maxTimerMs));
-            }}
-            onCommit={(text) => onChange({ ...action, ms: parseThousandths(text)! })}
-            testId="action-ms"
-          />
+          {lasting(action)}
+          <label className="editor-field">
+            <span>Qui le dit</span>
+            <select
+              value={action.who ? targetKey(action.who) : ''}
+              onChange={(e) => {
+                // Sans personne pour le dire, il n'y a plus de voix non plus.
+                const { who: _gone, voice, ...rest } = action;
+                onChange(e.target.value === '' ? rest : { ...rest, who: targetFromKey(e.target.value), ...(voice === undefined ? {} : { voice }) });
+              }}
+              data-testid="action-who"
+            >
+              <option value="">personne : un texte en haut</option>
+              {targetOptions(objects, setup, withIt, action.who).map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {action.who && (
+            <>
+              <SoundSelect
+                label="Sa voix"
+                value={action.voice}
+                sounds={sounds}
+                none="sans : sa bouche suit les lettres"
+                onChange={(voice) => {
+                  const { voice: _gone, ...rest } = action;
+                  onChange(voice === undefined ? rest : { ...rest, voice });
+                }}
+                testId="action-voice"
+              />
+              <small className="muted">Le texte vient dans une bulle au-dessus de sa tête. Avec un enregistrement (ajouté dans « Sons du jeu »), sa bouche suit la voix.</small>
+              {noFace(action.who, 'on lira la bulle, mais sa bouche ne bougera pas.')}
+            </>
+          )}
+        </>
+      );
+    case 'feel':
+      return (
+        <>
+          {target(action)}
+          <Choose label="Émotion" value={action.mood} options={FEELINGS} onChange={(mood) => onChange({ ...action, mood })} testId="action-mood" />
+          {lasting(action)}
+          {noFace(action.target, 'on ne verra rien.')}
         </>
       );
     case 'end':
@@ -519,6 +578,7 @@ function RuleCard({
   objects,
   setup,
   sounds,
+  faces,
   problem,
   onChange,
   onMove,
@@ -530,6 +590,7 @@ function RuleCard({
   objects: readonly EditorObject[];
   setup: PlaySetup;
   sounds: readonly SoundChoice[];
+  faces: Faces;
   problem?: PlayError;
   onChange: (r: PlayRule) => void;
   onMove: (by: -1 | 1) => void;
@@ -564,7 +625,7 @@ function RuleCard({
         {rule.actions.map((a, j) => (
           <li key={j} className="rules-row" data-testid="rule-action" data-action={j}>
             <Choose label={j === 0 ? 'Alors' : 'Et'} value={a.kind} options={ACTION_KINDS} onChange={(kind) => setAction(j, newAction(kind, objects, setup, rule.when, sounds.map((x) => x.key)))} testId="action-kind" />
-            <ActionFields action={a} when={rule.when} objects={objects} setup={setup} sounds={sounds} onChange={(next) => setAction(j, next)} />
+            <ActionFields action={a} when={rule.when} objects={objects} setup={setup} sounds={sounds} faces={faces} onChange={(next) => setAction(j, next)} />
             <button className="btn btn-small btn-ghost" onClick={() => onChange({ ...rule, actions: removeAt(rule.actions, j) })} disabled={rule.actions.length === 1} aria-label="Retirer cette action" title="Retirer cette action" data-testid="action-remove">
               ✕
             </button>
@@ -639,7 +700,7 @@ function Sounds({ sounds, onImport, onListen }: { sounds: readonly SoundChoice[]
   const input = useRef<HTMLInputElement>(null);
   return (
     <fieldset className="editor-group rules-sounds" data-testid="rules-sounds" data-sounds={sounds.length}>
-      <legend>Sons du jeu (bruitages, musique)</legend>
+      <legend>Sons du jeu (bruitages, voix, musique)</legend>
       {sounds.length === 0 && (
         <p className="muted">
           <small>Importe un son (WAV ou Ogg, 30 s au plus) : les règles pourront le jouer, depuis un objet (on l’entend de son côté) ou partout, et en musique de fond.</small>
@@ -688,6 +749,7 @@ export default function RulesEditor({
   problems,
   onChange,
   sounds = [],
+  faces = NO_FACES,
   onImportSounds = () => undefined,
   onListen = () => undefined,
 }: {
@@ -696,6 +758,8 @@ export default function RulesEditor({
   problems: readonly PlayError[];
   onChange: (next: PlaySetup) => void;
   sounds?: readonly SoundChoice[];
+  /** Les modèles dont on sait s'ils ont un visage (14q-2) : sans lui, une expression ne se voit pas. */
+  faces?: Faces;
   onImportSounds?: (files: FileList | null) => void;
   onListen?: (key: string) => void;
 }) {
@@ -826,6 +890,7 @@ export default function RulesEditor({
               objects={objects}
               setup={setup}
               sounds={sounds}
+              faces={faces}
               {...(problems.find((p) => p.rule === i) ? { problem: problems.find((p) => p.rule === i)! } : {})}
               onChange={(r) => onChange({ ...setup, rules: replaceAt(setup.rules, i, r) })}
               onMove={(by) => onChange({ ...setup, rules: moveAt(setup.rules, i, by) })}

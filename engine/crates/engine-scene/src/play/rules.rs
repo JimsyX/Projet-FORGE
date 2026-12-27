@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 
+use engine_core::face::Mood;
 use glam::IVec3;
 
 use crate::editor::{
@@ -270,6 +271,10 @@ pub enum Action {
     Say {
         text: String,
         ms: u32,
+        /// Qui le dit (14q-2) : le texte vient au-dessus de lui, et sa bouche bouge s'il a un visage.
+        who: Option<Target>,
+        /// Sa voix enregistrée (la clé d'un son du jeu) : on l'entend, et la bouche la suit.
+        voice: Option<String>,
     },
     /// Fin de partie, gagnée ou perdue, avec un texte.
     End {
@@ -331,6 +336,14 @@ pub enum Action {
     Gesture {
         target: Target,
         gesture: Gesture,
+    },
+    /// Exprime une humeur (14q-2) ; `None` : le calme. On le voit, la partie n'en est pas changée.
+    Feel {
+        target: Target,
+        mood: Option<Mood>,
+        /// Pendant tant de millisecondes, puis il reprend son expression de départ ; 0 : jusqu'à nouvel
+        /// ordre.
+        ms: u32,
     },
 }
 
@@ -705,13 +718,31 @@ impl Check<'_> {
                     Err(RuleProblem::BadValue)
                 }
             }
-            Action::Say { text, ms } => {
+            Action::Say {
+                text,
+                ms,
+                who,
+                voice,
+            } => {
+                if let Some(who) = who {
+                    self.target(who, it_allowed)?;
+                }
                 if !clean_text(text) {
                     Err(RuleProblem::BadText)
                 } else if *ms != 0 && !timer_ok(*ms) {
                     Err(RuleProblem::BadTimer)
+                } else if voice.as_deref().is_some_and(|v| !sound_key_ok(v)) {
+                    Err(RuleProblem::BadSound)
                 } else {
                     Ok(())
+                }
+            }
+            Action::Feel { target, ms, .. } => {
+                self.target(target, it_allowed)?;
+                if *ms == 0 || timer_ok(*ms) {
+                    Ok(())
+                } else {
+                    Err(RuleProblem::BadTimer)
                 }
             }
             Action::End { text, .. } => {

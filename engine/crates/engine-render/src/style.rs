@@ -17,7 +17,7 @@ use engine_core::glam::{Mat4, Vec3};
 use engine_core::rig::BoneRows;
 
 use crate::renderer::{
-    DEPTH_FORMAT, PipelineDesc, object_layouts, object_source, pipeline, uniform_buffer,
+    CutStep, DEPTH_FORMAT, PipelineDesc, object_layouts, object_source, pipeline, uniform_buffer,
     uniform_entry,
 };
 
@@ -277,6 +277,13 @@ fn loaded_texture(
     }
 }
 
+/// Une ombre se dessine un peu en retrait : une surface ne se fait pas d'ombre à elle-même.
+const SHADOW_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
+    constant: 2,
+    slope_scale: 2.0,
+    clamp: 0.0,
+};
+
 pub(crate) fn depth_state(bias: wgpu::DepthBiasState) -> wgpu::DepthStencilState {
     wgpu::DepthStencilState {
         format: DEPTH_FORMAT,
@@ -305,11 +312,7 @@ impl StylePipelines {
             device,
             PipelineDesc {
                 format: None,
-                depth: Some(depth_state(wgpu::DepthBiasState {
-                    constant: 2,
-                    slope_scale: 2.0,
-                    clamp: 0.0,
-                })),
+                depth: Some(depth_state(SHADOW_BIAS)),
                 ..PipelineDesc::new("ombres", &source(crate::SHADOW_SHADER), &before, buffers)
             },
         );
@@ -489,6 +492,41 @@ impl StyleKit {
         )
     }
 
+    /// Le programme d'une image découpée (14q-2) avant la scène : son ombre ou ses formes.
+    pub fn cut_before(
+        &self,
+        device: &wgpu::Device,
+        globals_layout: &wgpu::BindGroupLayout,
+        texture_layout: &wgpu::BindGroupLayout,
+        step: CutStep,
+        bent: bool,
+    ) -> wgpu::RenderPipeline {
+        let shadow = step == CutStep::Shadow;
+        let source = if shadow {
+            crate::SHADOW_CUT_SHADER
+        } else {
+            crate::FORMS_CUT_SHADER
+        };
+        pipeline(
+            device,
+            PipelineDesc {
+                fragment: if shadow { "fs_main" } else { "fs_cut" },
+                format: (!shadow).then_some(FORMS_FORMAT),
+                depth: Some(depth_state(if shadow {
+                    SHADOW_BIAS
+                } else {
+                    Default::default()
+                })),
+                ..PipelineDesc::new(
+                    "image decoupee",
+                    &object_source(source, bent),
+                    &[globals_layout, &self.uniforms_layout, texture_layout],
+                    &object_layouts(bent),
+                )
+            },
+        )
+    }
+
     /// Oublie les images de la taille de l'écran (elles seront refaites à la bonne taille).
     pub fn forget_images(&mut self) {
         self.images = None;
@@ -558,13 +596,15 @@ impl StyleKit {
     }
 
     /// Les passes « ombres » (s'il y a du soleil) et « formes ». `bent` : les programmes des peaux qui se
-    /// plient, s'il y en a. `draw` dessine les objets, ceux qui se plient ou les autres.
+    /// plient, s'il y en a. `draw` dessine les objets, ceux qui se plient ou les autres ; `cut`, les images
+    /// découpées (14q-2).
     pub fn before_scene(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         with_shadows: bool,
         bent: Option<&StylePipelines>,
         draw: impl Fn(&mut wgpu::RenderPass<'_>, bool),
+        cut: impl Fn(&mut wgpu::RenderPass<'_>, CutStep),
     ) {
         let Some(images) = &self.images else {
             return;
@@ -593,6 +633,7 @@ impl StyleKit {
                 pass.set_pipeline(&bent.shadow);
                 draw(&mut pass, true);
             }
+            cut(&mut pass, CutStep::Shadow);
         }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("formes"),
@@ -623,6 +664,7 @@ impl StyleKit {
             pass.set_pipeline(&bent.forms);
             draw(&mut pass, true);
         }
+        cut(&mut pass, CutStep::Forms);
     }
 
     /// La dernière passe : dessine le style dans l'image finale.

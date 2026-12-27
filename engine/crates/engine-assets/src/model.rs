@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use engine_core::face::{Face, Morph};
 use engine_core::frame::{Bend, Limb};
 use engine_core::glam::{Mat4, Vec3};
 use engine_core::rig::{BoneRows, Grip, Rig};
@@ -15,6 +16,7 @@ use gltf::Gltf;
 use gltf::accessor::{DataType, Dimensions};
 use gltf::mesh::{Mode, Semantic};
 
+use crate::face;
 use crate::image::ImageData;
 use crate::limbs::{self, Label};
 use crate::skeleton;
@@ -39,6 +41,8 @@ pub struct ModelData {
     pub skeleton: Option<Arc<Skeleton>>,
     /// Il a un squelette, mais il restera immobile : pourquoi.
     pub stiff: Option<String>,
+    /// Son visage (14q-2), si le fichier a des expressions connues.
+    pub face: Option<Arc<Face>>,
 }
 
 /// Le squelette d'un modèle, et le modèle debout.
@@ -65,6 +69,8 @@ pub struct MeshPart {
     pub material: Option<usize>,
     /// Les os qui tiennent chaque sommet (vide : la forme est rigide).
     pub grips: Vec<Grip>,
+    /// Ses expressions la font bouger (14q-2) : de quoi la recalculer.
+    pub morph: Option<Arc<Morph>>,
 }
 
 impl MeshPart {
@@ -162,9 +168,13 @@ impl ModelData {
                 p.positions.len() * 24 + p.uvs.len() * 8 + p.indices.len() * 4 + p.grips.len() * 8
             })
             .sum();
+        let faces: u64 = (self.parts.iter().filter_map(|p| p.morph.as_ref()))
+            .map(|m| m.bytes())
+            .chain(self.face.iter().map(|f| f.bytes()))
+            .sum();
         let images: u64 = self.images.iter().map(ImageData::bytes).sum();
         let rig = self.skeleton.as_ref().map_or(0, |s| s.rig.bytes());
-        parts as u64 + images + rig + (self.instances.len() * 72) as u64
+        parts as u64 + faces + images + rig + (self.instances.len() * 72) as u64
     }
 
     pub fn vertices(&self) -> usize {
@@ -206,6 +216,9 @@ pub(crate) struct ModelJob {
     triangles: u64,
     /// Ce qui tient les sommets de chaque forme, tant que le squelette est lisible.
     holds: Result<Vec<Option<Vec<skeleton::Hold>>>, AssetError>,
+    /// Le visage, tant qu'il est lisible, et ce qu'il peut encore occuper (en sommets déplacés).
+    face: Option<face::Known>,
+    room: u64,
 }
 
 impl ModelJob {
@@ -296,6 +309,8 @@ impl ModelJob {
         }
         let meshes = gltf.meshes().len();
         Ok(Self {
+            face: face::find(&gltf),
+            room: limits.max_vertices,
             gltf,
             buffers,
             bundle,
@@ -436,21 +451,41 @@ impl ModelJob {
             .material()
             .index()
             .filter(|&index| index < self.model.materials.len());
-        if let Ok(all) = &mut self.holds {
-            match skeleton::holds(&prim, buffers, count) {
-                Ok(holds) => all.push(holds),
-                Err(e) => self.holds = Err(e),
+        let hold = match skeleton::holds(&prim, buffers, count) {
+            Ok(hold) => hold,
+            Err(e) => {
+                if self.holds.is_ok() {
+                    self.holds = Err(e);
+                }
+                None
             }
-        }
-        self.mesh_parts[mesh].push(self.model.parts.len());
-        self.model.parts.push(MeshPart {
+        };
+        let shifts = match &self.face {
+            Some((_, uses)) => {
+                face::shifts(&prim, &uses[mesh], buffers, &positions, &mut self.room)
+            }
+            None => Ok(Vec::new()),
+        };
+        // Une expression illisible : le personnage garde un visage immobile.
+        let shifts = shifts.unwrap_or_else(|_| {
+            self.face = None;
+            Vec::new()
+        });
+        let part = MeshPart {
             positions,
             normals,
             uvs,
             indices,
             material,
-            grips: Vec::new(),
-        });
+            ..MeshPart::default()
+        };
+        for (part, hold) in face::split(part, hold, shifts) {
+            self.mesh_parts[mesh].push(self.model.parts.len());
+            self.model.parts.push(part);
+            if let Ok(all) = &mut self.holds {
+                all.push(hold);
+            }
+        }
         Ok(())
     }
 
@@ -581,12 +616,18 @@ impl ModelJob {
             }
         }
         model.instances = instances;
+        if model.parts.iter().any(|p| p.morph.is_some()) {
+            model.face = self.face.take().map(|(face, _)| Arc::new(face));
+        }
+        if model.face.is_none() {
+            model.parts.iter_mut().for_each(|p| p.morph = None);
+        }
         Ok(model)
     }
 }
 
 /// Les octets d'une vue, vérifiés.
-fn view_bytes<'b>(
+pub(crate) fn view_bytes<'b>(
     view: &gltf::buffer::View,
     buffers: &'b [Vec<u8>],
 ) -> Result<&'b [u8], AssetError> {
@@ -833,7 +874,14 @@ fn parse(bytes: &[u8]) -> Result<Gltf, AssetError> {
     }
     let mut errors = Vec::new();
     root.validate(root, gltf::json::Path::new, &mut |path, error| {
-        errors.push((path(), error))
+        // Un accesseur sans données ne contient que des zéros : Blender en écrit pour les expressions
+        // qui ne bougent pas une forme. [`elements`] le refuse partout ailleurs.
+        let path = path();
+        let empty =
+            path.as_str().starts_with("accessors[") && path.as_str().ends_with("].bufferView");
+        if !(empty && matches!(error, gltf::json::validation::Error::Missing)) {
+            errors.push((path, error));
+        }
     });
     if !errors.is_empty() {
         return Err(gltf_error(gltf::Error::Validation(errors)));

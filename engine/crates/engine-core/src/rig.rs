@@ -340,6 +340,8 @@ pub struct Rig {
     pub clips: Vec<Clip>,
     /// Reconnu comme un corps humain : Forge sait le faire marcher.
     pub human: Option<Human>,
+    /// Ses yeux (14q-2) : les articulations qui les font tourner, dans une tête humaine.
+    pub eyes: Vec<u16>,
 }
 
 impl Rig {

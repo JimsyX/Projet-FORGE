@@ -72,6 +72,7 @@ fn item(mesh: MeshKind, texture: Option<TextureId>, model: Mat4) -> DrawItem {
             ..Default::default()
         },
         bones: None,
+        face: None,
     }
 }
 

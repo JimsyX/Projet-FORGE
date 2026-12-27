@@ -23,6 +23,8 @@ pub(super) fn thing(id: u32, position: [i32; 3], size: [i32; 3]) -> Object {
         bounce: 0,
         matter: None,
         life: None,
+        mood: None,
+        alive: false,
     }
 }
 
@@ -96,6 +98,7 @@ fn pieces() -> Vec<ModelPiece> {
             fold: None,
         }),
         bend: Default::default(),
+        morph: false,
     };
     let leg = |s: f32| {
         let hip = Vec3::new(0.2 * s, 0.25, 0.0);
@@ -502,6 +505,7 @@ impl AssetSource for Puppet {
             min: LOW,
             max: HIGH,
             rig: None,
+            face: None,
         })
     }
 }

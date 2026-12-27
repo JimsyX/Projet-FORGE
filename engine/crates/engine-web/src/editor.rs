@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use engine_assets::{Asset, AssetId, ModelData, Skeleton, Status};
 use engine_core::camera::{Orbit, Ray, opened_fov_y};
+use engine_core::face::{Face, Mood};
 use engine_core::glam::{IVec3, Vec2, Vec3};
 use engine_core::matter::{Matter, MatterKind};
 use engine_core::recipe::{MAX_NODES, MAX_RECIPES, Node, NodeKind, Recipe, RecipeProblem};
@@ -47,6 +48,8 @@ pub struct EditorModel {
     pub max: Vec3,
     /// Son squelette (14q), s'il en a un que Forge sait faire bouger.
     pub skeleton: Option<Arc<Skeleton>>,
+    /// Son visage (14q-2), si Forge en reconnaît les expressions.
+    pub face: Option<Arc<Face>>,
 }
 
 impl EditorModel {
@@ -56,6 +59,7 @@ impl EditorModel {
             min: model.bounds.min,
             max: model.bounds.max,
             skeleton: model.skeleton.clone(),
+            face: model.face.clone(),
         }
     }
 
@@ -70,6 +74,7 @@ impl EditorModel {
                 min: s.bounds.min,
                 max: s.bounds.max,
             }),
+            face: self.face.as_deref(),
         }
     }
 }
@@ -143,6 +148,13 @@ pub fn object_to_js(o: &Object) -> JsValue {
     // Et pour ce qui fait bouger un personnage à squelette (14q).
     if let Some(life) = &o.life {
         set(&js, "motion", life.text());
+    }
+    // Et pour son visage (14q-2).
+    if let Some(mood) = o.mood {
+        set(&js, "mood", mood.id());
+    }
+    if o.alive {
+        set(&js, "alive", true);
     }
     js.into()
 }
@@ -321,6 +333,18 @@ pub fn object_from_js(js: &JsValue) -> Result<Object, JsError> {
                 .ok_or_else(|| doc_error(DocError::InvalidLife))?,
         ),
     };
+    let mood = match field(js, "mood")? {
+        v if v.is_undefined() => None,
+        v => Some(
+            v.as_string()
+                .and_then(|s| Mood::parse(&s))
+                .ok_or_else(|| bad("mood"))?,
+        ),
+    };
+    let alive = match field(js, "alive")? {
+        v if v.is_undefined() => false,
+        v => v.as_bool().ok_or_else(|| bad("alive"))?,
+    };
     let object = Object {
         id: ObjectId(id),
         name,
@@ -334,13 +358,15 @@ pub fn object_from_js(js: &JsValue) -> Result<Object, JsError> {
         bounce,
         matter,
         life,
+        mood,
+        alive,
     };
     object.validate().map_err(doc_error)?;
     Ok(object)
 }
 
 impl Engine {
-    fn aspect(&self) -> f32 {
+    pub(crate) fn aspect(&self) -> f32 {
         self.config.width as f32 / self.config.height.max(1) as f32
     }
 
@@ -652,6 +678,8 @@ impl Engine {
         let extent = (max - min).max(Vec3::splat(1e-6));
         let human = shape.rig.is_some_and(|r| r.rig.human.is_some());
         let life = shape.rig.map(|_| Life::Auto);
+        // Un nouveau personnage qui a un visage cligne des yeux, respire et regarde (14q-2).
+        let alive = life.is_some() && shape.face.is_some();
         let size = (extent * asset_scale(extent, real_size, human))
             .round()
             .as_ivec3()
@@ -688,6 +716,8 @@ impl Engine {
                 bounce: 0,
                 matter: None,
                 life,
+                mood: None,
+                alive,
             })
             .map_err(doc_error)?;
         self.refresh_editor(false);

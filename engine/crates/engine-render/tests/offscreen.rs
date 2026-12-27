@@ -23,6 +23,7 @@ fn cube(t: f32) -> FrameData {
             mesh: MeshKind::ColorCube,
             material: MaterialData::default(),
             bones: None,
+            face: None,
         }],
         ..Default::default()
     }
@@ -48,6 +49,7 @@ fn single(mesh: MeshKind, material: MaterialData, environment: Environment) -> F
             mesh,
             material,
             bones: None,
+            face: None,
         }],
         environment,
         ..Default::default()

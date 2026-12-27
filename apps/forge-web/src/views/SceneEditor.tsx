@@ -24,6 +24,7 @@ import {
   matterInfo,
   MATTERS,
   newRecipe,
+  PLAY_MOODS,
   playProblems,
   readScene,
   RECIPE_LIMITS,
@@ -68,7 +69,7 @@ import { LISTING_SHAPES } from './engine/listing.ts';
 import Publish from './Publish.tsx';
 import { humanFile, READY_HUMANS, type ReadyHuman } from './engine/humans.ts';
 import { modelShelf } from './engine/models.ts';
-import { motionChoices, motionHint, withMotion } from './engine/motion.ts';
+import { motionChoices, motionHint, withAlive, withMood, withMotion } from './engine/motion.ts';
 import { loadWithSource, sourceOf } from './engine/sources.ts';
 import RulesEditor from './engine/RulesEditor.tsx';
 import { NEW_PLAY, sceneGroups, withLife, type SoundChoice } from './engine/rules.ts';
@@ -334,7 +335,37 @@ function MotionPanel({ object, asset, onChange }: { object: EditorObject; asset:
       <small className="muted editor-wide" data-testid="editor-motion-hint">
         {motionHint(asset.rig, object.motion)} On le voit avec « ▶ Jouer ».
       </small>
+      {object.motion !== undefined && asset.face && <FaceFields object={object} onChange={onChange} />}
+      {object.motion !== undefined && !asset.face && asset.rig.human && (
+        <small className="muted editor-wide" data-testid="editor-no-face">
+          🙂 Son fichier n’a pas d’expressions : il bouge, mais son visage reste immobile.
+        </small>
+      )}
     </fieldset>
+  );
+}
+
+/** Son visage (14q-2) : l'expression du départ, et s'il vit tout seul. */
+function FaceFields({ object, onChange }: { object: EditorObject; onChange: (next: EditorObject) => void }) {
+  return (
+    <>
+      <label className="editor-field editor-wide">
+        <span>Son expression au départ</span>
+        <select value={object.mood ?? ''} onChange={(e) => onChange(withMood(object, e.target.value))} data-testid="editor-mood">
+          <option value="">😐 Calme</option>
+          {PLAY_MOODS.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.face} {m.short}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="check editor-wide">
+        <input type="checkbox" checked={object.alive === true} onChange={(e) => onChange(withAlive(object, e.target.checked))} data-testid="editor-alive" />
+        <span>Son visage vit : il cligne des yeux, respire, et regarde le héros tout proche</span>
+      </label>
+      <small className="muted editor-wide">Pour le faire sourire ou parler pendant le jeu : « Règles du jeu », puis « exprimer une émotion » ou « afficher un texte, ou faire parler ».</small>
+    </>
   );
 }
 
@@ -873,6 +904,7 @@ export default function SceneEditor({
 
   const selected = state.objects.find((o) => o.id === state.selection);
   const models = assets.filter((a) => a.kind === 'model' && a.status === 'ready');
+  const faces = new Map(models.map((m) => [m.key, m.face === true]));
   // Ceux gardés sur l'appareil, mais pas dans cette scène : un héros d'un autre niveau, par exemple (14n-1).
   const kept = shelf.list().filter((e) => e.kind !== 'sound' && !assets.some((a) => a.key === e.key));
   const chosenModel = model !== undefined && (models.some((m) => m.id === model) || kept.some((e) => e.key === model)) ? model : (models[0]?.id ?? kept[0]?.key);
@@ -922,9 +954,9 @@ export default function SceneEditor({
       const object = editor.state().objects.find((o) => o.id === placed);
       if (plan && object?.asset) rememberSceneModel(object.asset, plan);
       const size = plan && object ? describeSize([object.size[0] / 10, object.size[1] / 10, object.size[2] / 10]) : '';
-      const rig = object?.motion ? engine.assetInfo(id)?.rig : undefined;
+      const { rig, face } = (object?.motion && engine.assetInfo(id)) || {};
       if (plan) setNote({ ok: true, text: `« ${plan.name} » est posé dans la scène à sa vraie taille${size ? ` (${size})` : ''}.` });
-      else if (rig && object) setNote({ ok: true, text: `« ${object.name} » a un squelette${rig.human || rig.walks ? ' et marchera en avançant dans le jeu' : ' : un mouvement de son fichier peut l’animer'}. « Mouvements », dans ses propriétés, change ce choix.` });
+      else if (rig && object) setNote({ ok: true, text: `« ${object.name} » a un squelette${rig.human || rig.walks ? ' et marchera en avançant dans le jeu' : ' : un mouvement de son fichier peut l’animer'}. ${face ? 'Son visage a des expressions : il cligne déjà des yeux. ' : ''}« Mouvements », dans ses propriétés, change ce choix.` });
       else setNote(undefined);
       void keepModel(id).then((warning) => warning && mounted.current && setNote({ ok: false, text: warning }));
     },
@@ -1387,7 +1419,7 @@ export default function SceneEditor({
         </section>
       </div>
 
-      <RulesEditor objects={state.objects} setup={play} problems={problems} onChange={setPlay} sounds={sounds} onImportSounds={(files) => void importSounds(files)} onListen={(key) => void listen(key)} />
+      <RulesEditor objects={state.objects} setup={play} problems={problems} onChange={setPlay} sounds={sounds} faces={faces} onImportSounds={(files) => void importSounds(files)} onListen={(key) => void listen(key)} />
 
       <div className="row editor-files">
         {playHref && !nothing && (

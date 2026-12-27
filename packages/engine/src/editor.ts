@@ -11,7 +11,7 @@
 import { checkLook, type SceneLook } from './look.ts';
 import { checkMatter, type Matter } from './matter.ts';
 import { checkRecipes, type Recipe } from './recipe.ts';
-import { checkPlay, cleanName, hasPlay, playSoundKeys, usesAppearing, usesLife, usesPhysicsOrSound, usesSteering, usesViews, type CheckPlayOptions, type PlaySetup } from './play.ts';
+import { checkPlay, cleanName, hasPlay, isMood, playSoundKeys, usesAppearing, usesFaces, usesLife, usesPhysicsOrSound, usesSteering, usesViews, type CheckPlayOptions, type PlayMood, type PlaySetup } from './play.ts';
 
 /** Les formes de base (engine-scene : ObjectKind). */
 export type EditorShape = 'cube' | 'sphere' | 'cylinder' | 'plane';
@@ -67,6 +67,10 @@ export interface EditorObject {
   matter?: Matter;
   /** Ce qui fait bouger un personnage à squelette (14q, seulement pour `asset`) ; absent : il reste immobile. */
   motion?: EditorMotion;
+  /** L'expression qu'il a au départ (14q-2, seulement avec `motion`), s'il a un visage ; absente : calme. */
+  mood?: PlayMood;
+  /** Son visage vit tout seul (14q-2) : il cligne des yeux, respire et regarde le héros tout proche ; absent : non. */
+  alive?: true;
 }
 
 /**
@@ -162,14 +166,14 @@ export function toEditorError(error: unknown): EditorError {
  * (14k-3b) : les recettes des matières faites soi-même. Version 7 (14p) : les objets qui se conduisent
  * tout seuls (poursuivre, fuir, aller-retour), et se tourner vers où l'on va. Version 8 (14p-2) : les
  * apparitions et le hasard. Version 9 (14p-3) : les vues de côté et de dessus. Version 10 (14p-4) : les
- * personnages qui bougent et leurs gestes. Version 11 (14q) : les personnages à squelette. Une scène s'écrit toujours dans la plus petite
- * version qui lui suffit (une version plus ancienne de Forge ou de Boreal la lit encore).
+ * personnages qui bougent et leurs gestes. Version 11 (14q) : les personnages à squelette. Version 12 (14q-2) :
+ * leur visage. Une scène s'écrit toujours dans la plus petite version qui lui suffit (une version plus ancienne de Forge ou de Boreal la lit encore).
  */
 export const SCENE_FILE_FORMAT = 'forge-scene';
 /** Toutes les versions lues. */
-export const SCENE_FILE_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as const;
+export const SCENE_FILE_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 export type SceneFileVersion = (typeof SCENE_FILE_VERSIONS)[number];
-export const SCENE_FILE_VERSION: SceneFileVersion = 11;
+export const SCENE_FILE_VERSION: SceneFileVersion = 12;
 export const SCENE_FILE_EXTENSION = '.forge-scene.json';
 /** Où la scène est gardée sur l'appareil (jamais synchronisée). */
 export const SCENE_STORAGE_KEY = 'forge.engine.scene.v1';
@@ -204,7 +208,7 @@ const isTriple = (v: unknown, min: number, max: number): v is [number, number, n
 /**
  * Vérifie un objet comme le moteur le fera (le moteur revérifie quand même tout). `version` : celle
  * du fichier (le groupe vient en version 2, le corps et le rebond en version 3, la matière en version 5, une
- * matière faite soi-même en version 6, ce qui fait bouger un squelette en version 11).
+ * matière faite soi-même en version 6, ce qui fait bouger un squelette en version 11, son visage en version 12).
  */
 export function checkObject(value: unknown, version: SceneFileVersion = SCENE_FILE_VERSION): EditorObject | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
@@ -232,6 +236,8 @@ export function checkObject(value: unknown, version: SceneFileVersion = SCENE_FI
   if (matter?.kind === 'custom' && version < 6) return null;
   const motion = o.motion === undefined ? null : checkMotion(o.motion);
   if (o.motion !== undefined && (version < 11 || o.kind !== 'asset' || !motion)) return null;
+  if (o.mood !== undefined && (version < 12 || !motion || !isMood(o.mood))) return null;
+  if (o.alive !== undefined && (version < 12 || !motion || typeof o.alive !== 'boolean')) return null;
   const object: EditorObject = {
     id: o.id,
     name: o.name,
@@ -248,6 +254,8 @@ export function checkObject(value: unknown, version: SceneFileVersion = SCENE_FI
   if (typeof o.bounce === 'number' && o.bounce > 0) object.bounce = o.bounce;
   if (matter) object.matter = matter;
   if (motion) object.motion = motion;
+  if (isMood(o.mood)) object.mood = o.mood;
+  if (o.alive === true) object.alive = true;
   return object;
 }
 
@@ -267,7 +275,7 @@ export function withKnownMatters(objects: readonly EditorObject[], matters: read
 }
 
 /**
- * La version de fichier qu'il faut pour cette scène : 11 si un personnage à squelette bouge, 10 si ses personnages bougent ou font des gestes, 9 si elle se joue de côté ou de dessus, ou si une règle dit
+ * La version de fichier qu'il faut pour cette scène : 12 si un visage vit, exprime quelque chose ou parle, 11 si un personnage à squelette bouge, 10 si ses personnages bougent ou font des gestes, 9 si elle se joue de côté ou de dessus, ou si une règle dit
  * « tomber sur » ou « reprendre d'ici », 8 si des objets apparaissent, si le hasard s'en mêle ou
  * si la caméra reste fixe, 7 si un objet se
  * conduit tout seul, 6 avec une matière faite soi-même, 5 avec une matière vivante, 4 avec un style
@@ -275,6 +283,7 @@ export function withKnownMatters(objects: readonly EditorObject[], matters: read
  * son, musique), 2 avec des groupes ou des règles, 1 sinon.
  */
 export function sceneFileVersion(objects: readonly EditorObject[], play?: PlaySetup, look?: SceneLook, matters?: readonly Recipe[]): SceneFileVersion {
+  if (usesFaces(keptPlay(play)) || objects.some((o) => o.mood !== undefined || o.alive)) return 12;
   if (objects.some((o) => o.motion !== undefined)) return 11;
   if (usesLife(keptPlay(play))) return 10;
   if (usesViews(keptPlay(play))) return 9;
@@ -303,7 +312,7 @@ export function writeSceneFile(objects: readonly EditorObject[], play?: PlaySetu
 }
 
 /**
- * Lit un fichier de scène (version 1 à 11) : tout est vérifié, règles, style et matières compris, ou rien
+ * Lit un fichier de scène (version 1 à 12) : tout est vérifié, règles, style et matières compris, ou rien
  * n'est pris. `strict: false` : les règles sont lues comme un brouillon (voir {@link CheckPlayOptions}), pour
  * l'éditeur, qui montre ce qu'il faut y reprendre au lieu de refuser toute la scène ; un style
  * illisible y laisse l'image normale, et des matières illisibles la couleur des objets.
@@ -367,10 +376,11 @@ export function readScene(text: string, options: CheckPlayOptions = {}): SceneDa
   if (version < 8 && usesAppearing(play)) throw bad(`des actions de la version 8 dans un fichier de version ${version}`);
   if (version < 9 && usesViews(play)) throw bad(`des vues ou des actions de la version 9 dans un fichier de version ${version}`);
   if (version < 10 && usesLife(play)) throw bad(`des personnages de la version 10 dans un fichier de version ${version}`);
+  if (version < 12 && usesFaces(play)) throw bad(`des visages de la version 12 dans un fichier de version ${version}`);
   return { objects, version, ...(hasPlay(play) ? { play } : {}), ...styled };
 }
 
-/** Lit les objets d’un fichier de scène (version 1 à 11) ; voir {@link readScene}. */
+/** Lit les objets d’un fichier de scène (version 1 à 12) ; voir {@link readScene}. */
 export function readSceneFile(text: string): EditorObject[] {
   return readScene(text).objects;
 }

@@ -19,10 +19,10 @@ fn mannequin(moves: bool) -> ModelData {
 }
 
 /// Un modèle prêt à être dessiné, sans carte graphique.
-struct Ready(ModelData, Vec<ModelPiece>);
+pub(crate) struct Ready(pub ModelData, Vec<ModelPiece>);
 
 impl Ready {
-    fn new(model: ModelData) -> Self {
+    pub fn new(model: ModelData) -> Self {
         let pieces = (model.instances.iter())
             .map(|i| ModelPiece {
                 mesh: MeshId(i.part as u32),
@@ -30,17 +30,18 @@ impl Ready {
                 transform: i.transform,
                 limb: i.limb,
                 bend: i.bend,
+                morph: model.parts[i.part].morph.is_some(),
             })
             .collect();
         Self(model, pieces)
     }
 
-    fn skeleton(&self) -> &Skeleton {
+    pub fn skeleton(&self) -> &Skeleton {
         self.0.skeleton.as_ref().unwrap()
     }
 
     /// Où est un point du corps (donné debout, dans le modèle) sur cette image.
-    fn at(&self, frame: &FrameData, part: usize, point: Vec3) -> Vec3 {
+    pub fn at(&self, frame: &FrameData, part: usize, point: Vec3) -> Vec3 {
         let item = (frame.items.iter()).find(|i| i.bones.is_some()).unwrap();
         let first = item.bones.unwrap() as usize;
         let rig = &self.skeleton().rig;
@@ -54,7 +55,7 @@ impl Ready {
     }
 
     /// Où est cette articulation sur cette image.
-    fn joint(&self, frame: &FrameData, part: usize) -> Vec3 {
+    pub fn joint(&self, frame: &FrameData, part: usize) -> Vec3 {
         let pivot = self.skeleton().rig.human.as_ref().unwrap().pivots[part];
         self.at(frame, part, pivot)
     }
@@ -72,11 +73,12 @@ impl AssetSource for Ready {
                 min: s.bounds.min,
                 max: s.bounds.max,
             }),
+            face: self.0.face.as_deref(),
         })
     }
 }
 
-fn hero(asset: &Ready, life: Option<Life>) -> Object {
+pub(crate) fn hero(asset: &Ready, life: Option<Life>) -> Object {
     let b = &asset.skeleton().bounds;
     Object {
         id: ObjectId(1),
@@ -93,10 +95,12 @@ fn hero(asset: &Ready, life: Option<Life>) -> Object {
         bounce: 0,
         matter: None,
         life,
+        mood: None,
+        alive: false,
     }
 }
 
-fn game(asset: &Ready, life: Option<Life>, speed: i32, actions: Vec<Action>) -> Play {
+pub(crate) fn game(asset: &Ready, life: Option<Life>, speed: i32, actions: Vec<Action>) -> Play {
     let setup = PlaySetup {
         hero: Some(Hero {
             object: ObjectId(1),
@@ -119,14 +123,14 @@ fn game(asset: &Ready, life: Option<Life>, speed: i32, actions: Vec<Action>) -> 
 }
 
 /// Ce qu'on voit d'une partie.
-struct Eye<'a> {
+pub(crate) struct Eye<'a> {
     asset: &'a Ready,
     scene: Scene,
     view: PlayView,
 }
 
 impl<'a> Eye<'a> {
-    fn new(asset: &'a Ready) -> Self {
+    pub fn new(asset: &'a Ready) -> Self {
         Self {
             asset,
             scene: Scene::new(),
@@ -134,7 +138,7 @@ impl<'a> Eye<'a> {
         }
     }
 
-    fn see(&mut self, play: &Play) -> FrameData {
+    pub fn see(&mut self, play: &Play) -> FrameData {
         let mut frame = FrameData::default();
         self.view.sync(play, &mut self.scene, self.asset, false);
         self.scene.frame(&mut frame);

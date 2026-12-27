@@ -36,7 +36,7 @@ type Face = ([f32; 3], [f32; 3], [f32; 3], [f32; 3]);
 /// vu de l'extérieur).
 pub type MeshData = (Vec<Vertex>, Vec<u16>);
 
-const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
+pub(crate) const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 
 /// Le maillage d'une forme de base (voir [`MeshKind`] pour leurs tailles) ; vide pour une forme
 /// chargée.

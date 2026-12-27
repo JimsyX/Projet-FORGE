@@ -176,7 +176,8 @@ pub(super) fn appear(
     b.tilt = None;
     b.rise = 0;
     b.grounded = false;
-    b.pose = Pose::default();
+    b.pose = Pose::feeling(b.object.mood);
+    b.esprit = from.esprit.copy(b.object.mood);
     b.from = position;
     (b.velocity, b.steer) = if thrown {
         (spawn.velocity, None)
