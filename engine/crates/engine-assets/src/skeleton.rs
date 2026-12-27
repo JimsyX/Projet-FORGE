@@ -253,7 +253,8 @@ pub(crate) fn build(
     let bones: Vec<Affine3A> = (rig.palette(&rig.standing()).iter())
         .map(from_rows)
         .collect();
-    let bounds = standing_box(parts, instances, &bones)
+    let turn = (rig.human.as_ref()).map_or(Quat::IDENTITY, |h| h.turn);
+    let bounds = standing_box(parts, instances, &bones, turn)
         .ok_or_else(|| AssetError::corrupt("squelette démesuré"))?;
     if let Some(human) = &mut rig.human {
         let follows: Vec<u8> = (rig.bones.iter())
@@ -542,11 +543,13 @@ fn bent(at: Vec3, [bones, weights]: &Grip, palette: &[Affine3A]) -> Vec3 {
         .sum()
 }
 
-/// La boîte du modèle quand il se tient debout.
+/// La boîte du modèle quand il se tient debout. `turn` : ce qui tourne le personnage vers nous ; ses os le
+/// comptent déjà, pas ses morceaux rigides.
 fn standing_box(
     parts: &[MeshPart],
     instances: &[Instance],
     palette: &[Affine3A],
+    turn: Quat,
 ) -> Option<Bounds> {
     let mut all = (Vec3::INFINITY, Vec3::NEG_INFINITY);
     for instance in instances {
@@ -558,7 +561,10 @@ fn standing_box(
                     all = (all.0.min(p), all.1.max(p));
                 }
             }
-            Bend::Stiff => grow(&mut all, mesh_box(part), instance.transform),
+            Bend::Stiff => {
+                let place = Mat4::from_quat(turn) * instance.transform;
+                grow(&mut all, mesh_box(part), place);
+            }
             Bend::Carried(bone) => {
                 let place = Mat4::from(palette[usize::from(bone)]) * instance.transform;
                 grow(&mut all, mesh_box(part), place);
@@ -589,4 +595,28 @@ fn sole(parts: &[MeshPart], palette: &[Affine3A], foot: impl Fn(u8) -> bool) -> 
 /// Où sont les os debout, pour la carte graphique.
 pub(crate) fn standing_bones(rig: &Rig) -> Vec<BoneRows> {
     rig.palette(&rig.standing())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rigid_piece_is_measured_where_it_is_drawn() {
+        // Une cape rigide derrière un personnage qui nous tourne le dos dans son fichier.
+        let part = MeshPart {
+            positions: vec![[0.0, 1.0, 0.5], [0.2, 1.5, 0.7]],
+            ..Default::default()
+        };
+        let cape = Instance {
+            part: 0,
+            transform: Mat4::IDENTITY,
+            limb: None,
+            bend: Bend::Stiff,
+        };
+        let half = Quat::from_rotation_y(std::f32::consts::PI);
+        let bounds = standing_box(&[part], &[cape], &[], half).unwrap();
+        assert!((bounds.min - Vec3::new(-0.2, 1.0, -0.7)).length() < 1e-5);
+        assert!((bounds.max - Vec3::new(0.0, 1.5, -0.5)).length() < 1e-5);
+    }
 }
