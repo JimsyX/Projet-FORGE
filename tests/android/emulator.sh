@@ -538,7 +538,10 @@ missed=""
 for game in carres.swf carres.love carres.sb3; do
   adb push "$OUT/$game" "/sdcard/Download/$game" > /dev/null
   adb shell content call --uri content://media --method scan_file --arg "/sdcard/Download/$game" > /dev/null 2>&1 || true
-  # Une ludothèque vide : un seul bouton « Jouer ».
+  # Une ludothèque vide : un seul bouton « Jouer ». Boreal est fermé d'abord : si l'on vide une application dont
+  # l'écran est ouvert, Android laisse une seconde à cet écran, puis tue tout ce qui porte son nom, même ce qu'on
+  # vient de rouvrir (« remove task », vu sur la CI, 14q-2 : Boreal rouvert 0,3 s trop tôt, plus rien à l'écran).
+  adb shell am force-stop app.ecosysteme.boreal
   adb shell pm clear app.ecosysteme.boreal > /dev/null
   launch app.ecosysteme.boreal
   wait_log "forge-lecteur: ludothèque prête"
