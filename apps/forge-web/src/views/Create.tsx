@@ -19,7 +19,8 @@ import { QuestionStep } from '../components/QuestionStep.tsx';
 import { forge, useAsync, useForgeTick } from '../forge.ts';
 import { handOff } from '../handoff.ts';
 import { ProjectRow } from './project/ProjectRow.tsx';
-import { ReadyGames } from './ready/ReadyGames.tsx';
+import { readyGame } from './ready/list.ts';
+import { ReadyGames, useReadyGame } from './ready/ReadyGames.tsx';
 import { BringGame } from './webgame/BringGame.tsx';
 import { href, navigate } from '../router.ts';
 
@@ -186,6 +187,7 @@ export default function Create() {
 
 function IdeaStage({ onIdea, onStarter }: { onIdea: (text: string) => void; onStarter: (s: Starter) => void }) {
   const [text, setText] = useState('');
+  const ready = useReadyGame();
   const core = forge.core();
   // Relu à chaque changement : un projet supprimé d'ici quitte la liste aussitôt.
   const tick = useForgeTick();
@@ -230,14 +232,19 @@ function IdeaStage({ onIdea, onStarter }: { onIdea: (text: string) => void; onSt
           <a href={href({ name: 'questions' })}>Toutes les questions →</a>
         </div>
         <div className="starters">
-          {STARTERS.map((s) => (
-            <button key={s.id} className={`starter tint-${s.tint}`} onClick={() => onStarter(s)}>
-              <span className="starter-kind">{s.kind}</span>
-              <strong>{s.name}</strong>
-              <span className="starter-desc">{s.description}</span>
-            </button>
-          ))}
+          {STARTERS.map((s) => {
+            // Un modèle qui est un jeu complet (14p-3) s'ouvre tout de suite, sans question.
+            const game = readyGame(s.ready);
+            return (
+              <button key={s.id} className={`starter tint-${s.tint}`} onClick={() => (game ? void ready.create(game) : onStarter(s))} disabled={ready.busy !== undefined}>
+                <span className="starter-kind">{s.kind}</span>
+                <strong>{s.name}</strong>
+                <span className="starter-desc">{game && ready.busy === game.id ? 'Préparation du jeu…' : s.description}</span>
+              </button>
+            );
+          })}
         </div>
+        {ready.problem && <p className="error" role="alert">{ready.problem}</p>}
       </section>
 
       <ReadyGames />

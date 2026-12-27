@@ -155,6 +155,11 @@ const CASES: [string, Case][] = [
   ['une grande poire', { family: 'jeu-fruit', variant: 'Poire', params: { poire: 1 } }],
   ['un panier sans anse', { family: 'jeu-panier', params: { anse: 0 } }],
   ['une bombe rouge', { family: 'jeu-bombe', params: { allumee: 1 }, materials: { corps: color('rouge') } }],
+  ['un drapeau vert de 3 m', { family: 'jeu-drapeau', params: { hauteur: 300, leve: 1 }, materials: { toile: color('vert') } }],
+  ['un drapeau baissé', { family: 'jeu-drapeau', variant: 'Drapeau baissé', params: { leve: 0 } }],
+  ['un petit monstre rouge avec des piquants', { family: 'jeu-monstre', params: { piquants: 1 }, materials: { corps: color('rouge') } }],
+  ['un ennemi', { family: 'jeu-monstre', params: { piquants: 0 } }],
+  ['un nuage de 5 m de large', { family: 'jeu-nuage', params: { largeur: 500 } }],
 ];
 
 const check = (phrase: string, expected: Case) => {

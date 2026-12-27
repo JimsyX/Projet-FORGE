@@ -186,8 +186,8 @@ describe('physique et sons dans les règles (14j)', () => {
     expect(playProblems(withGravity(noGravity, '9810'), OBJECTS)).toEqual([]);
   });
 
-  it('la gravité se choisit : sans physique, Terre, Lune, aucune ; une valeur à part est gardée', () => {
-    expect(GRAVITY_CHOICES.map((g) => g.id)).toEqual(['off', '9810', '1620', '0']);
+  it('la gravité se choisit : sans physique, Terre, sauts vifs, Lune, aucune ; une valeur à part est gardée', () => {
+    expect(GRAVITY_CHOICES.map((g) => g.id)).toEqual(['off', '9810', '18000', '1620', '0']);
     expect(gravityChoice(COINS)).toBe('off');
     const moon = withGravity(COINS, '1620');
     expect(moon.physics).toEqual({ gravity: 1620 });

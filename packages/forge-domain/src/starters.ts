@@ -34,6 +34,8 @@ export interface Starter {
   pitch: string;
   /** Réponses déjà choisies ; le reste reçoit les valeurs par défaut. */
   answers: Answers;
+  /** Un jeu déjà jouable s'ouvre directement (14p-3) : son numéro parmi les jeux prêts de Forge. */
+  ready?: string;
 }
 
 export const STARTERS: readonly Starter[] = [
@@ -51,11 +53,12 @@ export const STARTERS: readonly Starter[] = [
     id: 'jeu-plateforme',
     kind: 'Jeu',
     name: 'Plateforme 2D',
-    description: 'Un héros, des niveaux, des pièces à ramasser.',
+    description: 'Un héros, des niveaux, des pièces à ramasser : déjà jouable, à toi de le changer.',
     tint: 'boreal',
     projectName: 'Mon jeu de plateforme',
     pitch: 'Un jeu de plateforme en 2D avec un héros, des niveaux et des pièces à ramasser',
     answers: { type: 'game', game_dimension: '2d', game_genre: 'platformer', multiplayer: false, platforms: ['web'], data_storage: 'device' },
+    ready: 'cap-sur-le-drapeau',
   },
   {
     id: 'appli-suivi',

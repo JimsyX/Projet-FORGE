@@ -1,7 +1,7 @@
 /**
  * Les personnages et les objets de jeu (14p) : héros, fantôme, coffre au trésor, pièce d'or,
- * champignon, rocher, fruit, panier, bombe. Ils servent aux jeux prêts à modifier, et se demandent aussi dans la Conception 3D
- * (« un héros au chapeau bleu », « un petit fantôme rouge », « une pomme verte »).
+ * champignon, rocher, fruit, panier, bombe, drapeau, petit monstre, nuage. Ils servent aux jeux prêts à
+ * modifier, et se demandent aussi dans la Conception 3D (« un héros au chapeau bleu », « un petit fantôme rouge », « une pomme verte »).
  *
  * Mêmes règles que les autres familles : cotes en centimètres, milieu du sol en (0, 0, 0), l'avant vers
  * +Z. Leurs identifiants commencent par « jeu- » : une famille que quelqu'un aurait déjà faite sous
@@ -286,4 +286,104 @@ const bombe: FamilyDef = {
   ],
 };
 
-export const GAME_FAMILIES: readonly FamilyDef[] = [heros, fantome, coffre, piece, champignon, rocher, fruit, panier, bombe];
+const drapeau: FamilyDef = {
+  id: 'jeu-drapeau',
+  name: 'Drapeau',
+  icon: '🚩',
+  words: ['drapeau', 'fanion', 'banniere'],
+  axes: { hauteur: 'hauteur', largeur: 'toile', longueur: 'toile' },
+  main: 'hauteur',
+  params: [
+    { id: 'hauteur', label: 'Hauteur du mât', kind: 'length', default: 180, min: 15, max: 1200 },
+    { id: 'toile', label: 'Longueur du drapeau', kind: 'length', default: 80, min: 6, max: 600, follows: 'hauteur' },
+    { id: 'leve', label: 'Levé en haut du mât', kind: 'toggle', default: 1, min: 0, max: 1, words: ['leve', 'hisse'] },
+  ],
+  lets: [
+    { id: 'mat', expr: 'hauteur * 0.036' },
+    { id: 'l', expr: 'toile' },
+    { id: 'h', expr: 'min(l * 0.62, hauteur * 0.45)' },
+    // Baissé, il pend près du sol : on voit tout de suite qu'on n'y est pas encore passé.
+    { id: 'y', expr: 'si(leve, hauteur * 0.93 - h / 2, hauteur * 0.1 + h / 2)' },
+  ],
+  roles: [
+    { id: 'toile', label: 'Drapeau', words: ['toile', 'tissu'], material: 'tissu', color: '#ff7a2f', main: true },
+    { id: 'bande', label: 'Bande du milieu', words: ['bande'], material: 'tissu', color: '#ffd45c' },
+    { id: 'mat', label: 'Mât', words: ['mat', 'poteau'], material: 'plastique', color: '#f1f1ec' },
+    { id: 'boule', label: 'Boule et socle', words: ['boule', 'socle', 'pied'], material: 'or', color: '#e2b33c' },
+  ],
+  parts: [
+    { name: 'Socle', shape: 'cylinder', role: 'boule', at: [0, 'hauteur * 0.02', 0], size: ['hauteur * 0.16', 'hauteur * 0.04', 'hauteur * 0.16'] },
+    { name: 'Mât', shape: 'cylinder', role: 'mat', at: [0, 'hauteur * 0.49', 0], size: ['mat', 'hauteur * 0.94', 'mat'] },
+    { name: 'Boule', shape: 'sphere', role: 'boule', at: [0, 'hauteur * 0.965', 0], size: ['hauteur * 0.07', 'hauteur * 0.07', 'hauteur * 0.07'] },
+    // La toile ondule : quatre pans, un coup vers l'avant, un coup vers l'arrière.
+    { name: 'Pan du drapeau', shape: 'box', role: 'toile', repeat: 4, at: ['mat / 2 + l * (0.125 + i * 0.25)', 'y', 'cos(i * 180) * l * 0.02'], size: ['l * 0.262', 'h', 'l * 0.035'], rotate: [0, 'cos(i * 180) * -17', 0] },
+    { name: 'Bande', shape: 'box', role: 'bande', repeat: 4, at: ['mat / 2 + l * (0.125 + i * 0.25)', 'y', 'cos(i * 180) * l * 0.02'], size: ['l * 0.264', 'h * 0.3', 'l * 0.05'], rotate: [0, 'cos(i * 180) * -17', 0] },
+  ],
+  variants: [{ words: ['baisse'], name: 'Drapeau baissé', params: { leve: 0 } }],
+};
+
+const monstre: FamilyDef = {
+  id: 'jeu-monstre',
+  name: 'Petit monstre',
+  icon: '👾',
+  words: ['monstre', 'ennemi'],
+  axes: { hauteur: 'hauteur' },
+  main: 'hauteur',
+  params: [
+    { id: 'hauteur', label: 'Hauteur (sans les piquants)', kind: 'length', default: 60, min: 10, max: 400 },
+    { id: 'piquants', label: 'Piquants sur le dos', kind: 'toggle', default: 0, min: 0, max: 1, words: ['piquant', 'pique', 'epine'] },
+  ],
+  lets: [{ id: 'u', expr: 'hauteur / 60' }],
+  roles: [
+    { id: 'corps', label: 'Corps', words: ['corps', 'peau'], material: 'plastique', color: '#8e4fd6', main: true },
+    { id: 'ventre', label: 'Ventre', words: ['ventre'], material: 'plastique', color: '#e4c8ff' },
+    { id: 'pieds', label: 'Pieds et cornes', words: ['pied', 'corne'], material: 'plastique', color: '#ff9a3d' },
+    { id: 'piquants', label: 'Piquants', words: ['piquant', 'pique', 'epine'], material: 'metal', color: '#e8ebf2' },
+    { id: 'blanc', label: 'Blanc des yeux et dents', words: ['dent'], material: 'plastique', color: '#ffffff' },
+    { id: 'yeux', label: 'Yeux et sourcils', words: ['oeil', 'yeux', 'sourcil'], material: 'plastique', color: '#1b1d28' },
+  ],
+  parts: [
+    { name: 'Pied', shape: 'sphere', role: 'pieds', at: ['13 * u', '5.5 * u', '4 * u'], size: ['19 * u', '11 * u', '27 * u'], mirror: 'x' },
+    { name: 'Corps', shape: 'sphere', role: 'corps', at: [0, '33 * u', 0], size: ['60 * u', '54 * u', '54 * u'] },
+    { name: 'Ventre', shape: 'sphere', role: 'ventre', at: [0, '24 * u', '7 * u'], size: ['44 * u', '32 * u', '43 * u'] },
+    // Les yeux débordent sur les côtés : on les voit aussi de profil.
+    { name: 'Blanc de l’œil', shape: 'sphere', role: 'blanc', at: ['14 * u', '40 * u', '17.5 * u'], size: ['21 * u', '23 * u', '18 * u'], mirror: 'x' },
+    { name: 'Œil', shape: 'sphere', role: 'yeux', at: ['16 * u', '39 * u', '23.5 * u'], size: ['11 * u', '13 * u', '9 * u'], mirror: 'x' },
+    { name: 'Sourcil', shape: 'box', role: 'yeux', at: ['15 * u', '51.5 * u', '20 * u'], size: ['24 * u', '5 * u', '12 * u'], rotate: [0, 18, 20], mirror: 'x' },
+    { name: 'Dent', shape: 'cone', role: 'blanc', at: ['6 * u', '22 * u', '28 * u'], size: ['6 * u', '7 * u', '5 * u'], rotate: [180, 0, 0], mirror: 'x' },
+    { name: 'Corne', shape: 'cone', role: 'pieds', when: '1 - piquants', at: ['17 * u', '58 * u', '-3 * u'], size: ['11 * u', '17 * u', '11 * u'], rotate: [0, 0, -24], mirror: 'x' },
+    // En éventail sur le dos, d'avant en arrière et sur les côtés : on n'a pas envie de sauter dessus.
+    { name: 'Piquant du dos', shape: 'cone', role: 'piquants', when: 'piquants', repeat: 4, at: [0, '33 * u + cos(i * 38 - 38) * 33 * u', '-3 * u - sin(i * 38 - 38) * 31 * u'], size: ['13 * u', '22 * u', '13 * u'], rotate: ['38 - i * 38', 0, 0] },
+    { name: 'Piquant du côté', shape: 'cone', role: 'piquants', when: 'piquants', repeat: 2, at: ['22 * u', '55 * u', '(3 - i * 19) * u'], size: ['12 * u', '19 * u', '12 * u'], rotate: [0, 0, -42], mirror: 'x' },
+  ],
+};
+
+const nuage: FamilyDef = {
+  id: 'jeu-nuage',
+  name: 'Nuage',
+  icon: '☁️',
+  words: ['nuage'],
+  axes: { largeur: 'largeur', longueur: 'largeur', hauteur: 'hauteur' },
+  main: 'largeur',
+  params: [
+    { id: 'largeur', label: 'Largeur', kind: 'length', default: 200, min: 20, max: 3000 },
+    { id: 'hauteur', label: 'Hauteur', kind: 'length', default: 95, min: 8, max: 1500, follows: 'largeur' },
+  ],
+  lets: [
+    { id: 'l', expr: 'largeur' },
+    { id: 'h', expr: 'hauteur' },
+  ],
+  roles: [
+    { id: 'nuage', label: 'Nuage', words: ['nuage', 'coton'], material: 'enduit', color: '#ffffff', main: true },
+    { id: 'dessous', label: 'Dessous', words: ['dessous'], material: 'enduit', color: '#dcebfa' },
+  ],
+  parts: [
+    { name: 'Dessous', shape: 'sphere', role: 'dessous', at: [0, 'h * 0.2', 0], size: ['l * 0.94', 'h * 0.4', 'l * 0.36'] },
+    { name: 'Boule de gauche', shape: 'sphere', role: 'nuage', at: ['-l * 0.32', 'h * 0.34', 0], size: ['l * 0.36', 'h * 0.52', 'l * 0.3'] },
+    { name: 'Boule du milieu', shape: 'sphere', role: 'nuage', at: ['-l * 0.08', 'h * 0.6', 0], size: ['l * 0.44', 'h * 0.8', 'l * 0.36'] },
+    { name: 'Boule haute', shape: 'sphere', role: 'nuage', at: ['l * 0.15', 'h * 0.49', 'l * 0.03'], size: ['l * 0.36', 'h * 0.64', 'l * 0.32'] },
+    { name: 'Boule de droite', shape: 'sphere', role: 'nuage', at: ['l * 0.34', 'h * 0.31', 0], size: ['l * 0.32', 'h * 0.44', 'l * 0.27'] },
+  ],
+};
+
+export const GAME_FAMILIES: readonly FamilyDef[] = [heros, fantome, coffre, piece, champignon, rocher, fruit, panier, bombe, drapeau, monstre, nuage];

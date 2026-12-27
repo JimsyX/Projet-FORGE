@@ -190,7 +190,7 @@ describe('physique (14j)', () => {
   it('la scène de référence est acceptée telle quelle ; la physique seule suffit pour jouer', () => {
     expect(checkPlay(clone(PHYSICS_PLAY), PHYSICS_OBJECTS)).toEqual(PHYSICS_PLAY);
     expect(hasPlay({ physics: { gravity: 0 }, counters: [], rules: [] })).toBe(true);
-    expect(GRAVITIES.map((g) => g.gravity)).toEqual([9810, 1620, 0]);
+    expect(GRAVITIES.map((g) => g.gravity)).toEqual([9810, 18_000, 1620, 0]);
   });
 
   it('la gravité, les sauts et le nombre d’objets mobiles sont vérifiés comme dans le moteur', () => {

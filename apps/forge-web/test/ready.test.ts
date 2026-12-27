@@ -1,5 +1,5 @@
 import { MemoryStorage } from '@eco/core';
-import { completeWithDefaults, createForge } from '@eco/forge';
+import { completeWithDefaults, createForge, STARTERS } from '@eco/forge';
 import { contentKey, countCopies, isModel, memoryStore, PLAY_LIMITS, playProblems, playSoundKeys, readGame, writeGame, type EditorObject, type GameScene, type PlayAction, type PlayRule } from '@eco/engine';
 import { describe, expect, it } from 'vitest';
 import { LevelShelf, readBook } from '../src/views/engine/levels.ts';
@@ -7,6 +7,7 @@ import { ModelShelf, type KeptModel } from '../src/views/engine/models.ts';
 import { createReadyGame } from '../src/views/ready/create.ts';
 import { FIRST_BOMBS, fruitRain, STAGES } from '../src/views/ready/fruit-rain.ts';
 import { READY_GAMES, readyGame } from '../src/views/ready/list.ts';
+import { BOUNCE, COIN_POINTS, GRAVITY, JUMP, LIFT, MONSTER_POINTS, platformGame, SPEED, SPRING, WATER } from '../src/views/ready/platform-game.ts';
 import { treasureHunt } from '../src/views/ready/treasure-hunt.ts';
 
 const memoryLocal = () => {
@@ -57,7 +58,7 @@ describe('les jeux prêts à modifier (14p)', () => {
       const game = await ready.make();
       const bytes = writeGame(game);
       expect(Buffer.from(writeGame(await ready.make())).equals(Buffer.from(bytes)), ready.id).toBe(true);
-      expect(bytes.length, ready.id).toBeLessThan(300_000);
+      expect(bytes.length, ready.id).toBeLessThan(350_000);
       // Relu comme dans Boreal : rien ne manque, aucune règle à reprendre.
       const again = readGame(bytes);
       expect(again.scenes.map((s) => s.name)).toEqual(game.scenes.map((s) => s.name));
@@ -131,6 +132,63 @@ describe('les jeux prêts à modifier (14p)', () => {
     const ground = objects.find((o) => o.name === 'Sol')!.id;
     const swept = play!.rules.flatMap((r) => (r.when.kind === 'touch' && r.when.a.kind === 'object' && r.when.a.id === ground && r.when.b.kind === 'group' ? [r.when.b.name] : []));
     expect(swept.sort()).toEqual(['Bombe', 'Fruit', 'Fruit d’or']);
+  });
+
+  it('cap sur le drapeau : tout s’atteint en sautant, avec de la marge, et rien n’est posé dans le vide', () => {
+    const game = platformGame();
+    expect(game.scenes.map((s) => s.play!.angle)).toEqual(['side', 'side', 'side']);
+    for (const scene of game.scenes) {
+      const { objects, play } = scene;
+      const patrol = new Map(actions(scene).flatMap((a) => (a.kind === 'patrol' && a.target.kind === 'object' ? [[a.target.id, a.by] as const] : [])));
+      // Où se poser : d'où à où, à quelle hauteur, et de combien on monte en sautant de là.
+      const spots = objects
+        .filter((o) => ['Sol', 'Planche', 'Ressort'].includes(o.group ?? '') && !/^(Terre|Butte|Dessus)/.test(o.name))
+        .map((o) => {
+          const by = patrol.get(o.id) ?? [0, 0, 0];
+          const [x, top] = [o.position[0], o.position[1] + o.size[1]];
+          return { o, from: Math.min(x, x + by[0]) - o.size[0] / 2, to: Math.max(x, x + by[0]) + o.size[0] / 2, low: Math.min(top, top + by[1]), high: Math.max(top, top + by[1]), jump: o.group === 'Ressort' ? SPRING : JUMP };
+        });
+      type Spot = (typeof spots)[number];
+      const air = (jump: number, up: number) => (up < jump ? Math.sqrt((2 * jump) / GRAVITY) + Math.sqrt((2 * (jump - up)) / GRAVITY) : 0);
+      // Avec un quart de marge : on ne demande jamais le saut parfait.
+      const reaches = (a: Spot, b: Spot) => {
+        const up = b.low - a.high;
+        return up <= a.jump * 0.85 && Math.max(b.from - a.to, a.from - b.to, 0) <= SPEED * air(a.jump, up) * 0.75;
+      };
+      const hero = objects.find((o) => o.id === play!.hero!.object)!;
+      const seen = new Set(spots.filter((s) => s.from < hero.position[0] && hero.position[0] < s.to && s.low === LIFT));
+      expect(seen.size, scene.name).toBe(1);
+      for (const a of seen) for (const b of spots) if (reaches(a, b)) seen.add(b);
+      expect(spots.filter((s) => !seen.has(s)).map((s) => s.o.name), scene.name).toEqual([]);
+      // Chaque pièce est à portée d'un endroit où l'on se pose.
+      const near = (o: EditorObject) => [...seen].some((s) => { const up = o.position[1] - s.high; return up < s.jump + 400 && up > -400 && Math.max(s.from - o.position[0], o.position[0] - s.to, 0) < (SPEED * air(s.jump, Math.min(up, s.jump - 1))) / 2; });
+      expect(objects.filter((o) => o.group === 'Pièce' && !near(o)).map((o) => o.name), scene.name).toEqual([]);
+      // Sous une planche, il y a la place de passer (sinon, elle arrêterait le héros).
+      for (const p of spots.filter((s) => s.o.group === 'Planche'))
+        for (const under of spots.filter((s) => s.o.group === 'Sol' && s.from < p.to && p.from < s.to && s.low < p.low)) expect(p.low - p.o.size[1] - under.low, `${scene.name}, ${p.o.name}`).toBeGreaterThan(hero.size[1] + 50);
+      // Les drapeaux et les monstres sont posés sur le sol, et un monstre n'en sort jamais.
+      for (const o of objects.filter((x) => ['Monstre', 'Piquant', 'Reprise'].includes(x.group ?? '') || x.name === 'Drapeau d’arrivée')) {
+        const ends = [o.position[0], o.position[0] + (patrol.get(o.id)?.[0] ?? 0)];
+        expect(spots.some((s) => s.low === o.position[1] && ends.every((x) => s.from + o.size[0] / 2 <= x && x <= s.to - o.size[0] / 2)), `${scene.name}, ${o.name}`).toBe(true);
+      }
+      // L'eau est sous tous les sols, et va d'un bout à l'autre.
+      const water = objects.find((o) => o.name === 'Eau')!;
+      expect(water.position[1] + water.size[1]).toBe(WATER + LIFT);
+      expect(Math.min(...spots.map((s) => s.low))).toBeGreaterThan(WATER + LIFT + 1_000);
+      expect(objects.filter((o) => o.group === 'Reprise').length, scene.name).toBeGreaterThan(0);
+      // Rebondir sur un monstre permet de repasser au-dessus de lui.
+      expect(BOUNCE).toBeGreaterThan(objects.find((o) => o.group === 'Monstre')!.size[1]);
+    }
+    // Les trois vies reviennent à chaque niveau, les points s'ajoutent d'un niveau à l'autre.
+    expect(game.flow).toEqual({ order: 'win', carry: ['Points'] });
+    const most = game.scenes.flatMap((s) => s.objects).reduce((sum, o) => sum + (o.group === 'Pièce' ? COIN_POINTS : o.group === 'Monstre' ? MONSTER_POINTS : 0), 0);
+    expect(most).toBeGreaterThan(50);
+  });
+
+  it('la carte « Plateforme 2D » ouvre un jeu prêt', () => {
+    const cards = STARTERS.filter((s) => s.ready !== undefined);
+    expect(cards.map((s) => s.name)).toEqual(['Plateforme 2D']);
+    for (const s of cards) expect(readyGame(s.ready)?.projectName).toBe(s.projectName);
   });
 
   it('« Créer ce jeu » : un projet, ses niveaux, ses modèles et ses sons', async () => {

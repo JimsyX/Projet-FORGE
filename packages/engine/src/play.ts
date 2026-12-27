@@ -219,8 +219,10 @@ export const PLAY_LIMITS = {
 } as const;
 
 /** Les gravités proposées (mm/s²). */
-export const GRAVITIES: readonly { id: 'earth' | 'moon' | 'none'; label: string; gravity: number }[] = [
+export const GRAVITIES: readonly { id: 'earth' | 'quick' | 'moon' | 'none'; label: string; gravity: number }[] = [
   { id: 'earth', label: 'Terre', gravity: 9_810 },
+  // Presque deux fois la Terre (14p-3) : le héros retombe vite, on le dirige mieux.
+  { id: 'quick', label: 'Sauts vifs (jeu de plateforme)', gravity: 18_000 },
   { id: 'moon', label: 'Lune', gravity: 1_620 },
   { id: 'none', label: 'Aucune (on flotte)', gravity: 0 },
 ];

@@ -301,21 +301,21 @@ test('création rapide : une phrase, trois questions au plus, projet prêt', asy
 test('création rapide : un modèle, puis correction d’un choix', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('/');
-  await page.getByRole('button', { name: /Plateforme 2D/ }).click();
+  await page.getByRole('button', { name: /Vitrine élégante/ }).click();
   // Un modèle ne pose aucune question : on arrive directement au nom.
-  await expect(page.getByLabel('Nom du projet')).toHaveValue('Mon jeu de plateforme');
-  // Corriger un élément compris : passer le jeu en 3D.
-  await page.getByRole('region', { name: 'Forge a compris' }).getByRole('button', { name: /^2D/ }).click();
-  await page.locator('.question').getByRole('button', { name: '3D' }).click();
-  await expect(page.getByRole('region', { name: 'Forge a compris' }).getByRole('button', { name: /^3D/ })).toBeVisible();
-  await page.getByLabel('Nom du projet').fill('Saut de braise');
+  await expect(page.getByLabel('Nom du projet')).toHaveValue('Ma vitrine');
+  // Corriger un élément compris : passer la vitrine en blog.
+  await page.getByRole('region', { name: 'Forge a compris' }).getByRole('button', { name: /^Vitrine/ }).click();
+  await page.locator('.question').getByRole('button', { name: 'Blog' }).click();
+  await expect(page.getByRole('region', { name: 'Forge a compris' }).getByRole('button', { name: /^Blog/ })).toBeVisible();
+  await page.getByLabel('Nom du projet').fill('Carnet de braise');
   await page.getByRole('button', { name: /^Forger/ }).click();
   await page.getByRole('link', { name: /Ouvrir mon projet/ }).click();
-  await expect(page.getByRole('heading', { name: /Saut de braise/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Carnet de braise/ })).toBeVisible();
   // Le projet apparaît ensuite dans « Reprendre ».
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Reprendre' })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Saut de braise/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Carnet de braise/ })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

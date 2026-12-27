@@ -33,7 +33,7 @@ export function sound(assets: GameAsset[], name: string, bytes: Uint8Array): str
   return key;
 }
 
-export type Part = Partial<Pick<EditorObject, 'group' | 'body' | 'yaw' | 'color'>> & { y?: number };
+export type Part = Partial<Pick<EditorObject, 'group' | 'body' | 'yaw' | 'color' | 'matter'>> & { y?: number };
 
 /** Un niveau en train de se faire : les objets reçoivent leur numéro dans l'ordre. */
 export class Level {
