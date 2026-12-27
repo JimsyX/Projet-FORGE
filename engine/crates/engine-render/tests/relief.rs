@@ -274,3 +274,46 @@ fn a_model_brings_its_relief_and_keeps_it() {
         .expect("avec ses images");
     assert_eq!(r.loaded_stats(), held, "les anciennes images sont libérées");
 }
+
+/// 14q-3c-2 : des cheveux noirs restent noirs. Une surface terne renvoie moins de lumière qu'une autre, et jamais plus.
+#[test]
+fn a_dull_surface_shines_less() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    // Le soleil dans le dos de la caméra : le reflet revient droit vers elle.
+    let sun = Vec3::new(0.0, 0.0, 1.0);
+    for effect in ALL {
+        let options = Options {
+            width: W,
+            height: H,
+            effect,
+            ..Default::default()
+        };
+        let mut r = renderer(&gpu, &options);
+        let mut center = |color: f32, dull: f32| {
+            let material = MaterialData {
+                color: Vec3::splat(color),
+                specular: 0.3,
+                shininess: 12.0,
+                dull,
+                ..Default::default()
+            };
+            light(
+                &capture(&gpu, &options, &mut r, &frame(material, 0.0, sun)),
+                0.0,
+                0.0,
+            )
+        };
+        let [shiny, half, dull] = [0.0, 0.5, 1.0].map(|d| center(0.01, d));
+        assert!(
+            shiny >= half && half >= dull,
+            "{effect:?} {shiny} {half} {dull}"
+        );
+        // Les styles dessinés font leurs propres reflets, en aplats ; les deux autres suivent la surface.
+        if matches!(effect, PostEffect::None | PostEffect::Realistic) {
+            assert!(shiny > dull + 40, "{effect:?} {shiny} {dull}");
+            assert!(dull < 40, "{effect:?} {dull}");
+        }
+    }
+}

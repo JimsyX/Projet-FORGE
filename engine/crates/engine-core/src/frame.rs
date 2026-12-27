@@ -75,6 +75,8 @@ pub struct MaterialData {
     pub unlit: bool,
     /// De la peau : le bord de l'ombre y est plus doux et plus rouge, et la forte lumière ne la blanchit pas.
     pub skin: bool,
+    /// Des cheveux, de la laine : ce qu'il faut retirer des reflets, de 0 (rien) à 1 (tous). Sans effet sur la peau.
+    pub dull: f32,
     /// Image posée sur la surface (multipliée par la couleur) ; aucune : couleur unie.
     pub texture: Option<TextureId>,
     /// Surface visible des deux côtés (feuille, tissu). Sinon, seul l'extérieur est dessiné.
@@ -95,6 +97,7 @@ impl Default for MaterialData {
             emissive: 0.0,
             unlit: false,
             skin: false,
+            dull: 0.0,
             texture: None,
             double_sided: false,
             matter: None,

@@ -101,7 +101,7 @@ fn paint(in: VertexOut, front: bool, texel: vec3<f32>) -> vec4<f32> {
     smooth_normal = normalize(select(-in.normal, in.normal, front));
     let n = bumped(in.world, in.uv, smooth_normal);
     let color = in.color.rgb * texel;
-    let specular = in.material.x;
+    let specular = in.material.x * sheen(in.material.w, texel);
     let shininess = max(in.material.y, 1.0);
     let emissive = in.material.z;
     if (in.material.w > 0.5) {
