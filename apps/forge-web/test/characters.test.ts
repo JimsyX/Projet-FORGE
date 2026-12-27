@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
-import { BASE, PRESETS, printOf, readLibrary, type Library, type Picture, type Recipe } from '@eco/characters';
+import { BASE, PRESETS, printOf, readLibrary, type Library, type Recipe } from '@eco/characters';
 import { AssetLoadError, contentKey, EDITOR_LIMITS, memoryStore, type AssetFile, type EditorObject } from '@eco/engine';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { canPull, FACE_ZONES, metres, pulled, wordOf } from '../src/views/characters/choices.ts';
@@ -8,6 +8,7 @@ import { attachFaceGestures } from '../src/views/characters/gestures.ts';
 import { gamesWith, renewed, updateInGame } from '../src/views/characters/in-games.ts';
 import { addCharacter, CHARACTER_PLACE_KEY, CHARACTERS_AT_KEY, CHARACTERS_KEY, checkStamp, cleanCharacterName, keepCharacter, loadCharacters, MAX_CHARACTERS, queueCharacter, recoverCharacters, removeCharacter, restoreCharacter, saveCharacters, stampOf, takeCharacter, type CharactersCopy, type CharacterStamp } from '../src/views/characters/shelf.ts';
 import { CharacterStage, type StageEngine } from '../src/views/characters/stage.ts';
+import type { Look } from '../src/views/characters/studio.ts';
 import { addLevel, LevelShelf } from '../src/views/engine/levels.ts';
 import { MODELS_INDEX_KEY, ModelShelf, type KeptModel } from '../src/views/engine/models.ts';
 
@@ -273,7 +274,7 @@ describe('le personnage montré pendant qu’on le crée', () => {
       async (keys) => {
         const list = [...keys];
         asked.push(list);
-        return new Map<string, Picture>(list.map((key) => [key, { key, type: 'image/jpeg', bytes: new Uint8Array(4) }]));
+        return new Map<string, Look>(list.map((key) => [key, { color: { key, type: 'image/jpeg', bytes: new Uint8Array(4) } }]));
       },
       async () => undefined,
     );
@@ -298,6 +299,22 @@ describe('le personnage montré pendant qu’on le crée', () => {
     expect(stage.counts.full).toBe(2);
     stage.close();
     expect(said.at(-1)).toMatch(/^oublie/);
+  });
+
+  it('une peau qui change est ébauchée tant que le curseur glisse, puis finie', async () => {
+    const { stage, asked, show } = setup();
+    await show(BASE);
+    // Un curseur qui ne touche pas sa peau ne la relit pas, même ébauchée.
+    await show({ ...BASE, weight: 0.7 }, true);
+    expect(asked).toHaveLength(1);
+    for (const freckles of [0.2, 0.4]) await show({ ...BASE, freckles }, true);
+    await show({ ...BASE, freckles: 0.4 });
+    // Son corps et sa bouche ont la même image : une seule est faite.
+    const skins = asked.slice(1).map((keys) => [...new Set(keys)]);
+    expect(skins.map((keys) => keys.length)).toEqual([1, 1, 1]);
+    expect(skins.map(([key]) => key!.startsWith('ébauche '))).toEqual([true, true, false]);
+    expect(new Set(skins.flat()).size).toBe(3);
+    expect(stage.counts).toEqual({ full: 1, light: 4 });
   });
 
   it('se recharge en entier quand le moteur ne le reconnaît plus, sans s’arrêter', async () => {

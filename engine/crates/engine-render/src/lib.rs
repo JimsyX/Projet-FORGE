@@ -18,13 +18,13 @@ mod style;
 
 pub use model::UploadedModel;
 pub use renderer::{
-    DEPTH_FORMAT, OUTLINE_COLOR, OUTLINE_WIDTH, Renderer, SCENE_FORMAT, UploadError,
+    DEPTH_FORMAT, OUTLINE_COLOR, OUTLINE_WIDTH, Relief, Renderer, SCENE_FORMAT, UploadError,
     supported_sample_count,
 };
 pub use style::{DEFAULT_SHADOW_SIZE, PostEffect};
 
 /// Le shader de la passe 3D.
-pub const SCENE_SHADER: &str = include_str!("scene.wgsl");
+pub const SCENE_SHADER: &str = concat!(include_str!("scene.wgsl"), include_str!("relief.wgsl"));
 /// Le shader du contour de l'objet choisi (éditeur de scène, 14e).
 pub const OUTLINE_SHADER: &str = include_str!("outline.wgsl");
 /// Le shader de la couche 2D (sprites et lettres).
@@ -43,7 +43,8 @@ pub const FORMS_SHADER: &str = concat!(
 pub const SURFACE_SHADER: &str = concat!(
     include_str!("style/common.wgsl"),
     include_str!("style/light.wgsl"),
-    include_str!("style/surface.wgsl")
+    include_str!("style/surface.wgsl"),
+    include_str!("relief.wgsl")
 );
 pub const IMAGE_SHADER: &str = concat!(
     include_str!("style/common.wgsl"),
@@ -68,11 +69,16 @@ pub const LIVING_STYLED_SHADER: &str = concat!(
 );
 /// Les images découpées (14q-2) : cils, cheveux, feuilles. Les mêmes programmes, qui ne dessinent que là
 /// où l'image est opaque.
-pub const SCENE_CUT_SHADER: &str = concat!(include_str!("scene.wgsl"), include_str!("cut.wgsl"));
+pub const SCENE_CUT_SHADER: &str = concat!(
+    include_str!("scene.wgsl"),
+    include_str!("relief.wgsl"),
+    include_str!("cut.wgsl")
+);
 pub const SURFACE_CUT_SHADER: &str = concat!(
     include_str!("style/common.wgsl"),
     include_str!("style/light.wgsl"),
     include_str!("style/surface.wgsl"),
+    include_str!("relief.wgsl"),
     include_str!("cut.wgsl")
 );
 pub const SHADOW_CUT_SHADER: &str = concat!(

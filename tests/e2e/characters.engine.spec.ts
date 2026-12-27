@@ -99,6 +99,85 @@ test('14q-3b : on modèle son visage du doigt, on voit son corps en direct, tout
   expect(errors).toEqual([]);
 });
 
+test('14q-3c : sa peau se règle de près, sans jamais le recharger, et tout est gardé', async ({ page }) => {
+  test.setTimeout(120_000);
+  await withoutWebgpu(page);
+  const errors = watch(page);
+  await page.goto('/#/personnages');
+  await page.getByTestId('start-Tom').click();
+  await ready(page);
+  await page.getByTestId('tab-peau').click();
+  // En tenue de sport, sans ses chaussures : rechargé une fois, puis plus jamais.
+  await expect(view(page)).toHaveAttribute('data-full', '2', { timeout: 20_000 });
+  const light = async () => Number(await view(page).getAttribute('data-light'));
+  // Le milieu de l'image seulement : ni ses bords arrondis, ni ses boutons.
+  const middle = async () => {
+    const box = (await view(page).locator('canvas').boundingBox())!;
+    return page.screenshot({ clip: { x: box.x + 60, y: box.y + 60, width: box.width - 160, height: box.height - 160 } });
+  };
+  /** L'image une fois posée : deux fois la même de suite. */
+  const settled = async () => {
+    for (let before = await middle(); ; ) {
+      await page.waitForTimeout(250);
+      const now = await middle();
+      if (now.equals(before)) return now;
+      before = now;
+    }
+  };
+
+  // Chaque endroit a sa vue, et seulement les réglages qui s'y voient.
+  await expect(page.getByTestId('skin-visage')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('skin-lines')).toBeVisible();
+  await expect(page.getByTestId('skin-veins')).toHaveCount(0);
+  for (const [key, value] of [['lines', 0.9], ['freckles', 0.8], ['blush', 0.6]] as const) {
+    const before = await light();
+    await push(page, `skin-${key}`, value);
+    await expect.poll(async () => (await kept(page))[0]!.recipe[key]).toBe(value);
+    await expect.poll(light).toBeGreaterThan(before);
+  }
+  await page.getByTestId('skin-mains').click();
+  await expect(page.getByTestId('skin-lines')).toHaveCount(0);
+  await push(page, 'skin-veins', 0.9);
+  await push(page, 'skin-fuzz', 0.3);
+  await expect.poll(async () => (await kept(page))[0]!.recipe.fuzz).toBe(0.3);
+
+  // Un vernis se voit, et « naturels » le retire vraiment.
+  await page.getByTestId('skin-pieds').click();
+  const natural = await settled();
+  await page.locator('[data-testid^="nails-"]:not([data-testid="nails-none"]):not([data-testid="nails-own"])').first().click();
+  await expect.poll(async () => (await kept(page))[0]!.recipe.nails).toMatch(/^#[0-9a-f]{6}$/);
+  const varnished = await settled();
+  expect(varnished.equals(natural)).toBe(false);
+  await page.getByTestId('nails-none').click();
+  await expect.poll(async () => (await kept(page))[0]!.recipe.nails).toBe('');
+  await expect.poll(async () => (await settled()).equals(natural), { timeout: 15_000 }).toBe(true);
+
+  // Une barbe, avec les cheveux ; il n'a toujours pas été rechargé.
+  const before = await light();
+  await page.getByTestId('tab-cheveux').click();
+  await page.getByTestId('beard-bouc').click();
+  await expect.poll(async () => (await kept(page))[0]!.recipe.beard).toBe('bouc');
+  await expect.poll(light).toBeGreaterThan(before);
+
+  // Les six onglets tiennent sur un téléphone étroit.
+  await page.setViewportSize({ width: 360, height: 740 });
+  const tabs = page.locator('.character-tabs');
+  expect(await tabs.evaluate((t) => t.scrollWidth <= t.clientWidth && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByTestId('tab-jeu').click();
+
+  // Son fichier emporte sa peau et son relief.
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('character-export').click()]);
+  const bytes = await readFile(await download.path());
+  const about = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)));
+  expect(about.materials.some((m: { normalTexture?: unknown }) => m.normalTexture)).toBe(true);
+
+  const last = (await kept(page))[0]!;
+  await page.reload();
+  await ready(page);
+  expect((await kept(page))[0]!.recipe).toEqual(last.recipe);
+  expect(errors).toEqual([]);
+});
+
 test('14q-3b : il va dans le jeu choisi, qui garde sa version jusqu’à la mise à jour demandée', async ({ page }) => {
   test.setTimeout(150_000);
   await withoutWebgpu(page);

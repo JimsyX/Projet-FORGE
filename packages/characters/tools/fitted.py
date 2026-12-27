@@ -45,6 +45,10 @@ class Fitted:
         arm = np.interp(y, [self.chest - .1, self.shoulder[1] - .35, self.shoulder[1] + .1, self.neck], [1.75, 1.18, 1.06, 1.0]) - x
         return np.minimum(np.minimum(under, neckline), np.minimum(arm, 3))
 
+    def strap(self, P):
+        """Les points de la peau autour des bretelles."""
+        x, y = np.abs(P[:, 0]), P[:, 1]
+        return (y > self.shoulder[1] - .5) & (y < self.neck + .3) & (x > .45) & (x < 1.6) & (self.trunk > KEEP)
 
     def under(self, P, top=True):
         """Les points de la peau que la tenue cache, d'après la découpe elle-même."""

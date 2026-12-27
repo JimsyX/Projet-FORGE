@@ -1,12 +1,13 @@
 /**
  * Le personnage montré pendant qu'on le crée. Un réglage qui ne change que ses mesures ou ses couleurs lui redonne une
- * forme en quelques millisecondes ; une nouvelle image (la peau, une tenue) est la seule à être relue ; un morceau de
- * plus ou de moins (un chapeau) le recharge en entier. La vue et ses mouvements ne changent pas.
+ * forme en quelques millisecondes ; une nouvelle image (la peau, une tenue) est la seule à être relue, et une peau
+ * n'est d'abord qu'ébauchée tant que le curseur glisse ; un morceau de plus ou de moins (un chapeau) le recharge en
+ * entier. La vue et ses mouvements ne changent pas.
  */
-import { buildBody, faceTouch, writeGlb, type Body, type Library, type Picture, type Recipe } from '@eco/characters';
+import { buildBody, faceTouch, writeGlb, type Body, type Library, type Recipe } from '@eco/characters';
 import { AssetLoadError, type AssetFile, type EngineHandle } from '@eco/engine';
 import { ModelPreview } from '../conception/preview.ts';
-import { pictureKey } from './studio.ts';
+import { pictureKey, type Look } from './studio.ts';
 
 export type StageEngine = Pick<EngineHandle, 'loadAsset' | 'showAsset' | 'releaseAsset' | 'stats' | 'assetInfo' | 'reshapeAsset' | 'aimAsset'>;
 
@@ -33,7 +34,7 @@ export class CharacterStage {
   constructor(
     private readonly engine: StageEngine,
     private readonly library: Library,
-    private readonly pictures: (keys: Iterable<string>) => Promise<Map<string, Picture>>,
+    private readonly pictures: (keys: Iterable<string>, recipe: Recipe) => Promise<Map<string, Look>>,
     private readonly pause: (ms: number) => Promise<void> = wait,
   ) {
     this.preview = new ModelPreview(engine, { real: true });
@@ -51,16 +52,19 @@ export class CharacterStage {
       const { recipe, name, sliding } = this.wanted;
       this.wanted = null;
       const body = buildBody(this.library, recipe, { face: !sliding });
-      const keys = body.parts.map((p) => pictureKey(p, recipe));
-      const before = this.shown?.length === keys.length ? this.shown : null;
+      const before = this.shown?.length === body.parts.length ? this.shown : null;
+      const keys = body.parts.map((p, i) => {
+        const key = pictureKey(p, recipe);
+        return sliding && before && before[i] !== key ? pictureKey(p, recipe, true) : key;
+      });
       const missing = keys.filter((key, i) => before?.[i] !== key);
-      const pictures = missing.length ? await this.pictures(missing) : new Map<string, Picture>();
+      const pictures = missing.length ? await this.pictures(missing, recipe) : new Map<string, Look>();
       if (this.closed) return;
       const file = (light: boolean) => {
-        let i = 0;
-        return writeGlb(this.library, recipe, body, name, () => {
-          const at = i++;
-          return light && before?.[at] === keys[at] ? undefined : pictures.get(keys[at]!);
+        const at = new Map(body.parts.map((p, i) => [p, i]));
+        return writeGlb(this.library, recipe, body, name, (part, use) => {
+          const i = at.get(part)!;
+          return light && before?.[i] === keys[i] ? undefined : pictures.get(keys[i]!)?.[use];
         });
       };
       let done = false;

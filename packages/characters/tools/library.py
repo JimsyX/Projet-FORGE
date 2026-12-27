@@ -18,9 +18,14 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import fitted  # noqa: E402
+import nails  # noqa: E402
 import pictures  # noqa: E402
+from bones import Bones  # noqa: E402
 from lighten import decimate  # noqa: E402
-from source import Source, grips, normals, proxy, triangles  # noqa: E402
+from source import Source, normals, proxy, triangles  # noqa: E402
+
+# Les tenues qui s'arrêtent avant la peau que l'on dessine.
+SHORT = {'female_sportsuit01'}
 
 # Les mouvements du visage que Forge sait nommer (engine-assets/src/face.rs).
 SIDED = (('eye', 'closure'), ('eye', 'slit'), ('eye', 'opened-up'), ('eyebrows', 'up'), ('eyebrows', 'inner-up'), ('eyebrows', 'extern-up'), ('eyebrows', 'down'), ('nose', 'elevation'))
@@ -89,6 +94,45 @@ def hidden(X, t, known=()):
     return under
 
 
+def unseen(under, t):
+    """La peau que l'on n'a pas à dessiner. Par un col, une manche ou une ceinture, on voit un peu plus loin que le
+    bord du tissu : deux rangées de plus y restent."""
+    out = under.copy()
+    for _ in range(2):
+        out[t[~out[t].all(1)]] = False
+    return out
+
+
+def covers(piece, t):
+    """Les triangles de la peau que l'on ne dessine pas sous ce vêtement."""
+    if 'never' not in piece:
+        return piece['under'][t].all(1)
+    return piece['never'][t].all(1) | piece['shown'][t].all(1)
+
+
+def lining(piece, high, low, src, P):
+    """Un haut court ou une taille basse : là où l'on verrait un trou, la tenue ajustée se voit dessous, jamais la
+    peau qu'elle cache. Ailleurs, elle est rentrée sous le tissu, et presque toute retirée."""
+    down = lower(piece['T'], piece['X'], src.head(P, 'upperleg01.L')[1])
+    size = np.array([abs(P[a][k] - P[b][k]) / d for k, (a, b, d) in enumerate(piece['scale'])])
+    for g, bottom in ((high, False), (low, True)):
+        inside = (piece['under'][g['refs']] * g['share']).sum(1) > .5
+        keep = ~inside
+        for _ in range(2):
+            keep[g['T'][keep[g['T']].any(1)]] = True
+        t = g['T'][keep[g['T']].all(1)]
+        plain = piece['UV'][down == bottom][0, 0]
+        offset = g['offset'] * np.where(inside, -.8 if bottom else .5, 1)[:, None]
+        X = (P[g['refs']] * g['share'][..., None]).sum(1) + offset
+        piece['T'] = np.vstack([piece['T'], t + len(piece['X'])])
+        piece['UV'] = np.vstack([piece['UV'], np.broadcast_to(plain, (len(t), 3, 2))])
+        down = np.concatenate([down, np.full(len(t), bottom)])
+        for key, more in (('refs', g['refs']), ('share', g['share']), ('offset', offset / size), ('X', X)):
+            piece[key] = np.vstack([piece[key], more])
+    order = np.argsort(down, kind='stable')
+    piece['T'], piece['UV'], piece['split'] = piece['T'][order], piece['UV'][order], int((~down).sum())
+
+
 def prepare(job):
     """Un vêtement (ou les yeux, les dents) du catalogue, allégé."""
     kind, name = job
@@ -137,11 +181,18 @@ def main(assets, out, only=''):
     worth[feet] *= 7
     pocket = pictures.mouth(src)
     worth[np.unique(src.T[pocket])] *= 5
-    T, U = decimate(P, src.T, src.U, BODY, worth)
+    # Sous une bretelle, la peau garde ses petits triangles : un grand y laisserait une encoche.
+    fit = fitted.Fitted(src, P)
+    worth[fit.strap(P)] *= 400
+    # Les ongles ont leur propre image : chaque coin a sa place à lui, et l'allègement ne déplace donc aucun point.
+    plate, place = nails.find(src.adult(1), src.T)
+    first = len(src.uvs)
+    uvs, U = np.vstack([src.uvs, place.reshape(-1, 2)]), src.U.copy()
+    U[plate] = first + np.arange(len(plate) * 3).reshape(-1, 3)
+    T, U = decimate(P, src.T, U, BODY, worth)
     log('corps', len(src.T), '->', len(T), 'triangles ; mains', int(hands[T].all(1).sum()), 'pieds', int(feet[T].all(1).sum()))
 
     # ---- la tenue ajustée, découpée dans cette peau-là
-    fit = fitted.Fitted(src, P)
     made = []
     for name, field, keep, split in (('ajustee', 'both', None, 0), ('short', 'shorts', None, 0)):
         low = fitted.garment(fit.shorts, src, P, T, U, (fit.trunk > fitted.KEEP) & (fit.leg > fitted.KEEP))
@@ -171,11 +222,15 @@ def main(assets, out, only=''):
     # Quelle que soit la tenue, la peau que la tenue ajustée cacherait n'est jamais dessinée : même si un tissu est
     # mal posé sur un corps extrême, on ne voit rien. Seul « short » laisse voir le torse (réservé aux hommes).
     for d in pieces:
+        if d['id'] in SHORT:
+            lining(d, *made[0][1:], src, P)
         if d['kind'] == 'outfits':
-            d['under'] |= fit.under(P, d['id'] != 'short')
+            d['never'] = fit.under(P, d['id'] != 'short')
+            d['shown'] = d['under'] if 'taut' in d else unseen(d['under'], T)
+            d['under'] |= d['never']
 
     # ---- la peau que toutes les tenues cachent n'est jamais visible : elle n'est pas dans le fichier
-    always = np.all([d['under'][T].all(1) for d in pieces if d['kind'] == 'outfits'], 0)
+    always = np.all([covers(d, T) for d in pieces if d['kind'] == 'outfits'], 0)
     T, U = T[~always], U[~always]
     log('peau jamais visible', int(always.sum()), 'triangles retirés, reste', len(T))
 
@@ -242,10 +297,12 @@ def main(assets, out, only=''):
             sliders.append({'k': key, 'z': zone, 'l': label, 'a': less, 'b': more, 'lo': not one})
     log('réglages', len(sliders), 'cibles', len(targets))
 
-    # ---- la peau : les triangles de l'intérieur de la bouche à la fin
-    inside = pictures.mouth(src, U)
-    order = np.argsort(inside, kind='stable')
-    T, U, inside = T[order], U[order], inside[order]
+    # ---- la peau, puis les ongles, puis l'intérieur de la bouche
+    nail = U[:, 0] >= first
+    group = np.where(nail, 1, 2 * pictures.mouth(src, np.where(nail[:, None], 0, U)))
+    order = np.argsort(group, kind='stable')
+    T, U, group = T[order], U[order], group[order]
+    log('ongles', int((group == 1).sum()), 'triangles')
 
     def mesh(name, T, UV, local):
         key = np.concatenate([T.reshape(-1, 1), np.round(UV.reshape(-1, 2) * 1e6)], 1)
@@ -254,12 +311,13 @@ def main(assets, out, only=''):
         w.put(name + '.uv', np.stack([q[:, 1] / 1e6, 1 - q[:, 2] / 1e6], 1).astype('<f4'))
         w.put(name + '.f', inverse.ravel().astype('<u2'))
 
-    mesh('body', T, src.uvs[U], at)
-    j, k = grips(src.weights[V])
+    mesh('body', T, uvs[U], at)
+    hold = Bones(src, P)
+    j, k = hold.grips(src.weights[V], P[V])
     w.put('bj', j)
     w.put('bw', k)
     meta = {
-        'format': 1, 'units': FACE, 'zones': list(dict.fromkeys(s['z'] for s in sliders)), 'sliders': sliders, 'targets': targets, 'mouth': int((~inside).sum()), 'count': len(V),
+        'format': 1, 'units': FACE, 'zones': list(dict.fromkeys(s['z'] for s in sliders)), 'sliders': sliders, 'targets': targets, 'nails': int((group < 1).sum()), 'mouth': int((group < 2).sum()), 'count': len(V),
         'bones': [{'n': b['name'], 'p': b['parent'], 'v': [int(x) for x in at[b['head']]]} for b in src.bones], 'pieces': [],
     }
     thigh = src.head(P, 'upperleg01.L')[1]
@@ -275,7 +333,7 @@ def main(assets, out, only=''):
         w.put(n + '.r', at[d['refs'][v]].astype('<u2'))
         w.put(n + '.w', d['share'][v].astype('<f4'))
         w.put(n + '.o', d['offset'][v].astype('<f4'))
-        j, k = grips(np.clip((src.weights[d['refs'][v]] * d['share'][v][..., None]).sum(1), 0, None))
+        j, k = hold.grips(np.clip((src.weights[d['refs'][v]] * d['share'][v][..., None]).sum(1), 0, None), d['X'][v])
         w.put(n + '.j', j)
         w.put(n + '.k', k)
         if d.get('taut') is not None and d['taut'].any():
@@ -283,7 +341,7 @@ def main(assets, out, only=''):
         if d['kind'] == 'teeth':
             w.put(n + '.low', (jaw(d)[v] * 255).round().astype('u1'))
         if 'under' in d:
-            w.put(n + '.h', np.packbits(d['under'][T].all(1), bitorder='little'))
+            w.put(n + '.h', np.packbits(covers(d, T), bitorder='little'))
             # Les points à rentrer sous le tissu. La tenue ajustée n'en a pas besoin : elle est taillée dans la peau.
             if 'taut' not in d:
                 u = np.zeros(src.count, bool)

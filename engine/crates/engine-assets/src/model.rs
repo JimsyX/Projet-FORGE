@@ -95,6 +95,10 @@ pub struct MaterialInfo {
     pub base_color: [f32; 4],
     /// Indice dans [`ModelData::images`].
     pub base_color_image: Option<usize>,
+    /// Son relief : pores, rides, coutures (`normalTexture`). Indice dans [`ModelData::images`].
+    pub relief_image: Option<usize>,
+    /// La force du relief ; 1 : comme dans l'image.
+    pub relief: f32,
     pub metallic: f32,
     pub roughness: f32,
     pub emissive: [f32; 3],
@@ -102,6 +106,8 @@ pub struct MaterialInfo {
     /// Sa couleur ne dépend pas de la lumière (`KHR_materials_unlit`) : le fond d'une bouche, un écran.
     pub unlit: bool,
     pub alpha: AlphaMode,
+    /// De la peau (« skin » ou « peau » dans son nom) : la lumière y passe un peu au travers.
+    pub skin: bool,
 }
 
 impl Default for MaterialInfo {
@@ -109,12 +115,15 @@ impl Default for MaterialInfo {
         Self {
             base_color: [1.0; 4],
             base_color_image: None,
+            relief_image: None,
+            relief: 1.0,
             metallic: 1.0,
             roughness: 1.0,
             emissive: [0.0; 3],
             double_sided: false,
             unlit: false,
             alpha: AlphaMode::Opaque,
+            skin: false,
         }
     }
 }
@@ -215,6 +224,8 @@ pub(crate) struct ModelJob {
     mesh_parts: Vec<Vec<usize>>,
     /// Image glTF → image chargée.
     image_slots: HashMap<usize, usize>,
+    /// Les premières images, sans lesquelles le modèle ne serait pas le bon. Les autres sont des reliefs.
+    needed: usize,
     vertices: u64,
     triangles: u64,
     /// Ce qui tient les sommets de chaque forme, tant que le squelette est lisible.
@@ -247,9 +258,10 @@ impl ModelJob {
             buffers.push(data);
         }
 
-        // Les matériaux, et les seules images utiles : celles des couleurs de base.
+        // Les matériaux, et les seules images utiles : celles des couleurs de base et des reliefs.
         let mut materials = Vec::new();
         let mut used_images = Vec::new();
+        let mut reliefs = Vec::new();
         for material in gltf.materials() {
             let pbr = material.pbr_metallic_roughness();
             let image = pbr
@@ -261,9 +273,19 @@ impl ModelJob {
             {
                 used_images.push(index);
             }
+            let bumps = material.normal_texture().filter(|b| b.tex_coord() == 0);
+            let relief = bumps.as_ref().map(|b| b.texture().source().index());
+            if let Some(index) = relief
+                && !reliefs.contains(&index)
+            {
+                reliefs.push(index);
+            }
+            let name = material.name().unwrap_or_default().to_lowercase();
             materials.push(MaterialInfo {
                 base_color: pbr.base_color_factor(),
                 base_color_image: image, // glTF ; renuméroté plus bas
+                relief_image: relief,
+                relief: bumps.map_or(1.0, |b| b.scale()),
                 metallic: pbr.metallic_factor(),
                 roughness: pbr.roughness_factor(),
                 emissive: material.emissive_factor(),
@@ -276,6 +298,7 @@ impl ModelJob {
                     }
                     gltf::material::AlphaMode::Blend => AlphaMode::Blend,
                 },
+                skin: name.contains("skin") || name.contains("peau"),
             });
         }
         if used_images.len() > limits.max_model_images {
@@ -285,15 +308,20 @@ impl ModelJob {
                 limit: limits.max_model_images as u64,
             });
         }
+        // Un relief embellit, il n'est jamais indispensable : au-delà de la limite, on s'en passe.
+        let needed = used_images.len();
+        reliefs.retain(|index| !used_images.contains(index));
+        reliefs.truncate(limits.max_model_images - needed);
+        used_images.extend(reliefs);
         let image_slots: HashMap<usize, usize> = used_images
             .iter()
             .enumerate()
             .map(|(slot, &index)| (index, slot))
             .collect();
         for material in &mut materials {
-            material.base_color_image = material
-                .base_color_image
-                .and_then(|index| image_slots.get(&index).copied());
+            for image in [&mut material.base_color_image, &mut material.relief_image] {
+                *image = image.and_then(|index| image_slots.get(&index).copied());
+            }
         }
 
         let mut work = Vec::new();
@@ -328,6 +356,7 @@ impl ModelJob {
             },
             mesh_parts: vec![Vec::new(); meshes],
             image_slots,
+            needed,
             vertices: 0,
             triangles: 0,
             holds: Ok(Vec::new()),
@@ -350,7 +379,18 @@ impl ModelJob {
                 Ok(None)
             }
             Work::Image(index) => {
-                self.read_image(index)?;
+                let slot = self.model.images.len();
+                match self.read_image(index) {
+                    Ok(image) => self.model.images.push(image),
+                    Err(error) if slot < self.needed => return Err(error),
+                    // Un relief illisible : le modèle se montre sans lui.
+                    Err(_) => {
+                        self.model.images.push(ImageData::flat());
+                        for material in &mut self.model.materials {
+                            material.relief_image = material.relief_image.filter(|&i| i != slot);
+                        }
+                    }
+                }
                 Ok(None)
             }
             Work::Finish => self.finish().map(Some),
@@ -493,7 +533,7 @@ impl ModelJob {
         Ok(())
     }
 
-    fn read_image(&mut self, index: usize) -> Result<(), AssetError> {
+    fn read_image(&self, index: usize) -> Result<ImageData, AssetError> {
         let image = self
             .gltf
             .images()
@@ -503,10 +543,8 @@ impl ModelJob {
             gltf::image::Source::View { view, .. } => view_bytes(&view, &self.buffers)?.to_vec(),
             gltf::image::Source::Uri { uri, .. } => self.bundle.resolve(uri)?,
         };
-        let decoded = crate::image::decode(bytes, &self.limits)?;
         debug_assert_eq!(self.image_slots.get(&index), Some(&self.model.images.len()));
-        self.model.images.push(decoded);
-        Ok(())
+        crate::image::decode(bytes, &self.limits)
     }
 
     fn finish(&mut self) -> Result<ModelData, AssetError> {

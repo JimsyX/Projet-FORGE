@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bytemuck::{Pod, Zeroable};
 use engine_core::face::Morph;
 use engine_core::frame::{
-    DrawItem, FrameData, MAX_POINT_LIGHTS, MeshId, MeshKind, QuadKind, TextureId,
+    DrawItem, FrameData, MAX_POINT_LIGHTS, MaterialData, MeshId, MeshKind, QuadKind, TextureId,
 };
 use engine_core::glam::Vec3;
 use engine_core::matter::MatterKind;
@@ -324,6 +324,15 @@ fn matter_code(kind: MatterKind, see_through: bool) -> f32 {
     }
 }
 
+/// Comment la lumière agit sur une surface : 1, elle n'agit pas ; 0,25, c'est de la peau ; 0, une surface ordinaire.
+fn lighting(material: &MaterialData) -> f32 {
+    match (material.unlit, material.skin) {
+        (true, _) => 1.0,
+        (false, true) => 0.25,
+        (false, false) => 0.0,
+    }
+}
+
 /// Comment le shader reçoit un objet. Une matière vivante se sert des mêmes places pour ses
 /// réglages ; `time` : le temps de jeu, en secondes. `turn` : son tour ; une matière dont la recette
 /// est inconnue passe avec les surfaces simples.
@@ -337,10 +346,7 @@ fn instance(item: &DrawItem, turn: Turn, time: f64) -> Instance {
             let code = matter_code(matter.kind, turn == Turn::Glass);
             (a, [b, matter.phase(time), code, c])
         }
-        None => (
-            m.specular,
-            [m.shininess, m.emissive, f32::from(u8::from(m.unlit)), cut],
-        ),
+        None => (m.specular, [m.shininess, m.emissive, lighting(&m), cut]),
     };
     Instance {
         model: item.model.to_cols_array_2d(),
@@ -451,6 +457,93 @@ fn mip_chain(width: u32, height: u32, rgba: &[u8]) -> Vec<(u32, u32, Vec<u8>)> {
         levels.push((nw, nh, next));
     }
     levels
+}
+
+/// Envoie une image et ses niveaux réduits.
+fn levels_view(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    levels: &[(u32, u32, Vec<u8>)],
+    format: wgpu::TextureFormat,
+) -> wgpu::TextureView {
+    let size = |width: u32, height: u32| wgpu::Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("image de surface"),
+        size: size(levels[0].0, levels[0].1),
+        mip_level_count: levels.len() as u32,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    for (level, (w, h, data)) in levels.iter().enumerate() {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: level as u32,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            data,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(data.len() as u32 / h),
+                rows_per_image: Some(*h),
+            },
+            size(*w, *h),
+        );
+    }
+    texture.create_view(&Default::default())
+}
+
+/// Le relief d'une surface : une image dont le rouge et le vert disent de quel côté penche chaque point.
+#[derive(Debug, Clone, Copy)]
+pub struct Relief<'a> {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: &'a [u8],
+    /// 1 : comme dans l'image ; plus : creusé davantage.
+    pub strength: f32,
+}
+
+impl Relief<'_> {
+    /// L'image à sa force et ses niveaux réduits : deux valeurs par point, en moyenne simple.
+    fn levels(&self) -> Vec<(u32, u32, Vec<u8>)> {
+        let strength = if self.strength.is_finite() {
+            self.strength
+        } else {
+            1.0
+        };
+        let lean = |v: u8| ((f32::from(v) - 128.0) * strength + 128.0).round() as u8;
+        let first = (self.rgba.as_chunks::<4>().0.iter()).flat_map(|p| [lean(p[0]), lean(p[1])]);
+        let mut levels = vec![(self.width, self.height, first.collect::<Vec<u8>>())];
+        while let Some((w, h, data)) = levels.last()
+            && (*w > 1 || *h > 1)
+        {
+            let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+            let (w, h) = (*w as usize, *h as usize);
+            let mut next = Vec::with_capacity(nw as usize * nh as usize * 2);
+            for y in 0..nh as usize {
+                let (y0, y1) = ((y * 2).min(h - 1), (y * 2 + 1).min(h - 1));
+                for x in 0..nw as usize {
+                    let (x0, x1) = ((x * 2).min(w - 1), (x * 2 + 1).min(w - 1));
+                    for c in 0..2 {
+                        let at = |x: usize, y: usize| u32::from(data[(y * w + x) * 2 + c]);
+                        let sum = at(x0, y0) + at(x1, y0) + at(x0, y1) + at(x1, y1);
+                        next.push(((sum + 2) / 4) as u8);
+                    }
+                }
+            }
+            levels.push((nw, nh, next));
+        }
+        levels
+    }
 }
 
 /// Les textures de travail, à refaire quand la taille change.
@@ -874,7 +967,7 @@ impl Renderer {
         let (texture_layout, texture_sampler) = shared.unwrap_or_else(|| {
             let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("image de surface"),
-                entries: &[texture_entry(0), sampler_entry(1)],
+                entries: &[texture_entry(0), sampler_entry(1), texture_entry(2)],
             });
             let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("image de surface"),
@@ -892,9 +985,8 @@ impl Renderer {
             queue,
             &texture_layout,
             &texture_sampler,
-            1,
-            1,
-            &[255; 4],
+            (1, 1, &[255; 4]),
+            None,
         );
 
         // La couche 2D se dessine par-dessus tout, dans l'ordre des calques, sans profondeur.
@@ -999,66 +1091,39 @@ impl Renderer {
         }
     }
 
-    /// Crée une image de surface (avec ses niveaux réduits) et son groupe de liaison.
+    /// Crée l'image d'une surface, son relief (sans relief : un seul point, que le shader reconnaît) et leur groupe
+    /// de liaison.
     fn texture_group(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         layout: &wgpu::BindGroupLayout,
         sampler: &wgpu::Sampler,
-        width: u32,
-        height: u32,
-        rgba: &[u8],
+        base: (u32, u32, &[u8]),
+        relief: Option<Relief>,
     ) -> wgpu::BindGroup {
-        let levels = mip_chain(width, height, rgba);
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("image de surface"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: levels.len() as u32,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        for (level, (w, h, data)) in levels.iter().enumerate() {
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
-                    mip_level: level as u32,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                data,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(w * 4),
-                    rows_per_image: Some(*h),
-                },
-                wgpu::Extent3d {
-                    width: *w,
-                    height: *h,
-                    depth_or_array_layers: 1,
-                },
-            );
-        }
+        let base = levels_view(
+            device,
+            queue,
+            &mip_chain(base.0, base.1, base.2),
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+        );
+        let relief = relief.map_or_else(|| vec![(1, 1, vec![128; 2])], |r| r.levels());
+        let relief = levels_view(device, queue, &relief, wgpu::TextureFormat::Rg8Unorm);
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("image de surface"),
             layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &texture.create_view(&Default::default()),
-                    ),
+                    resource: wgpu::BindingResource::TextureView(&base),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::Sampler(sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&relief),
                 },
             ],
         })
@@ -1173,27 +1238,43 @@ impl Renderer {
         height: u32,
         rgba: &[u8],
     ) -> Result<TextureId, UploadError> {
-        if width == 0
-            || height == 0
-            || rgba.len() as u64 != u64::from(width) * u64::from(height) * 4
+        self.upload_surface(device, queue, Some((width, height, rgba)), None)
+    }
+
+    /// Envoie l'image d'une surface et son relief. Sans image, la surface garde sa couleur unie.
+    pub fn upload_surface(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        base: Option<(u32, u32, &[u8])>,
+        relief: Option<Relief>,
+    ) -> Result<TextureId, UploadError> {
+        let base = base.unwrap_or((1, 1, &[255; 4]));
+        for (width, height, rgba) in [Some(base), relief.map(|r| (r.width, r.height, r.rgba))]
+            .into_iter()
+            .flatten()
         {
-            return Err(UploadError::Invalid("taille d'image incohérente"));
-        }
-        if width.max(height) > device.limits().max_texture_dimension_2d {
-            return Err(UploadError::TooLarge);
+            if width == 0
+                || height == 0
+                || rgba.len() as u64 != u64::from(width) * u64::from(height) * 4
+            {
+                return Err(UploadError::Invalid("taille d'image incohérente"));
+            }
+            if width.max(height) > device.limits().max_texture_dimension_2d {
+                return Err(UploadError::TooLarge);
+            }
         }
         let group = Self::texture_group(
             device,
             queue,
             &self.texture_layout,
             &self.texture_sampler,
-            width,
-            height,
-            rgba,
+            base,
+            relief,
         );
         let id = TextureId(self.take_id());
-        // Les niveaux réduits ajoutent un tiers.
-        let bytes = rgba.len() as u64 * 4 / 3;
+        // Les niveaux réduits ajoutent un tiers ; un relief pèse deux octets par point.
+        let bytes = (base.2.len() + relief.map_or(0, |r| r.rgba.len() / 2)) as u64 * 4 / 3;
         self.textures.insert(id, GpuTexture { group, bytes });
         self.redraw = true;
         Ok(id)

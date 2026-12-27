@@ -37,7 +37,7 @@ struct InstanceIn {
     @location(6) model_3: vec4<f32>,
     // rgb : couleur, a : force des reflets.
     @location(7) color: vec4<f32>,
-    // x : finesse des reflets, y : lumière propre, z : 1 = sans éclairage.
+    // x : finesse des reflets, y : lumière propre, z : 1 = sans éclairage, 0,25 = de la peau.
     @location(8) params: vec4<f32>,
 };
 
@@ -71,16 +71,35 @@ fn vs_main(v: VertexIn, i: InstanceIn) -> VertexOut {
     return out;
 }
 
+// La peau laisse passer un peu de lumière : le bord de l'ombre y est plus doux et plus
+// rouge, et les petits creux s'y remplissent de rouge. `smooth_normal` : la surface sans son relief.
+var<private> skin: f32 = 0.0;
+var<private> smooth_normal: vec3<f32> = vec3<f32>(0.0);
+
+// Ce que reçoit une surface tournée comme `n` d'une lumière venant de `l`, pour chaque couleur.
+fn lambert(n: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
+    let direct = dot(n, l);
+    if (skin < 0.5) {
+        return vec3<f32>(max(direct, 0.0));
+    }
+    let through = vec3<f32>(0.3, 0.1, 0.05);
+    let ndl = mix(vec3<f32>(direct), vec3<f32>(dot(smooth_normal, l)), through * 2.0);
+    return max((ndl + through) / (1.0 + through), vec3<f32>(0.0));
+}
+
 // Diffus et reflet d'une lumière venant de `l` (normalisée).
 fn shade(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, color: vec3<f32>, shininess: f32) -> array<vec3<f32>, 2> {
     let ndl = max(dot(n, l), 0.0);
     let h = normalize(l + v);
     let spec = select(0.0, pow(max(dot(n, h), 0.0), shininess), ndl > 0.0);
-    return array<vec3<f32>, 2>(color * ndl, color * spec);
+    return array<vec3<f32>, 2>(color * lambert(n, l), color * spec);
 }
 
 // La couleur d'un point ; `texel` : celle de l'image à cet endroit.
 fn paint(in: VertexOut, front: bool, texel: vec3<f32>) -> vec4<f32> {
+    // Une surface vue de dos (double face) est éclairée comme son côté visible.
+    smooth_normal = normalize(select(-in.normal, in.normal, front));
+    let n = bumped(in.world, in.uv, smooth_normal);
     let color = in.color.rgb * texel;
     let specular = in.material.x;
     let shininess = max(in.material.y, 1.0);
@@ -88,8 +107,7 @@ fn paint(in: VertexOut, front: bool, texel: vec3<f32>) -> vec4<f32> {
     if (in.material.w > 0.5) {
         return vec4<f32>(color, 1.0);
     }
-    // Une surface vue de dos (double face) est éclairée comme son côté visible.
-    let n = normalize(select(-in.normal, in.normal, front));
+    skin = step(0.1, in.material.w);
     let v = normalize(g.eye.xyz - in.world);
     var diffuse = g.ambient.rgb;
     var spec = vec3<f32>(0.0);

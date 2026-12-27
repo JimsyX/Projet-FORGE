@@ -146,6 +146,18 @@ impl Human {
         out
     }
 
+    /// Le milieu de sa main gauche, debout : entre son poignet et le bout de ses doigts.
+    pub fn hand(&self) -> Vec3 {
+        let hand = part(HAND, true);
+        let (mut low, mut high) = (self.pivots[hand], self.pivots[hand]);
+        for (at, _) in (self.standing.iter().zip(&self.follows)).filter(|(_, p)| **p == hand as u8)
+        {
+            low = low.min(at.translation.into());
+            high = high.max(at.translation.into());
+        }
+        (low + high) * 0.5
+    }
+
     /// Garde cette pose comme pose debout.
     fn settle(&mut self, turns: &[Quat; PARTS]) {
         let moved = self.moved(turns, Vec3::ZERO);

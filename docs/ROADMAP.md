@@ -64,6 +64,7 @@ _Statut : **approuvée** · Règle : **un seul grand système à la fois**_
 | 14q-2 · Le visage | ✅ 27/12/2026 : une règle fait **exprimer une émotion** (joie, rire, tristesse, colère, surprise, peur, clin d'œil) ou **dire une phrase**, dans une bulle, avec la bouche qui suit les lettres ou une voix enregistrée ; un personnage neuf cligne des yeux, respire et regarde le héros tout proche ; **Léa** a son visage et **Malik** arrive, tous deux libres de droits (ADR-160, [ENGINE §6 septdecies](ENGINE.md)). Les jeux déjà faits ne changent pas |
 | 14q-3a · Un moteur plus léger | ✅ 27/12/2026 : **5,88 → 5,25 Mo**, sans rien retirer et sans ralentir : le jeu calcule la même chose au bit près (ADR-161, [ENGINE §10](ENGINE.md)). La place gagnée sert à la suite. Le même moteur partout, Android compris |
 | 14q-3b · « Mes personnages » | ✅ 27/12/2026 : **créer un personnage réaliste au doigt**, le même écran sur Android et sur PC, sans connexion : on tire sur le visage, on glisse quelques curseurs, on choisit coiffure, tenue et couleurs ; le corps se voit en direct, en tenue de sport. Il se range, puis va dans le jeu de ton choix ; **chaque jeu garde sa version**, avec « Mettre à jour dans ce jeu » (ADR-162, [ENGINE §6 octodecies](ENGINE.md)). Adultes seulement, toujours habillés |
+| 14q-3c-1 · La peau de près | ✅ 27/12/2026 : pores, **rides**, **veines**, **taches de rousseur**, rougeurs, **poils**, **ongles** naturels ou vernis, **cinq barbes** ; un onglet « Peau » qui s'approche du visage, de la main ou du pied pendant qu'on règle (ADR-163, [ENGINE §6 octodecies](ENGINE.md)). Le moteur sait lire le relief d'un modèle fait ailleurs |
 | Après 11 · Consolidation | ✅ 16/12/2026 : **APK construit par GitHub Actions** (`android.yml`, signé, vérifié, téléchargeable dans « Actions ») ; **tests d'intégration entre phases** (`tests/integration` : un projet du questionnaire au retour en arrière en passant par le Visual Studio, le Code Studio, le Runtime et Control ; deux appareils synchronisés ; agents et IA ; mises à jour et exécution). Ils ont trouvé et fait corriger **deux défauts de confidentialité** (ADR-073 : données d'un projet confidentiel envoyées à une IA distante sans accord ; ADR-074 : nom d'un projet confidentiel dans un paquet de synchronisation) |
 
 ### La direction du moteur (demande du 27/12/2026)
@@ -75,7 +76,9 @@ _Statut : **approuvée** · Règle : **un seul grand système à la fois**_
 | **Squelette** ✅ 14q-1 | Genoux, coudes, dos ; une peau qui se plie ; ouvrir les personnages animés faits ailleurs (Blender, Mixamo) | Fait : [ENGINE §6 sexdecies](ENGINE.md) |
 | **Visage** ✅ 14q-2 | Expressions (joie, peur, colère…), yeux qui regardent, bouche qui parle | Fait : [ENGINE §6 septdecies](ENGINE.md) |
 | **Modèles élaborés et réalistes, faits au téléphone** ✅ 14q-3b | Un créateur de personnages, le même sur Android et sur PC ; réglages simples d'abord, réglages fins repliés ; chaque jeu garde sa version du personnage | Fait : [ENGINE §6 octodecies](ENGINE.md) |
-| **Peau, poils et cheveux** (14q-3c) | Rides, veines, ongles, variations et teintes de la peau ; doigts et orteils bien formés ; barbes, cheveux crépus et bouclés ; tenues antiques (pagne, toge, tunique) | Le créateur de personnages |
+| **Peau, poils et ongles** ✅ 14q-3c-1 | Rides, veines, ongles, variations et teintes de la peau ; doigts et orteils bien formés ; barbes | Fait : [ENGINE §6 octodecies](ENGINE.md) |
+| **Barbes et cheveux en volume** (14q-3c-2) | Barbe longue, cheveux crépus et bouclés | Le créateur de personnages |
+| **Soldats américains de 1944** (14q-3c-3) | Casque M1, veste de campagne, pantalon, ceinturon, guêtres et brodequins, sans insigne d'une vraie unité (choix du 27/12/2026, à la place des tenues antiques) | Le créateur de personnages |
 | **Animations plus naturelles** (14q-4, à présenter) | Passer en douceur d'un mouvement à l'autre, pieds bien posés, poids du corps | Démarche et gestes du squelette |
 | **Créer comme dans Super Mario Maker** (14r, à présenter) | Poser au doigt, essayer aussitôt, le moins de réglages possible | Éditeur de scène, « ▶ Jouer », jeux prêts à modifier |
 | **Un modèle, puis un projet** | Chaque modèle se crée seul, se range, et s'associe ensuite au projet voulu | Fait pour les personnages (« Mes personnages ») ; la collection et « Placer dans ma scène » pour les objets |
@@ -83,7 +86,7 @@ _Statut : **approuvée** · Règle : **un seul grand système à la fois**_
 
 Principe gardé : les méthodes classiques d'abord (données plus légères, calcul seulement de ce qui se voit), l'IA en dernier recours.
 
-**Jeux matures** : violence, horreur, histoires dures, classement 16 ou 18 ans, oui. Les personnages du créateur sont toujours adultes ; le corps se juge en tenue ajustée (short et brassière, short seul, pagne ou drapé), sans nudité intime ni contenu sexuel.
+**Jeux matures** : violence, horreur, histoires dures, classement 16 ou 18 ans, oui. Les personnages du créateur sont toujours adultes ; le corps se juge en tenue ajustée (short et brassière, ou short seul), sans nudité intime ni contenu sexuel.
 
 > **En clair** : on construit Forge comme une maison. D'abord les fondations et les règles de sécurité, ensuite les murs (plan de projet, évolution, desktop), puis les pièces (IA, studios, exécution, synchronisation). Chaque étape a des **critères de sortie** : on ne passe à la suivante que quand ils sont vérifiés.
 

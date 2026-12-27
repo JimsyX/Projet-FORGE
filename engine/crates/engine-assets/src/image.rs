@@ -27,6 +27,15 @@ impl ImageData {
     pub fn bytes(&self) -> u64 {
         self.pixels.len() as u64
     }
+
+    /// Un relief plat, d'un seul point.
+    pub(crate) fn flat() -> Self {
+        Self {
+            width: 1,
+            height: 1,
+            pixels: vec![128, 128, 255, 255],
+        }
+    }
 }
 
 /// Lignes PNG décodées à chaque pas.

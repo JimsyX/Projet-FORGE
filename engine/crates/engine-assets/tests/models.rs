@@ -118,6 +118,98 @@ fn a_textured_model_brings_its_image_and_uvs() {
     assert_eq!((model.images[0].width, model.images[0].height), (4, 2));
 }
 
+/// Un triangle habillé, avec les images données et ses matériaux.
+fn dressed_glb(images: &[Vec<u8>], materials: &str) -> Vec<u8> {
+    let mut bin = f32s(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+    bin.extend(f32s(&[0.0, 0.0, 1.0, 0.0, 0.0, 1.0]));
+    let (mut views, mut list, mut textures) = (String::new(), Vec::new(), Vec::new());
+    for (i, image) in images.iter().enumerate() {
+        views += &format!(
+            r#", {{"buffer": 0, "byteOffset": {}, "byteLength": {}}}"#,
+            bin.len(),
+            image.len()
+        );
+        bin.extend(image);
+        bin.resize(bin.len().next_multiple_of(4), 0);
+        list.push(format!(
+            r#"{{"bufferView": {}, "mimeType": "image/png"}}"#,
+            i + 2
+        ));
+        textures.push(format!(r#"{{"source": {i}}}"#));
+    }
+    let json = format!(
+        r#"{{"asset": {{"version": "2.0"}}, "buffers": [{{"byteLength": {}}}],
+  "bufferViews": [{{"buffer": 0, "byteLength": 36}}, {{"buffer": 0, "byteOffset": 36, "byteLength": 24}}{views}],
+  "accessors": [
+    {{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [1,1,0]}},
+    {{"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"}}],
+  "images": [{}], "textures": [{}], "materials": [{materials}],
+  "meshes": [{{"primitives": [{{"attributes": {{"POSITION": 0, "TEXCOORD_0": 1}}, "material": 0}}]}}],
+  "nodes": [{{"mesh": 0}}]}}"#,
+        bin.len(),
+        list.join(","),
+        textures.join(","),
+    );
+    glb(&json, &bin)
+}
+
+/// 14q-3c : les pores et les rides viennent d'une image de relief ; la peau est reconnue à son nom.
+#[test]
+fn a_relief_and_the_skin_are_read() {
+    let material = r#"{"name": "Peau", "normalTexture": {"index": 1, "scale": 0.5},
+        "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}"#;
+    let model = load(&dressed_glb(&[png(4, 2), png(2, 8)], material)).unwrap();
+    let m = model.materials[0];
+    assert_eq!((m.base_color_image, m.relief_image), (Some(0), Some(1)));
+    assert_eq!((m.relief, m.skin), (0.5, true));
+    assert_eq!((model.images[1].width, model.images[1].height), (2, 8));
+
+    // D'autres coordonnées d'image que les premières : on s'en passe.
+    let other = material.replace(r#""scale""#, r#""texCoord": 1, "scale""#);
+    let model = load(&dressed_glb(&[png(4, 2), png(2, 8)], &other)).unwrap();
+    assert_eq!(model.materials[0].relief_image, None);
+    assert_eq!(model.images.len(), 1);
+    let named = |name: &str| {
+        let bytes = dressed_glb(&[png(4, 2), png(2, 8)], &material.replace("Peau", name));
+        load(&bytes).unwrap().materials[0].skin
+    };
+    assert!(named("Wolf3D_Skin") && !named("Veste"));
+}
+
+/// Un relief embellit : abîmé ou de trop, le modèle se montre sans lui.
+#[test]
+fn a_bad_relief_never_costs_the_model() {
+    let material = r#"{"normalTexture": {"index": 1},
+        "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}"#;
+    let broken = vec![7; 40];
+    let model = load(&dressed_glb(&[png(4, 2), broken.clone()], material)).unwrap();
+    let m = model.materials[0];
+    assert_eq!((m.base_color_image, m.relief_image), (Some(0), None));
+    // La couleur, elle, compte : un modèle sans sa couleur ne serait pas le bon.
+    assert!(load(&dressed_glb(&[broken, png(4, 2)], material)).is_err());
+
+    // Trop d'images : les couleurs d'abord, puis les reliefs jusqu'à la limite.
+    let many: Vec<String> = (0..4)
+        .map(|i| {
+            format!(
+                r#"{{"normalTexture": {{"index": {}}}, "pbrMetallicRoughness": {{"baseColorTexture": {{"index": {i}}}}}}}"#,
+                i + 4
+            )
+        })
+        .collect();
+    let images: Vec<_> = (0..8).map(|i| png(2 + i, 2)).collect();
+    let limits = Limits {
+        max_model_images: 5,
+        ..Limits::default()
+    };
+    let bytes = dressed_glb(&images, &many.join(","));
+    let model = decode_model(&bytes, Bundle::new(), limits).unwrap();
+    assert_eq!(model.images.len(), 5);
+    assert_eq!(model.images[4].width, 6, "le premier relief");
+    let reliefs: Vec<_> = model.materials.iter().map(|m| m.relief_image).collect();
+    assert_eq!(reliefs, [Some(4), None, None, None]);
+}
+
 /// La chaise de « ton IA architecte » (paquet @eco/architect, 14f), écrite en TypeScript :
 /// le moteur la lit à sa vraie taille, en mètres, une forme partagée par ses huit pièces.
 #[test]

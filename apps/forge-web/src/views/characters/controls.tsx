@@ -1,6 +1,6 @@
 import type { Recipe, Slider } from '@eco/characters';
 import type { ReactNode } from 'react';
-import { EYE_COLORS, wordOf } from './choices.ts';
+import { NAMED_COLORS, wordOf } from './choices.ts';
 
 /** Un curseur, avec ce qu'il vaut en mots plutôt qu'en chiffres. */
 export function CharacterSlider({ id, label, value, slider, onSlide }: { id: string; label: string; value: number; slider: Pick<Slider, 'less' | 'more' | 'both'>; onSlide: (value: number) => void }) {
@@ -38,11 +38,11 @@ export function Swatches({ name, label, colors, value, onPick, free = true }: { 
       <p>{label}</p>
       <div className="character-swatches">
         {Object.entries(colors).map(([id, text]) => (
-          <button key={id} type="button" style={{ background: id.startsWith('#') ? id : EYE_COLORS[id] }} aria-label={text} title={text} aria-pressed={value === id} onClick={() => onPick(id)} data-testid={`${name}-${id.replace('#', '')}`} />
+          <button key={id} type="button" style={{ background: id.startsWith('#') ? id : NAMED_COLORS[id] }} aria-label={text} title={text} aria-pressed={value === id} onClick={() => onPick(id)} data-testid={`${name}-${id.replace('#', '') || 'none'}`} />
         ))}
         {free && (
           <label className="character-own" aria-label="Une autre couleur" title="Une autre couleur" data-on={own || undefined}>
-            <input type="color" value={value} onChange={(e) => onPick(e.target.value)} data-testid={`${name}-own`} />
+            <input type="color" value={value || NAMED_COLORS[value]} onChange={(e) => onPick(e.target.value)} data-testid={`${name}-own`} />
           </label>
         )}
       </div>

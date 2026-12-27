@@ -48,21 +48,55 @@ pub fn show_size(shape: &AssetShape, size: f32) -> Vec3 {
     }
 }
 
-/// S'approche du visage d'un personnage montré debout, au centre, à cette taille (14q-2) : de face, à peine de
-/// côté, sa tête au milieu de l'image.
-pub fn close_to_face(shape: &AssetShape, size: f32, orbit: &mut Orbit) {
-    let height = show_size(shape, size).y;
-    raise_to_face(height, orbit);
-    // La hauteur vue : deux fois et demie celle de sa tête.
-    let half = (orbit.fov_y_degrees.to_radians() * 0.5).tan();
-    orbit.distance = height * 0.33 / (2.0 * half);
-    orbit.min_distance = orbit.min_distance.min(orbit.distance * 0.6);
-    (orbit.yaw, orbit.pitch) = (0.2, 0.04);
+/// Ce que l'on regarde de près sur un personnage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Near {
+    Face,
+    /// Le dos de sa main gauche (14q-3c).
+    Hand,
+    /// Le dessus de son pied gauche (14q-3c).
+    Foot,
 }
 
-/// Garde sa tête au milieu de l'image quand il grandit ou rapetisse (14q-3b), sans tourner ni s'approcher.
-pub fn raise_to_face(height: f32, orbit: &mut Orbit) {
-    orbit.target = Vec3::new(0.0, height * 0.925, 0.0);
+impl Near {
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "face" => Self::Face,
+            "hand" => Self::Hand,
+            "foot" => Self::Foot,
+            _ => return None,
+        })
+    }
+
+    /// S'en approche, sur un personnage montré debout, au centre, à cette taille. Sans squelette reconnu, il n'a
+    /// ni main ni pied : on regarde son visage.
+    pub fn approach(self, shape: &AssetShape, size: f32, orbit: &mut Orbit) {
+        self.follow(shape, size, orbit);
+        // La hauteur vue, pour une personne de cette taille ; de face et à peine de côté, sauf la main.
+        let (seen, yaw, pitch) = match self {
+            Self::Face => (0.33, 0.2, 0.04),
+            Self::Hand => (0.16, 1.25, -0.22),
+            Self::Foot => (0.2, 0.45, 0.75),
+        };
+        let half = (orbit.fov_y_degrees.to_radians() * 0.5).tan();
+        orbit.distance = show_size(shape, size).y * seen / (2.0 * half);
+        orbit.min_distance = orbit.min_distance.min(orbit.distance * 0.6);
+        (orbit.yaw, orbit.pitch) = (yaw, pitch);
+    }
+
+    /// La garde au milieu de l'image quand il grandit ou rapetisse (14q-3b), sans tourner ni s'approcher.
+    pub fn follow(self, shape: &AssetShape, size: f32, orbit: &mut Orbit) {
+        let (min, max) = boxed(shape);
+        let human = shape.rig.and_then(|r| r.rig.human.as_ref());
+        orbit.target = match (self, human) {
+            (Self::Hand, Some(h)) => fit_on_floor(min, max, size).transform_point3(h.hand()),
+            (Self::Foot, Some(h)) => {
+                let [heel, toes] = h.soles[0];
+                fit_on_floor(min, max, size).transform_point3(heel.lerp(toes, 0.6))
+            }
+            _ => Vec3::new(0.0, show_size(shape, size).y * 0.925, 0.0),
+        };
+    }
 }
 
 /// Le milieu et la hauteur de ce qu'on voit quand on montre un personnage en entier. Le même cadre jusqu'à un mètre
@@ -217,11 +251,22 @@ mod tests {
         assert!((orbit.target - fresh.target).length() < 1e-4);
         assert!((orbit.distance * 2.0 - fresh.distance).abs() < 1e-4);
         assert_eq!(orbit.yaw, 1.0);
-        // Et de tout près, sa tête reste au milieu.
-        raise_to_face(1.5, &mut orbit);
-        let low = orbit.target.y;
-        raise_to_face(2.0, &mut orbit);
-        assert!(orbit.target.y > low + 0.4 && orbit.yaw == 1.0);
+        // Et de tout près, sa tête reste au milieu ; sans squelette, il n'a ni main ni pied.
+        let shape = AssetShape {
+            pieces: &[],
+            min: Vec3::ZERO,
+            max: Vec3::new(0.5, 1.7, 0.3),
+            rig: None,
+            face: None,
+        };
+        for near in [Near::Face, Near::Hand, Near::Foot] {
+            near.follow(&shape, 1.5, &mut orbit);
+            let low = orbit.target.y;
+            near.follow(&shape, 2.0, &mut orbit);
+            assert!(orbit.target.y > low + 0.4 && orbit.yaw == 1.0);
+        }
+        assert_eq!(Near::parse("hand"), Some(Near::Hand));
+        assert_eq!(Near::parse("genou"), None);
     }
 
     #[test]
