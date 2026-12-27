@@ -1,5 +1,5 @@
-import { BROWS, checkRecipe, CLOTH_COLORS, EYES, HAIR, HAIR_COLORS, HATS, LASHES, OUTFITS, printOf, randomRecipe, SHOES, SHORTS_ONLY_FROM, type Library, type Recipe } from '@eco/characters';
-import { applyLook, ENGINE_MESSAGES, followPage, startEngine, type EngineHandle } from '@eco/engine';
+import { BEARDS, BROWS, checkRecipe, CLOTH_COLORS, EYES, HAIR, HAIR_COLORS, HATS, LASHES, NAIL_COLORS, OUTFITS, printOf, randomRecipe, SHOES, SHORTS_ONLY_FROM, type Library, type Recipe } from '@eco/characters';
+import { applyLook, ENGINE_MESSAGES, followPage, startEngine, type EngineHandle, type NearPart } from '@eco/engine';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon.tsx';
 import { attachOrbit, engineBuilt, loadEngine, mobileDevice } from '../../engine.ts';
@@ -8,13 +8,13 @@ import { href, navigate } from '../../router.ts';
 import { downloadFile } from '../conception/download.ts';
 import { isSiteProject } from '../site/store.ts';
 import { webGameOf } from '../webgame/about.ts';
-import { BODY, BODY_ZONES, canPull, EYE_COLORS, FACE_ZONES, metres, ONE_COLOR, pulled, SIMPLE, TABS, TRAITS, type Tab } from './choices.ts';
+import { BODY, BODY_ZONES, canPull, FACE_ZONES, metres, ONE_COLOR, pulled, SIMPLE, SKIN_ZONES, TABS, TRAITS, type SkinZone, type Tab } from './choices.ts';
 import { CharacterSlider, Fine, Picks, Swatches } from './controls.tsx';
 import { attachFaceGestures } from './gestures.ts';
 import { gamesWith, updateInGame, type GameUse } from './in-games.ts';
 import { characterPhotos, cleanCharacterName, keepCharacter, MAX_CHARACTER_NAME, queueCharacter, stampOf, type Character } from './shelf.ts';
 import { CharacterStage } from './stage.ts';
-import { characterFile, characterLibrary, picturesFor } from './studio.ts';
+import { characterFile, characterLibrary, forgetPictures, picturesFor } from './studio.ts';
 
 type Note = { ok: boolean; text: string };
 /** Un réglage qui ne bouge plus depuis ce temps est gardé : un glissement entier s'annule d'un coup. */
@@ -25,10 +25,11 @@ const PHOTO_SIDE = 256;
 const MAX_STEPS = 60;
 const FULL = 'Les changements n’ont pas pu être gardés : le stockage de cet appareil est plein ou refusé.';
 
-/** Dans l'onglet « Corps », ce qu'il porte pour qu'on voie sa silhouette. Son choix de tenue ne change pas. */
+/** Dans les onglets « Corps » et « Peau », ce qu'il porte pour qu'on le voie bien. Son choix de tenue ne change pas. */
 const sporty = (r: Recipe): Recipe => ({ ...r, outfit: r.shape >= SHORTS_ONLY_FROM ? 'short' : 'ajustee', shoes: '', hat: '' });
 
-const isNear = (tab: Tab) => tab === 'visage' || tab === 'cheveux';
+/** Ce qu'on regarde de près dans cet onglet ; `null` : tout le personnage. */
+const nearOf = (tab: Tab, skin: SkinZone): NearPart | null => (tab === 'peau' ? SKIN_ZONES.find((z) => z.id === skin)!.near : tab === 'visage' || tab === 'cheveux' ? 'face' : null);
 
 /** Une photo du moteur, en petite image à garder. */
 function toPicture({ width, height, data }: { width: number; height: number; data: Uint8Array }): string | undefined {
@@ -50,6 +51,7 @@ export default function CharacterEditor({ character }: { character: Character })
   const [name, setName] = useState(character.name);
   const [tab, setTab] = useState<Tab>('visage');
   const [zone, setZone] = useState<string>('visage');
+  const [skin, setSkin] = useState<SkinZone>('visage');
   const [body, setBody] = useState(true);
   const [sliding, setSliding] = useState(false);
   const [note, setNote] = useState<Note>();
@@ -147,13 +149,14 @@ export default function CharacterEditor({ character }: { character: Character })
     return () => {
       unfollow();
       made.close();
+      forgetPictures();
       setStage(undefined);
       engine.stop();
     };
   }, [engine, library]);
 
   // ---- Montrer ce que l'on règle.
-  const fitted = tab === 'corps' && body;
+  const fitted = tab === 'peau' || (tab === 'corps' && body);
   const shown = useMemo(() => (fitted ? sporty(recipe) : recipe), [fitted, recipe]);
   const nameNow = useRef(name);
   nameNow.current = name;
@@ -173,7 +176,7 @@ export default function CharacterEditor({ character }: { character: Character })
       current = false;
     };
   }, [stage, shown, sliding]);
-  const near = isNear(tab);
+  const near = nearOf(tab, skin);
   const face = useCallback(() => engine?.closeAsset(near), [engine, near]);
   useEffect(() => {
     if (ready) face();
@@ -256,6 +259,7 @@ export default function CharacterEditor({ character }: { character: Character })
   const simple = zone === 'visage' ? inZone : inZone.slice(0, SIMPLE);
   const rest = inZone.slice(simple.length);
   const pull = FACE_ZONES.find((z) => z.id === zone)?.pull;
+  const skinZone = SKIN_ZONES.find((z) => z.id === skin)!;
 
   return (
     <div className="page characters">
@@ -357,10 +361,27 @@ export default function CharacterEditor({ character }: { character: Character })
             </div>
           )}
 
+          {tab === 'peau' && (
+            <div role="tabpanel" aria-label="Peau">
+              <div className="chips" role="group" aria-label="Où regarder">
+                {SKIN_ZONES.map((z) => (
+                  <button key={z.id} type="button" className="chip" aria-pressed={skin === z.id} onClick={() => (setSkin(z.id), z.id === skin && face())} data-testid={`skin-${z.id}`}>
+                    {z.label}
+                  </button>
+                ))}
+              </div>
+              {skinZone.sliders.map((s) => (
+                <CharacterSlider key={s.key} id={`skin-${s.key}`} label={s.label} slider={{ less: s.less, more: s.more, both: false }} value={recipe[s.key]} onSlide={(v) => slide({ [s.key]: v })} />
+              ))}
+              {skinZone.nails && <Swatches name="nails" label="Ongles" colors={NAIL_COLORS} value={recipe.nails} onPick={(nails) => slide({ nails })} />}
+            </div>
+          )}
+
           {tab === 'cheveux' && (
             <div role="tabpanel" aria-label="Cheveux">
               <Picks name="hair" label="Coiffure" options={HAIR} recipe={recipe} onPick={(hair) => choose({ hair })} />
               <Swatches name="hairColor" label="Couleur" colors={HAIR_COLORS} value={recipe.hairColor} onPick={(hairColor) => slide({ hairColor })} />
+              <Picks name="beard" label="Barbe" options={BEARDS} recipe={recipe} onPick={(beard) => choose({ beard })} />
               <Picks name="hat" label="Sur la tête" options={HATS} recipe={recipe} onPick={(hat) => choose({ hat })} />
             </div>
           )}

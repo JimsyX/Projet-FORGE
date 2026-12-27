@@ -1,9 +1,11 @@
 /** Les mots et les listes de l'écran « Mes personnages ». */
 import type { Recipe, Slider } from '@eco/characters';
+import type { NearPart } from '@eco/engine';
 
 export const TABS = [
   { id: 'visage', label: 'Visage' },
   { id: 'corps', label: 'Corps' },
+  { id: 'peau', label: 'Peau' },
   { id: 'cheveux', label: 'Cheveux' },
   { id: 'tenue', label: 'Tenue' },
   { id: 'jeu', label: 'Jeu' },
@@ -76,13 +78,39 @@ export const BODY = [
   { key: 'weight', label: 'Corpulence', less: 'mince', more: 'ronde' },
   { key: 'muscle', label: 'Muscles', less: 'discrets', more: 'marqués' },
   { key: 'age', label: 'Âge adulte', less: 'jeune', more: 'âgé' },
-  { key: 'tone', label: 'Teint', less: 'clair', more: 'foncé' },
-] as const satisfies readonly { key: keyof Recipe; label: string; less: string; more: string }[];
+] as const satisfies readonly Measure[];
+
+/** Un réglage de la recette, de 0 à 1. Sans mots pour ses deux bouts, il se dit en pourcentage. */
+interface Measure {
+  key: keyof Recipe;
+  label: string;
+  less: string;
+  more: string;
+}
+
+/** La peau en détail (14q-3c). */
+const SKIN = {
+  tone: { key: 'tone', label: 'Teint', less: 'clair', more: 'foncé' },
+  lines: { key: 'lines', label: 'Rides et relief', less: 'lisses', more: 'marqués' },
+  freckles: { key: 'freckles', label: 'Taches de rousseur', less: '', more: '' },
+  blush: { key: 'blush', label: 'Rougeurs', less: '', more: '' },
+  veins: { key: 'veins', label: 'Veines', less: '', more: '' },
+  fuzz: { key: 'fuzz', label: 'Poils', less: '', more: '' },
+} as const satisfies Record<string, Measure>;
+
+/** Où regarder sa peau : la vue s'en approche, et seuls les réglages qui s'y voient sont montrés. */
+export const SKIN_ZONES = [
+  { id: 'visage', label: 'Visage', near: 'face', sliders: [SKIN.tone, SKIN.lines, SKIN.freckles, SKIN.blush], nails: false },
+  { id: 'mains', label: 'Mains', near: 'hand', sliders: [SKIN.veins, SKIN.fuzz], nails: true },
+  { id: 'pieds', label: 'Pieds', near: 'foot', sliders: [SKIN.veins, SKIN.fuzz], nails: true },
+  { id: 'corps', label: 'Corps entier', near: null, sliders: [SKIN.tone, SKIN.fuzz, SKIN.freckles], nails: false },
+] as const satisfies readonly { id: string; label: string; near: NearPart | null; sliders: readonly Measure[]; nails: boolean }[];
+export type SkinZone = (typeof SKIN_ZONES)[number]['id'];
 
 export const TRAITS = ['Europe', 'Asie', 'Afrique'] as const;
 
-/** Les couleurs des yeux, pour les montrer. */
-export const EYE_COLORS: Record<string, string> = { brownlight: '#9a6a35', brown: '#6b4423', darkbrown: '#3f2413', blue: '#4d83b8', green: '#5f8d57', grey: '#8b98a3' };
+/** Les couleurs qui ont un nom, pour les montrer : celles des yeux, et des ongles naturels. */
+export const NAMED_COLORS: Record<string, string> = { '': '#e6b8a6', brownlight: '#9a6a35', brown: '#6b4423', darkbrown: '#3f2413', blue: '#4d83b8', green: '#5f8d57', grey: '#8b98a3' };
 
 /** Ces tenues n'ont qu'une couleur : le bas a celle de son image. */
 export const ONE_COLOR = new Set(['male_worksuit01']);
