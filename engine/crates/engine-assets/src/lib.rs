@@ -14,8 +14,10 @@ mod hash;
 pub mod image;
 mod limbs;
 mod limits;
+pub mod mannequin;
 pub mod model;
 pub mod sample;
+mod skeleton;
 pub mod sound;
 mod store;
 
@@ -24,6 +26,8 @@ pub use error::AssetError;
 pub use format::{AssetKind, Format};
 pub use image::ImageData;
 pub use limits::Limits;
-pub use model::{AlphaMode, Bounds, Instance, MaterialInfo, MeshPart, ModelData, decode_model};
+pub use model::{
+    AlphaMode, Bounds, Instance, MaterialInfo, MeshPart, ModelData, Skeleton, decode_model,
+};
 pub use sound::SoundData;
 pub use store::{Asset, AssetId, AssetInfo, Assets, PumpReport, Status};

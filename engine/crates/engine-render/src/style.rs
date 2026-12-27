@@ -14,10 +14,11 @@ use bytemuck::{Pod, Zeroable};
 use engine_core::camera::{Camera, Projection, opened_fov_y};
 use engine_core::glam::camera::rh::{proj::directx, view};
 use engine_core::glam::{Mat4, Vec3};
+use engine_core::rig::BoneRows;
 
-use crate::mesh::Vertex;
 use crate::renderer::{
-    DEPTH_FORMAT, Instance, PipelineDesc, pipeline, uniform_buffer, uniform_entry,
+    DEPTH_FORMAT, PipelineDesc, object_layouts, object_source, pipeline, uniform_buffer,
+    uniform_entry,
 };
 
 /// Les effets d'image : aucun, noir et blanc, et les styles graphiques.
@@ -128,6 +129,21 @@ impl Bounds {
         }
     }
 
+    /// La boîte qui contient celle-ci une fois placée par un os.
+    pub fn moved(self, rows: &BoneRows) -> Self {
+        let place = |of: fn(&[f32; 4], Vec3) -> f32, v: Vec3| Vec3::from(rows.map(|r| of(&r, v)));
+        Self {
+            center: place(
+                |r, v| r[0] * v.x + r[1] * v.y + r[2] * v.z + r[3],
+                self.center,
+            ),
+            half: place(
+                |r, v| r[0].abs() * v.x + r[1].abs() * v.y + r[2].abs() * v.z,
+                self.half,
+            ),
+        }
+    }
+
     pub fn union(self, other: Self) -> Self {
         let low = (self.center - self.half).min(other.center - other.half);
         let high = (self.center + self.half).max(other.center + other.half);
@@ -220,12 +236,19 @@ struct Images {
     group: wgpu::BindGroup,
 }
 
+/// Les programmes d'un style qui dessinent les objets.
+pub(crate) struct StylePipelines {
+    shadow: wgpu::RenderPipeline,
+    forms: wgpu::RenderPipeline,
+    pub surface: wgpu::RenderPipeline,
+    pub double: wgpu::RenderPipeline,
+}
+
 /// Tout ce qu'il faut pour dessiner un style ; créé au premier usage.
 pub(crate) struct StyleKit {
-    shadow_pipeline: wgpu::RenderPipeline,
-    forms_pipeline: wgpu::RenderPipeline,
-    pub surface_pipeline: wgpu::RenderPipeline,
-    pub double_pipeline: wgpu::RenderPipeline,
+    pub plain: StylePipelines,
+    uniforms_layout: wgpu::BindGroupLayout,
+    samples: u32,
     image_pipeline: wgpu::RenderPipeline,
     uniforms: wgpu::Buffer,
     uniforms_group: wgpu::BindGroup,
@@ -261,6 +284,67 @@ pub(crate) fn depth_state(bias: wgpu::DepthBiasState) -> wgpu::DepthStencilState
         depth_compare: Some(wgpu::CompareFunction::Less),
         stencil: Default::default(),
         bias,
+    }
+}
+
+impl StylePipelines {
+    /// `own` : les réglages du style, seuls puis avec l'image des ombres. `bent` : pour les peaux qui se
+    /// plient ; `globals_layout` contient alors aussi les os.
+    fn new(
+        device: &wgpu::Device,
+        globals_layout: &wgpu::BindGroupLayout,
+        texture_layout: &wgpu::BindGroupLayout,
+        (uniforms_layout, surface_layout): (&wgpu::BindGroupLayout, &wgpu::BindGroupLayout),
+        samples: u32,
+        bent: bool,
+    ) -> Self {
+        let buffers = &object_layouts(bent)[..];
+        let source = |plain| object_source(plain, bent);
+        let before = [globals_layout, uniforms_layout];
+        let shadow = pipeline(
+            device,
+            PipelineDesc {
+                format: None,
+                depth: Some(depth_state(wgpu::DepthBiasState {
+                    constant: 2,
+                    slope_scale: 2.0,
+                    clamp: 0.0,
+                })),
+                ..PipelineDesc::new("ombres", &source(crate::SHADOW_SHADER), &before, buffers)
+            },
+        );
+        // Les deux côtés : une surface « double face » a aussi ses traits, et un objet plein cache
+        // toujours ses faces de dos.
+        let forms = pipeline(
+            device,
+            PipelineDesc {
+                format: Some(FORMS_FORMAT),
+                depth: Some(depth_state(Default::default())),
+                ..PipelineDesc::new("formes", &source(crate::FORMS_SHADER), &before, buffers)
+            },
+        );
+        let surface = |label, cull| {
+            pipeline(
+                device,
+                PipelineDesc {
+                    samples,
+                    cull,
+                    depth: Some(depth_state(Default::default())),
+                    ..PipelineDesc::new(
+                        label,
+                        &source(crate::SURFACE_SHADER),
+                        &[globals_layout, texture_layout, surface_layout],
+                        buffers,
+                    )
+                },
+            )
+        };
+        Self {
+            shadow,
+            forms,
+            surface: surface("surface", Some(wgpu::Face::Back)),
+            double: surface("surface double face", None),
+        }
     }
 }
 
@@ -357,55 +441,6 @@ impl StyleKit {
             ],
         });
 
-        let buffers = [Vertex::layout(), Instance::layout()];
-        let shadow_pipeline = pipeline(
-            device,
-            PipelineDesc {
-                format: None,
-                depth: Some(depth_state(wgpu::DepthBiasState {
-                    constant: 2,
-                    slope_scale: 2.0,
-                    clamp: 0.0,
-                })),
-                ..PipelineDesc::new(
-                    "ombres",
-                    crate::SHADOW_SHADER,
-                    &[globals_layout, &uniforms_layout],
-                    &buffers,
-                )
-            },
-        );
-        // Les deux côtés : une surface « double face » a aussi ses traits, et un objet plein cache
-        // toujours ses faces de dos.
-        let forms_pipeline = pipeline(
-            device,
-            PipelineDesc {
-                format: Some(FORMS_FORMAT),
-                depth: Some(depth_state(Default::default())),
-                ..PipelineDesc::new(
-                    "formes",
-                    crate::FORMS_SHADER,
-                    &[globals_layout, &uniforms_layout],
-                    &buffers,
-                )
-            },
-        );
-        let surface = |label, cull| {
-            pipeline(
-                device,
-                PipelineDesc {
-                    samples,
-                    cull,
-                    depth: Some(depth_state(Default::default())),
-                    ..PipelineDesc::new(
-                        label,
-                        crate::SURFACE_SHADER,
-                        &[globals_layout, texture_layout, &surface_layout],
-                        &buffers,
-                    )
-                },
-            )
-        };
         let image_pipeline = pipeline(
             device,
             PipelineDesc {
@@ -414,10 +449,16 @@ impl StyleKit {
             },
         );
         Self {
-            shadow_pipeline,
-            forms_pipeline,
-            surface_pipeline: surface("surface", Some(wgpu::Face::Back)),
-            double_pipeline: surface("surface double face", None),
+            plain: StylePipelines::new(
+                device,
+                globals_layout,
+                texture_layout,
+                (&uniforms_layout, &surface_layout),
+                samples,
+                false,
+            ),
+            uniforms_layout,
+            samples,
             image_pipeline,
             uniforms,
             uniforms_group,
@@ -428,6 +469,24 @@ impl StyleKit {
             images: None,
             shadow_size,
         }
+    }
+
+    /// Les mêmes programmes pour les peaux qui se plient (14q).
+    pub fn bent(
+        &self,
+        device: &wgpu::Device,
+        bones_layout: &wgpu::BindGroupLayout,
+        texture_layout: &wgpu::BindGroupLayout,
+    ) -> StylePipelines {
+        let own = (&self.uniforms_layout, &self.surface_layout);
+        StylePipelines::new(
+            device,
+            bones_layout,
+            texture_layout,
+            own,
+            self.samples,
+            true,
+        )
     }
 
     /// Oublie les images de la taille de l'écran (elles seront refaites à la bonne taille).
@@ -498,12 +557,14 @@ impl StyleKit {
         });
     }
 
-    /// Les passes « ombres » (s'il y a du soleil) et « formes ». `draw` dessine tous les objets.
+    /// Les passes « ombres » (s'il y a du soleil) et « formes ». `bent` : les programmes des peaux qui se
+    /// plient, s'il y en a. `draw` dessine les objets, ceux qui se plient ou les autres.
     pub fn before_scene(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         with_shadows: bool,
-        draw: impl Fn(&mut wgpu::RenderPass<'_>),
+        bent: Option<&StylePipelines>,
+        draw: impl Fn(&mut wgpu::RenderPass<'_>, bool),
     ) {
         let Some(images) = &self.images else {
             return;
@@ -525,9 +586,13 @@ impl StyleKit {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.shadow_pipeline);
             pass.set_bind_group(1, &self.uniforms_group, &[]);
-            draw(&mut pass);
+            pass.set_pipeline(&self.plain.shadow);
+            draw(&mut pass, false);
+            if let Some(bent) = bent {
+                pass.set_pipeline(&bent.shadow);
+                draw(&mut pass, true);
+            }
         }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("formes"),
@@ -551,9 +616,13 @@ impl StyleKit {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(&self.forms_pipeline);
         pass.set_bind_group(1, &self.uniforms_group, &[]);
-        draw(&mut pass);
+        pass.set_pipeline(&self.plain.forms);
+        draw(&mut pass, false);
+        if let Some(bent) = bent {
+            pass.set_pipeline(&bent.forms);
+            draw(&mut pass, true);
+        }
     }
 
     /// La dernière passe : dessine le style dans l'image finale.

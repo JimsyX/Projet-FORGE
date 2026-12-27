@@ -6,15 +6,18 @@
 //! un plantage ni une lecture hors des données.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use engine_core::frame::Limb;
+use engine_core::frame::{Bend, Limb};
 use engine_core::glam::{Mat4, Vec3};
+use engine_core::rig::{BoneRows, Grip, Rig};
 use gltf::Gltf;
 use gltf::accessor::{DataType, Dimensions};
 use gltf::mesh::{Mode, Semantic};
 
 use crate::image::ImageData;
 use crate::limbs::{self, Label};
+use crate::skeleton;
 use crate::{AssetError, Bundle, Limits};
 
 /// Profondeur maximale de l'arbre des objets d'un modèle.
@@ -32,6 +35,21 @@ pub struct ModelData {
     pub images: Vec<ImageData>,
     pub instances: Vec<Instance>,
     pub bounds: Bounds,
+    /// De quoi le faire bouger (14q), si le fichier a un squelette ou des mouvements.
+    pub skeleton: Option<Arc<Skeleton>>,
+    /// Il a un squelette, mais il restera immobile : pourquoi.
+    pub stiff: Option<String>,
+}
+
+/// Le squelette d'un modèle, et le modèle debout.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Skeleton {
+    pub rig: Rig,
+    /// Sa boîte quand il se tient debout, les bras le long du corps. ([`ModelData::bounds`] est celle du
+    /// modèle immobile, tel que le fichier le range.)
+    pub bounds: Bounds,
+    /// Où sont ses os debout.
+    pub standing: Arc<[BoneRows]>,
 }
 
 /// Une forme : des sommets et les triangles qui les relient.
@@ -45,6 +63,8 @@ pub struct MeshPart {
     pub indices: Vec<u32>,
     /// Indice dans [`ModelData::materials`].
     pub material: Option<usize>,
+    /// Les os qui tiennent chaque sommet (vide : la forme est rigide).
+    pub grips: Vec<Grip>,
 }
 
 impl MeshPart {
@@ -97,6 +117,8 @@ pub struct Instance {
     pub transform: Mat4,
     /// Ce morceau bouge (14p-4) : voir [`Limb`].
     pub limb: Option<Limb>,
+    /// Comment il suit le squelette (14q).
+    pub bend: Bend,
 }
 
 /// La boîte qui contient tout le modèle.
@@ -136,10 +158,13 @@ impl ModelData {
         let parts: usize = self
             .parts
             .iter()
-            .map(|p| p.positions.len() * 24 + p.uvs.len() * 8 + p.indices.len() * 4)
+            .map(|p| {
+                p.positions.len() * 24 + p.uvs.len() * 8 + p.indices.len() * 4 + p.grips.len() * 8
+            })
             .sum();
         let images: u64 = self.images.iter().map(ImageData::bytes).sum();
-        parts as u64 + images + (self.instances.len() * 72) as u64
+        let rig = self.skeleton.as_ref().map_or(0, |s| s.rig.bytes());
+        parts as u64 + images + rig + (self.instances.len() * 72) as u64
     }
 
     pub fn vertices(&self) -> usize {
@@ -150,9 +175,9 @@ impl ModelData {
         self.parts.iter().map(MeshPart::triangles).sum()
     }
 
-    /// Quelque chose bouge-t-il dans ce modèle (14p-4) ?
+    /// Quelque chose bouge-t-il dans ce modèle (14p-4, 14q) ?
     pub fn lively(&self) -> bool {
-        self.instances.iter().any(|i| i.limb.is_some())
+        self.skeleton.is_some() || self.instances.iter().any(|i| i.limb.is_some())
     }
 }
 
@@ -179,6 +204,8 @@ pub(crate) struct ModelJob {
     image_slots: HashMap<usize, usize>,
     vertices: u64,
     triangles: u64,
+    /// Ce qui tient les sommets de chaque forme, tant que le squelette est lisible.
+    holds: Result<Vec<Option<Vec<skeleton::Hold>>>, AssetError>,
 }
 
 impl ModelJob {
@@ -284,6 +311,7 @@ impl ModelJob {
             image_slots,
             vertices: 0,
             triangles: 0,
+            holds: Ok(Vec::new()),
         })
     }
 
@@ -408,6 +436,12 @@ impl ModelJob {
             .material()
             .index()
             .filter(|&index| index < self.model.materials.len());
+        if let Ok(all) = &mut self.holds {
+            match skeleton::holds(&prim, buffers, count) {
+                Ok(holds) => all.push(holds),
+                Err(e) => self.holds = Err(e),
+            }
+        }
         self.mesh_parts[mesh].push(self.model.parts.len());
         self.model.parts.push(MeshPart {
             positions,
@@ -415,6 +449,7 @@ impl ModelJob {
             uvs,
             indices,
             material,
+            grips: Vec::new(),
         });
         Ok(())
     }
@@ -441,6 +476,7 @@ impl ModelJob {
         }
         let mut instances = Vec::new();
         let mut labels = Vec::new();
+        let mut places = Vec::new();
         let roots: Vec<usize> = match self
             .gltf
             .default_scene()
@@ -484,7 +520,9 @@ impl ModelJob {
                         part,
                         transform: world,
                         limb: None,
+                        bend: Bend::Stiff,
                     });
+                    places.push(index);
                     labels.push(Label::of(
                         node.name(),
                         node.extras().as_ref().map(|raw| raw.get()),
@@ -509,12 +547,39 @@ impl ModelJob {
                     part,
                     transform: Mat4::IDENTITY,
                     limb: None,
+                    bend: Bend::Stiff,
                 })
                 .collect();
         }
         let mut model = std::mem::take(&mut self.model);
         model.bounds = bounds(&model.parts, &instances);
         limbs::find(&labels, &model.parts, model.bounds, &mut instances);
+        let holds = std::mem::replace(&mut self.holds, Ok(Vec::new()));
+        let built = holds.and_then(|holds| {
+            let found = skeleton::Found {
+                gltf: &self.gltf,
+                buffers: &self.buffers,
+                limits: &self.limits,
+                holds,
+                nodes: places,
+            };
+            skeleton::build(found, &mut model.parts, &mut instances)
+        });
+        match built {
+            Ok(None) => {}
+            Ok(Some((rig, bounds))) => {
+                model.skeleton = Some(Arc::new(Skeleton {
+                    standing: skeleton::standing_bones(&rig).into(),
+                    rig,
+                    bounds,
+                }));
+            }
+            Err(e) => {
+                model.stiff = Some(e.to_string());
+                model.parts.iter_mut().for_each(|p| p.grips = Vec::new());
+                instances.iter_mut().for_each(|i| i.bend = Bend::Stiff);
+            }
+        }
         model.instances = instances;
         Ok(model)
     }
@@ -538,22 +603,22 @@ fn view_bytes<'b>(
 }
 
 /// Les éléments d'un accesseur : une tranche, le pas entre deux éléments et leur nombre.
-struct Elements<'b> {
+pub(crate) struct Elements<'b> {
     data: &'b [u8],
     stride: usize,
-    count: usize,
-    component: DataType,
+    pub count: usize,
+    pub component: DataType,
     normalized: bool,
 }
 
 impl<'b> Elements<'b> {
-    fn item(&self, i: usize) -> &'b [u8] {
+    pub fn item(&self, i: usize) -> &'b [u8] {
         // Les bornes ont été vérifiées dans `elements` : `i < count`.
         &self.data[i * self.stride..]
     }
 }
 
-fn elements<'b>(
+pub(crate) fn elements<'b>(
     accessor: &gltf::Accessor,
     buffers: &'b [Vec<u8>],
     dimensions: Dimensions,
@@ -595,7 +660,7 @@ fn elements<'b>(
     })
 }
 
-fn f32_at(bytes: &[u8], i: usize) -> f32 {
+pub(crate) fn f32_at(bytes: &[u8], i: usize) -> f32 {
     f32::from_le_bytes([
         bytes[i * 4],
         bytes[i * 4 + 1],
@@ -604,7 +669,7 @@ fn f32_at(bytes: &[u8], i: usize) -> f32 {
     ])
 }
 
-fn u16_at(bytes: &[u8], i: usize) -> u16 {
+pub(crate) fn u16_at(bytes: &[u8], i: usize) -> u16 {
     u16::from_le_bytes([bytes[i * 2], bytes[i * 2 + 1]])
 }
 
@@ -639,6 +704,37 @@ fn read_vec2(accessor: &gltf::Accessor, buffers: &[Vec<u8>]) -> Result<Vec<[f32;
                 ],
                 _ => [f32_at(item, 0), f32_at(item, 1)],
             }
+        })
+        .collect())
+}
+
+/// Des nombres à virgule, ou des entiers qui en représentent (de 0 à 1, ou de -1 à 1) : jusqu'à quatre
+/// par élément, les autres à zéro.
+pub(crate) fn read_floats(
+    accessor: &gltf::Accessor,
+    buffers: &[Vec<u8>],
+    dimensions: Dimensions,
+) -> Result<Vec<[f32; 4]>, AssetError> {
+    use DataType::{F32, I8, I16, U8, U16};
+    let e = elements(accessor, buffers, dimensions, &[F32, I8, I16, U8, U16])?;
+    if e.component != F32 && !e.normalized {
+        return Err(AssetError::corrupt("nombres non normalisés"));
+    }
+    let n = dimensions.multiplicity().min(4);
+    Ok((0..e.count)
+        .map(|i| {
+            let item = e.item(i);
+            let mut out = [0.0; 4];
+            for (k, v) in out.iter_mut().enumerate().take(n) {
+                *v = match e.component {
+                    U8 => f32::from(item[k]) / 255.0,
+                    I8 => (f32::from(item[k] as i8) / 127.0).max(-1.0),
+                    U16 => f32::from(u16_at(item, k)) / 65535.0,
+                    I16 => (f32::from(u16_at(item, k) as i16) / 32767.0).max(-1.0),
+                    _ => f32_at(item, k),
+                };
+            }
+            out
         })
         .collect())
 }
@@ -679,31 +775,35 @@ fn compute_normals(positions: &[[f32; 3]], indices: &[u32]) -> Vec<[f32; 3]> {
         .collect()
 }
 
-fn bounds(parts: &[MeshPart], instances: &[Instance]) -> Bounds {
-    let local: Vec<(Vec3, Vec3)> = parts
+/// La boîte d'une forme, dans ses propres mesures.
+pub(crate) fn mesh_box(part: &MeshPart) -> (Vec3, Vec3) {
+    part.positions
         .iter()
-        .map(|p| {
-            p.positions.iter().fold(
-                (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
-                |(lo, hi), &v| (lo.min(v.into()), hi.max(v.into())),
-            )
+        .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), &v| {
+            (lo.min(v.into()), hi.max(v.into()))
         })
-        .collect();
-    let mut min = Vec3::splat(f32::INFINITY);
-    let mut max = Vec3::splat(f32::NEG_INFINITY);
-    for instance in instances {
-        let (lo, hi) = local[instance.part];
-        for corner in 0..8 {
-            let p = Vec3::new(
-                if corner & 1 == 0 { lo.x } else { hi.x },
-                if corner & 2 == 0 { lo.y } else { hi.y },
-                if corner & 4 == 0 { lo.z } else { hi.z },
-            );
-            let world = instance.transform.transform_point3(p);
-            min = min.min(world);
-            max = max.max(world);
-        }
+}
+
+/// Agrandit `all` pour contenir la boîte `(lo, hi)` placée par `m`.
+pub(crate) fn grow(all: &mut (Vec3, Vec3), (lo, hi): (Vec3, Vec3), m: Mat4) {
+    for corner in 0..8 {
+        let p = Vec3::new(
+            if corner & 1 == 0 { lo.x } else { hi.x },
+            if corner & 2 == 0 { lo.y } else { hi.y },
+            if corner & 4 == 0 { lo.z } else { hi.z },
+        );
+        let world = m.transform_point3(p);
+        *all = (all.0.min(world), all.1.max(world));
     }
+}
+
+fn bounds(parts: &[MeshPart], instances: &[Instance]) -> Bounds {
+    let local: Vec<(Vec3, Vec3)> = parts.iter().map(mesh_box).collect();
+    let mut all = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+    for instance in instances {
+        grow(&mut all, local[instance.part], instance.transform);
+    }
+    let (min, max) = all;
     if min.is_finite() && max.is_finite() {
         Bounds { min, max }
     } else {

@@ -282,6 +282,7 @@ mod tests {
             part: 0,
             transform: Mat4::from_scale_rotation_translation(size.into(), turn, p.into()),
             limb: None,
+            bend: Default::default(),
         }
     }
 

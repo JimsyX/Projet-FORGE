@@ -6,6 +6,7 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 
 use crate::camera::Camera;
 use crate::matter::Matter;
+use crate::rig::BoneRows;
 
 /// Au plus autant de lumières ponctuelles par image (les suivantes sont ignorées). Quatre suffisent
 /// à une scène d'objet et restent légères sur téléphone.
@@ -91,6 +92,8 @@ pub struct DrawItem {
     pub model: Mat4,
     pub mesh: MeshKind,
     pub material: MaterialData,
+    /// Une peau qui se plie (14q) : où commencent ses os dans [`FrameData::bones`].
+    pub bones: Option<u32>,
 }
 
 /// Un morceau d'un modèle chargé, prêt à être placé dans une scène : sa forme (déjà envoyée au
@@ -102,6 +105,20 @@ pub struct ModelPiece {
     pub transform: Mat4,
     /// Ce morceau bouge quand le personnage vit (14p-4) ; `None` : il suit le reste.
     pub limb: Option<Limb>,
+    /// Comment il suit le squelette du modèle (14q).
+    pub bend: Bend,
+}
+
+/// Comment un morceau suit le squelette de son modèle (14q).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Bend {
+    /// Il ne le suit pas.
+    #[default]
+    Stiff,
+    /// C'est une peau : chacun de ses points suit plusieurs os.
+    Skin,
+    /// Un os le porte d'un bloc (une épée, un casque) : son numéro dans le squelette.
+    Carried(u8),
 }
 
 /// Comment un morceau bouge (14p-4).
@@ -210,6 +227,8 @@ pub struct FrameData {
     /// Les objets entourés d'un contour (l'objet choisi dans l'éditeur de scène, 14e). Ils sont
     /// aussi dans `items` : le contour s'ajoute autour.
     pub outlined: Vec<DrawItem>,
+    /// Les os des personnages de l'image, à la suite.
+    pub bones: Vec<BoneRows>,
 }
 
 impl Default for FrameData {
@@ -223,6 +242,7 @@ impl Default for FrameData {
             overlay_area: DEFAULT_OVERLAY_AREA,
             quads: Vec::new(),
             outlined: Vec::new(),
+            bones: Vec::new(),
         }
     }
 }

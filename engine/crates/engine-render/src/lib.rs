@@ -1,11 +1,12 @@
 //! Rendu du moteur avec wgpu : formes de base et formes chargées éclairées, images de surface,
 //! couche 2D (sprites et texte), passe d'effets (14a à 14d), styles graphiques et matières vivantes
-//! (14k). Il dessine un [`engine_core::frame::FrameData`] et ne connaît pas l'ECS.
+//! (14k), peaux pliées par un squelette (14q). Il dessine un [`engine_core::frame::FrameData`] et ne connaît pas l'ECS.
 //!
 //! wgpu dessine avec WebGPU dans les navigateurs qui le permettent, avec WebGL2 sinon, et avec
 //! Vulkan, Direct3D 12, Metal ou OpenGL en natif. Ce crate ne sait rien de la page web : il
 //! reçoit un `Device`, une `Queue` et une texture où dessiner.
 
+mod bend;
 pub mod font;
 pub mod mesh;
 pub mod model;
