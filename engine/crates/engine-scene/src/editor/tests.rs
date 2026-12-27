@@ -210,6 +210,8 @@ fn the_document_has_a_limit() {
             bounce: 0,
             matter: None,
             life: None,
+            mood: None,
+            alive: false,
         })
         .collect();
     let mut e = Editor::new();
@@ -422,6 +424,7 @@ impl AssetSource for OneModel {
             min: Vec3::new(-2.0, 1.0, -1.0),
             max: Vec3::new(2.0, 3.0, 1.0),
             rig: None,
+            face: None,
         })
     }
 }

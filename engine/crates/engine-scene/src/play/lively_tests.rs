@@ -23,6 +23,8 @@ pub(super) fn thing(id: u32, position: [i32; 3], size: [i32; 3]) -> Object {
         bounce: 0,
         matter: None,
         life: None,
+        mood: None,
+        alive: false,
     }
 }
 
@@ -503,6 +505,7 @@ impl AssetSource for Puppet {
             min: LOW,
             max: HIGH,
             rig: None,
+            face: None,
         })
     }
 }

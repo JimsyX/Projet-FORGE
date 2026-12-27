@@ -75,15 +75,16 @@ impl Scene {
             return self.spawn_model(shape.pieces, fit_on_floor(shape.min, shape.max, size));
         }
         let place = (Vec3::ZERO, Quat::IDENTITY, show_size(shape, size));
-        let shown = pieces_of(shape, place, Some(&Life::Auto), &Pose::default());
+        let shown = pieces_of(shape, place, Some(&Life::Auto), &Pose::default(), 0);
         (shape.pieces.iter().zip(shown))
             .filter_map(|(piece, place)| {
-                let (transform, bones) = place?;
+                let place = place?;
                 self.spawn(EntityDesc {
-                    bones,
+                    bones: place.bones,
+                    face: place.face,
                     ..EntityDesc::shape(
                         Shape::Loaded(piece.mesh),
-                        transform,
+                        place.transform,
                         Material(piece.material),
                     )
                 })
@@ -101,11 +102,12 @@ impl Scene {
         moves: &Rehearsal,
     ) {
         let shown = moves.pieces(shape, show_size(shape, size));
-        for (entity, (transform, bones)) in entities.iter().zip(shown.into_iter().flatten()) {
-            self.set_transform(*entity, transform);
-            if let Some(bones) = bones {
+        for (entity, place) in entities.iter().zip(shown.into_iter().flatten()) {
+            self.set_transform(*entity, place.transform);
+            if let Some(bones) = place.bones {
                 self.set_bones(*entity, bones);
             }
+            self.set_face(*entity, place.face);
         }
     }
 }

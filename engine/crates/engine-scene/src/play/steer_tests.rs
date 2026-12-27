@@ -26,6 +26,8 @@ fn block(id: u32, body: BodyKind, position: [i32; 3], size: [i32; 3]) -> Object 
         bounce: 0,
         matter: None,
         life: None,
+        mood: None,
+        alive: false,
     }
 }
 

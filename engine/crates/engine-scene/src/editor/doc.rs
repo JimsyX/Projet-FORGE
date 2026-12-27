@@ -8,6 +8,7 @@
 //!
 //! Première version : elle deviendra le format v2 des projets en 14g.
 
+use engine_core::face::Mood;
 use engine_core::matter::Matter;
 use glam::{IVec3, Mat4, Quat, Vec3};
 
@@ -185,6 +186,10 @@ pub struct Object {
     pub matter: Option<Matter>,
     /// Ce qui fait bouger son squelette (14q). Aucun : le modèle est dessiné tel que son fichier le range.
     pub life: Option<Life>,
+    /// L'expression de son visage au départ (14q-2). Aucune : calme.
+    pub mood: Option<Mood>,
+    /// Il cligne des yeux, respire et regarde le héros qui passe tout près (14q-2).
+    pub alive: bool,
 }
 
 /// Ce qui ne va pas dans un objet ou un document.
@@ -288,6 +293,9 @@ impl Object {
         if (self.life.as_ref())
             .is_some_and(|l| !l.valid() || !matches!(self.kind, ObjectKind::Asset { .. }))
         {
+            return Err(DocError::InvalidLife);
+        }
+        if self.life.is_none() && (self.mood.is_some() || self.alive) {
             return Err(DocError::InvalidLife);
         }
         if let ObjectKind::Asset { key } = &self.kind {
@@ -429,6 +437,8 @@ mod tests {
             bounce: 0,
             matter: None,
             life: None,
+            mood: None,
+            alive: false,
         }
     }
 

@@ -69,11 +69,15 @@ pub use rules::{
 pub use view::PlayView;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use engine_core::camera::Ray;
+use engine_core::face::Mood;
 use glam::{DVec2, DVec3, I64Vec3, IVec3, Mat4, Quat, Vec3};
 
 use crate::editor::{BodyKind, Life, MAX_POSITION_MM, Object, ObjectId, SceneDoc, hit_placed};
+use crate::speech::{Line, Voice};
+use crate::visage::{Around, DEGREE, Esprit};
 use crate::{Angle, Gesture, Motion, Pose};
 use appear::{Luck, Spawn};
 use physics::{Cast, World};
@@ -141,6 +145,8 @@ pub struct Body {
     idle: bool,
     /// Où il en est de sa foulée et de ses gestes (14p-4) : seulement ce qu'on voit.
     pub pose: Pose,
+    /// Où en est son visage (14q-2) : ses humeurs, sa phrase, ses clignements.
+    esprit: Esprit,
     /// D'où il est parti à ce pas, déplacé par la plateforme qui le porte.
     from: I64Vec3,
 }
@@ -164,7 +170,8 @@ impl Body {
             grounded: false,
             home: (position, yaw),
             idle: false,
-            pose: Pose::default(),
+            pose: Pose::feeling(object.mood),
+            esprit: Esprit::new(object.mood),
             from: position,
         }
     }
@@ -200,6 +207,11 @@ impl Body {
     /// Le milieu de l'objet, en mètres (ce que la caméra suit).
     pub fn center_m(&self) -> Vec3 {
         self.position_m() + Vec3::new(0.0, self.object.size_m().y * 0.5, 0.0)
+    }
+
+    /// Le dessus de sa tête, en mètres : là où vient ce qu'il dit (14q-2).
+    pub fn top_m(&self) -> Vec3 {
+        self.position_m() + Vec3::new(0.0, self.object.size_m().y, 0.0)
     }
 
     pub fn rotation(&self) -> Quat {
@@ -266,7 +278,8 @@ enum Effect {
     Resume(Sel, Sel),
     Color(Sel, [u8; 3]),
     Count(usize, CountOp, i64),
-    Say(String, u32),
+    /// Le texte, combien de temps, qui le dit, et sa voix (n° dans `Tables::sounds`).
+    Say(Arc<str>, u32, Option<Sel>, Option<u16>),
     End(bool, String),
     Restart,
     /// Saute de tant de millimètres.
@@ -295,6 +308,8 @@ enum Effect {
     Appear(Spawn),
     /// Fait un geste (14p-4).
     Gesture(Sel, Gesture),
+    /// Exprime une humeur (14q-2), pendant tant de pas (`None` : jusqu'à nouvel ordre).
+    Feel(Sel, Option<Mood>, Option<u32>),
 }
 
 /// Ce qu'il faut en plus du déclencheur (14p-2).
@@ -392,6 +407,16 @@ impl Tables {
     }
 }
 
+/// Le texte affiché en ce moment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Message {
+    text: Arc<str>,
+    /// Le pas où il part.
+    until: Option<u64>,
+    /// Qui le dit (14q-2).
+    who: Option<usize>,
+}
+
 /// L'état de la partie, remis à zéro par « recommencer ».
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct State {
@@ -402,7 +427,7 @@ struct State {
     pending: Vec<usize>,
     contacts: BTreeSet<(usize, usize)>,
     step: u64,
-    message: Option<(String, Option<u64>)>,
+    message: Option<Message>,
     ended: Option<Ending>,
     overloaded: bool,
     /// La musique de fond (n° dans `Tables::sounds`).
@@ -459,6 +484,8 @@ pub struct Play {
     taps: Vec<usize>,
     /// Les sons joués depuis la dernière fois que la page les a pris (14j).
     cues: Vec<SoundCue>,
+    /// Les voix que la page a fait écouter (14q-2), dans l'ordre de `Tables::sounds`.
+    voices: Vec<Option<Arc<Voice>>>,
     revision: u64,
     hud_revision: u64,
     /// La graine du hasard de cette partie (14p-2).
@@ -632,7 +659,11 @@ impl Play {
             .iter()
             .flat_map(|r| &r.actions)
             .filter_map(|a| match a {
-                Action::Sound { sound, .. } | Action::Music(Some(sound)) => Some(sound.clone()),
+                Action::Sound { sound, .. }
+                | Action::Music(Some(sound))
+                | Action::Say {
+                    voice: Some(sound), ..
+                } => Some(sound.clone()),
                 _ => None,
             })
             .collect::<BTreeSet<_>>()
@@ -704,11 +735,25 @@ impl Play {
                             op,
                             value,
                         } => Effect::Count(counter(*c), *op, *value),
-                        Action::Say { text, ms } => Effect::Say(text.clone(), *ms),
+                        Action::Say {
+                            text,
+                            ms,
+                            who,
+                            voice,
+                        } => Effect::Say(
+                            text.as_str().into(),
+                            *ms,
+                            who.as_ref().map(sel),
+                            voice.as_deref().map(sound),
+                        ),
                         Action::End { win, text } => Effect::End(*win, text.clone()),
                         Action::Restart => Effect::Restart,
                         Action::Gesture { target, gesture } => {
                             Effect::Gesture(sel(target), *gesture)
+                        }
+                        Action::Feel { target, mood, ms } => {
+                            let steps = (*ms != 0).then(|| steps_of(*ms) as u32);
+                            Effect::Feel(sel(target), *mood, steps)
                         }
                         Action::Jump { target, height } => Effect::Jump(sel(target), *height),
                         Action::Sound { sound: key, at } => {
@@ -867,6 +912,7 @@ impl Play {
         tables.spun = spun;
         let state = State::initial(&tables, tables.seed.map_or(luck, u64::from));
         let world = Self::world(&tables);
+        let voices = vec![None; tables.sounds.len()];
         Ok(Self {
             luck,
             tables,
@@ -876,6 +922,7 @@ impl Play {
             presses: 0,
             taps: Vec::new(),
             cues: Vec::new(),
+            voices,
             revision: 0,
             hud_revision: 0,
         })
@@ -994,10 +1041,8 @@ impl Play {
             touches(t, s)
         };
 
-        // Chacun avance dans sa foulée et ses gestes (14p-4).
-        for (i, b) in s.bodies.iter_mut().enumerate() {
-            visual |= live(t, i, b, false) && b.visible;
-        }
+        // Chacun avance dans sa foulée, ses gestes (14p-4) et ses expressions (14q-2).
+        visual |= live_all(t, s, false);
 
         // Ce sur quoi il retombe : ses pieds étaient plus haut que le milieu de l'objet.
         let landed: Vec<(usize, usize)> = falling.map_or_else(Vec::new, |(h, feet)| {
@@ -1158,6 +1203,7 @@ impl Play {
                     | Effect::Color(sel, _)
                     | Effect::Jump(sel, _)
                     | Effect::Gesture(sel, _)
+                    | Effect::Feel(sel, ..)
                     | Effect::Follow { sel, .. }
                     | Effect::Patrol { sel, .. } => t.targets(*sel, it),
                     _ => &[],
@@ -1297,6 +1343,7 @@ impl Play {
                         }
                         (Effect::Color(_, c), _) => b.color = *c,
                         (Effect::Gesture(_, gesture), _) => b.pose.start(*gesture),
+                        (Effect::Feel(_, mood, steps), _) => b.esprit.feel(*mood, *steps),
                         (Effect::Jump(_, height), Some(w)) => {
                             if t.walkers[i] {
                                 let hero = t.hero == Some(i);
@@ -1330,9 +1377,43 @@ impl Play {
                         s.values[*c] = value.clamp(-MAX_COUNT, MAX_COUNT);
                         hud = true;
                     }
-                    Effect::Say(text, ms) => {
-                        let until = (*ms != 0).then(|| k + steps_of(*ms));
-                        s.message = Some((text.clone(), until));
+                    Effect::Say(text, ms, who, voice) => {
+                        let heard = voice.map(usize::from);
+                        let voice = heard.and_then(|v| self.voices[v].clone());
+                        // Le texte reste au moins le temps que sa voix le dise.
+                        let ms = match &voice {
+                            Some(v) if *ms != 0 => (*ms).max(v.ms()),
+                            _ => *ms,
+                        };
+                        // Ils peuvent le dire à plusieurs ; le texte vient au-dessus du premier.
+                        let speakers: Vec<usize> = (who.map_or(&[][..], |sel| t.targets(sel, it)))
+                            .iter()
+                            .copied()
+                            .filter(|&i| s.bodies[i].visible && !s.bodies[i].idle)
+                            .collect();
+                        if let Some(sound) = heard
+                            && self.cues.len() < MAX_SOUND_CUES
+                        {
+                            self.cues.push(SoundCue {
+                                sound: t.sounds[sound].clone(),
+                                at: speakers.first().map(|&i| s.bodies[i].center_m()),
+                                step: k,
+                            });
+                        }
+                        if !speakers.is_empty() {
+                            let line = Arc::new(match voice {
+                                Some(voice) => Line::voiced(text, voice),
+                                None => Line::new(text, (ms != 0).then_some(ms)),
+                            });
+                            for &i in &speakers {
+                                s.bodies[i].esprit.say(line.clone());
+                            }
+                        }
+                        s.message = Some(Message {
+                            text: text.clone(),
+                            until: (ms != 0).then(|| k + steps_of(ms)),
+                            who: speakers.first().copied(),
+                        });
                         hud = true;
                     }
                     Effect::End(win, text) => {
@@ -1373,7 +1454,9 @@ impl Play {
                 }
             }
         }
-        if let Some((_, Some(until))) = s.message
+        if let Some(Message {
+            until: Some(until), ..
+        }) = s.message
             && until <= k
         {
             s.message = None;
@@ -1391,10 +1474,7 @@ impl Play {
     /// La partie est finie : chacun termine son geste et s'arrête de marcher. Rien d'autre ne change.
     fn settle(&mut self) {
         let acting = self.acting();
-        let mut visual = false;
-        for (i, b) in self.state.bodies.iter_mut().enumerate() {
-            visual |= live(&self.tables, i, b, true) && b.visible;
-        }
+        let visual = live_all(&self.tables, &mut self.state, true);
         self.revision += u64::from(visual);
         self.hud_revision += u64::from(acting && !self.acting());
     }
@@ -1442,7 +1522,32 @@ impl Play {
 
     /// Le texte affiché en ce moment.
     pub fn message(&self) -> Option<&str> {
-        self.state.message.as_ref().map(|(m, _)| m.as_str())
+        self.state.message.as_ref().map(|m| &*m.text)
+    }
+
+    /// Qui dit le texte affiché (14q-2), s'il est toujours là.
+    pub fn speaker(&self) -> Option<&Body> {
+        let who = self.state.message.as_ref()?.who?;
+        (self.state.bodies.get(who)).filter(|b| b.visible && !b.idle)
+    }
+
+    /// Les voix que les règles font entendre (14q-2), à faire écouter avec [`Play::hear`].
+    pub fn voices(&self) -> impl Iterator<Item = &str> {
+        let t = &self.tables;
+        let said = |n: usize| {
+            (t.rules.iter().flat_map(|r| &r.effects))
+                .any(|e| matches!(e, Effect::Say(.., Some(v)) if usize::from(*v) == n))
+        };
+        (t.sounds.iter().enumerate())
+            .filter(move |(n, _)| said(*n))
+            .map(|(_, key)| key.as_str())
+    }
+
+    /// Fait écouter cette voix : la bouche la suivra. Sans cela, elle suit le texte.
+    pub fn hear(&mut self, key: &str, voice: Voice) {
+        if let Some(n) = self.tables.sounds.iter().position(|k| k == key) {
+            self.voices[n] = Some(Arc::new(voice));
+        }
     }
 
     pub fn ending(&self) -> Option<&Ending> {
@@ -1524,9 +1629,55 @@ fn within(p: I64Vec3) -> I64Vec3 {
     p.clamp(I64Vec3::splat(-LIMIT), I64Vec3::splat(LIMIT))
 }
 
-/// Fait avancer la pose d'un corps (14p-4). `over` : la partie est finie, plus personne n'avance. Renvoie si
+/// Un corps que les autres peuvent regarder (14q-2) : son numéro, et où sont ses yeux.
+type Eyes = (usize, DVec3);
+
+/// Où sont les yeux d'un corps, en 1/60 de mm.
+fn eyes(b: &Body) -> DVec3 {
+    b.position.as_dvec3() + DVec3::Y * (0.92 * (i64::from(b.object.size.y) * FINE) as f64)
+}
+
+/// Fait vivre tout le monde, d'un pas. Renvoie si quelque chose de visible a changé.
+fn live_all(t: &Tables, s: &mut State, over: bool) -> bool {
+    let at = |i: usize| {
+        let b = &s.bodies[i];
+        (b.visible && !b.idle).then(|| (i, eyes(b)))
+    };
+    let hero = t.hero.and_then(at);
+    let speaker = (s.message.as_ref()).and_then(|m| m.who).and_then(at);
+    let mut visual = false;
+    for (i, b) in s.bodies.iter_mut().enumerate() {
+        // On regarde le héros ; lui regarde celui qui parle.
+        let other = hero.filter(|h| h.0 != i).or(speaker.filter(|s| s.0 != i));
+        visual |= live(t, i, b, other, over) && b.visible;
+    }
+    visual
+}
+
+/// Où est l'autre, vu des yeux de ce corps : voir [`Around::other`].
+fn toward(b: &Body, (_, other): Eyes) -> Option<([i32; 2], i32)> {
+    let tall = (i64::from(b.object.size.y) * FINE) as f64;
+    let d = other - eyes(b);
+    let flat = (d.x * d.x + d.z * d.z).sqrt();
+    let away = (d.length() / tall * 100.0).min(1e6) as i32;
+    // Trop loin, ou pile au-dessus : inutile de chercher plus.
+    if away > 400 || flat < 0.05 * tall || b.tilt.is_some() {
+        return None;
+    }
+    let degrees = |angle: f64| (angle.to_degrees() * f64::from(DEGREE)).round() as i32;
+    let turn = 360 * DEGREE;
+    let aside = degrees(d.x.atan2(d.z) - yaw_radians(b.yaw)).rem_euclid(turn);
+    let aside = if aside > turn / 2 {
+        aside - turn
+    } else {
+        aside
+    };
+    Some(([aside, degrees((-d.y).atan2(flat))], away))
+}
+
+/// Fait avancer la pose d'un corps (14p-4) et son visage (14q-2). `other` : celui qu'il peut regarder. `over` : la partie est finie, plus personne n'avance. Renvoie si
 /// elle a changé.
-fn live(t: &Tables, i: usize, b: &mut Body, over: bool) -> bool {
+fn live(t: &Tables, i: usize, b: &mut Body, other: Option<Eyes>, over: bool) -> bool {
     if b.idle {
         return false;
     }
@@ -1547,6 +1698,17 @@ fn live(t: &Tables, i: usize, b: &mut Body, over: bool) -> bool {
     });
     let before = b.pose;
     b.pose.advance(motion.as_ref(), over);
+    if b.object.life.is_some() {
+        let around = Around {
+            mood: b.object.mood,
+            alive: b.object.alive,
+            other: other.filter(|_| b.object.alive).and_then(|o| toward(b, o)),
+            over,
+            down: b.pose.down(),
+            seed: i as u32,
+        };
+        b.esprit.advance(&mut b.pose.visage, &around);
+    }
     b.pose != before
 }
 

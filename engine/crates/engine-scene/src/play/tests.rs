@@ -18,6 +18,8 @@ fn object(id: u32, kind: ObjectKind, x: i32, z: i32, group: &str) -> Object {
         bounce: 0,
         matter: None,
         life: None,
+        mood: None,
+        alive: false,
     }
 }
 
@@ -225,6 +227,8 @@ fn timers_ring_on_time() {
                 actions: vec![Action::Say {
                     text: "Vite !".into(),
                     ms: 500,
+                    who: None,
+                    voice: None,
                 }],
             },
             Rule {
@@ -651,7 +655,9 @@ fn every_rule_value_is_checked() {
     assert_eq!(
         check(|s| s.rules[1].actions = vec![Action::Say {
             text: "a\nb".into(),
-            ms: 0
+            ms: 0,
+            who: None,
+            voice: None,
         }]),
         err(Some(1), RuleProblem::BadText)
     );
@@ -665,7 +671,9 @@ fn every_rule_value_is_checked() {
     assert_eq!(
         check(|s| s.rules[1].actions = vec![Action::Say {
             text: "ok".into(),
-            ms: 50
+            ms: 50,
+            who: None,
+            voice: None,
         }]),
         err(Some(1), RuleProblem::BadTimer)
     );

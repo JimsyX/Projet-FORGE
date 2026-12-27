@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use engine_core::frame::{Bend, ModelPiece};
+use engine_core::face::Face;
+use engine_core::frame::{Bend, FaceData, ModelPiece};
 use engine_core::matter::{Matter, MatterKind};
 use engine_core::rig::{BoneRows, Rig, from_rows};
 use glam::{Mat4, Quat, Vec3};
@@ -25,6 +26,8 @@ pub struct AssetShape<'a> {
     pub max: Vec3,
     /// De quoi le faire bouger (14q), s'il a un squelette.
     pub rig: Option<AssetRig<'a>>,
+    /// Ce que sait faire son visage (14q-2), s'il en a un.
+    pub face: Option<&'a Face>,
 }
 
 /// Le squelette d'un modèle importé : ses mouvements, où sont ses os debout, et sa boîte debout.
@@ -169,9 +172,10 @@ fn spawn(scene: &mut Scene, object: &Object, assets: &dyn AssetSource) -> Shown 
                 matter: object.matter,
             },
             life: object.life.as_ref(),
+            who: u64::from(object.id.0),
         },
         assets,
-        &Pose::default(),
+        &Pose::feeling(object.mood),
     );
     Shown {
         object: object.clone(),
@@ -195,16 +199,36 @@ pub(crate) struct Look<'a> {
     pub size: Vec3,
     pub paint: Paint,
     pub life: Option<&'a Life>,
+    /// Son numéro : chacun garde son visage.
+    pub who: u64,
 }
 
-/// La place de chaque morceau d'un modèle qui a cette pose, et ses os si c'est une peau qui se plie.
-/// `None` : une place impossible.
+/// Un morceau d'un modèle à cet instant : sa place, ses os si c'est une peau qui se plie, son expression
+/// si c'est la peau d'un visage.
+pub(crate) struct Placed {
+    pub transform: Transform,
+    pub bones: Option<Bones>,
+    pub face: Option<FaceData>,
+}
+
+impl Placed {
+    fn new(place: Mat4) -> Option<Self> {
+        Some(Self {
+            transform: piece_place(place)?,
+            bones: None,
+            face: None,
+        })
+    }
+}
+
+/// Chaque morceau d'un modèle qui a cette pose. `None` : une place impossible.
 pub(crate) fn pieces_of(
     shape: &AssetShape,
     (position, rotation, size): (Vec3, Quat, Vec3),
     life: Option<&Life>,
     pose: &Pose,
-) -> Vec<Option<(Transform, Option<Bones>)>> {
+    who: u64,
+) -> Vec<Option<Placed>> {
     let placement = Mat4::from_scale_rotation_translation(size, rotation, position);
     if let (Some(rig), Some(life)) = (&shape.rig, life) {
         let alive = alive(rig, life, pose, size);
@@ -214,18 +238,22 @@ pub(crate) fn pieces_of(
             * unit_fit(rig.min, rig.max);
         let turn = (rig.rig.human.as_ref()).map_or(Quat::IDENTITY, |h| h.turn);
         let bones = Bones(alive.bones);
+        let eyes = !rig.rig.eyes.is_empty();
+        let weights = (shape.face).and_then(|f| pose.visage.weights(f, eyes));
         return (shape.pieces.iter())
-            .map(|piece| match piece.bend {
-                Bend::Skin => Some((piece_place(fit)?, Some(bones.clone()))),
-                Bend::Carried(b) => {
-                    let bone = from_rows(bones.0.get(usize::from(b))?);
-                    let place = fit * Mat4::from(bone) * piece.transform;
-                    Some((piece_place(place)?, None))
-                }
-                Bend::Stiff => {
-                    let place = fit * Mat4::from_quat(turn) * piece.transform;
-                    Some((piece_place(place)?, None))
-                }
+            .map(|piece| {
+                let mut placed = Placed::new(match piece.bend {
+                    Bend::Skin => fit,
+                    Bend::Carried(b) => {
+                        let bone = from_rows(bones.0.get(usize::from(b))?);
+                        fit * Mat4::from(bone) * piece.transform
+                    }
+                    Bend::Stiff => fit * Mat4::from_quat(turn) * piece.transform,
+                })?;
+                placed.bones = (piece.bend == Bend::Skin).then(|| bones.clone());
+                placed.face = (weights.clone().filter(|_| piece.morph))
+                    .map(|weights| FaceData { who, weights });
+                Some(placed)
             })
             .collect();
     }
@@ -233,10 +261,10 @@ pub(crate) fn pieces_of(
     let stance = pose.stance(shape.pieces, position, rotation, size);
     (shape.pieces.iter())
         .map(|piece| {
-            let rest = piece_place(fit * piece.transform)?;
+            let rest = Placed::new(fit * piece.transform)?;
             let moved =
-                (stance.as_ref()).and_then(|s| piece_place(s.piece(piece, shape.min, shape.max)));
-            Some((moved.unwrap_or(rest), None))
+                (stance.as_ref()).and_then(|s| Placed::new(s.piece(piece, shape.min, shape.max)));
+            Some(moved.unwrap_or(rest))
         })
         .collect()
 }
@@ -251,6 +279,7 @@ pub(crate) fn object_entities(
         size: size_m,
         paint,
         life,
+        who,
     }: &Look,
     assets: &dyn AssetSource,
     pose: &Pose,
@@ -267,9 +296,9 @@ pub(crate) fn object_entities(
         ObjectKind::Plane => Some(Shape::Cube),
         ObjectKind::Asset { key } => match assets.shape(key) {
             Some(shape) => {
-                let places = pieces_of(&shape, (position, rotation, size_m), life, pose);
+                let places = pieces_of(&shape, (position, rotation, size_m), life, pose, who);
                 for (piece, place) in shape.pieces.iter().zip(places) {
-                    let Some((transform, bones)) = place else {
+                    let Some(place) = place else {
                         continue;
                     };
                     let mut material = piece.material;
@@ -285,10 +314,11 @@ pub(crate) fn object_entities(
                         material.texture = None;
                     }
                     descs.push(EntityDesc {
-                        bones,
+                        bones: place.bones,
+                        face: place.face,
                         ..EntityDesc::shape(
                             Shape::Loaded(piece.mesh),
-                            transform,
+                            place.transform,
                             Material(material),
                         )
                     });

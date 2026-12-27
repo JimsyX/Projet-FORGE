@@ -19,6 +19,8 @@ pub mod play;
 mod pose;
 mod scene;
 mod sight;
+mod speech;
+mod visage;
 mod walk;
 
 pub use components::{
@@ -28,3 +30,4 @@ pub use model::{ModelPiece, fit_on_floor};
 pub use pose::{Gesture, Motion, Pose, Rehearsal};
 pub use scene::{EntityDesc, EntityId, MAX_AIM, MAX_ENTITIES, Scene, SceneCamera};
 pub use sight::{Angle, MAX_WIDTH_M, MIN_WIDTH_M, show_width, shown_width};
+pub use speech::Voice;

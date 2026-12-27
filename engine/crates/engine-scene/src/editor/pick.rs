@@ -133,6 +133,8 @@ mod tests {
             bounce: 0,
             matter: None,
             life: None,
+            mood: None,
+            alive: false,
         }
     }
 

@@ -10,16 +10,19 @@
 //! au chargement ([`Limb`]).
 
 use std::f32::consts::{PI, TAU};
+use std::sync::Arc;
 
+use engine_core::face::Mood;
 use engine_core::frame::{Limb, LimbKind, ModelPiece};
 use glam::{I64Vec3, Mat4, Quat, Vec3};
 
-use crate::components::{Bones, Transform};
-use crate::editor::{AssetShape, Life, pieces_of, unit_fit};
+use crate::editor::{AssetShape, Life, Placed, pieces_of, unit_fit};
 use crate::play::{FINE, forward};
+use crate::speech::Line;
+use crate::visage::{Around, CALM, Esprit, Visage};
 
 /// « Tout à fait », pour les parts d'une pose.
-const ONE: i16 = 1024;
+pub(crate) const ONE: i16 = 1024;
 /// En dessous (en mm/s), il est à l'arrêt.
 const STILL: f64 = 20.0;
 /// Après tant de pas sans toucher le sol, il est en l'air (avant : une petite bosse).
@@ -109,15 +112,25 @@ pub struct Pose {
     rolled: i64,
     /// Le geste en cours, et depuis combien de pas.
     gesture: Option<(Gesture, u16)>,
+    /// Son visage (14q-2).
+    pub(crate) visage: Visage,
 }
 
 /// S'approche de `to`, d'une part de l'écart (sur 1024).
-fn near(v: &mut i16, to: i16, part: i32) {
+pub(crate) fn near(v: &mut i16, to: i16, part: i32) {
     let by = (i32::from(to) - i32::from(*v)) * part / 1024;
     *v = if by == 0 { to } else { *v + by as i16 };
 }
 
 impl Pose {
+    /// Immobile, avec cette expression (14q-2).
+    pub(crate) fn feeling(mood: Option<Mood>) -> Self {
+        Self {
+            visage: Visage::of(mood),
+            ..Self::default()
+        }
+    }
+
     /// Commence un geste (celui d'avant s'arrête).
     pub fn start(&mut self, gesture: Gesture) {
         self.gesture = Some((gesture, 0));
@@ -126,6 +139,11 @@ impl Pose {
     /// Est-il en train de faire un geste ? Tombé pour de bon, il a fini.
     pub fn acting(&self) -> bool {
         matches!(self.gesture, Some((g, t)) if !(g == Gesture::Fall && t >= DOWN))
+    }
+
+    /// Est-il étendu par terre ?
+    pub(crate) fn down(&self) -> bool {
+        matches!(self.gesture, Some((Gesture::Fall, t)) if (30..100).contains(&t))
     }
 
     /// Avance d'un pas. `motion` absent : les personnages de ce jeu ne bougent pas, sauf leurs gestes.
@@ -629,15 +647,19 @@ fn beat(limb: &Limb) -> f32 {
 
 /// « Voir bouger », dans la Conception 3D : il marche sur place, saute, salue, saute de joie, puis
 /// s'arrête. Ce qui n'a que des roues roule, puis s'arrête. Un corps à squelette (14q) marche, court,
-/// saute et fait ses gestes ; s'il ne sait pas marcher, il joue un mouvement de son fichier.
+/// saute et fait ses gestes ; s'il ne sait pas marcher, il joue un mouvement de son fichier. Avec un visage
+/// (14q-2), il sourit en saluant et rit en sautant de joie.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Rehearsal {
     pose: Pose,
     step: u16,
     /// Ce qui fait bouger son squelette, s'il en a un.
     life: Option<Life>,
-    /// Il ne joue qu'un mouvement de son fichier, pendant tant de pas.
+    /// Il ne fait qu'une chose, pendant tant de pas : jouer un mouvement de son fichier, ou montrer son
+    /// visage.
     only: Option<u16>,
+    /// Son visage, s'il en a un.
+    esprit: Option<Esprit>,
 }
 
 /// Combien de pas il marche, combien dure son saut, et quand il fait ses deux gestes (après avoir marché).
@@ -670,6 +692,26 @@ impl Rehearsal {
                 let steps = (c.seconds * 60.0).clamp(1.0, 1200.0);
                 (if steps < 200.0 { 2.0 * steps } else { steps }) as u16
             }),
+            esprit: shape.face.map(|_| Esprit::default()),
+            ..Self::default()
+        })
+    }
+
+    /// « Voir son visage » (14q-2) : il exprime cette humeur, ou dit cette phrase, sans bouger. `None` : il
+    /// n'a pas de visage.
+    pub fn face(shape: &AssetShape, mood: Option<Mood>, text: &str) -> Option<Self> {
+        shape.face?;
+        let line = Line::new(text, None);
+        // Assez pour voir l'humeur, ou pour tout dire.
+        let steps = (line.ms().min(60_000) * 60 / 1000) as u16;
+        let shown = steps.max(if mood.is_some() { 150 } else { 0 });
+        let mut esprit = Esprit::default();
+        esprit.feel(mood, Some(u32::from(shown.max(1))));
+        esprit.say(Arc::new(line));
+        Some(Self {
+            life: Some(Life::Auto),
+            only: Some(shown + CALM),
+            esprit: Some(esprit),
             ..Self::default()
         })
     }
@@ -704,16 +746,31 @@ impl Rehearsal {
                 aloft: alive && hop.is_some(),
                 rising: hop.is_some_and(|t| t < HOP_STEPS / 2),
                 real,
-                looping: self.only.is_some(),
+                looping: matches!(self.life, Some(Life::Clip(_))),
             }),
             false,
         );
         if alive && self.only.is_none() {
-            if self.step == hops + WAVES {
-                self.pose.start(Gesture::Wave);
-            } else if self.step == hops + CHEERS {
-                self.pose.start(Gesture::Cheer);
+            let gesture = match self.step.checked_sub(hops) {
+                Some(WAVES) => Some((Gesture::Wave, Mood::Joy)),
+                Some(CHEERS) => Some((Gesture::Cheer, Mood::Laugh)),
+                _ => None,
+            };
+            if let Some((gesture, mood)) = gesture {
+                self.pose.start(gesture);
+                if let Some(esprit) = &mut self.esprit {
+                    esprit.feel(Some(mood), Some(u32::from(gesture.length() - CALM)));
+                }
             }
+        }
+        if let Some(esprit) = &mut self.esprit {
+            let around = Around {
+                alive: true,
+                ..Around::default()
+            };
+            esprit.advance(&mut self.pose.visage, &around);
+            // Il finit comme il a commencé : sans respirer.
+            (self.pose.visage.breath, self.pose.visage.clock) = (0, 0);
         }
         self.step += 1;
         let end = match self.only {
@@ -732,11 +789,7 @@ impl Rehearsal {
     }
 
     /// La place de chaque morceau d'un modèle posé au centre, à cette taille (en mètres), et ses os.
-    pub(crate) fn pieces(
-        &self,
-        shape: &AssetShape,
-        size: Vec3,
-    ) -> Vec<Option<(Transform, Option<Bones>)>> {
+    pub(crate) fn pieces(&self, shape: &AssetShape, size: Vec3) -> Vec<Option<Placed>> {
         let hops = if self.life.is_some() {
             STROLL + SPRINT
         } else {
@@ -752,6 +805,6 @@ impl Rehearsal {
         });
         let at = Vec3::Y * 0.35 * up * size.y;
         let place = (at, Quat::IDENTITY, size);
-        pieces_of(shape, place, self.life.as_ref(), &self.pose)
+        pieces_of(shape, place, self.life.as_ref(), &self.pose, 0)
     }
 }

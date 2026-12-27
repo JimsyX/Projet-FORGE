@@ -12,7 +12,7 @@ use glam::Vec3;
 use crate::rig::words;
 
 /// Une humeur qu'une règle peut demander (« exprime la joie »).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Mood {
     Joy,
     Laugh,
