@@ -6,9 +6,10 @@
  * Les règles restent des données (@eco/engine : play.ts) : on choisit dans des listes, on n'écrit
  * jamais de code. 14j : la gravité du jeu, et les actions « faire sauter », « jouer un son » et
  * « musique ». 14p : « faire poursuivre », « faire fuir » et « faire aller et venir ». 14p-2 : « faire
- * apparaître », « seulement si… » et un temps au hasard.
+ * apparaître », « seulement si… » et un temps au hasard. 14p-3 : la vue du jeu (de biais, de côté, de
+ * dessus), « le héros tombe sur… » et « reprendre d'ici ».
  */
-import { GRAVITIES, isModel, PLAY_LIMITS, type EditorObject, type PlayAction, type PlayCompare, type PlayCondition, type PlayCounter, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
+import { GRAVITIES, isModel, itFrom, PLAY_LIMITS, type EditorObject, type PlayAction, type PlayAngle, type PlayCompare, type PlayCondition, type PlayCounter, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
 
 export const EMPTY_PLAY: PlaySetup = { counters: [], rules: [] };
 
@@ -20,6 +21,7 @@ type Choice<T extends string> = { id: T; label: string };
 export const WHEN_KINDS: readonly Choice<PlayWhen['kind']>[] = [
   { id: 'start', label: 'la partie commence' },
   { id: 'touch', label: 'un objet en touche un autre' },
+  { id: 'land', label: 'le héros tombe sur un objet' },
   { id: 'tap', label: 'on touche un objet du doigt' },
   { id: 'button', label: 'on appuie sur le bouton A' },
   { id: 'counter', label: 'un compteur atteint une valeur' },
@@ -40,6 +42,7 @@ export const ACTION_KINDS: readonly Choice<PlayAction['kind']>[] = [
   { id: 'patrol', label: 'faire aller et venir' },
   { id: 'spin', label: 'faire tourner' },
   { id: 'return', label: 'remettre à sa place' },
+  { id: 'resume', label: 'reprendre d’ici, la prochaine fois' },
   { id: 'color', label: 'changer la couleur de' },
   { id: 'restart', label: 'recommencer la partie' },
   { id: 'jump', label: 'faire sauter' },
@@ -87,6 +90,45 @@ export function withGravity(setup: PlaySetup, choice: string): PlaySetup {
   return choice === 'off' || !Number.isInteger(gravity) ? rest : { ...rest, physics: { gravity } };
 }
 
+/** D'où l'on regarde le jeu (14p-3). « slant » : de biais, comme avant ; le jeu n'écrit alors rien. */
+export const ANGLES: readonly (Choice<'slant' | PlayAngle> & { hint: string })[] = [
+  { id: 'slant', label: 'de biais', hint: 'La scène en 3D, vue d’en haut et de côté à la fois.' },
+  { id: 'side', label: 'de côté', hint: 'Comme un jeu de plateforme : le héros va à droite et à gauche, et reste sur son chemin.' },
+  { id: 'top', label: 'de dessus', hint: 'Comme un plan, un peu penché : le héros va dans toutes les directions.' },
+];
+
+/** Ce qu'on voit autour du héros (14p-3), en mm de large ; « 0 » : toute la scène du départ. */
+export const AROUND_CHOICES: readonly Choice<string>[] = [
+  { id: '0', label: 'toute la scène' },
+  { id: '6000', label: 'tout près (6 m de large)' },
+  { id: '9000', label: 'près (9 m de large)' },
+  { id: '14000', label: 'large (14 m)' },
+  { id: '22000', label: 'très large (22 m)' },
+];
+/** De côté, on suit le héros de près : c'est ce qui donne un vrai jeu de plateforme. */
+export const DEFAULT_AROUND = 9000;
+
+/** Le jeu avec cette vue. De côté, on voit d'abord le héros de près ; revenir de biais rend le jeu d'avant. */
+export function withAngle(setup: PlaySetup, angle: 'slant' | PlayAngle): PlaySetup {
+  const { angle: _before, around, ...rest } = setup;
+  if (angle === 'side') return { ...rest, angle, around: around ?? DEFAULT_AROUND };
+  const kept = setup.angle === 'side' && around === DEFAULT_AROUND ? undefined : around;
+  return { ...rest, ...(angle === 'top' ? { angle } : {}), ...(kept !== undefined ? { around: kept } : {}) };
+}
+
+/** Le jeu où l'on voit tant de large autour du héros (« 0 » : toute la scène). */
+export function withAround(setup: PlaySetup, choice: string): PlaySetup {
+  const { around: _before, ...rest } = setup;
+  const around = Number(choice);
+  return around > 0 && Number.isInteger(around) ? { ...rest, around } : rest;
+}
+
+/** Les réglages de largeur proposés ; une valeur à part (venue d'un fichier) est gardée telle quelle. */
+export function aroundOptions(setup: PlaySetup): readonly Choice<string>[] {
+  const now = String(setup.around ?? 0);
+  return AROUND_CHOICES.some((c) => c.id === now) ? AROUND_CHOICES : [...AROUND_CHOICES, { id: now, label: `${thousandths(setup.around!)} m de large` }];
+}
+
 export const COMPARES: readonly Choice<PlayCompare>[] = [
   { id: 'atLeast', label: 'atteint au moins' },
   { id: 'equal', label: 'vaut exactement' },
@@ -110,6 +152,15 @@ export const MOVE_DIRECTIONS: readonly (Choice<string> & { axis: [number, number
   { id: 'y-', label: 'vers le bas', axis: [0, -1, 0] },
   { id: 'stop', label: 'arrêter', axis: [0, 0, 0] },
 ];
+
+/** Vu de côté ou de dessus (14p-3), une direction se dit comme on la voit à l'écran. */
+const SEEN_DIRECTIONS: Record<PlayAngle, Record<string, string>> = {
+  side: { 'x+': 'vers la droite', 'x-': 'vers la gauche', 'z+': 'vers nous', 'z-': 'vers le fond' },
+  top: { 'x+': 'vers la droite', 'x-': 'vers la gauche', 'z+': 'vers le bas de l’écran', 'z-': 'vers le haut de l’écran', 'y+': 'en l’air', 'y-': 'vers le sol' },
+};
+/** Ces directions, avec leur nom dans la vue de ce jeu. */
+export const seenAs = <T extends Choice<string>>(directions: readonly T[], setup: PlaySetup): T[] => directions.map((d) => ({ ...d, label: (setup.angle && SEEN_DIRECTIONS[setup.angle][d.id]) ?? d.label }));
+const seenLabel = (id: string, setup: PlaySetup) => seenAs(MOVE_DIRECTIONS, setup).find((d) => d.id === id)?.label ?? 'en biais';
 
 /** Les directions d'un aller-retour (14p) : les mêmes, sauf « arrêter ». */
 export const PATH_DIRECTIONS = MOVE_DIRECTIONS.filter((d) => d.id !== 'stop');
@@ -140,8 +191,8 @@ export function targetFromKey(key: string): PlayTarget {
 /** Les groupes de la scène, dans l'ordre alphabétique. */
 export const sceneGroups = (objects: readonly EditorObject[]) => [...new Set(objects.flatMap((o) => (o.group ? [o.group] : [])))].sort((a, b) => a.localeCompare(b, 'fr'));
 
-/** Qui est « celui-ci » dans une règle déclenchée ainsi (sinon `undefined` : on ne peut pas le dire). */
-export const itAllowed = (when: PlayWhen) => when.kind === 'tap' || when.kind === 'touch';
+/** Une règle déclenchée ainsi peut-elle dire « celui-ci » ? */
+export const itAllowed = (when: PlayWhen) => itFrom(when) !== undefined;
 
 /** Ce que désigne une cible, en français (« le héros », « un objet du groupe « Pièce » », « « Cube 2 » »). */
 export function targetLabel(target: PlayTarget, objects: readonly EditorObject[]): string {
@@ -232,6 +283,8 @@ export function newWhen(kind: PlayWhen['kind'], objects: readonly EditorObject[]
       const a = firstTarget(objects, setup);
       return { kind, a, b: otherTarget(objects, setup, a) };
     }
+    case 'land':
+      return { kind, target: otherTarget(objects, setup, { kind: 'hero' }) };
     case 'counter':
       return { kind, counter: setup.counters[0]?.id ?? 1, cmp: 'atLeast', value: 3 };
   }
@@ -250,6 +303,12 @@ export function newAction(kind: PlayAction['kind'], objects: readonly EditorObje
     case 'show':
     case 'return':
       return { kind, target };
+    case 'resume': {
+      // Le héros, le plus souvent, à la place du drapeau qu'il vient de toucher.
+      const who: PlayTarget = setup.hero ? { kind: 'hero' } : target;
+      const other = objects.find((o) => o.id !== setup.hero?.object);
+      return { kind, target: who, at: itAllowed(when) ? { kind: 'it' } : { kind: 'object', id: (other ?? objects[0])?.id ?? 0 } };
+    }
     case 'move':
       return { kind, target, velocity: [1000, 0, 0] };
     case 'chase':
@@ -364,6 +423,8 @@ export function whenSentence(when: PlayWhen, objects: readonly EditorObject[], s
       return `on touche ${targetLabel(when.target, objects)}`;
     case 'touch':
       return `${targetLabel(when.a, objects)} touche ${targetLabel(when.b, objects)}`;
+    case 'land':
+      return `le héros tombe sur ${targetLabel(when.target, objects)}`;
     case 'counter':
       return `${counterName(setup, when.counter)} ${COMPARES.find((c) => c.id === when.cmp)!.label} ${when.value}`;
   }
@@ -389,10 +450,12 @@ export function actionSentence(action: PlayAction, objects: readonly EditorObjec
       return `montrer ${t(action.target)}`;
     case 'return':
       return `remettre ${t(action.target)} à sa place`;
+    case 'resume':
+      return `faire reprendre ${t(action.target)} à la place ${from(t(action.at))}, la prochaine fois`;
     case 'move': {
       const { direction, speed } = moveParts(action.velocity);
       if (direction === 'stop') return `arrêter ${t(action.target)}`;
-      const label = MOVE_DIRECTIONS.find((d) => d.id === direction)?.label ?? 'en biais';
+      const label = seenLabel(direction, setup);
       return `faire avancer ${t(action.target)} ${label} à ${thousandths(speed)} m/s`;
     }
     case 'chase':
@@ -402,12 +465,12 @@ export function actionSentence(action: PlayAction, objects: readonly EditorObjec
     }
     case 'patrol': {
       const { direction, speed } = moveParts(action.by);
-      const label = PATH_DIRECTIONS.find((d) => d.id === direction)?.label ?? 'en biais';
+      const label = seenLabel(direction, setup);
       return `faire aller et venir ${t(action.target)} ${label}, sur ${thousandths(speed)} m (à ${thousandths(action.speed)} m/s)`;
     }
     case 'spawn': {
       const { direction, speed } = moveParts(action.velocity ?? [0, 0, 0]);
-      const label = MOVE_DIRECTIONS.find((d) => d.id === direction)?.label ?? 'en biais';
+      const label = seenLabel(direction, setup);
       const how = direction === 'stop' ? '' : `, ${label} à ${thousandths(speed)} m/s`;
       return `faire apparaître ${t(action.what)} ${action.spread ? `quelque part sur ${t(action.at)}` : `à la place ${from(t(action.at))}`}${how} (${action.most} à la fois au plus)`;
     }
