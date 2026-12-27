@@ -12,7 +12,7 @@ import { isEffectId, type EffectId } from './look.ts';
 import type { Matter } from './matter.ts';
 import { checkRecipes, RecipeError, type Recipe } from './recipe.ts';
 import { toEditorError, type EditorObject, type EditorShape, type EditorState, type GestureTarget, type NdcPoint } from './editor.ts';
-import { toPlayError, type PlayAngle, type PlaySetup, type PlaySounds, type PlayState, type SoundSamples } from './play.ts';
+import { toPlayError, type PlayAngle, type PlayMood, type PlaySetup, type PlaySounds, type PlayState, type SoundSamples } from './play.ts';
 
 /** Identifiants partagés avec engine-core (GraphicsApi::id). */
 export type GraphicsApiId = 'webgpu' | 'webgl2' | 'vulkan' | 'metal' | 'dx12' | 'opengl' | 'autre';
@@ -189,6 +189,8 @@ export interface AssetInfo {
   lively?: boolean;
   /** Son squelette (14q), s'il en a un que Forge sait faire bouger. */
   rig?: AssetRig;
+  /** Il a un visage (14q-2) dont Forge reconnaît les expressions ; {@link EngineHandle.faceAsset} les montre. */
+  face?: boolean;
   /** Il a un squelette, mais Forge ne sait pas le faire bouger : pourquoi (en clair). */
   stiff?: string;
   // Son
@@ -310,6 +312,7 @@ export interface RawEngine {
   assetList(): AssetInfo[];
   showAsset(id: number): boolean;
   moveAsset(clip?: string): boolean;
+  faceAsset(mood: string, text: string): boolean;
   assetMoving(): boolean;
   releaseAsset(id: number): void;
   free(): void;
@@ -503,6 +506,11 @@ export interface EngineHandle {
    * `false` si rien ne bouge en lui.
    */
   moveAsset(clip?: string): boolean;
+  /**
+   * Montre le visage du modèle affiché (14q-2) : cette expression un moment, ou il dit cette phrase, puis il
+   * s'arrête tout seul. `false` s'il n'a pas de visage.
+   */
+  faceAsset(show: { mood?: PlayMood; text?: string }): boolean;
   /** Le modèle montré est-il en train de bouger ? */
   readonly assetMoving: boolean;
   /** Oublie une ressource (et la retire de la scène). */
@@ -922,6 +930,9 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
     },
     moveAsset(clip) {
       return !stopped && raw.moveAsset(clip);
+    },
+    faceAsset({ mood, text = '' }) {
+      return !stopped && raw.faceAsset(mood ?? '', text);
     },
     get assetMoving() {
       return !stopped && raw.assetMoving();

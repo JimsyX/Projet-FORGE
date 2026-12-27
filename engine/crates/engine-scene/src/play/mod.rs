@@ -38,6 +38,8 @@
 mod appear;
 #[cfg(test)]
 mod appear_tests;
+#[cfg(test)]
+mod face_tests;
 mod follow;
 #[cfg(test)]
 mod human_tests;

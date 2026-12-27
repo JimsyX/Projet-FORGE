@@ -1,4 +1,4 @@
-import { checkPlay, memoryStore, playProblems, readGame, type EditorObject, type PlayRule, type PlaySetup } from '@eco/engine';
+import { checkPlay, memoryStore, PLAY_MOODS, playProblems, readGame, type EditorObject, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
 import { describe, expect, it } from 'vitest';
 import { exportGame, importGame } from '../src/views/engine/game-export.ts';
 import type { KeptModel } from '../src/views/engine/models.ts';
@@ -7,6 +7,8 @@ import {
   ACTION_KINDS,
   CONDITION_KINDS,
   EMPTY_PLAY,
+  faceless,
+  FEELINGS,
   NEW_PLAY,
   withLife,
   moveAt,
@@ -394,5 +396,50 @@ describe('les personnages bougent dans les règles (14p-4)', () => {
     expect(withLife(COINS, false)).toEqual(COINS);
     expect(withLife(withLife(COINS, true), false)).toEqual(COINS);
     expect(withLife(COINS, true)).toEqual({ ...COINS, lively: true });
+  });
+});
+
+describe('exprimer et parler dans les règles (14q-2)', () => {
+  const person = (id: number, name: string, asset: string, extra: Partial<EditorObject> = {}) => object(id, { name, kind: 'asset', asset, motion: 'auto', ...extra });
+  const TOWN: EditorObject[] = [...OBJECTS, person(6, 'Léa', 'lea'), person(7, 'Robot', 'robot', { group: 'Garde' })];
+  const lea = { kind: 'object', id: 6 } as const;
+  const start = { kind: 'start' } as const;
+
+  it('se lit comme une phrase', () => {
+    const rule: PlayRule = {
+      when: { kind: 'touch', a: { kind: 'hero' }, b: lea },
+      actions: [
+        { kind: 'feel', target: lea, mood: 'joy', ms: 2000 },
+        { kind: 'feel', target: { kind: 'it' }, mood: 'wink', ms: 0 },
+        { kind: 'feel', target: { kind: 'hero' }, mood: 'calm', ms: 1500 },
+        { kind: 'say', text: 'Bonjour !', ms: 2000, who: lea },
+        { kind: 'say', text: 'Salut', ms: 0, who: { kind: 'it' }, voice: 'v1' },
+      ],
+    };
+    expect(ruleSentence(rule, TOWN, COINS, [{ key: 'v1', name: 'salut.wav' }])).toBe(
+      'Quand le héros touche « Léa » → « Léa » exprime la joie pendant 2 s, celui-ci exprime un clin d’œil, le héros reste calme pendant 1,5 s, « Léa » dit « Bonjour ! » (2 s), celui-ci dit « Salut », avec la voix « salut.wav »',
+    );
+  });
+
+  it('une émotion neuve est pour le premier personnage, et marche tout de suite', () => {
+    const action = newAction('feel', TOWN, COINS, start);
+    expect(action).toEqual({ kind: 'feel', target: lea, mood: 'joy', ms: 2000 });
+    expect(playProblems({ ...COINS, rules: [{ when: start, actions: [action] }] }, TOWN)).toEqual([]);
+    expect(newAction('feel', TOWN, COINS, COINS.rules[0]!.when)).toMatchObject({ target: { kind: 'it' } });
+    expect(newAction('feel', OBJECTS, COINS, start)).toMatchObject({ target: { kind: 'hero' } });
+    expect(FEELINGS.map((f) => f.id)).toEqual([...PLAY_MOODS.map((m) => m.id), 'calm']);
+  });
+
+  it('prévient quand personne n’a de visage, jamais dans le doute', () => {
+    const faces = new Map([['lea', true], ['robot', false]]);
+    const no = (target: PlayTarget, when: PlayWhen = start, objects = TOWN, known: typeof faces = faces) => faceless(target, when, objects, COINS, known);
+    expect([no(lea), no({ kind: 'object', id: 7 }), no({ kind: 'group', name: 'Garde' }), no({ kind: 'hero' })]).toEqual([false, true, true, true]);
+    expect(no({ kind: 'it' }, { kind: 'tap', target: { kind: 'group', name: 'Garde' } })).toBe(true);
+    // Un groupe où l'un d'eux en a un, un modèle pas encore chargé, un objet supprimé : rien à dire ici.
+    const mixed = TOWN.map((o) => (o.id === 6 ? { ...o, group: 'Garde' } : o));
+    expect([no({ kind: 'group', name: 'Garde' }, start, mixed), no({ kind: 'object', id: 7 }, start, TOWN, new Map()), no({ kind: 'object', id: 42 })]).toEqual([false, false, false]);
+    // Immobile, son visage l'est aussi.
+    const { motion: _motion, ...still } = TOWN[5]!;
+    expect(no(lea, start, [...TOWN.slice(0, 5), still])).toBe(true);
   });
 });

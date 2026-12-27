@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { checkPlay, countCopies, counterText, countWalkers, GRAVITIES, hasPlay, gamepadHelp, isModel, playerHelp, playProblems, keysDirection, padDirection, PAD_DEAD_ZONE, PlayError, playGestures, PLAY_GESTURES, PLAY_LIMITS, playSoundKeys, playSummary, soundKeyOk, toPlayError, usesButton, usesLife, usesLuck, shownAround, upIsAction, usesPhysicsOrSound, usesSteering, type EditorObject, type PlayAction, type PlayRule, type PlaySetup } from '../src/index.ts';
+import { checkPlay, countCopies, counterText, countWalkers, GRAVITIES, hasPlay, gamepadHelp, isModel, playerHelp, playProblems, keysDirection, padDirection, PAD_DEAD_ZONE, PlayError, playGestures, PLAY_GESTURES, PLAY_LIMITS, PLAY_MOODS, playSoundKeys, playSummary, soundKeyOk, toPlayError, usesButton, usesFaces, usesLife, usesLuck, shownAround, upIsAction, usesPhysicsOrSound, usesSteering, type EditorObject, type PlayAction, type PlayRule, type PlaySetup } from '../src/index.ts';
 import { APPEAR_OBJECTS, APPEAR_PLAY } from './appear.ts';
+import { FACE_OBJECTS, FACE_PLAY } from './faces.ts';
 import { LIVELY_OBJECTS, LIVELY_PLAY } from './lively.ts';
 import { SIDE_OBJECTS, SIDE_PLAY } from './side.ts';
 import { COIN_OBJECTS, COIN_PLAY, SOUND_PLAY } from './coins.ts';
@@ -556,5 +557,43 @@ describe('les personnages bougent (14p-4)', () => {
     expect(act({ kind: 'it' }, 'cheer')).toBe('it-outside-trigger');
     expect(act({ kind: 'it' }, 'cheer', { kind: 'tap', target: { kind: 'object', id: 7 } })).toBe('accepté');
     expect(act({ kind: 'object', id: 99 }, 'cheer')).toBe('unknown-object');
+  });
+});
+
+describe('exprimer et parler (14q-2)', () => {
+  const act = (action: object, when: object = { kind: 'start' }) => {
+    try {
+      checkPlay({ ...clone(FACE_PLAY), rules: [{ when, actions: [action] }] }, FACE_OBJECTS);
+      return 'accepté';
+    } catch (e) {
+      return (e as PlayError).code;
+    }
+  };
+  const hero = { kind: 'hero' };
+
+  it('la partie de référence passe telle quelle ; sa voix est un son du jeu', () => {
+    expect(checkPlay(clone(FACE_PLAY), FACE_OBJECTS)).toEqual(FACE_PLAY);
+    expect(playProblems(FACE_PLAY, FACE_OBJECTS)).toEqual([]);
+    expect(playSoundKeys(FACE_PLAY)).toEqual(['voix']);
+    expect([usesFaces(FACE_PLAY), usesFaces(LIVELY_PLAY), usesFaces(undefined)]).toEqual([true, false, false]);
+  });
+
+  it('une expression connue, un moment ou jusqu’à la prochaine', () => {
+    for (const mood of [...PLAY_MOODS.map((m) => m.id), 'calm']) expect(act({ kind: 'feel', target: hero, mood, ms: 2000 })).toBe('accepté');
+    for (const mood of ['', 'heureux', undefined, 3]) expect(act({ kind: 'feel', target: hero, mood, ms: 0 }), String(mood)).toBe('invalid-rules');
+    expect([0, 50, 1.5, undefined].map((ms) => act({ kind: 'feel', target: hero, mood: 'joy', ms }))).toEqual(['accepté', 'invalid-timer', 'invalid-timer', 'invalid-timer']);
+    expect(act({ kind: 'feel', target: { kind: 'it' }, mood: 'joy', ms: 0 })).toBe('it-outside-trigger');
+    expect(act({ kind: 'feel', target: { kind: 'object', id: 99 }, mood: 'joy', ms: 0 })).toBe('unknown-object');
+  });
+
+  it('un texte dit par quelqu’un, avec sa voix ou sans', () => {
+    const say = (extra: object) => act({ kind: 'say', text: 'Oh !', ms: 0, ...extra });
+    expect([say({}), say({ who: hero }), say({ who: hero, voice: 'voix' }), say({ voice: 'voix' })]).toEqual(Array(4).fill('accepté'));
+    expect(say({ who: { kind: 'it' } })).toBe('it-outside-trigger');
+    expect(say({ who: hero, voice: '' })).toBe('invalid-sound');
+    expect(say({ who: 'Léa' })).toBe('invalid-rules');
+    // Un texte tout simple ne gagne aucun champ.
+    const plain = { kind: 'say', text: 'Oh !', ms: 0 } as const;
+    expect(checkPlay({ rules: [{ when: { kind: 'start' }, actions: [plain] }] }, []).rules[0]!.actions).toEqual([plain]);
   });
 });

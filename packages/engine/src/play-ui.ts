@@ -14,6 +14,8 @@
  * {@link PlayOverlay}. Les panneaux (fin, niveaux, ouverture, pause) se parcourent au clavier et à la
  * manette (`controls.ts`).
  *
+ * 14q-2 : le texte que dit un personnage est dans une bulle au-dessus de sa tête, qui le suit.
+ *
  * Tout est écrit avec `textContent` : un texte du jeu n'est jamais lu comme du HTML.
  */
 import type { GameAudio } from './audio.ts';
@@ -71,6 +73,18 @@ export interface LevelControls {
 export const PAD_SIZE = 132;
 /** Taille du bouton d'action. */
 export const ACTION_SIZE = 72;
+
+/** Le texte d'un jeu, en haut au milieu. */
+const TOLD: Style = { ...PANEL, color: '', textShadow: '', top: fromEdge('top', 10), left: '50%', transform: 'translateX(-50%)', maxWidth: '70%', width: '' };
+/** Celui que dit quelqu'un (14q-2) : une bulle, posée par `transform`. */
+const SAID: Style = { ...PANEL, color: '#14121F', background: '#EFEDF6', textShadow: 'none', borderRadius: '14px', padding: '6px 14px', top: '0', left: '0', width: 'max-content', maxWidth: 'min(60%, 22em)' };
+
+/** Où est sa tête sur l'écran de jeu, en parts de sa largeur et de sa hauteur depuis le haut ; `null` : hors de l'image. */
+function headOn({ x, y }: NonNullable<PlayState['speaker']>): { x: number; y: number } | null {
+  // Le dessus de sa tête peut dépasser un peu en haut : on voit encore son visage.
+  if (x === undefined || y === undefined || Math.abs(x) > 1 || y < -1 || y > 1.3) return null;
+  return { x: (1 + x) / 2, y: (1 - y) / 2 };
+}
 
 /** Le temps de confirmer « Tout effacer » ; ensuite, le bouton redevient comme avant. */
 const ERASE_CONFIRM_MS = 5000;
@@ -151,8 +165,11 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
     'play-hud',
   );
   const counters = element(doc, 'div', { position: 'absolute', top: fromEdge('top', 10), left: fromEdge('left', 10), display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'flex-start' });
-  const message = element(doc, 'div', { ...PANEL, position: 'absolute', top: fromEdge('top', 10), left: '50%', transform: 'translateX(-50%)', maxWidth: '70%', textAlign: 'center', display: 'none' }, 'play-message');
+  const message = element(doc, 'div', { ...TOLD, position: 'absolute', textAlign: 'center', display: 'none' }, 'play-message');
   message.setAttribute('role', 'status');
+  const words = element(doc, 'span', {});
+  const tail = element(doc, 'div', { position: 'absolute', bottom: '-5px', width: '12px', height: '12px', transform: 'rotate(45deg)', background: 'inherit', display: 'none' });
+  message.append(words, tail);
   const end = element(doc, 'div', { position: 'absolute', inset: '0', display: 'none', alignItems: 'center', justifyContent: 'center', background: 'rgba(12, 11, 20, 0.55)' }, 'play-end');
   const endPanel = element(doc, 'div', { pointerEvents: 'auto' });
   const endText = element(doc, 'div', { fontSize: '1.6em', textAlign: 'center' }, 'play-end-text');
@@ -176,8 +193,38 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
   // Sur un écran étroit, le texte passe sous les compteurs et les boutons du haut.
   const placeMessage = () => {
     const narrow = isNarrow(container);
-    message.style.top = narrow ? `${counters.offsetTop + Math.max(86, counters.offsetHeight) + 8}px` : fromEdge('top', 10);
-    message.style.maxWidth = narrow ? '90%' : '70%';
+    const top = narrow ? counters.offsetTop + Math.max(86, counters.offsetHeight) + 8 : counters.offsetTop;
+    if (bubble) {
+      // Mesuré une fois par texte : suivre celui qui parle ne redemande rien à la page.
+      bubble = { width: message.offsetWidth, height: message.offsetHeight, top, across: container.clientWidth, down: container.clientHeight };
+    } else {
+      message.style.top = narrow ? `${top}px` : fromEdge('top', 10);
+      message.style.maxWidth = narrow ? '90%' : '70%';
+    }
+  };
+  /** Le texte est dans la bulle de quelqu'un (14q-2) : sa taille, et la place qu'elle a. */
+  let bubble: { width: number; height: number; top: number; across: number; down: number } | null = null;
+  // Le texte dit par quelqu'un qu'on voit est dans une bulle, au-dessus de sa tête, et le suit ; hors de l'image,
+  // on lit son nom devant.
+  const speak = ({ message: text, speaker }: PlayState) => {
+    const head = text && speaker ? headOn(speaker) : null;
+    const said = text && speaker && !head ? `${speaker.name} : ${text}` : (text ?? '');
+    if (said !== words.textContent || (head !== null) !== (bubble !== null)) {
+      words.textContent = said;
+      message.dataset.speaker = (text && speaker?.name) || '';
+      message.style.display = said ? '' : 'none';
+      tail.style.display = head ? '' : 'none';
+      Object.assign(message.style, head ? SAID : TOLD);
+      bubble = head ? { width: 0, height: 0, top: 0, across: 0, down: 0 } : null;
+      placeMessage();
+    }
+    if (!head || !bubble) return;
+    const { width, height, top, across, down } = bubble;
+    const x = head.x * across;
+    const left = Math.max(8, Math.min(across - width - 8, x - width / 2));
+    const above = Math.max(top, Math.min(down - height - 14, head.y * down - height - 14));
+    message.style.transform = `translate(${left.toFixed(1)}px, ${above.toFixed(1)}px)`;
+    tail.style.left = `${(Math.max(16, Math.min(width - 16, x - left)) - 6).toFixed(1)}px`;
   };
 
   // La croix (si le jeu a un héros) et le bouton d'action (si une règle s'en sert).
@@ -347,8 +394,6 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
         }),
     );
     placeMessage();
-    message.textContent = state.message ?? '';
-    message.style.display = state.message ? '' : 'none';
     end.style.display = ended ? 'flex' : 'none';
     end.dataset.win = ended ? String(ended.win) : '';
     // L'empreinte de la partie finie : deux appareils qui ont joué la même partie ont la même.
@@ -378,7 +423,9 @@ export function attachPlayOverlay(container: HTMLElement, engine: EngineHandle, 
     frame = win.requestAnimationFrame(tick);
     audio?.update(engine.play.sounds());
     const state = engine.play.state();
-    if (!state || state.revision === last) return;
+    if (!state) return;
+    speak(state);
+    if (state.revision === last) return;
     last = state.revision;
     render(state);
     options.onState?.(state);

@@ -38,7 +38,8 @@ use engine_core::sharpness::Sharpness;
 use engine_core::step::{FixedStep, Smoothed};
 use engine_render::{PostEffect, Renderer, supported_sample_count};
 use engine_scene::{
-    EntityDesc, EntityId, MAX_ENTITIES, Material, Rehearsal, Scene, Shape, Transform, Voice, demo,
+    EntityDesc, EntityId, MAX_ENTITIES, Material, Rehearsal, Scene, SceneCamera, Shape, Transform,
+    Voice, close_to_face, demo,
 };
 use js_sys::{Array, Object, Promise, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
@@ -327,6 +328,7 @@ pub async fn start_engine(
         playing: None,
         moving: None,
         voices: BTreeMap::new(),
+        far: None,
         frame: FrameData::default(),
         update_ms: Smoothed::default(),
         performance: web_sys::window().and_then(|w| w.performance()),
@@ -612,6 +614,8 @@ pub struct Engine {
     moving: Option<Rehearsal>,
     /// Les voix enregistrées (14q-2), par clé de son : quand la bouche s'ouvre.
     voices: BTreeMap<String, Voice>,
+    /// D'où l'on regardait le modèle avant de s'approcher de son visage (14q-2).
+    far: Option<SceneCamera>,
 }
 
 impl Engine {
@@ -665,6 +669,7 @@ impl Engine {
         // Changer de scène arrête la partie (ses objets disparaissent avec la scène).
         self.playing = None;
         self.moving = None;
+        self.far = None;
         self.floor = if which == demo::Demo::Editor {
             demo::editor(&mut self.scene)
         } else {
@@ -815,7 +820,8 @@ impl Engine {
         self.shown = Some(shown);
         // Un modèle en remplace un autre (une cote corrigée dans la Conception 3D) : on garde
         // le point de vue choisi au doigt ou à la souris.
-        let view = (self.demo == demo::Demo::Showcase).then(|| self.scene.camera());
+        let view = (self.demo == demo::Demo::Showcase)
+            .then(|| self.far.take().unwrap_or(self.scene.camera()));
         self.load(demo::Demo::Showcase);
         if let Some(view) = view {
             self.scene.set_camera(view);
@@ -1194,6 +1200,9 @@ impl Engine {
     /// démonstration. Renvoie `false` si rien ne bouge en lui.
     #[wasm_bindgen(js_name = moveAsset)]
     pub fn move_asset(&mut self, clip: Option<String>) -> bool {
+        if let Some(view) = self.far.take() {
+            self.scene.set_camera(view);
+        }
         self.moving = match &self.shown {
             Some(Shown::Model { model, .. }) if self.demo == demo::Demo::Showcase => {
                 Rehearsal::of(&model.shape(), clip.as_deref())
@@ -1204,7 +1213,8 @@ impl Engine {
     }
 
     /// Montre le visage du modèle affiché (14q-2) : cette humeur un moment (`mood`, vide : aucune), ou il dit
-    /// cette phrase, puis il s'arrête tout seul. Renvoie `false` s'il n'a pas de visage.
+    /// cette phrase, puis il s'arrête tout seul. On s'approche de lui la première fois, jusqu'à ce qu'on le
+    /// regarde bouger en entier. Renvoie `false` s'il n'a pas de visage.
     #[wasm_bindgen(js_name = faceAsset)]
     pub fn face_asset(&mut self, mood: &str, text: &str) -> bool {
         self.moving = match &self.shown {
@@ -1213,6 +1223,15 @@ impl Engine {
             }
             _ => None,
         };
+        if self.moving.is_some()
+            && self.far.is_none()
+            && let Some(Shown::Model { model, .. }) = &self.shown
+            && let SceneCamera::Orbit(mut orbit) = self.scene.camera()
+        {
+            self.far = Some(SceneCamera::Orbit(orbit));
+            close_to_face(&model.shape(), demo::SHOWCASE_SIZE, &mut orbit);
+            self.scene.set_camera(SceneCamera::Orbit(orbit));
+        }
         self.moving.is_some()
     }
 

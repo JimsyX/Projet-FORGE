@@ -601,6 +601,8 @@ body:has(canvas.engine-canvas, canvas.player-canvas) .ambient > * { animation-pl
 .engine-asset-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
 .engine-asset-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.5rem 0.65rem; border: 1px solid var(--border); border-radius: 8px; }
 .engine-asset-list li > div:first-child { min-width: 0; flex: 1 1 14rem; overflow-wrap: anywhere; }
+.engine-face { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.engine-face input { flex: 1 1 12rem; min-width: 0; }
 .engine-asset-list progress { display: block; width: 100%; height: 6px; margin-top: 0.3rem; }
 
 /* 14e · Éditeur de scène */

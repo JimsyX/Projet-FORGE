@@ -1,5 +1,6 @@
 //! Poser un modèle chargé (phase 14d) dans la scène : chaque morceau devient un objet.
 
+use engine_core::camera::Orbit;
 pub use engine_core::frame::ModelPiece;
 use glam::{Mat4, Quat, Vec3};
 
@@ -44,6 +45,18 @@ pub fn show_size(shape: &AssetShape, size: f32) -> Vec3 {
     } else {
         extent
     }
+}
+
+/// S'approche du visage d'un personnage montré debout, au centre, à cette taille (14q-2) : de face, à peine de
+/// côté, sa tête au milieu de l'image.
+pub fn close_to_face(shape: &AssetShape, size: f32, orbit: &mut Orbit) {
+    let height = show_size(shape, size).y;
+    orbit.target = Vec3::new(0.0, height * 0.925, 0.0);
+    // La hauteur vue : deux fois et demie celle de sa tête.
+    let half = (orbit.fov_y_degrees.to_radians() * 0.5).tan();
+    orbit.distance = height * 0.33 / (2.0 * half);
+    orbit.min_distance = orbit.min_distance.min(orbit.distance * 0.6);
+    (orbit.yaw, orbit.pitch) = (0.2, 0.04);
 }
 
 /// La boîte du modèle tel qu'on le montre : debout s'il a un squelette.

@@ -1,4 +1,4 @@
-import { API_LABELS, customMatter, newRecipe, RECIPE_TEMPLATES, type Matter, type Recipe, ASSET_ACCEPT, ASSET_KIND_LABELS, ASSET_STATUS_LABELS, AssetLoadError, EFFECTS, ENGINE_MESSAGES, ENTITY_COUNTS, EngineError, followPage, formatBytes, isSceneId, MATTERS, probeGraphics, QUALITY_LABELS, SCENES, splitImport, startEngine, UPDATE_BUDGET_MS, usualMatter, webgpuSelfTest, type AssetInfo, type EffectId, type EngineHandle, type EnginePhoto, type EngineStats, type GraphicsSupport, type SceneId } from '@eco/engine';
+import { API_LABELS, customMatter, newRecipe, RECIPE_TEMPLATES, type Matter, type Recipe, ASSET_ACCEPT, ASSET_KIND_LABELS, ASSET_STATUS_LABELS, AssetLoadError, EFFECTS, ENGINE_MESSAGES, ENTITY_COUNTS, EngineError, followPage, formatBytes, isSceneId, MATTERS, PLAY_LIMITS, PLAY_MOODS, probeGraphics, QUALITY_LABELS, SCENES, splitImport, startEngine, UPDATE_BUDGET_MS, usualMatter, webgpuSelfTest, type AssetInfo, type EffectId, type EngineHandle, type EnginePhoto, type EngineStats, type GraphicsSupport, type SceneId } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
 import { Badge, Card, Empty } from '../components/ui.tsx';
 import { attachOrbit, engineBuilt, loadEngine, mobileDevice as mobile } from '../engine.ts';
@@ -51,7 +51,26 @@ function SeeItMove({ engine, asset }: { engine: EngineHandle; asset: AssetInfo }
       <button className="btn btn-small btn-primary" onClick={() => engine.moveAsset(clip || undefined)} data-testid="engine-move">
         ▶ Voir bouger
       </button>
+      {asset.face && <SeeItsFace engine={engine} />}
     </>
+  );
+}
+
+/** Son visage (14q-2) : chaque expression, et une phrase que sa bouche suit. */
+function SeeItsFace({ engine }: { engine: EngineHandle }) {
+  const [text, setText] = useState('Bonjour ! Comment vas-tu ?');
+  return (
+    <span className="engine-face" role="group" aria-label="Voir son visage" data-testid="engine-face">
+      {PLAY_MOODS.map((m) => (
+        <button key={m.id} className="btn btn-small" onClick={() => engine.faceAsset({ mood: m.id })} title={`Voir ${m.label}`} aria-label={`Voir ${m.label}`} data-testid={`engine-mood-${m.id}`}>
+          {m.face}
+        </button>
+      ))}
+      <input type="text" value={text} maxLength={PLAY_LIMITS.maxTextChars} onChange={(e) => setText(e.target.value)} aria-label="Une phrase à lui faire dire" data-testid="engine-face-text" />
+      <button className="btn btn-small" onClick={() => engine.faceAsset({ text })} disabled={text.trim() === ''} data-testid="engine-talk">
+        💬 Faire parler
+      </button>
+    </span>
   );
 }
 
