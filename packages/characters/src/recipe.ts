@@ -28,6 +28,16 @@ export interface Recipe {
   hairColor: string;
   topColor: string;
   bottomColor: string;
+  /** La peau en détail, de 0 à 1. `lines` : ses rides ; au milieu, celles de son âge. */
+  lines: number;
+  veins: number;
+  freckles: number;
+  blush: number;
+  /** Les poils des bras et des jambes, et du torse pour une silhouette masculine. */
+  fuzz: number;
+  beard: string;
+  /** La couleur des ongles ; vide : naturelle. */
+  nails: string;
 }
 
 /** Ce que l'on peut choisir. L'ordre est celui de l'écran. */
@@ -51,11 +61,14 @@ export const OUTFITS = {
 export const SHOES = { shoes05: 'Baskets claires', shoes06: 'Baskets bleues', shoes01: 'Cuir brun', shoes04: 'Cuir noir', shoes03: 'Bottines', shoes02: 'Randonnée', '': 'Pieds nus' } as const;
 export const BROWS = { eyebrow001: 'Naturels', eyebrow004: 'Nets', eyebrow007: 'Fins', eyebrow009: 'Épais' } as const;
 export const LASHES = { eyelashes01: 'Courts', eyelashes04: 'Longs' } as const;
+/** Une barbe dessinée sur la peau, de la couleur des cheveux. */
+export const BEARDS = { '': 'Sans', ombre: 'Rasé de près', jours: 'Trois jours', courte: 'Courte', moustache: 'Moustache', bouc: 'Bouc' } as const;
 export const HATS = { '': 'Sans chapeau', fedora01: 'Chapeau' } as const;
 export const EYES = { brownlight: 'Noisette', brown: 'Marron', darkbrown: 'Bruns', blue: 'Bleus', green: 'Verts', grey: 'Gris' } as const;
 
 /** Les couleurs proposées ; toute autre couleur est acceptée. */
 export const HAIR_COLORS = { '#17120f': 'Noir', '#4a2c1c': 'Brun', '#7a4a2a': 'Châtain', '#a3532a': 'Roux', '#c79a5b': 'Blond foncé', '#e3cf9d': 'Blond clair', '#d8d4cc': 'Blanc', '#2f7f8c': 'Turquoise', '#a3357a': 'Magenta' } as const;
+export const NAIL_COLORS = { '': 'Naturels', '#b3202c': 'Rouge', '#d9738f': 'Rose', '#7d1f3f': 'Prune', '#e2683a': 'Corail', '#1f8f8f': 'Turquoise', '#2b3a67': 'Nuit', '#17161a': 'Noir', '#efe6dc': 'Ivoire', '#c9a24b': 'Doré' } as const;
 export const CLOTH_COLORS = { '#f1efe9': 'Blanc', '#26292f': 'Noir', '#8c939c': 'Gris', '#3f5f86': 'Bleu jean', '#2c6db3': 'Bleu', '#2f8f7f': 'Vert d’eau', '#6e7b5a': 'Kaki', '#d9a42e': 'Moutarde', '#e2683a': 'Orange', '#8f3f55': 'Bordeaux', '#7a4a86': 'Violet' } as const;
 
 /** « Short seul » : le torse nu, pour une silhouette masculine. Les autres gardent leur haut. */
@@ -72,16 +85,17 @@ export const BASE: Recipe = {
   shape: 0, age: 0.05, muscle: 0.55, weight: 0.42, height: 0.52, traits: [0.5, 0.15, 0.35], tone: 0.42, fine: {},
   hair: 'long01', brow: 'eyebrow001', lash: 'eyelashes01', hat: '', outfit: 'female_casualsuit01', shoes: 'shoes05', eyes: 'green',
   hairColor: '#4a2c1c', topColor: '#e2683a', bottomColor: '#3f5f86',
+  lines: 0.5, veins: 0.2, freckles: 0, blush: 0.4, fuzz: 0, beard: '', nails: '',
 };
 
 /** Des départs tout prêts, très différents les uns des autres. */
 export const PRESETS: readonly { name: string; recipe: Recipe }[] = [
   { name: 'Inès', recipe: BASE },
-  { name: 'Omar', recipe: { ...BASE, shape: 1, age: 0.1, muscle: 0.72, weight: 0.5, height: 0.55, traits: [0, 0, 1], tone: 1, fine: { 'head-square': 0.5, 'chin-width': 0.4 }, hair: 'short04', brow: 'eyebrow004', outfit: 'male_elegantsuit01', shoes: 'shoes04', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#26292f', bottomColor: '#26292f' } },
+  { name: 'Omar', recipe: { ...BASE, shape: 1, age: 0.1, muscle: 0.72, weight: 0.5, height: 0.55, traits: [0, 0, 1], tone: 1, fine: { 'head-square': 0.5, 'chin-width': 0.4 }, hair: 'short04', brow: 'eyebrow004', outfit: 'male_elegantsuit01', shoes: 'shoes04', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#26292f', bottomColor: '#26292f', beard: 'bouc', fuzz: 0.3, veins: 0.4 } },
   { name: 'Rose', recipe: { ...BASE, age: 0.95, muscle: 0.3, weight: 0.72, height: 0.38, traits: [1, 0, 0], tone: 0.05, fine: { 'head-round': 0.5, 'nose-point-up': 0.4 }, hair: 'short03', outfit: 'female_elegantsuit01', shoes: 'shoes03', eyes: 'blue', hairColor: '#d8d4cc', topColor: '#8f3f55', bottomColor: '#26292f' } },
-  { name: 'Tom', recipe: { ...BASE, shape: 1, age: 0.15, muscle: 0.4, weight: 0.9, height: 0.52, traits: [1, 0, 0], tone: 0.08, fine: { 'head-round': 0.7, 'ear-wing': 0.7 }, hair: 'short01', outfit: 'male_worksuit01', shoes: 'shoes02', eyes: 'blue', hairColor: '#a3532a', topColor: '#3f5f86', bottomColor: '#3f5f86' } },
+  { name: 'Tom', recipe: { ...BASE, shape: 1, age: 0.15, muscle: 0.4, weight: 0.9, height: 0.52, traits: [1, 0, 0], tone: 0.08, fine: { 'head-round': 0.7, 'ear-wing': 0.7 }, hair: 'short01', outfit: 'male_worksuit01', shoes: 'shoes02', eyes: 'blue', hairColor: '#a3532a', topColor: '#3f5f86', bottomColor: '#3f5f86', beard: 'jours', freckles: 0.45, blush: 0.6, fuzz: 0.5 } },
   { name: 'Ken', recipe: { ...BASE, shape: 1, weight: 0.38, height: 0.5, traits: [0, 1, 0], tone: 0.3, fine: { 'head-oval': 0.5 }, hair: 'short02', brow: 'eyebrow007', outfit: 'male_casualsuit05', shoes: 'shoes06', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#6e7b5a', bottomColor: '#3f5f86' } },
-  { name: 'Awa', recipe: { ...BASE, muscle: 0.5, weight: 0.55, height: 0.55, traits: [0, 0, 1], tone: 0.92, fine: { 'mouth-scale-horiz': 0.3, 'cheek-bones': 0.4 }, hair: 'braid01', outfit: 'female_casualsuit02', shoes: 'shoes06', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#d9a42e', bottomColor: '#7a4a86' } },
+  { name: 'Awa', recipe: { ...BASE, muscle: 0.5, weight: 0.55, height: 0.55, traits: [0, 0, 1], tone: 0.92, fine: { 'mouth-scale-horiz': 0.3, 'cheek-bones': 0.4 }, hair: 'braid01', outfit: 'female_casualsuit02', shoes: 'shoes06', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#d9a42e', bottomColor: '#7a4a86', nails: '#e2683a' } },
 ];
 
 const clamp = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
@@ -91,15 +105,15 @@ const tidy = (v: number) => Math.round(v * 100) / 100 || 0;
 /** Relit une recette venue d'un fichier ou de l'appareil : ce qui est faux reprend la valeur de départ. */
 export function checkRecipe(raw: unknown, sliders?: readonly Slider[]): Recipe {
   const from = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  const part = (key: 'shape' | 'age' | 'muscle' | 'weight' | 'height' | 'tone') => {
+  const part = (key: 'shape' | 'age' | 'muscle' | 'weight' | 'height' | 'tone' | 'lines' | 'veins' | 'freckles' | 'blush' | 'fuzz') => {
     const v = from[key];
     return typeof v === 'number' && Number.isFinite(v) ? tidy(clamp(v, 0, 1)) : BASE[key];
   };
-  const choice = (key: 'hair' | 'brow' | 'lash' | 'hat' | 'outfit' | 'shoes' | 'eyes', list: object) => {
+  const choice = (key: 'hair' | 'brow' | 'lash' | 'hat' | 'outfit' | 'shoes' | 'eyes' | 'beard', list: object) => {
     const v = from[key];
     return typeof v === 'string' && Object.hasOwn(list, v) ? v : BASE[key];
   };
-  const color = (key: 'hairColor' | 'topColor' | 'bottomColor') => {
+  const color = (key: 'hairColor' | 'topColor' | 'bottomColor' | 'nails') => {
     const v = from[key];
     return typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : BASE[key];
   };
@@ -122,11 +136,13 @@ export function checkRecipe(raw: unknown, sliders?: readonly Slider[]): Recipe {
     outfit: typeof from.outfit === 'string' && Object.hasOwn(OUTFITS, from.outfit) ? from.outfit : LEAST,
     shoes: choice('shoes', SHOES), eyes: choice('eyes', EYES),
     hairColor: color('hairColor'), topColor: color('topColor'), bottomColor: color('bottomColor'),
+    lines: part('lines'), veins: part('veins'), freckles: part('freckles'), blush: part('blush'), fuzz: part('fuzz'),
+    beard: choice('beard', BEARDS), nails: color('nails'),
   };
 }
 
 /** La version des formes et des images : elle augmente quand les mêmes réglages donnent un autre personnage. */
-const LOOKS = 1;
+const LOOKS = 2;
 
 /** L'empreinte d'une recette : deux recettes qui ont la même donnent le même personnage. */
 export function printOf(recipe: Recipe): string {
@@ -148,9 +164,12 @@ export function randomRecipe(sliders: readonly Slider[], random: () => number = 
   const shapes = sliders.filter((s) => s.zone === 'visage');
   if (shapes.length) fine[one(shapes).id] = random() * 0.7;
   const outfits = names(OUTFITS).filter((id) => id !== 'short' && id !== 'ajustee');
+  const tone = (traits[1] * 0.4 + traits[2]) / all + (random() - 0.5) * 0.2;
   return checkRecipe({
     shape: man ? near(0.85, 1) : near(0, 0.15), age: random() ** 2, muscle: near(0.25, 0.8), weight: near(0.25, 0.85), height: near(0.3, 0.7),
-    traits, tone: (traits[1] * 0.4 + traits[2]) / all + (random() - 0.5) * 0.2, fine,
+    traits, tone, fine,
+    lines: near(0.3, 0.7), veins: random() * 0.5, freckles: random() < (tone < 0.3 ? 0.35 : 0.05) ? near(0.3, 1) : 0, blush: near(0.1, 0.8), fuzz: man ? near(0, 0.9) : 0,
+    beard: man && random() < 0.6 ? one(names(BEARDS)) : '', nails: !man && random() < 0.35 ? one(names(NAIL_COLORS)) : '',
     hair: one(names(HAIR)), brow: one(names(BROWS)), lash: man ? 'eyelashes01' : one(names(LASHES)), hat: random() < 0.08 ? 'fedora01' : '',
     outfit: one(outfits), shoes: one(names(SHOES)), eyes: one(names(EYES)),
     hairColor: one(Object.keys(HAIR_COLORS).slice(0, 7)), topColor: one(Object.keys(CLOTH_COLORS)), bottomColor: one(Object.keys(CLOTH_COLORS).slice(1, 7)),

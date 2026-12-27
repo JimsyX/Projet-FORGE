@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { bit } from '../src/library.ts';
-import { BASE, BROWS, buildBody, checkRecipe, EYES, faceTouch, HAIR, HATS, LASHES, LEAST, OUTFITS, pictureOf, PRESETS, printOf, randomName, randomRecipe, readLibrary, SHOES, SHORTS_ONLY_FROM, skinKey, skinOf, wornOutfit, writeGlb, type Library, type Recipe } from '../src/index.ts';
+import { BASE, BEARDS, BROWS, buildBody, checkRecipe, DETAILS, EYES, faceTouch, HAIR, HATS, heightsOf, LASHES, LEAST, NAIL_COLORS, OUTFITS, pictureOf, PRESETS, printOf, randomName, randomRecipe, readLibrary, SHOES, SHORTS_ONLY_FROM, skinKey, skinOf, wornOutfit, writeGlb, type Library, type Recipe } from '../src/index.ts';
 
 const DATA = new URL('../data/', import.meta.url);
 let library: Library;
@@ -21,8 +21,9 @@ describe('la bibliothèque', () => {
     expect([has('outfits', OUTFITS), has('shoes', SHOES), has('hair', HAIR), has('eyebrows', BROWS), has('eyelashes', LASHES), has('hats', HATS)]).toEqual([[], [], [], [], [], []]);
     const files = new Set<string>();
     for (const recipe of everything()) {
-      for (const layer of skinOf(recipe)) files.add(layer.file);
-      for (const part of buildBody(library, recipe, { face: false }).parts) files.add(pictureOf(part, recipe) ?? skinOf(recipe)[0]!.file);
+      for (const file of [...skinOf(recipe).map((l) => l.file), ...DETAILS, ...heightsOf(recipe)]) files.add(file);
+      // Vide : une couleur suffit (des ongles vernis).
+      for (const part of buildBody(library, recipe, { face: false }).parts) files.add(pictureOf(part, recipe) || DETAILS[0]);
     }
     for (const file of files) expect((await readFile(new URL(`images/${file}`, DATA))).length, file).toBeGreaterThan(500);
   });
@@ -36,9 +37,20 @@ describe('la bibliothèque', () => {
   });
 });
 
+/** Combien de morceaux séparés : des triangles qui ne partagent aucun point. */
+function islands(indices: ArrayLike<number>, origins: ArrayLike<number>): number {
+  const up = new Map<number, number>();
+  const top = (v: number): number => (up.get(v) === undefined || up.get(v) === v ? v : top(up.get(v)!));
+  for (let t = 0; t < indices.length; t += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => top(origins[indices[t + k]!]!));
+    for (const v of [a!, b!, c!]) up.set(v, a!);
+  }
+  return [...up.keys()].filter((v) => top(v) === v).length;
+}
+
 /** Chaque choix de l'écran, au moins une fois, sur des corps différents. */
 function everything(): Recipe[] {
-  const lists = { outfit: OUTFITS, shoes: SHOES, hair: HAIR, brow: BROWS, lash: LASHES, hat: HATS, eyes: EYES };
+  const lists = { outfit: OUTFITS, shoes: SHOES, hair: HAIR, brow: BROWS, lash: LASHES, hat: HATS, eyes: EYES, beard: BEARDS, nails: NAIL_COLORS };
   const list = PRESETS.map((p) => p.recipe);
   for (const [key, ids] of Object.entries(lists)) Object.keys(ids).forEach((id, i) => list.push({ ...PRESETS[i % PRESETS.length]!.recipe, [key]: id }));
   return list;
@@ -72,6 +84,36 @@ describe('un personnage', () => {
     }
   });
 
+  it('baisse le bras sans que la peau de l’épaule se plisse', () => {
+    const { body, bones, base } = library;
+    const arm = bones.findIndex((b) => b.name === 'upperarm01.L');
+    const at = [0, 1].map((k) => bones[arm]!.at.reduce((sum, v) => sum + base[v * 3 + k]!, 0) / bones[arm]!.at.length) as [number, number];
+    const inArm = bones.map((_, i) => {
+      while (i >= 0 && i !== arm) i = bones[i]!.parent;
+      return i === arm;
+    });
+    // Le bras tourne d'un peu moins de 50° autour de l'épaule.
+    const lowered = (p: number) => {
+      let share = 0;
+      for (let k = p * 4; k < p * 4 + 4; k++) if (inArm[body.joints[k]!]) share += body.weights[k]! / 255;
+      const [x, y, cos, sin] = [base[p * 3]! - at[0], base[p * 3 + 1]! - at[1], Math.cos(0.8), Math.sin(0.8)];
+      return [base[p * 3]! + share * (cos * x + sin * y - x), base[p * 3 + 1]! + share * (cos * y - sin * x - y), base[p * 3 + 2]!];
+    };
+    const gap = (a: ArrayLike<number>, b: ArrayLike<number>) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
+    let [most, seen] = [0, 0];
+    for (let i = 0; i < body.faces.length; i++) {
+      const [a, b] = [i, i % 3 === 2 ? i - 2 : i + 1].map((k) => body.vertices[body.faces[k]!]!) as [number, number];
+      const [p, q] = [a, b].map((v) => base.subarray(v * 3, v * 3 + 3)) as [Float32Array, Float32Array];
+      if (p[1]! < at[1] - 0.2 || p[0]! < 0 || p[0]! > at[0]) continue;
+      const stretch = gap(lowered(a), lowered(b)) / gap(p, q);
+      most = Math.max(most, stretch, 1 / stretch);
+      seen++;
+    }
+    expect(seen).toBeGreaterThan(200);
+    // Garder les quatre os les plus forts, au lieu des quatre meilleurs, donnait 2 : un pli d'un centimètre.
+    expect(most).toBeLessThan(1.6);
+  });
+
   it('« short seul » est réservé aux torses masculins', () => {
     expect(wornOutfit({ ...BASE, shape: 1, outfit: 'short' })).toBe('short');
     expect(wornOutfit({ ...BASE, shape: SHORTS_ONLY_FROM - 0.01, outfit: 'short' })).toBe(LEAST);
@@ -90,6 +132,18 @@ describe('un personnage', () => {
           for (const p of parts) expect(p.positions.every(Number.isFinite) && p.normals.every(Number.isFinite), p.kind).toBe(true);
         }
       }
+    }
+  });
+
+  it('a ses vingt ongles, posés sur la peau, à tout âge et de toute taille', () => {
+    for (const recipe of [BASE, { ...BASE, shape: 1, height: 1, weight: 1, age: 1 }, { ...BASE, height: 0, traits: [0, 1, 0] as Recipe['traits'], shoes: '' }]) {
+      const { parts } = buildBody(library, recipe, { face: false });
+      const nails = parts.find((p) => p.kind === 'nails')!;
+      const skin = parts.find((p) => p.kind === 'body')!;
+      // Les pieds sont dans ses chaussures : il ne reste que les mains.
+      expect(islands(nails.indices, nails.origins)).toBe(recipe.shoes ? 10 : 20);
+      const [min, max] = [0, 1].map((k) => [0, 1, 2].map((axis) => boxOf(skin.positions)[axis]![k]!));
+      for (let i = 0; i < nails.positions.length; i++) expect(nails.positions[i]! > min![i % 3]! - 0.01 && nails.positions[i]! < max![i % 3]! + 0.01).toBe(true);
     }
   });
 

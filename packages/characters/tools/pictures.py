@@ -4,6 +4,8 @@ import os
 import numpy as np
 from PIL import Image, ImageFilter
 
+import details
+
 SMOOTH = Image.LANCZOS
 SKIN = 1024
 
@@ -61,20 +63,69 @@ def _fill(a, hole):
     return a
 
 
+def grow(m, r):
+    """La même zone, agrandie de `r` points."""
+    return np.asarray(Image.fromarray((m * 255).astype('u1')).filter(ImageFilter.MaxFilter(2 * r + 1))) > 0
+
+
+def _edge(cover):
+    """1 sous la tenue, 0 loin d'elle ; fondu entre les deux."""
+    soft = np.asarray(Image.fromarray((grow(cover, 12) * 255).astype('u1')).filter(ImageFilter.GaussianBlur(3))).astype('f4') / 255
+    return np.where(grow(cover, 6), 1, soft)
+
+
 def _erase(a, cover, skin, dark):
     """Efface une zone de la peau : la couleur unie de la peau voisine, fondue. Rien ne reste de l'image d'origine."""
-    grow = lambda m, r: np.asarray(Image.fromarray((m * 255).astype('u1')).filter(ImageFilter.MaxFilter(2 * r + 1))) > 0
-    hole = grow(cover, 12)
     # Le bord d'un morceau de peau est parfois sombre : il ne sert pas de modèle.
     model = skin & ~grow(~skin, 5) & ~grow(cover, 18) & ~grow(dark, 8)
     plain = _fill(a, ~model)
     soft = np.asarray(Image.fromarray(np.clip(plain, 0, 255).astype('u1')).filter(ImageFilter.GaussianBlur(9))).astype('f4')
-    edge = np.asarray(Image.fromarray((hole * 255).astype('u1')).filter(ImageFilter.GaussianBlur(3))).astype('f4')[..., None] / 255
-    edge = np.where(grow(cover, 6)[..., None], 1, edge)
+    edge = _edge(cover)[..., None]
     a = a * (1 - edge) + soft * edge
     # Hors de la peau du personnage (morceaux d'image dont Forge ne se sert pas) : une couleur unie.
     a[~grow(skin, 6)] = np.median(a[model], 0)
     return a
+
+
+def _nails():
+    """Un ongle naturel : rosé, la lune plus claire à la racine (en bas), le bord libre ivoire (en haut)."""
+    y, x = np.mgrid[:256, :256] / 255
+    x = np.abs(x - .5) * 2
+    moon = 1 - details.smooth(.75, 1.15, np.sqrt((x / .62) ** 2 + ((y - 1.02) / .26) ** 2))
+    edge = 1 - details.smooth(.085, .135, y - .05 * x ** 2)
+    a = np.ones((256, 256, 3), 'f4') * (238, 196, 182)
+    for amount, color in ((moon * .55, (246, 224, 214)), (edge * .9, (244, 236, 222))):
+        a += (np.array(color) - a) * amount[..., None]
+    # De fines stries dans la longueur, un peu plus sombre sur les côtés.
+    lines = np.random.default_rng(4).normal(0, 1, 256)
+    lines = np.convolve(lines, np.ones(5) / 5, 'same')
+    a *= (1 + lines[None, :, None] * .014) * (1 - .1 * x ** 4)[..., None]
+    return Image.fromarray(np.clip(a, 0, 255).astype('u1'))
+
+
+def _details(src, save, covers, lips):
+    """Le relief de la peau, et ce que l'on peint dessus : trois dessins par image."""
+    s = details.Surface(src, src.adult(1), SKIN)
+    rgb = lambda *c: Image.fromarray((np.clip(np.stack(c, -1), 0, 1) * 255).round().astype('u1'))
+    limbs, torso = details.body_hair(s)
+    zones = details.beard(s)
+    down = np.zeros_like(s.P)
+    down[:, 0], down[:, 1] = np.sign(s.P[:, 0]) * .25, -1
+    beard = [s.strokes(m, n, .05, down, 80 + i, spread=.3) for i, (m, n) in enumerate(zip(zones, (2600, 3200, 9000)))]
+    full = {'quality': 82, 'subsampling': 0}
+    rim = grow(~s.inside, 4) | grow(lips, 3)
+    save(rgb(details.veins(s), limbs, details.freckles(s)), 'detail-a.jpg', **full)
+    save(rgb(*beard), 'detail-b.jpg', **full)
+    save(rgb(details.blush(s), torso, s.spread(details.scalp(src, s.P))), 'detail-c.jpg', **full)
+    for g in ('female', 'male'):
+        for age in ('young', 'old'):
+            a = np.asarray(_sheet(src, f'skin_{age}_caucasian_{g}{"2" if age == "young" else ""}.jpg').convert('RGB').resize((SKIN, SKIN), SMOOTH)).astype('f4')
+            # Au bord d'un morceau de peau, et autour des lèvres, la photo a un trait sombre qui n'est pas un creux.
+            h = details.height(_fill(a, rim) / 255)
+            # Sous la tenue ajustée, aucun relief : comme la couleur, il n'en reste rien.
+            # Le relief s'éteint au bord de chaque morceau : deux morceaux cousus ne font pas de marche.
+            h = h * (1 - covers[g]) * (1 - details.smooth(.15, .85, details.blur(grow(~s.inside, 2).astype('f4'), 3)))
+            save(Image.fromarray(np.clip(128 + h * 80, 0, 255).round().astype('u1')), f'relief-{g}-{age}.jpg', quality=80)
 
 
 def _bleed(im):
@@ -134,6 +185,8 @@ def make(src, P, fit, out):
                 a = np.asarray(Image.fromarray(a.astype('u1')).resize((SKIN, SKIN), SMOOTH)).astype('f4')
                 a = _erase(a, shorts | bra if g == 'female' else shorts, whole, lips)
                 save(Image.fromarray(np.clip(a, 0, 255).astype('u1')), f'peau-{g}-{age}-{r}.jpg', quality=84)
+    _details(src, save, {'female': _edge(shorts | bra), 'male': _edge(shorts)}, lips)
+    save(_nails(), 'ongles.jpg', quality=92)
     for k in ('bob01', 'bob02', 'braid01', 'long01', 'ponytail01', 'short01', 'short02', 'short03', 'short04'):
         alpha = _sheet(src, f'hair_{k}.png').convert('RGBA').split()[3]
         dye = _sheet(src, f'hair_{k}_dye.png').convert('RGBA').convert('L')

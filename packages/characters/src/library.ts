@@ -66,7 +66,7 @@ export interface Library {
   sliders: Slider[];
   units: string[];
   bones: Bone[];
-  body: { vertices: Uint16Array; uvs: Float32Array; faces: Uint16Array; joints: Uint8Array; weights: Uint8Array; mouth: number };
+  body: { vertices: Uint16Array; uvs: Float32Array; faces: Uint16Array; joints: Uint8Array; weights: Uint8Array; nails: number; mouth: number };
   pieces: Map<string, Piece>;
 }
 
@@ -78,6 +78,8 @@ interface Sheet {
   units: string[];
   sliders: { k: string; z: string; l: string; a: string; b: string; lo: boolean }[];
   targets: [string, number, number][];
+  /** Où commencent, dans les triangles de la peau, ceux des ongles, puis ceux de l'intérieur de la bouche. */
+  nails: number;
   mouth: number;
   count: number;
   bones: { n: string; p: number; v: number[] }[];
@@ -142,7 +144,7 @@ export function readLibrary(raw: ArrayBuffer): Library {
     sliders: sheet.sliders.map((s) => ({ id: s.k, zone: s.z, label: s.l, less: s.a, more: s.b, both: s.lo })),
     units: sheet.units,
     bones: sheet.bones.map((b) => ({ name: b.n, parent: b.p, at: b.v })),
-    body: { vertices: take('body.v'), uvs: take('body.uv'), faces: take('body.f'), joints: take('bj'), weights: take('bw'), mouth: sheet.mouth },
+    body: { vertices: take('body.v'), uvs: take('body.uv'), faces: take('body.f'), joints: take('bj'), weights: take('bw'), nails: sheet.nails, mouth: sheet.mouth },
     pieces,
   };
 }

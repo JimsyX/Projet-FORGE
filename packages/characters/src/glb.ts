@@ -5,6 +5,7 @@
 import type { Body, Part, PartKind } from './body.ts';
 import type { Library } from './library.ts';
 import type { Recipe } from './recipe.ts';
+import { nailColor } from './skin.ts';
 
 export interface Picture {
   /** Deux morceaux qui ont la même clé partagent l'image. */
@@ -13,7 +14,7 @@ export interface Picture {
   bytes: Uint8Array;
 }
 
-const NAMES: Record<PartKind, string> = { body: 'Corps', mouth: 'Bouche', top: 'Haut', bottom: 'Bas', shoes: 'Chaussures', hair: 'Cheveux', hats: 'Chapeau', eyebrows: 'Sourcils', eyelashes: 'Cils', eyes: 'Yeux', teeth: 'Dents' };
+const NAMES: Record<PartKind, string> = { body: 'Peau', nails: 'Ongles', mouth: 'Bouche', top: 'Haut', bottom: 'Bas', shoes: 'Chaussures', hair: 'Cheveux', hats: 'Chapeau', eyebrows: 'Sourcils', eyelashes: 'Cils', eyes: 'Yeux', teeth: 'Dents' };
 
 /** Une couleur « #rrggbb », telle qu'elle est écrite dans un fichier 3D (lumière linéaire). */
 const linear = (hex: string): number[] =>
@@ -32,6 +33,7 @@ export function tintOf(part: Pick<Part, 'kind' | 'id'>, r: Recipe): string | nul
     case 'bottom': return r.bottomColor;
     case 'eyebrows': return darker(r.hairColor, 0.75);
     case 'eyelashes': return '#1b1210';
+    case 'nails': return nailColor(r);
     case 'mouth': return '#401616';
     default: return null;
   }
@@ -75,10 +77,10 @@ function box(data: ArrayLike<number>): { min: number[]; max: number[] } {
 }
 
 /**
- * Le fichier. `pictures` : l'image de chaque morceau ; sans elle, un morceau n'a que sa forme (pour la remplacer
- * dans l'aperçu, qui a déjà l'image).
+ * Le fichier. `pictures` : la couleur et le relief de chaque morceau ; sans elles, un morceau n'a que sa forme (pour la
+ * remplacer dans l'aperçu, qui les a déjà).
  */
-export function writeGlb(library: Library, r: Recipe, body: Body, name: string, pictures?: (part: Part) => Picture | undefined): Uint8Array<ArrayBuffer> {
+export function writeGlb(library: Library, r: Recipe, body: Body, name: string, pictures?: (part: Part, use: 'color' | 'relief') => Picture | undefined): Uint8Array<ArrayBuffer> {
   const store = new Store();
   const materials: unknown[] = [];
   const meshes: { name: string }[] = [];
@@ -109,17 +111,24 @@ export function writeGlb(library: Library, r: Recipe, body: Body, name: string, 
         return { POSITION: store.accessors.length - 1 };
       });
     }
-    const picture = pictures?.(part);
-    let texture = picture && used.get(picture.key);
-    if (picture && texture === undefined) {
-      texture = images.push({ bufferView: store.view(picture.bytes), mimeType: picture.type }) - 1;
-      used.set(picture.key, texture);
-    }
+    const textureOf = (picture: Picture | undefined): number | undefined => {
+      if (!picture) return undefined;
+      let index = used.get(picture.key);
+      if (index === undefined) {
+        index = images.push({ bufferView: store.view(picture.bytes), mimeType: picture.type }) - 1;
+        used.set(picture.key, index);
+      }
+      return index;
+    };
+    const texture = textureOf(pictures?.(part, 'color'));
+    // Son relief : les rides, les veines et le grain de la peau accrochent la lumière.
+    const relief = textureOf(pictures?.(part, 'relief'));
     const tint = tintOf(part, r);
     const strands = part.kind === 'hair' || part.kind === 'eyebrows' || part.kind === 'eyelashes';
     materials.push({
       name: NAMES[part.kind],
       pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: part.rough, ...(texture === undefined ? {} : { baseColorTexture: { index: texture } }), ...(tint ? { baseColorFactor: [...linear(tint), 1] } : {}) },
+      ...(relief === undefined ? {} : { normalTexture: { index: relief } }),
       ...(strands || part.kind === 'top' || part.kind === 'bottom' ? { doubleSided: true } : {}),
       ...(strands || part.kind === 'eyes' ? { alphaMode: 'MASK', alphaCutoff: part.kind === 'eyelashes' ? 0.5 : 0.35 } : {}),
     });

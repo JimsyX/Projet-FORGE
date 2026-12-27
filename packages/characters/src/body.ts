@@ -7,7 +7,7 @@
 import { bit, type Library, type Piece, type PieceKind } from './library.ts';
 import { wornOutfit, type Recipe } from './recipe.ts';
 
-export type PartKind = 'body' | 'mouth' | 'top' | 'bottom' | Exclude<PieceKind, 'outfits'>;
+export type PartKind = 'body' | 'nails' | 'mouth' | 'top' | 'bottom' | Exclude<PieceKind, 'outfits'>;
 
 /** Une expression du visage : quels points bougent, et de combien (mètres). */
 export interface FaceMove {
@@ -247,14 +247,16 @@ export function buildBody(library: Library, r: Recipe, { face = true }: { face?:
     if (worn.some((p) => p.under && bit(p.under, i))) for (let k = 0; k < 3; k++) inner[i * 3 + k]! -= skinNormals[i * 3 + k]! * 0.07;
   }
   const skinAt = metres(inner);
-  const [skin, mouth]: [number[], number[]] = [[], []];
+  const [skin, nails, mouth]: [number[], number[], number[]] = [[], [], []];
   for (let t = 0; t < body.faces.length / 3; t++) {
     if (worn.some((p) => p.hides && bit(p.hides, t))) continue;
-    (t < body.mouth ? skin : mouth).push(body.faces[t * 3]!, body.faces[t * 3 + 1]!, body.faces[t * 3 + 2]!);
+    (t < body.nails ? skin : t < body.mouth ? nails : mouth).push(body.faces[t * 3]!, body.faces[t * 3 + 1]!, body.faces[t * 3 + 2]!);
   }
   const skinSource = { vertices: body.vertices, uvs: body.uvs, joints: body.joints, weights: body.weights };
   const skinMoves = face ? (welded: Uint16Array) => skinFace(library, welded) : undefined;
-  push('body', 'skin', 0.62, skinAt, skinNormals, skinSource, skin, skinMoves);
+  push('body', 'skin', 0.75, skinAt, skinNormals, skinSource, skin, skinMoves);
+  // Les ongles ont leur propre matière. Leur surface est lissée à part : leur bord reste net.
+  push('nails', 'nails', 0.28, skinAt, normalsOf(inner, Array.from(nails, (i) => body.vertices[i]!)), skinSource, nails);
   push('mouth', 'skin', 1, skinAt, facing(skinAt.length), skinSource, withoutVeil(library, mouth, skinAt), skinMoves);
 
   // ---- ce qu'il porte

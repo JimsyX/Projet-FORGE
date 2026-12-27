@@ -43,16 +43,6 @@ def normals(P, T):
     return N / np.where(size == 0, 1, size)
 
 
-def grips(W):
-    """Les quatre os qui tiennent chaque point, et leur force en 255 parts."""
-    j = np.argsort(-W, 1, kind='stable')[:, :4]
-    w = np.take_along_axis(W, j, 1)
-    total = w.sum(1, keepdims=True)
-    w = np.round(w / np.where(total == 0, 1, total) * 255).astype(int)
-    w[:, 0] += 255 - w.sum(1)
-    return np.where(w > 0, j, 0).astype('u1'), w.astype('u1')
-
-
 def proxy(meta, arr, P):
     """Un vêtement posé sur un corps : chaque point suit trois points de la peau."""
     ref, w, off = (arr[k].reshape(-1, 3) for k in ('refs', 'weights', 'offsets'))

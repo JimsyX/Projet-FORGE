@@ -10,4 +10,5 @@ export * from './recipe.ts';
 export { buildBody, type Body, type Part, type PartKind } from './body.ts';
 export { faceTouch, type Ray } from './touch.ts';
 export { tintOf, writeGlb, type Picture } from './glb.ts';
-export { pictureOf, skinKey, skinOf, type SkinLayer } from './pictures.ts';
+export { DETAILS, heightsOf, pictureOf, skinKey, skinOf, type SkinLayer } from './pictures.ts';
+export { nailColor, oldness, paintKey, paintSkin, reliefKey, reliefOf, type Pixels, type SkinMaps } from './skin.ts';
