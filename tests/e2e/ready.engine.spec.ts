@@ -24,7 +24,7 @@ const playing = (page: Page) => expect(page.getByTestId('player')).toHaveAttribu
 /** « Créer ce jeu » : renvoie le numéro du projet, sa scène ouverte dans l'éditeur. */
 async function create(page: Page): Promise<string> {
   await page.goto('/#/creer');
-  await page.getByTestId('ready-create').click();
+  await page.locator('[data-ready="chasse-au-tresor"]').getByTestId('ready-create').click();
   await expect(editor(page)).toHaveAttribute('data-editor-objects', '29', { timeout: 20_000 });
   return decodeURIComponent(/#\/moteur\/editeur\/([^/]+)/.exec(page.url())![1]!);
 }
@@ -167,7 +167,8 @@ test('14p-1 : la carte du jeu et ses idées tiennent sur un téléphone', async 
   await create(page);
   await expect(page.getByTestId('ready-ideas')).toBeVisible();
   await page.goto('/#/creer');
-  await expect(page.getByTestId('ready-game')).toBeVisible();
+  await expect(page.getByTestId('ready-game')).toHaveCount(2);
+  for (const card of await page.getByTestId('ready-game').all()) await expect(card.getByTestId('ready-create')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   expect(errors).toEqual([]);
   await context.close();

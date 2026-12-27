@@ -22,6 +22,8 @@
 #    des sons (1.5.0) décode ses sons sur le téléphone et va jusqu'au bout, sans erreur.
 #    7 ter. 14p : la scène de référence des ennemis (1.5.1 : poursuivre, fuir, faire sa ronde) finit elle
 #    aussi avec le même compte et la même empreinte.
+#    7 quater. 14p-2 : celle des apparitions et du hasard (1.5.2) aussi : le téléphone tire au sort comme le
+#    moteur natif.
 # 8. 14k-2 · critère de sortie : le jeu du début, avec le style « crayonné » choisi dans Forge (mise
 #    à jour 1.6.0), est dessiné sur du papier sur le téléphone aussi, à l'écran et en photo.
 # 9. 14k-3 · critère de sortie : le même jeu, le cube en lave et la boule en eau (mise à jour 1.7.0),
@@ -75,7 +77,7 @@ adb push "$ICONE" "$dev/icone.png" > /dev/null
 adb push "$LECTEUR_GOOGLE" "$dev/lecteur-google.bin" > /dev/null
 node --experimental-transform-types tests/android/make-game.ts "$OUT/pieces.forgejeu" pieces
 adb push "$OUT/pieces.forgejeu" "$dev/pieces.forgejeu" > /dev/null
-for game in physique meute concert crayonne matieres recette aventure record; do
+for game in physique meute averse concert crayonne matieres recette aventure record; do
   node --experimental-transform-types tests/android/make-game.ts "$OUT/$game.forgejeu" "$game"
   adb push "$OUT/$game.forgejeu" "$dev/$game.forgejeu" > /dev/null
 done
@@ -85,6 +87,9 @@ print="$(node --experimental-transform-types -e "import('./packages/engine/test/
 # La même chose pour la scène de référence des ennemis (14p) : toute la ligne attendue.
 steered="$(node --experimental-transform-types -e "import('./tests/android/steer-game.ts').then((m) => console.log(m.STEER_END))")"
 [ -n "$steered" ]
+# Et pour celle des apparitions et du hasard (14p-2).
+appeared="$(node --experimental-transform-types -e "import('./tests/android/appear-game.ts').then((m) => console.log(m.APPEAR_END))")"
+[ -n "$appeared" ]
 adb shell chmod 755 "$dev/publier"
 # La première fois qu'une application passe en plein écran, Android montre une fois le message
 # « Affichage en plein écran — balayez vers le bas pour quitter » (le joueur appuie sur « OK ») ; ici
@@ -657,6 +662,13 @@ adb shell pm install -r "$dev/jeu-1.5.1.apk"
 play_until "$steered"
 adb exec-out screencap -p > "$OUT/meute-fin.png"
 adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-meute.txt"
+
+echo "== 7 quater. 14p-2 : apparitions et hasard (1.5.2) : les mêmes copies, aux mêmes endroits que dans le moteur natif"
+publish 1.5.2 "$dev/averse.forgejeu"
+adb shell pm install -r "$dev/jeu-1.5.2.apk"
+play_until "$appeared"
+adb exec-out screencap -p > "$OUT/averse-fin.png"
+adb logcat -d -s ForgeLecteur:V | tr -d '\r' | tee "$OUT/journal-averse.txt"
 
 echo "== 8. 14k-2 : le jeu en crayonné, mis à jour en 1.6.0, est dessiné sur du papier"
 publish 1.6.0 "$dev/crayonne.forgejeu"
