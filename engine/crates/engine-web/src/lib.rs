@@ -36,7 +36,8 @@ use engine_core::sharpness::Sharpness;
 use engine_core::step::{FixedStep, Smoothed};
 use engine_render::{PostEffect, Renderer, UploadedModel, supported_sample_count};
 use engine_scene::{
-    EntityDesc, MAX_ENTITIES, Material, Scene, Shape, Transform, demo, fit_on_floor,
+    EntityDesc, EntityId, MAX_ENTITIES, Material, Rehearsal, Scene, Shape, Transform, demo,
+    fit_on_floor,
 };
 use js_sys::{Array, Object, Promise, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
@@ -321,6 +322,7 @@ pub async fn start_engine(
         editor_view: engine_scene::editor::EditorView::new(),
         models: editor::EditorModels::default(),
         playing: None,
+        moving: None,
         frame: FrameData::default(),
         update_ms: Smoothed::default(),
         performance: web_sys::window().and_then(|w| w.performance()),
@@ -461,6 +463,9 @@ enum Shown {
         asset: AssetId,
         uploaded: UploadedModel,
         placement: Mat4,
+        /// Sa boîte, et ses morceaux dans la scène : de quoi le faire bouger (14p-4).
+        bounds: (Vec3, Vec3),
+        entities: Vec<EntityId>,
     },
     /// Une image, sur un panneau debout.
     Image {
@@ -512,6 +517,7 @@ fn asset_object(info: &AssetInfo, asset: Option<&Asset>) -> JsValue {
             set(&o, "vertices", model.vertices() as u32);
             set(&o, "triangles", model.triangles() as u32);
             set(&o, "images", model.images.len() as u32);
+            set(&o, "lively", model.lively());
         }
         Some(Asset::Sound(sound)) => {
             set(&o, "seconds", sound.seconds());
@@ -578,6 +584,8 @@ pub struct Engine {
     models: editor::EditorModels,
     /// La partie en cours (14i), jouée dans la scène « éditeur ».
     playing: Option<play::Playing>,
+    /// Le modèle montré est en train de bouger (« Voir bouger », 14p-4).
+    moving: Option<Rehearsal>,
 }
 
 impl Engine {
@@ -593,7 +601,10 @@ impl Engine {
     /// Rien ne peut plus changer sans qu'on le demande : l'image est fixe depuis un moment, aucune
     /// partie n'est en cours (ses règles peuvent attendre leur heure) et aucun fichier n'arrive.
     fn resting(&self) -> bool {
-        self.still >= STILL_TURNS && self.playing.is_none() && self.assets.pending() == 0
+        self.still >= STILL_TURNS
+            && self.playing.is_none()
+            && self.moving.is_none()
+            && self.assets.pending() == 0
     }
 
     /// Met la zone de dessin à la taille de l'affichage, avec la finesse du moment.
@@ -627,6 +638,7 @@ impl Engine {
         self.sharpness.forget();
         // Changer de scène arrête la partie (ses objets disparaissent avec la scène).
         self.playing = None;
+        self.moving = None;
         self.floor = if which == demo::Demo::Editor {
             demo::editor(&mut self.scene)
         } else {
@@ -647,13 +659,14 @@ impl Engine {
 
     /// Ajoute à la scène ce qui est montré.
     fn spawn_shown(&mut self) {
-        match &self.shown {
+        match &mut self.shown {
             Some(Shown::Model {
                 uploaded,
                 placement,
+                entities,
                 ..
             }) => {
-                self.scene.spawn_model(&uploaded.pieces, *placement);
+                *entities = self.scene.spawn_model(&uploaded.pieces, *placement);
             }
             Some(Shown::Image { texture, size, .. }) => {
                 // Le plan de base, relevé face à la caméra : l'image garde ses proportions.
@@ -673,6 +686,32 @@ impl Engine {
                 ));
             }
             None => {}
+        }
+    }
+
+    /// Fait avancer le modèle qui bouge, de tant de pas.
+    fn rehearse(&mut self, steps: u32) {
+        let (
+            Some(moving),
+            Some(Shown::Model {
+                uploaded,
+                placement,
+                bounds,
+                entities,
+                ..
+            }),
+        ) = (&mut self.moving, &self.shown)
+        else {
+            return;
+        };
+        let mut going = true;
+        for _ in 0..steps {
+            going = going && moving.advance(&uploaded.pieces);
+        }
+        let pieces = &uploaded.pieces;
+        (self.scene).move_model(entities, pieces, *bounds, *placement, moving);
+        if !going {
+            self.moving = None;
         }
     }
 
@@ -725,6 +764,8 @@ impl Engine {
                     .upload_model(&self.device, &self.queue, &model)
                     .map_err(upload)?,
                 placement: fit_on_floor(model.bounds.min, model.bounds.max, demo::SHOWCASE_SIZE),
+                bounds: (model.bounds.min, model.bounds.max),
+                entities: Vec::new(),
             },
             Asset::Image(image) => {
                 let texture = self
@@ -813,6 +854,7 @@ impl Engine {
                     p.play.step();
                 }
             }
+            self.rehearse(steps);
             self.sync_play(false);
             self.update_ms.push(self.now() - start);
             self.collect();
@@ -831,7 +873,11 @@ impl Engine {
             }
         } else {
             self.still = self.still.saturating_add(1);
-            if self.still == STILL_TURNS && self.playing.is_none() && !self.refined {
+            if self.still == STILL_TURNS
+                && self.playing.is_none()
+                && self.moving.is_none()
+                && !self.refined
+            {
                 // Le mouvement est fini : si la finesse avait baissé, une dernière image, nette.
                 self.refined = true;
                 self.fit();
@@ -1114,6 +1160,22 @@ impl Engine {
         self.show_error = None;
         self.try_show(AssetId(id))
             .map_err(|(code, message)| fail(&code, message))
+    }
+
+    /// Fait bouger le modèle montré (14p-4, « Voir bouger ») : il marche sur place, saute, salue, puis
+    /// s'arrête tout seul. Renvoie `false` si rien ne bouge en lui.
+    #[wasm_bindgen(js_name = moveAsset)]
+    pub fn move_asset(&mut self) -> bool {
+        let lively = matches!(&self.shown, Some(Shown::Model { uploaded, .. })
+            if uploaded.pieces.iter().any(|p| p.limb.is_some()));
+        self.moving = (lively && self.demo == demo::Demo::Showcase).then(Rehearsal::default);
+        self.moving.is_some()
+    }
+
+    /// Le modèle montré est-il en train de bouger ?
+    #[wasm_bindgen(js_name = assetMoving)]
+    pub fn asset_moving(&self) -> bool {
+        self.moving.is_some()
     }
 
     /// Oublie une ressource importée : la retire de la scène si elle y était, et libère sa

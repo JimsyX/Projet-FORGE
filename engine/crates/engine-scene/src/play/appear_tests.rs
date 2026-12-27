@@ -112,6 +112,7 @@ fn game(physics: bool, rules: Vec<Rule>) -> PlaySetup {
         }),
         seed: None,
         angle: Angle::Slant,
+        lively: false,
     }
 }
 
@@ -775,7 +776,7 @@ fn copies_count_in_the_limits_of_the_game() {
 /// La partie de référence : elle se joue seule, avec tout ce que 14p-2 apporte, et finit avec la même
 /// empreinte dans le moteur natif, dans le navigateur et sur Android. La même scène est écrite dans
 /// `packages/engine/test/appear.ts` : changer l'une, c'est changer l'autre.
-fn reference() -> (Vec<Object>, PlaySetup) {
+pub(super) fn reference() -> (Vec<Object>, PlaySetup) {
     let mut sky = block(SKY, BodyKind::Ghost, [0, 5000, 0], [7000, 100, 1200]);
     sky.yaw = 33;
     let mut nest = block(6, BodyKind::Ghost, [0, 0, -6000], [3000, 100, 3000]);
@@ -880,7 +881,7 @@ fn reference() -> (Vec<Object>, PlaySetup) {
 }
 
 const REFERENCE_COUNTS: [i64; 2] = [14, 8];
-const REFERENCE_PRINT: u64 = 0x34e8_e0fc_6a52_12b3;
+pub(super) const REFERENCE_PRINT: u64 = 0x34e8_e0fc_6a52_12b3;
 
 #[test]
 fn appearing_ends_the_same_everywhere() {

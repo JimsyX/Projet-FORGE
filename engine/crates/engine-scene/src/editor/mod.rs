@@ -20,6 +20,7 @@ pub use doc::{
     srgb_to_linear,
 };
 pub use pick::{hit, hit_placed, pick};
+pub(crate) use view::unit_fit;
 pub use view::{AssetShape, AssetSource, EditorView, NoAssets};
 pub(crate) use view::{Paint, despawn, object_entities};
 

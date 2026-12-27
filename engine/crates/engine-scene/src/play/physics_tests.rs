@@ -418,7 +418,7 @@ fn a_hidden_ghost_no_longer_touches() {
 }
 
 /// Une scène de référence qui mélange tout : chute, pile, rebond, héros qui pousse, plateforme.
-fn reference() -> (SceneDoc, PlaySetup) {
+pub(super) fn reference() -> (SceneDoc, PlaySetup) {
     let mut ball = thing(
         5,
         ObjectKind::Sphere,
@@ -521,7 +521,7 @@ fn physics_gives_the_same_result_every_time() {
 }
 
 /// L'empreinte de la scène de référence à sa fin (10 s) : elle ne change que si la physique change.
-const REFERENCE_PRINT: u64 = 0x2f5f_a2b3_4796_6eaf;
+pub(super) const REFERENCE_PRINT: u64 = 0x2f5f_a2b3_4796_6eaf;
 
 #[test]
 fn restarting_rebuilds_the_physics() {

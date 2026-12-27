@@ -10,10 +10,10 @@ use std::collections::BTreeSet;
 
 use glam::IVec3;
 
-use crate::Angle;
 use crate::editor::{
     BodyKind, MAX_ASSET_KEY, MAX_GROUP_CHARS, MAX_POSITION_MM, Object, ObjectId, SceneDoc,
 };
+use crate::{Angle, Gesture};
 
 /// Au plus tant de règles dans un jeu.
 pub const MAX_RULES: usize = 200;
@@ -81,6 +81,8 @@ pub struct PlaySetup {
     /// D'où l'on regarde le jeu (14p-3). De côté, le héros reste sur son chemin : il ne va ni vers
     /// le fond, ni vers l'avant.
     pub angle: Angle,
+    /// Les personnages bougent (14p-4) : leurs jambes, leurs bras, leurs roues suivent ce qu'ils font.
+    pub lively: bool,
 }
 
 /// La physique du jeu (14j) : allumée, chaque objet suit son corps (fixe, mobile, fantôme).
@@ -324,6 +326,11 @@ pub enum Action {
         velocity: IVec3,
         /// Au plus tant de copies à la fois : au-delà, rien n'apparaît.
         most: u32,
+    },
+    /// Fait un geste (14p-4) : on le voit, la partie n'en est pas changée.
+    Gesture {
+        target: Target,
+        gesture: Gesture,
     },
 }
 
@@ -771,6 +778,7 @@ impl Check<'_> {
                     Ok(())
                 }
             }
+            Action::Gesture { target, .. } => self.target(target, it_allowed),
             Action::Spawn {
                 what,
                 at,

@@ -111,6 +111,7 @@ impl Renderer {
                 mesh,
                 material: material(&info, texture),
                 transform: instance.transform,
+                limb: instance.limb,
             });
         }
         Ok(())

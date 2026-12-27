@@ -11,7 +11,7 @@ use engine_scene::play::{
     MAX_COUNTERS, MAX_RULES, Physics, Play, PlaySetup, PlayView, Rule, RuleError, RuleProblem,
     Target, When,
 };
-use engine_scene::{Angle, SceneCamera, shown_width};
+use engine_scene::{Angle, Gesture, SceneCamera, shown_width};
 use js_sys::{Array, Object as JsObject, Reflect};
 use wasm_bindgen::prelude::*;
 
@@ -252,11 +252,15 @@ fn action(js: &JsValue) -> Result<Action, JsError> {
             },
             most: int(js, "most")?,
         },
+        "gesture" => Action::Gesture {
+            target: t()?,
+            gesture: Gesture::parse(&text(js, "gesture")?).ok_or_else(|| bad("gesture"))?,
+        },
         _ => return Err(bad("action")),
     })
 }
 
-/// Lit tout ce qu'il faut pour jouer : `{ hero?, physics?, seed?, angle?, counters, rules }`.
+/// Lit tout ce qu'il faut pour jouer : `{ hero?, physics?, seed?, angle?, lively?, counters, rules }`.
 pub fn setup_from_js(js: &JsValue) -> Result<PlaySetup, JsError> {
     if !js.is_object() {
         return Err(bad("pas un objet"));
@@ -317,6 +321,7 @@ pub fn setup_from_js(js: &JsValue) -> Result<PlaySetup, JsError> {
                 .and_then(Angle::parse)
                 .ok_or_else(|| bad("angle"))?,
         },
+        lively: option(js, "lively")?,
     })
 }
 
@@ -354,7 +359,7 @@ impl Engine {
 #[wasm_bindgen]
 impl Engine {
     /// Lance une partie de la scène de l'éditeur avec ces règles (`{ hero?, counters, rules, view?,
-    /// angle? }`).
+    /// angle?, lively? }`).
     /// Tout est vérifié : une seule valeur fausse, et la partie ne démarre pas (l'erreur dit
     /// quelle règle et pourquoi). `luck` : le nombre d'où part le hasard (14p-2) ; le même donne la
     /// même partie.
@@ -501,8 +506,9 @@ impl Engine {
     }
 
     /// L'état de la partie à afficher, ou `null` hors partie : `{ steps, counters: [{ id, name,
-    /// value, shown }], message, ended: null | { win, text }, overloaded, hero, physics,
-    /// revision, fingerprint }`. `revision` change avec ce qu'il faut afficher.
+    /// value, shown }], message, ended: null | { win, text }, acting, overloaded, hero, physics,
+    /// revision, fingerprint }`. `revision` change avec ce qu'il faut afficher. `acting` : quelqu'un fait un
+    /// geste (14p-4) ; à la fin, la page attend qu'il ait fini pour montrer l'écran de fin.
     #[wasm_bindgen(js_name = playState)]
     pub fn play_state(&self) -> JsValue {
         let Some(p) = &self.playing else {
@@ -536,6 +542,7 @@ impl Engine {
             }
             None => set(&o, "ended", JsValue::NULL),
         }
+        set(&o, "acting", play.acting());
         set(&o, "overloaded", play.overloaded());
         set(&o, "hero", play.hero().is_some());
         set(&o, "physics", play.has_physics());

@@ -100,6 +100,44 @@ pub struct ModelPiece {
     pub mesh: MeshId,
     pub material: MaterialData,
     pub transform: Mat4,
+    /// Ce morceau bouge quand le personnage vit (14p-4) ; `None` : il suit le reste.
+    pub limb: Option<Limb>,
+}
+
+/// Comment un morceau bouge (14p-4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LimbKind {
+    /// Une jambe, une patte, un pied : se balance en marchant.
+    Leg,
+    /// Un bras : se balance à l'inverse de la jambe du même côté.
+    Arm,
+    /// Une aile : bat.
+    Wing,
+    /// Une queue : va de gauche à droite.
+    Tail,
+    /// Une roue : tourne d'autant que l'objet avance.
+    Wheel,
+    /// Un tissu, une algue : ondule.
+    Veil,
+    /// Une ombre dessinée au sol : y reste.
+    Shadow,
+}
+
+/// Un morceau qui bouge autour d'une articulation, dans le repère du modèle (l'avant vers +Z).
+///
+/// Un membre peut être fait de plusieurs morceaux (la jambe et sa chaussure) : ils ont alors la même
+/// articulation, le même côté et le même rang, et bougent d'un bloc.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Limb {
+    pub kind: LimbKind,
+    /// De quel côté : 1 vers +X (sa gauche), -1 vers -X.
+    pub side: f32,
+    /// Son rang d'avant en arrière, de ce côté : 0 pour la patte avant, 1 pour la suivante…
+    pub row: u8,
+    /// L'articulation : la hanche, l'épaule, le moyeu.
+    pub pivot: Vec3,
+    /// Le rayon d'une roue (0 pour le reste).
+    pub radius: f32,
 }
 
 /// Une lumière ponctuelle (ampoule) : elle éclaire jusqu'à `range` unités.

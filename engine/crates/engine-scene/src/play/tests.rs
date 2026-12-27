@@ -46,6 +46,7 @@ fn coins_setup() -> PlaySetup {
     PlaySetup {
         seed: None,
         angle: Angle::Slant,
+        lively: false,
         physics: None,
         hero: Some(Hero {
             object: ObjectId(0),
@@ -205,6 +206,7 @@ fn timers_ring_on_time() {
     let setup = PlaySetup {
         seed: None,
         angle: Angle::Slant,
+        lively: false,
         counters: vec![score()],
         rules: vec![
             Rule {
@@ -274,6 +276,7 @@ fn a_counter_rule_fires_once_each_time_the_condition_becomes_true() {
     let setup = PlaySetup {
         seed: None,
         angle: Angle::Slant,
+        lively: false,
         counters: vec![
             score(),
             Counter {
@@ -355,6 +358,7 @@ fn touching_starts_once_and_hidden_objects_touch_nothing() {
     let setup = PlaySetup {
         seed: None,
         angle: Angle::Slant,
+        lively: false,
         physics: None,
         hero: Some(Hero {
             object: ObjectId(0),
@@ -427,6 +431,7 @@ fn restart_and_return_bring_things_back() {
     let setup = PlaySetup {
         seed: None,
         angle: Angle::Slant,
+        lively: false,
         physics: None,
         hero: Some(Hero {
             object: ObjectId(0),
@@ -490,6 +495,7 @@ fn an_object_keeps_its_matter_while_playing() {
     let setup = PlaySetup {
         seed: None,
         angle: Angle::Slant,
+        lively: false,
         rules: vec![Rule {
             only: vec![],
             when: When::Start,
@@ -525,6 +531,7 @@ fn moving_and_spinning_objects_stay_in_bounds() {
     let setup = PlaySetup {
         seed: None,
         angle: Angle::Slant,
+        lively: false,
         rules: vec![Rule {
             only: vec![],
             when: When::Start,
@@ -717,6 +724,7 @@ fn too_much_at_once_is_cut_and_reported() {
     let setup = PlaySetup {
         seed: None,
         angle: Angle::Slant,
+        lively: false,
         counters: vec![score()],
         rules: vec![Rule {
             only: vec![],
@@ -744,6 +752,7 @@ fn taps_pick_the_nearest_visible_object() {
     let setup = PlaySetup {
         seed: None,
         angle: Angle::Slant,
+        lively: false,
         counters: vec![score()],
         rules: vec![Rule {
             only: vec![],

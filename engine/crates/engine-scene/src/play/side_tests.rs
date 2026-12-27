@@ -100,6 +100,7 @@ fn game(mut rules: Vec<Rule>) -> PlaySetup {
         }),
         seed: None,
         angle: Angle::Side,
+        lively: false,
     }
 }
 
@@ -692,7 +693,7 @@ fn the_camera_waits_for_him_to_land() {
 /// une plateforme emmène le héros, un mur l'en fait tomber, le vide le ramène au drapeau, il saute tout
 /// seul et rebondit sur des ennemis, des balles roulent. Le même tirage : la partie finit à 20 s avec la
 /// même empreinte sur chaque appareil.
-fn reference() -> (Vec<Object>, PlaySetup) {
+pub(super) fn reference() -> (Vec<Object>, PlaySetup) {
     let foe = |id, position| Object {
         group: "Ennemi".into(),
         kind: ObjectKind::Sphere,
@@ -799,4 +800,4 @@ fn the_reference_game_ends_the_same_everywhere() {
 }
 
 const REFERENCE_COUNTS: [i64; 3] = [2, 8, 8];
-const REFERENCE_PRINT: u64 = 0x2b4a_3af0_1b56_846d;
+pub(super) const REFERENCE_PRINT: u64 = 0x2b4a_3af0_1b56_846d;

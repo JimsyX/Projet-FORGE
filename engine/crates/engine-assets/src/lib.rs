@@ -12,6 +12,7 @@ mod error;
 mod format;
 mod hash;
 pub mod image;
+mod limbs;
 mod limits;
 pub mod model;
 pub mod sample;

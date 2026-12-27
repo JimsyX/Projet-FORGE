@@ -31,7 +31,7 @@ font8x8 = { version = "0.3", default-features = false }
 # Images PNG : ressources du moteur (14d) et images de référence des tests (14c).
 png = "0.18"
 # Ressources du moteur (phase 14d) : décodeurs en Rust pur, sans accès aux fichiers ni au réseau.
-gltf = { version = "1.4", default-features = false, features = ["names"] }
+gltf = { version = "1.4", default-features = false, features = ["extras", "names"] }
 zune-jpeg = "0.5"
 hound = "3.5"
 lewton = "0.10"

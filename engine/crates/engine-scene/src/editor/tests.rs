@@ -441,6 +441,7 @@ fn the_view_follows_the_document_and_the_selection() {
         mesh: engine_core::frame::MeshId(id),
         material: engine_core::frame::MaterialData::default(),
         transform: glam::Mat4::IDENTITY,
+        limb: None,
     };
     // D'abord sans le modèle : une boîte grise le remplace.
     view.sync(&e, &mut scene, &NoAssets, false);
@@ -508,6 +509,7 @@ fn a_matter_covers_the_whole_object() {
             ..Default::default()
         },
         transform: glam::Mat4::IDENTITY,
+        limb: None,
     }]);
     let mut materials = |e: &Editor| {
         view.sync(e, &mut scene, &model, false);
