@@ -59,6 +59,9 @@ test('14p-4 : « Voir bouger » anime le chien puis le remet au repos ; posé da
   let still = await photo(canvas);
   await expect.poll(async () => { const before = still; still = await photo(canvas); return before.equals(still); }).toBe(true);
   await move.click();
+  // Le bouton est posé sur l'image : sans la souris dessus, il est comme au départ.
+  await page.mouse.move(5, 5);
+  await move.evaluate((b) => (b as HTMLElement).blur());
   await expect.poll(async () => (await photo(canvas)).equals(still)).toBe(false);
   // L'essai fini, il est exactement comme avant.
   await expect.poll(async () => (await photo(canvas)).equals(still), { timeout: 40_000 }).toBe(true);
