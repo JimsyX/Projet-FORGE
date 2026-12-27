@@ -5,6 +5,7 @@ mod common;
 
 use common::*;
 use engine_assets::{Assets, Bundle, Limits, decode_model};
+use engine_core::face::Show;
 
 fn noise(seed: &mut u64) -> u64 {
     *seed ^= *seed << 13;
@@ -67,25 +68,51 @@ fn models_with_random_numbers_never_panic() {
 #[test]
 #[ignore]
 fn damaged_skeletons_never_panic() {
-    let whole = engine_assets::mannequin::mannequin_glb(true);
+    use engine_assets::mannequin::{mannequin_glb, mannequin_with_face_glb};
+    let (mut seed, mut faces) = (0x51F1_5EED_CAFE_F00D, [0, 0]);
+    for whole in [mannequin_glb(true), mannequin_with_face_glb(false)] {
+        let found = damaged_skeletons(&whole, &mut seed, &mut faces);
+        assert!(found.0 > 100 && found.1 > 100, "{found:?}");
+    }
+    assert!(faces[0] > 100 && faces[1] > 100, "{faces:?}");
+}
+
+/// Combien bougent encore, et combien sont devenus immobiles. `faces` : ceux qui ont gardé leur visage, et
+/// ceux qui l'ont perdu.
+fn damaged_skeletons(whole: &[u8], seed: &mut u64, faces: &mut [u32; 2]) -> (u32, u32) {
     let long = u32::from_le_bytes(whole[12..16].try_into().unwrap()) as usize;
-    let mut seed = 0x51F1_5EED_CAFE_F00D;
     let (mut moving, mut still) = (0, 0);
     for round in 0..6_000 {
-        let mut bytes = whole.clone();
-        for _ in 0..1 + noise(&mut seed) % 3 {
+        let mut bytes = whole.to_vec();
+        for _ in 0..1 + noise(seed) % 3 {
             if round % 2 == 0 {
                 // Un chiffre du texte change : un numéro d'os, un parent, une longueur…
                 let digits: Vec<usize> = (20..20 + long)
                     .filter(|&i| bytes[i].is_ascii_digit())
                     .collect();
-                let i = digits[(noise(&mut seed) % digits.len() as u64) as usize];
-                bytes[i] = b'0' + (noise(&mut seed) % 10) as u8;
+                let i = digits[(noise(seed) % digits.len() as u64) as usize];
+                bytes[i] = b'0' + (noise(seed) % 10) as u8;
             } else {
-                damage(&mut bytes[28 + long..], &mut seed);
+                damage(&mut bytes[28 + long..], seed);
             }
         }
         if let Ok(model) = decode_model(&bytes, Bundle::new(), Limits::default()) {
+            faces[usize::from(model.face.is_none())] += 1;
+            if let Some(face) = &model.face {
+                let mut show = Show::default();
+                show.moods[0] = 1.0;
+                show.mouths[0] = 1.0;
+                let weights = face.weights(&show).unwrap_or_default();
+                for part in &model.parts {
+                    let mut seen = 0;
+                    if let Some(morph) = &part.morph {
+                        morph.moved(&weights, |i, _, _| {
+                            seen += usize::from(i < part.positions.len())
+                        });
+                        assert_eq!(seen, part.positions.len());
+                    }
+                }
+            }
             match &model.skeleton {
                 None => still += 1,
                 Some(s) => {
@@ -106,7 +133,7 @@ fn damaged_skeletons_never_panic() {
             }
         }
     }
-    assert!(moving > 100 && still > 100, "{moving} {still}");
+    (moving, still)
 }
 
 /// Images et sons abîmés, chargés par le magasin comme dans le moteur.
