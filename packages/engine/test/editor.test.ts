@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { APPEAR_OBJECTS, APPEAR_PLAY } from './appear.ts';
 import { FACE_OBJECTS, FACE_PLAY } from './faces.ts';
 import { HUMAN_OBJECTS, HUMAN_PLAY } from './human.ts';
+import { GAIT_OBJECTS, GAIT_PLAY } from './gait.ts';
 import { LIVELY_OBJECTS, LIVELY_PLAY } from './lively.ts';
 import { SIDE_OBJECTS, SIDE_PLAY } from './side.ts';
 import { COIN_OBJECTS, COIN_PLAY, SOUND_PLAY } from './coins.ts';
@@ -288,6 +289,30 @@ describe('fichier de scène v10 (14p-4) : les personnages bougent, faire un gest
   });
 });
 
+describe('fichier de scène v13 (14q-4) : marcher juste, la pente et l’escalier', () => {
+  it('chacune de ces nouveautés passe en version 13 et se relit à l’identique', () => {
+    const text = writeSceneFile(GAIT_OBJECTS, GAIT_PLAY);
+    expect(JSON.parse(text).version).toBe(13);
+    expect(readScene(text)).toEqual({ objects: GAIT_OBJECTS, play: GAIT_PLAY, version: 13 });
+    const { gait: _gait, ...before } = GAIT_PLAY;
+    expect(sceneFileVersion(GAIT_OBJECTS, before)).toBe(13);
+    const flat = GAIT_OBJECTS.filter((o) => o.kind !== 'ramp' && o.kind !== 'stairs');
+    expect(sceneFileVersion(flat, GAIT_PLAY)).toBe(13);
+    expect(sceneFileVersion(flat, before)).toBe(11);
+    expect(sceneFileVersion(COIN_OBJECTS, { ...COIN_PLAY, gait: 'quick' })).toBe(13);
+  });
+
+  it('elles sont refusées dans une version plus ancienne', () => {
+    const file = JSON.parse(writeSceneFile(GAIT_OBJECTS, GAIT_PLAY));
+    expect(() => readScene(JSON.stringify({ ...file, version: 12 }))).toThrow(EditorError);
+    expect(() => readScene(JSON.stringify({ ...file, version: 12, objects: file.objects.filter((o: { kind: string }) => o.kind !== 'ramp' && o.kind !== 'stairs') }))).toThrow(/version 13 dans un fichier de version 12/);
+  });
+
+  it('le choix seul n’en fait pas un jeu', () => {
+    expect(writeSceneFile(COIN_OBJECTS, { counters: [], rules: [], lively: true, gait: 'smooth' })).toBe(writeSceneFile(COIN_OBJECTS));
+  });
+});
+
 describe('fichier de scène v11 (14q) : les personnages à squelette', () => {
   it('ce qui les fait bouger passe en version 11 et se relit à l’identique', () => {
     const text = writeSceneFile(HUMAN_OBJECTS, HUMAN_PLAY);
@@ -366,7 +391,7 @@ describe('fichier de scène', () => {
     };
     expect(refused('{')).toBe('bad-file');
     expect(refused(JSON.stringify({ format: 'autre', version: 1, objects: [] }))).toBe('bad-file');
-    expect(refused(JSON.stringify({ format: 'forge-scene', version: 13, objects: [] }))).toBe('bad-file');
+    expect(refused(JSON.stringify({ format: 'forge-scene', version: 14, objects: [] }))).toBe('bad-file');
     expect(refused(wrap([cube(1), cube(1)]))).toBe('duplicate-id');
     expect(refused(wrap(Array.from({ length: EDITOR_LIMITS.maxObjects + 1 }, (_, i) => cube(i))))).toBe('too-many-objects');
     for (const bad of [

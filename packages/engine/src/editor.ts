@@ -11,16 +11,18 @@
 import { checkLook, type SceneLook } from './look.ts';
 import { checkMatter, type Matter } from './matter.ts';
 import { checkRecipes, type Recipe } from './recipe.ts';
-import { checkPlay, cleanName, hasPlay, isMood, playSoundKeys, usesAppearing, usesFaces, usesLife, usesPhysicsOrSound, usesSteering, usesViews, type CheckPlayOptions, type PlayMood, type PlaySetup } from './play.ts';
+import { checkPlay, cleanName, hasPlay, isMood, playSoundKeys, usesAppearing, usesFaces, usesGait, usesLife, usesPhysicsOrSound, usesSteering, usesViews, type CheckPlayOptions, type PlayMood, type PlaySetup } from './play.ts';
 
 /** Les formes de base (engine-scene : ObjectKind). */
-export type EditorShape = 'cube' | 'sphere' | 'cylinder' | 'plane';
+export type EditorShape = 'cube' | 'sphere' | 'cylinder' | 'plane' | 'ramp' | 'stairs';
 export type EditorKind = EditorShape | 'asset';
 export const EDITOR_SHAPES: readonly { id: EditorShape; label: string }[] = [
   { id: 'cube', label: 'Cube' },
   { id: 'sphere', label: 'Sphère' },
   { id: 'cylinder', label: 'Cylindre' },
   { id: 'plane', label: 'Dalle' },
+  { id: 'ramp', label: 'Pente' },
+  { id: 'stairs', label: 'Escalier' },
 ];
 
 /**
@@ -171,9 +173,9 @@ export function toEditorError(error: unknown): EditorError {
  */
 export const SCENE_FILE_FORMAT = 'forge-scene';
 /** Toutes les versions lues. */
-export const SCENE_FILE_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
+export const SCENE_FILE_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] as const;
 export type SceneFileVersion = (typeof SCENE_FILE_VERSIONS)[number];
-export const SCENE_FILE_VERSION: SceneFileVersion = 12;
+export const SCENE_FILE_VERSION: SceneFileVersion = 13;
 export const SCENE_FILE_EXTENSION = '.forge-scene.json';
 /** Où la scène est gardée sur l'appareil (jamais synchronisée). */
 export const SCENE_STORAGE_KEY = 'forge.engine.scene.v1';
@@ -200,6 +202,9 @@ export interface SceneData {
   version: SceneFileVersion;
 }
 
+/** Les formes venues avec 14q-4 : la pente et l'escalier. */
+const isClimb = (kind: unknown) => kind === 'ramp' || kind === 'stairs';
+
 const isInt = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 
 const isPhysicsIn = (play: unknown) => typeof play === 'object' && play !== null && 'physics' in play;
@@ -208,7 +213,8 @@ const isTriple = (v: unknown, min: number, max: number): v is [number, number, n
 /**
  * Vérifie un objet comme le moteur le fera (le moteur revérifie quand même tout). `version` : celle
  * du fichier (le groupe vient en version 2, le corps et le rebond en version 3, la matière en version 5, une
- * matière faite soi-même en version 6, ce qui fait bouger un squelette en version 11, son visage en version 12).
+ * matière faite soi-même en version 6, ce qui fait bouger un squelette en version 11, son visage en version 12, la
+ * pente et l'escalier en version 13).
  */
 export function checkObject(value: unknown, version: SceneFileVersion = SCENE_FILE_VERSION): EditorObject | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
@@ -219,8 +225,8 @@ export function checkObject(value: unknown, version: SceneFileVersion = SCENE_FI
   const chars = [...o.name].length;
   // eslint-disable-next-line no-control-regex
   if (chars < 1 || chars > L.maxNameChars || /[\u0000-\u001f\u007f-\u009f]/.test(o.name)) return null;
-  const kinds: readonly string[] = ['cube', 'sphere', 'cylinder', 'plane', 'asset'];
-  if (typeof o.kind !== 'string' || !kinds.includes(o.kind)) return null;
+  const kinds: readonly string[] = ['cube', 'sphere', 'cylinder', 'plane', 'ramp', 'stairs', 'asset'];
+  if (typeof o.kind !== 'string' || !kinds.includes(o.kind) || (isClimb(o.kind) && version < 13)) return null;
   if (o.kind === 'asset') {
     if (typeof o.asset !== 'string' || !/^[0-9a-z-]{1,64}$/.test(o.asset)) return null;
   } else if (o.asset !== undefined) return null;
@@ -275,7 +281,7 @@ export function withKnownMatters(objects: readonly EditorObject[], matters: read
 }
 
 /**
- * La version de fichier qu'il faut pour cette scène : 12 si un visage vit, exprime quelque chose ou parle, 11 si un personnage à squelette bouge, 10 si ses personnages bougent ou font des gestes, 9 si elle se joue de côté ou de dessus, ou si une règle dit
+ * La version de fichier qu'il faut pour cette scène : 13 si l'on y marche juste, ou s'il y a une pente ou un escalier, 12 si un visage vit, exprime quelque chose ou parle, 11 si un personnage à squelette bouge, 10 si ses personnages bougent ou font des gestes, 9 si elle se joue de côté ou de dessus, ou si une règle dit
  * « tomber sur » ou « reprendre d'ici », 8 si des objets apparaissent, si le hasard s'en mêle ou
  * si la caméra reste fixe, 7 si un objet se
  * conduit tout seul, 6 avec une matière faite soi-même, 5 avec une matière vivante, 4 avec un style
@@ -283,6 +289,7 @@ export function withKnownMatters(objects: readonly EditorObject[], matters: read
  * son, musique), 2 avec des groupes ou des règles, 1 sinon.
  */
 export function sceneFileVersion(objects: readonly EditorObject[], play?: PlaySetup, look?: SceneLook, matters?: readonly Recipe[]): SceneFileVersion {
+  if (usesGait(keptPlay(play)) || objects.some((o) => isClimb(o.kind))) return 13;
   if (usesFaces(keptPlay(play)) || objects.some((o) => o.mood !== undefined || o.alive)) return 12;
   if (objects.some((o) => o.motion !== undefined)) return 11;
   if (usesLife(keptPlay(play))) return 10;
@@ -312,7 +319,7 @@ export function writeSceneFile(objects: readonly EditorObject[], play?: PlaySetu
 }
 
 /**
- * Lit un fichier de scène (version 1 à 12) : tout est vérifié, règles, style et matières compris, ou rien
+ * Lit un fichier de scène (version 1 à 13) : tout est vérifié, règles, style et matières compris, ou rien
  * n'est pris. `strict: false` : les règles sont lues comme un brouillon (voir {@link CheckPlayOptions}), pour
  * l'éditeur, qui montre ce qu'il faut y reprendre au lieu de refuser toute la scène ; un style
  * illisible y laisse l'image normale, et des matières illisibles la couleur des objets.
@@ -377,6 +384,7 @@ export function readScene(text: string, options: CheckPlayOptions = {}): SceneDa
   if (version < 9 && usesViews(play)) throw bad(`des vues ou des actions de la version 9 dans un fichier de version ${version}`);
   if (version < 10 && usesLife(play)) throw bad(`des personnages de la version 10 dans un fichier de version ${version}`);
   if (version < 12 && usesFaces(play)) throw bad(`des visages de la version 12 dans un fichier de version ${version}`);
+  if (version < 13 && usesGait(play)) throw bad(`une marche de la version 13 dans un fichier de version ${version}`);
   return { objects, version, ...(hasPlay(play) ? { play } : {}), ...styled };
 }
 

@@ -13,7 +13,7 @@
  * La scène d'un projet d'avant 14n-1 devient son premier niveau ; l'ancienne copie n'est retirée
  * qu'après relecture de la nouvelle. La scène du Laboratoire reste où elle est (une seule, sans projet).
  */
-import { canEnd, checkFlow, checkRecord, cleanName, DEFAULT_FLOW, deviceStore, GAME_LIMITS, hasPlay, loadLocalSceneData, MAX_CARRY, playSoundKeys, projectSceneKey, readScene, sceneModelKeys, writeSceneFile, type DeviceStore, type Game, type GameFlow, type GameRecord, type GameScene, type SceneData } from '@eco/engine';
+import { canEnd, checkFlow, checkRecord, cleanName, DEFAULT_FLOW, deviceStore, GAME_LIMITS, hasPlay, loadLocalSceneData, MAX_CARRY, playSoundKeys, projectSceneKey, readScene, sceneModelKeys, writeSceneFile, type DeviceStore, type Game, type GameFlow, type GameRecord, type GameScene, type PlayGait, type PlaySetup, type SceneData } from '@eco/engine';
 
 export const LEVELS_DB = 'forge-engine-scenes';
 /** Les écritures pas encore confirmées, dans localStorage. */
@@ -150,19 +150,26 @@ export interface LevelFacts {
   ends: 'visit' | 'never' | 'lose' | 'win';
   /** Ses personnages bougent (14p-4) ; absent : ce n'est pas encore un jeu. */
   lively?: boolean;
+  /** Comment on y marche (14q-4) ; absent : comme avant, ou ce n'est pas encore un jeu. */
+  gait?: PlayGait;
 }
 
 export const levelFacts = ({ objects, play }: Pick<LevelScene, 'objects' | 'play'>): LevelFacts => ({
   objects: objects.length,
   counters: [...new Set((play?.counters ?? []).map((c) => c.name))],
   ends: !play?.rules.length ? 'visit' : canEnd(play, true) ? 'win' : canEnd(play) ? 'lose' : 'never',
-  ...(hasPlay(play) ? { lively: play.lively === true } : {}),
+  ...(hasPlay(play) ? { lively: play.lively === true, ...(play.gait ? { gait: play.gait } : {}) } : {}),
 });
 
-/** Les personnages des autres niveaux glissent (14p-4) : un niveau neuf fera comme eux. */
-export function othersGlide({ levels }: Pick<LevelBook, 'levels'>, id: string, facts: Readonly<Record<string, LevelFacts>>): boolean {
-  const lively = levels.flatMap((l) => (l.id !== id && facts[l.id]?.lively !== undefined ? [facts[l.id]!.lively] : []));
-  return lively.length > 0 && !lively.includes(true);
+/**
+ * Comment on bouge (14p-4) et marche (14q-4) dans les autres niveaux : un niveau neuf fera comme eux.
+ * `undefined` : aucun n'est encore un jeu, celui-ci est vraiment neuf.
+ */
+export function othersMove({ levels }: Pick<LevelBook, 'levels'>, id: string, facts: Readonly<Record<string, LevelFacts>>): Pick<PlaySetup, 'lively' | 'gait'> | undefined {
+  const others = levels.flatMap((l) => (l.id !== id && facts[l.id]?.lively !== undefined ? [facts[l.id]!] : []));
+  if (others.length === 0) return undefined;
+  const gait = others.find((f) => f.gait)?.gait;
+  return { lively: others.some((f) => f.lively), ...(gait ? { gait } : {}) };
 }
 
 /**

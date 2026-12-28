@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { checkPlay, countCopies, counterText, countWalkers, GRAVITIES, hasPlay, gamepadHelp, isModel, playerHelp, playProblems, keysDirection, padDirection, PAD_DEAD_ZONE, PlayError, playGestures, PLAY_GESTURES, PLAY_LIMITS, PLAY_MOODS, playSoundKeys, playSummary, soundKeyOk, toPlayError, usesButton, usesFaces, usesLife, usesLuck, shownAround, upIsAction, usesPhysicsOrSound, usesSteering, type EditorObject, type PlayAction, type PlayRule, type PlaySetup } from '../src/index.ts';
+import { checkPlay, countCopies, counterText, countWalkers, GRAVITIES, hasPlay, gamepadHelp, isModel, playerHelp, playProblems, keysDirection, padDirection, PAD_DEAD_ZONE, PlayError, playGestures, PLAY_GESTURES, PLAY_LIMITS, PLAY_MOODS, playSoundKeys, playSummary, soundKeyOk, toPlayError, usesButton, usesFaces, usesGait, usesLife, usesLuck, shownAround, upIsAction, usesPhysicsOrSound, usesSteering, type EditorObject, type PlayAction, type PlayRule, type PlaySetup } from '../src/index.ts';
 import { APPEAR_OBJECTS, APPEAR_PLAY } from './appear.ts';
 import { FACE_OBJECTS, FACE_PLAY } from './faces.ts';
+import { GAIT_OBJECTS, GAIT_PLAY } from './gait.ts';
 import { LIVELY_OBJECTS, LIVELY_PLAY } from './lively.ts';
 import { SIDE_OBJECTS, SIDE_PLAY } from './side.ts';
 import { COIN_OBJECTS, COIN_PLAY, SOUND_PLAY } from './coins.ts';
@@ -595,5 +596,16 @@ describe('exprimer et parler (14q-2)', () => {
     // Un texte tout simple ne gagne aucun champ.
     const plain = { kind: 'say', text: 'Oh !', ms: 0 } as const;
     expect(checkPlay({ rules: [{ when: { kind: 'start' }, actions: [plain] }] }, []).rules[0]!.actions).toEqual([plain]);
+  });
+});
+
+describe('marcher juste (14q-4)', () => {
+  it('la scène de référence passe telle quelle ; un choix inconnu est refusé', () => {
+    expect(checkPlay(clone(GAIT_PLAY), GAIT_OBJECTS)).toEqual(GAIT_PLAY);
+    expect(playProblems(GAIT_PLAY, GAIT_OBJECTS)).toEqual([]);
+    expect(checkPlay({ ...clone(GAIT_PLAY), gait: 'quick' }, GAIT_OBJECTS).gait).toBe('quick');
+    for (const gait of ['vite', '', true, 1, null]) expect(() => checkPlay({ ...clone(GAIT_PLAY), gait }, GAIT_OBJECTS), String(gait)).toThrow(PlayError);
+    expect(usesGait(GAIT_PLAY)).toBe(true);
+    expect(usesGait(LIVELY_PLAY)).toBe(false);
   });
 });
