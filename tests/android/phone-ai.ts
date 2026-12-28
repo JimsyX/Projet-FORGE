@@ -29,9 +29,13 @@ const say = (id: string, texts: string[], tokens: number, stop = false) =>
     const onLine = { id, toJSON: () => '__CHANNEL__:' + id };
     const messages = ${JSON.stringify(texts.map((content, i) => ({ role: (texts.length - i) % 2 ? 'user' : 'assistant', content })))};
     const body = { model: '${NAME}', stream: true, options: { num_predict: ${tokens} }, messages };
-    const answer = invoke('ai_local_stream', { request: { id: '${id}', engine: 'telephone', method: 'POST', path: '/api/chat', body }, onLine });
-    if (${stop}) await invoke('ai_local_stop', { id: '${id}' });
+    const answer = invoke('ai_local_stream', { request: { id: '${id}', engine: 'telephone', path: '/api/chat', body }, onLine });
+    // Répété, comme dans la page : la demande peut arriver un instant avant que la réponse commence.
+    const stop = () => void invoke('ai_local_stop', { id: '${id}' });
+    if (${stop}) stop();
+    const again = ${stop} && setInterval(stop, 20);
     const refused = await answer.then(() => undefined, (e) => e.message ?? String(e));
+    clearInterval(again);
     // Les dernières lignes arrivent par un autre chemin que la réponse : on les laisse finir.
     for (let i = 0; !refused && i < 100 && !lines.some((l) => l.done || l.error); i++) await new Promise((r) => setTimeout(r, 50));
     return { lines, refused };
