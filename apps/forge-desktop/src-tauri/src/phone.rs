@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -528,18 +528,22 @@ impl PhoneAi {
         say: &mut dyn FnMut(Value),
     ) -> Result<(), String> {
         let progress = |done: u64| json!({ "status": "pulling", "digest": model.name, "total": model.bytes, "completed": done });
+        // Pas `append` : Windows refuserait alors de remettre le fichier à zéro.
         let mut part = OpenOptions::new()
             .create(true)
-            .append(true)
+            .truncate(false)
+            .write(true)
             .open(&files.part)
             .map_err(|e| e.to_string())?;
         let mut hasher = Sha256::new();
         let mut done = already(&files.part, &mut hasher, stop)?;
         if done > model.bytes {
-            part.set_len(0).map_err(|e| e.to_string())?;
+            restart(&mut part)?;
             hasher = Sha256::new();
             done = 0;
         }
+        part.seek(SeekFrom::Start(done))
+            .map_err(|e| e.to_string())?;
         say(progress(done));
         // Le réseau d'un téléphone se coupe souvent : on reprend, tant que ça avance.
         let mut failures = 0;
@@ -549,7 +553,7 @@ impl PhoneAi {
             let received = http.download(&model.url, from, stop, &mut |event| {
                 match event {
                     Chunk::FromStart => {
-                        part.set_len(0).map_err(|e| e.to_string())?;
+                        restart(&mut part)?;
                         hasher = Sha256::new();
                         done = 0;
                     }
@@ -792,6 +796,13 @@ fn messages_of(body: &Value) -> Result<Vec<Said>, Refusal> {
         Some(m) if m.role == "user" => Ok(messages),
         _ => Err(bad()),
     }
+}
+
+/// Vide le fichier et revient à son début.
+fn restart(part: &mut File) -> Result<(), String> {
+    part.set_len(0)
+        .and_then(|()| part.rewind())
+        .map_err(|e| e.to_string())
 }
 
 /// Relit ce qui est déjà reçu, pour l'empreinte.
@@ -1324,6 +1335,23 @@ mod tests {
                 ["", "bytes=350000-"],
                 "reprise demandée"
             );
+        }
+    }
+
+    #[test]
+    fn ce_qui_reste_d_une_autre_fois_sert_ou_est_remplace() {
+        let file: Vec<u8> = (0..90_000u32).map(|i| (i * 31 % 251) as u8).collect();
+        // La bonne moitié (Forge fermé pendant le téléchargement), puis un reste trop gros.
+        for left in [file[..40_000].to_vec(), vec![1u8; 100_000]] {
+            let dir = Dir::new();
+            let (ai, _) = phone(&dir, quiet());
+            let (url, _) = site(file.clone(), true);
+            let m = model(&url, &file);
+            let files = Files::new(&dir.0, &m.name);
+            fs::create_dir_all(files.part.parent().unwrap()).unwrap();
+            fs::write(&files.part, left).unwrap();
+            assert_eq!(fetch(&ai, &dir, &m).0, Ok(()));
+            assert_eq!(fs::read(files.model).unwrap(), file);
         }
     }
 
