@@ -4,6 +4,7 @@ import { classify, type Classification } from './classify.ts';
 import type { PolicyStore } from './policy.ts';
 import { PROPOSED_MODELS, type ProposedModel } from './catalog.ts';
 import { route, type RoutingDecision } from './router.ts';
+import { anySignal } from './signals.ts';
 import { ThoughtFilter, withoutThoughts } from './thoughts.ts';
 import type { AgentOrAssistant, ChatMessage, HubRequest, InstallProgress, OnText, ProviderAdapter, TaskProfile } from './types.ts';
 
@@ -247,7 +248,7 @@ export class Hub {
             sensitivity: profile.sensitivity,
             ...(model.location === 'cloud' && grant ? { grant } : {}),
           },
-          signal ? AbortSignal.any([signal, timeout]) : timeout,
+          anySignal(signal, timeout),
           onText &&
             ((delta) => {
               limit!.heard();

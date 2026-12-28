@@ -3,6 +3,7 @@ import { DEFAULT_AI_POLICY, type AIPolicy, type ModelInfo } from '@eco/contracts
 import { GateRefusedError, MemoryStorage, type Gate, type GateRequest } from '@eco/core';
 import { Control, LOCAL_USER } from '@eco/control';
 import {
+  anySignal,
   classify,
   describeModel,
   Hub,
@@ -402,6 +403,16 @@ describe('Conversation', () => {
     await expect(stopped).rejects.toMatchObject({ name: 'AbortError' });
     expect(partial).toEqual(['une ', 'deux ']);
     expect(logs.map((l) => l.outcome)).toEqual(['ok']);
+  });
+
+  it('plusieurs raisons de s’arrêter : la première compte, même déjà arrivée', () => {
+    const [mine, late] = [new AbortController(), new AbortController()];
+    const both = anySignal(undefined, mine.signal, late.signal);
+    expect(both.aborted).toBe(false);
+    late.abort('trop long');
+    mine.abort('à ta demande');
+    expect(both.reason).toBe('trop long');
+    expect(anySignal(new AbortController().signal, mine.signal, late.signal).reason).toBe('à ta demande');
   });
 
   it('une réponse commencée ne continue jamais avec un autre modèle', async () => {

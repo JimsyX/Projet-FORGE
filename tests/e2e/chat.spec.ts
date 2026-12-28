@@ -80,6 +80,8 @@ test('un modèle ne se télécharge qu’avec ton accord, en annonçant son poid
 });
 
 test('une conversation : au fil de l’eau, « Arrêter », gardée sur l’appareil, effacée sur demande', async ({ page }) => {
+  // Comme sur un téléphone dont le composant web d'Android date un peu (vu sur l'émulateur, en version 113).
+  await page.addInitScript(() => Reflect.deleteProperty(AbortSignal, 'any'));
   const errors = watch(page);
   const long = 'Un petit mot après l’autre. '.repeat(40);
   const engine = await fakeOllama(page, (b) => (b.messages.at(-1)!.content.includes('longue') ? long : 'Trois idées :\n\n*   **Un labyrinthe**\n\n*   Une course\n'), { wait: 25, models: ['qwen2.5:7b', 'qwen2.5:3b'] });
