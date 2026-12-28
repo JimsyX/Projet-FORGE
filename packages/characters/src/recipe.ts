@@ -55,21 +55,33 @@ export const OUTFITS = {
   female_elegantsuit01: 'Chemisier, jupe',
   male_elegantsuit01: 'Costume',
   male_worksuit01: 'Salopette',
+  soldat1944: 'Soldat américain, 1944',
   ajustee: 'Tenue de sport ajustée',
   short: 'Short seul',
 } as const;
-export const SHOES = { shoes05: 'Baskets claires', shoes06: 'Baskets bleues', shoes01: 'Cuir brun', shoes04: 'Cuir noir', shoes03: 'Bottines', shoes02: 'Randonnée', '': 'Pieds nus' } as const;
+export const SHOES = { shoes05: 'Baskets claires', shoes06: 'Baskets bleues', shoes01: 'Cuir brun', shoes04: 'Cuir noir', shoes03: 'Bottines', shoes02: 'Randonnée', brodequins1944: 'Brodequins, 1944', '': 'Pieds nus' } as const;
 export const BROWS = { eyebrow001: 'Naturels', eyebrow004: 'Nets', eyebrow007: 'Fins', eyebrow009: 'Épais' } as const;
 export const LASHES = { eyelashes01: 'Courts', eyelashes04: 'Longs' } as const;
 /** Une barbe dessinée sur la peau, de la couleur des cheveux. */
 export const BEARDS = { '': 'Sans', ombre: 'Rasé de près', jours: 'Trois jours', courte: 'Courte', pleine: 'Pleine', longue: 'Longue', moustache: 'Moustache', bouc: 'Bouc' } as const;
-export const HATS = { '': 'Sans chapeau', fedora01: 'Chapeau' } as const;
+export const HATS = { '': 'Sans chapeau', fedora01: 'Chapeau', casque1944: 'Casque, 1944' } as const;
 export const EYES = { brownlight: 'Noisette', brown: 'Marron', darkbrown: 'Bruns', blue: 'Bleus', green: 'Verts', grey: 'Gris' } as const;
+
+/** Une tenue complète : la choisir met aussi ce qui va avec. Chaque morceau se change ensuite. */
+export const SETS: Readonly<Record<string, Partial<Recipe>>> = {
+  soldat1944: { hat: 'casque1944', shoes: 'brodequins1944', topColor: '#6f7257', bottomColor: '#a08a62' },
+};
+
+/** Ce qui change quand on choisit une tenue. Quitter une tenue complète retire aussi son chapeau. */
+export function dressed(recipe: Recipe, outfit: string): Partial<Recipe> {
+  const [left, taken] = [SETS[recipe.outfit], SETS[outfit]];
+  return { outfit, ...(left?.hat && left.hat === recipe.hat ? { hat: '' } : {}), ...taken };
+}
 
 /** Les couleurs proposées ; toute autre couleur est acceptée. */
 export const HAIR_COLORS = { '#17120f': 'Noir', '#4a2c1c': 'Brun', '#7a4a2a': 'Châtain', '#a3532a': 'Roux', '#c79a5b': 'Blond foncé', '#e3cf9d': 'Blond clair', '#d8d4cc': 'Blanc', '#2f7f8c': 'Turquoise', '#a3357a': 'Magenta' } as const;
 export const NAIL_COLORS = { '': 'Naturels', '#b3202c': 'Rouge', '#d9738f': 'Rose', '#7d1f3f': 'Prune', '#e2683a': 'Corail', '#1f8f8f': 'Turquoise', '#2b3a67': 'Nuit', '#17161a': 'Noir', '#efe6dc': 'Ivoire', '#c9a24b': 'Doré' } as const;
-export const CLOTH_COLORS = { '#f1efe9': 'Blanc', '#26292f': 'Noir', '#8c939c': 'Gris', '#3f5f86': 'Bleu jean', '#2c6db3': 'Bleu', '#2f8f7f': 'Vert d’eau', '#6e7b5a': 'Kaki', '#d9a42e': 'Moutarde', '#e2683a': 'Orange', '#8f3f55': 'Bordeaux', '#7a4a86': 'Violet' } as const;
+export const CLOTH_COLORS = { '#f1efe9': 'Blanc', '#26292f': 'Noir', '#8c939c': 'Gris', '#3f5f86': 'Bleu jean', '#2c6db3': 'Bleu', '#2f8f7f': 'Vert d’eau', '#6e7b5a': 'Kaki', '#6f7257': 'Olive', '#a08a62': 'Brun kaki', '#d9a42e': 'Moutarde', '#e2683a': 'Orange', '#8f3f55': 'Bordeaux', '#7a4a86': 'Violet' } as const;
 
 /** « Short seul » : le torse nu, pour une silhouette masculine. Les autres gardent leur haut. */
 export const SHORTS_ONLY_FROM = 0.8;
@@ -96,6 +108,7 @@ export const PRESETS: readonly { name: string; recipe: Recipe }[] = [
   { name: 'Tom', recipe: { ...BASE, shape: 1, age: 0.15, muscle: 0.4, weight: 0.9, height: 0.52, traits: [1, 0, 0], tone: 0.08, fine: { 'head-round': 0.7, 'ear-wing': 0.7 }, hair: 'short01', outfit: 'male_worksuit01', shoes: 'shoes02', eyes: 'blue', hairColor: '#a3532a', topColor: '#3f5f86', bottomColor: '#3f5f86', beard: 'longue', freckles: 0.45, blush: 0.6, fuzz: 0.5 } },
   { name: 'Ken', recipe: { ...BASE, shape: 1, weight: 0.38, height: 0.5, traits: [0, 1, 0], tone: 0.3, fine: { 'head-oval': 0.5 }, hair: 'short02', brow: 'eyebrow007', outfit: 'male_casualsuit05', shoes: 'shoes06', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#6e7b5a', bottomColor: '#3f5f86' } },
   { name: 'Awa', recipe: { ...BASE, muscle: 0.5, weight: 0.55, height: 0.55, traits: [0, 0, 1], tone: 0.92, fine: { 'mouth-scale-horiz': 0.3, 'cheek-bones': 0.4 }, hair: 'crepus', outfit: 'female_casualsuit02', shoes: 'shoes06', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#d9a42e', bottomColor: '#7a4a86', nails: '#e2683a' } },
+  { name: 'Jack', recipe: { ...BASE, shape: 1, age: 0.12, muscle: 0.62, weight: 0.45, height: 0.56, traits: [1, 0, 0], tone: 0.12, fine: { 'chin-width': 0.3, 'head-square': 0.3 }, hair: 'short02', brow: 'eyebrow009', outfit: 'soldat1944', eyes: 'blue', hairColor: '#4a2c1c', beard: 'jours', lines: 0.6, veins: 0.4, fuzz: 0.4, ...SETS.soldat1944 } },
 ];
 
 const clamp = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
@@ -142,7 +155,7 @@ export function checkRecipe(raw: unknown, sliders?: readonly Slider[]): Recipe {
 }
 
 /** La version des formes et des images : elle augmente quand les mêmes réglages donnent un autre personnage. */
-const LOOKS = 3;
+const LOOKS = 4;
 
 /** L'empreinte d'une recette : deux recettes qui ont la même donnent le même personnage. */
 export function printOf(recipe: Recipe): string {
@@ -163,7 +176,7 @@ export function randomRecipe(sliders: readonly Slider[], random: () => number = 
   for (const s of sliders) if (s.both && !['buste', 'hanches', 'jambes'].includes(s.zone) && random() < 0.5) fine[s.id] = (random() - random()) * 0.45;
   const shapes = sliders.filter((s) => s.zone === 'visage');
   if (shapes.length) fine[one(shapes).id] = random() * 0.7;
-  const outfits = names(OUTFITS).filter((id) => id !== 'short' && id !== 'ajustee');
+  const outfits = names(OUTFITS).filter((id) => id !== 'short' && id !== 'ajustee' && !SETS[id]);
   const tone = (traits[1] * 0.4 + traits[2]) / all + (random() - 0.5) * 0.2;
   return checkRecipe({
     shape: man ? near(0.85, 1) : near(0, 0.15), age: random() ** 2, muscle: near(0.25, 0.8), weight: near(0.25, 0.85), height: near(0.3, 0.7),
@@ -171,7 +184,7 @@ export function randomRecipe(sliders: readonly Slider[], random: () => number = 
     lines: near(0.3, 0.7), veins: random() * 0.5, freckles: random() < (tone < 0.3 ? 0.35 : 0.05) ? near(0.3, 1) : 0, blush: near(0.1, 0.8), fuzz: man ? near(0, 0.9) : 0,
     beard: man && random() < 0.6 ? one(names(BEARDS)) : '', nails: !man && random() < 0.35 ? one(names(NAIL_COLORS)) : '',
     hair: one(names(HAIR)), brow: one(names(BROWS)), lash: man ? 'eyelashes01' : one(names(LASHES)), hat: random() < 0.08 ? 'fedora01' : '',
-    outfit: one(outfits), shoes: one(names(SHOES)), eyes: one(names(EYES)),
+    outfit: one(outfits), shoes: one(names(SHOES).filter((id) => id !== 'brodequins1944')), eyes: one(names(EYES)),
     hairColor: one(Object.keys(HAIR_COLORS).slice(0, 7)), topColor: one(Object.keys(CLOTH_COLORS)), bottomColor: one(Object.keys(CLOTH_COLORS).slice(1, 7)),
   }, sliders);
 }

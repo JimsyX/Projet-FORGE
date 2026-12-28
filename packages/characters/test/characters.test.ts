@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { bit } from '../src/library.ts';
-import { BASE, BEARDS, BROWS, buildBody, checkRecipe, DETAILS, EYES, faceTouch, HAIR, HATS, heightsOf, LASHES, LEAST, NAIL_COLORS, OUTFITS, pictureOf, PRESETS, printOf, randomName, randomRecipe, readLibrary, SHOES, SHORTS_ONLY_FROM, skinKey, skinOf, wornOutfit, writeGlb, type Library, type Recipe } from '../src/index.ts';
+import { BASE, BEARDS, BROWS, buildBody, checkRecipe, DETAILS, dressed, EYES, faceTouch, HAIR, HATS, heightsOf, LASHES, LEAST, NAIL_COLORS, OUTFITS, pictureOf, PRESETS, printOf, randomName, randomRecipe, readLibrary, SHOES, SHORTS_ONLY_FROM, skinKey, skinOf, wornOutfit, writeGlb, type Library, type Recipe } from '../src/index.ts';
 
 const DATA = new URL('../data/', import.meta.url);
 let library: Library;
@@ -55,6 +55,42 @@ function everything(): Recipe[] {
   for (const [key, ids] of Object.entries(lists)) Object.keys(ids).forEach((id, i) => list.push({ ...PRESETS[i % PRESETS.length]!.recipe, [key]: id }));
   return list;
 }
+
+/** Ce rayon touche-t-il un de ces triangles, à moins de cette distance (mètres) ? */
+function touches(from: number[], way: number[], { positions, indices }: { positions: Float32Array; indices: ArrayLike<number> }, most: number): boolean {
+  const [ox, oy, oz] = from as [number, number, number];
+  const [dx, dy, dz] = way as [number, number, number];
+  for (let t = 0; t < indices.length; t += 3) {
+    const a = indices[t]! * 3, b = indices[t + 1]! * 3, c = indices[t + 2]! * 3;
+    // Un triangle entièrement trop loin, d'un côté ou de l'autre, ne compte pas : c'est presque toujours le cas.
+    let away = false;
+    for (let k = 0; k < 3 && !away; k++) {
+      const p = positions[a + k]! - from[k]!, q = positions[b + k]! - from[k]!, r = positions[c + k]! - from[k]!;
+      away = (p > most && q > most && r > most) || (p < -most && q < -most && r < -most);
+    }
+    if (away) continue;
+    const [ax, ay, az] = [positions[a]!, positions[a + 1]!, positions[a + 2]!];
+    const [ex, ey, ez] = [positions[b]! - ax, positions[b + 1]! - ay, positions[b + 2]! - az];
+    const [fx, fy, fz] = [positions[c]! - ax, positions[c + 1]! - ay, positions[c + 2]! - az];
+    const [hx, hy, hz] = [dy * fz - dz * fy, dz * fx - dx * fz, dx * fy - dy * fx];
+    const det = ex * hx + ey * hy + ez * hz;
+    if (Math.abs(det) < 1e-14) continue;
+    const [sx, sy, sz] = [ox - ax, oy - ay, oz - az];
+    const u = (sx * hx + sy * hy + sz * hz) / det;
+    if (u < 0 || u > 1) continue;
+    const [qx, qy, qz] = [sy * ez - sz * ey, sz * ex - sx * ez, sx * ey - sy * ex];
+    const v = (dx * qx + dy * qy + dz * qz) / det;
+    if (v < 0 || u + v > 1) continue;
+    const far = (fx * qx + fy * qy + fz * qz) / det;
+    if (far > 1e-4 && far < most) return true;
+  }
+  return false;
+}
+/** Le milieu de chaque triangle. */
+const middles = ({ positions, indices }: { positions: Float32Array; indices: ArrayLike<number> }) =>
+  Array.from({ length: indices.length / 3 }, (_, t) => [0, 1, 2].map((k) => [0, 1, 2].reduce((sum, j) => sum + positions[indices[t * 3 + j]! * 3 + k]! / 3, 0)));
+/** Des corps très différents. */
+const BODIES: Partial<Recipe>[] = [{ shape: 1 }, { shape: 0 }, { shape: 1, weight: 1, age: 1 }, { shape: 0, weight: 1, muscle: 1 }, { shape: 0, weight: 0, height: 0 }, { shape: 1, muscle: 1, height: 1, traits: [0, 0, 1] }];
 
 describe('un personnage', () => {
   it('est toujours habillé : la peau sous la tenue ajustée n’est jamais dessinée', () => {
@@ -185,6 +221,51 @@ describe('un personnage', () => {
     expect(drop('beards')).toBeLessThan(drop('body') * 1.3);
   });
 
+  it('porte la tenue de 1944 entière : son équipement reste sur la veste, son casque couvre son crâne et ses cheveux', () => {
+    for (const shape of BODIES) {
+      for (const hair of ['short02', 'long01', 'crepus']) {
+        const recipe = { ...BASE, ...shape, hair, ...dressed(BASE, 'soldat1944') };
+        const { parts, height, triangles } = buildBody(library, recipe, { face: false });
+        const part = (kind: string) => parts.find((p) => p.kind === kind)!;
+        const helmet = part('hats');
+        const box = boxOf(helmet.positions) as [number, number][];
+        const [cx, , cz] = box.map(([a, b]) => (a + b) / 2) as [number, number, number];
+        expect(box[1]![1]).toBeGreaterThan(height);
+        // Tout ce qui est au-dessus du bord avant du casque est dedans.
+        const front = Math.max(...[0.9, 0.95].map((k) => box[1]![0] + (box[1]![1] - box[1]![0]) * (1 - k))) + 0.05;
+        for (const inside of [part('body'), part('hair')]) {
+          const above = middles(inside).filter(([, y]) => y! > front);
+          const out = above.filter(([x, y, z]) => {
+            const far = Math.hypot(x! - cx, z! - cz) || 1;
+            return !touches([x!, y!, z!], [(x! - cx) / far, 0, (z! - cz) / far], helmet, 0.2);
+          });
+          expect(out.length, `${inside.kind} ${hair} hors du casque`).toBe(0);
+        }
+        expect(triangles).toBeLessThan(25_000);
+        if (hair !== 'short02') continue;
+        // Bretelles, cartouchières, gourde : rien n'est avalé par la veste.
+        const gear = part('gear');
+        const shown = middles(gear).map((p, t) => ({ p, n: [0, 1, 2].map((k) => gear.normals[gear.indices[t * 3]! * 3 + k]!) })).filter(({ p, n }) => p[1]! > height * 0.5 && (n[0]! * p[0]! + n[2]! * p[2]!) / (Math.hypot(p[0]!, p[2]!) || 1) > 0.5);
+        expect(shown.length).toBeGreaterThan(150);
+        const lost = shown.filter(({ p, n }) => touches(p, n, part('top'), 0.03));
+        expect(lost.length / shown.length, 'équipement sous la veste').toBeLessThan(0.02);
+      }
+    }
+  });
+
+  it('laisse tomber ses cheveux longs sur sa veste, jamais dedans', () => {
+    for (const shape of BODIES) {
+      for (const outfit of ['soldat1944', 'male_casualsuit05', 'female_casualsuit01']) {
+        const { parts, height } = buildBody(library, { ...BASE, ...shape, hair: 'long01', hat: '', outfit }, { face: false });
+        const back = middles(parts.find((p) => p.kind === 'hair')!).filter(([x, y, z]) => y! < height * 0.8 && z! < 0 && Math.abs(x!) < 0.12);
+        expect(back.length).toBeGreaterThan(20);
+        const cloth = parts.filter((p) => ['top', 'gear'].includes(p.kind));
+        const lost = back.filter((p) => cloth.some((c) => touches(p, [0, 0, -1], c, 0.1)));
+        expect(lost.length / back.length, outfit).toBeLessThan(0.02);
+      }
+    }
+  });
+
   it('dit que ses poils brillent peu', () => {
     const recipe = { ...BASE, shape: 1, beard: 'pleine', hair: 'crepus' };
     const glb = writeGlb(library, recipe, buildBody(library, recipe, { face: false }), 'Essai');
@@ -253,6 +334,16 @@ describe('le fichier .glb', () => {
 });
 
 describe('la recette', () => {
+  it('met une tenue complète d’un seul choix, et la retire de même', () => {
+    const soldier = { ...BASE, ...dressed(BASE, 'soldat1944') };
+    expect(soldier).toMatchObject({ outfit: 'soldat1944', hat: 'casque1944', shoes: 'brodequins1944' });
+    expect(checkRecipe(soldier, library.sliders)).toEqual(soldier);
+    expect({ ...soldier, ...dressed(soldier, 'male_casualsuit04') }).toMatchObject({ outfit: 'male_casualsuit04', hat: '' });
+    // Le chapeau choisi à la main reste.
+    const other = Object.keys(HATS).find((id) => id && id !== 'casque1944')!;
+    expect(dressed({ ...soldier, hat: other }, 'male_casualsuit04')).toEqual({ outfit: 'male_casualsuit04' });
+  });
+
   it('se relit prudemment', () => {
     expect(checkRecipe(null)).toEqual({ ...BASE, outfit: LEAST });
     const read = checkRecipe({ ...BASE, shape: 7, age: 'vieux', tone: -3, traits: [0, 0, 0], hair: 'toString', eyes: 3, outfit: 'rien', topColor: 'red', bottomColor: '#ABCDEF', fine: { 'nose-hump': 9, inconnu: 1, 'NON VALIDE': 1, 'chin-width': 0 } }, library.sliders);
@@ -266,7 +357,7 @@ describe('la recette', () => {
     const some = Array.from({ length: 30 }, () => randomRecipe(library.sliders, random));
     for (const r of some) {
       expect(checkRecipe(r, library.sliders)).toEqual(r);
-      expect(['short', 'ajustee']).not.toContain(r.outfit);
+      expect(['short', 'ajustee', 'soldat1944']).not.toContain(r.outfit);
       expect(randomName(r, random).length).toBeGreaterThan(1);
     }
     expect(new Set(some.map(printOf)).size).toBe(30);

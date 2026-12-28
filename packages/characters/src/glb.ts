@@ -14,7 +14,7 @@ export interface Picture {
   bytes: Uint8Array;
 }
 
-const NAMES: Record<PartKind, string> = { body: 'Peau', nails: 'Ongles', mouth: 'Bouche', top: 'Haut', bottom: 'Bas', shoes: 'Chaussures', hair: 'Cheveux', beards: 'Barbe', hats: 'Chapeau', eyebrows: 'Sourcils', eyelashes: 'Cils', eyes: 'Yeux', teeth: 'Dents' };
+const NAMES: Record<PartKind, string> = { body: 'Peau', nails: 'Ongles', mouth: 'Bouche', top: 'Haut', bottom: 'Bas', gear: 'Équipement', shoes: 'Chaussures', hair: 'Cheveux', beards: 'Barbe', hats: 'Chapeau', eyebrows: 'Sourcils', eyelashes: 'Cils', eyes: 'Yeux', teeth: 'Dents' };
 
 /** La force des reflets d'une surface, dans un fichier 3D. */
 const SPECULAR = 'KHR_materials_specular';

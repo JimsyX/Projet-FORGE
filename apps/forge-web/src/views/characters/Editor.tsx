@@ -1,4 +1,4 @@
-import { BEARDS, BROWS, checkRecipe, CLOTH_COLORS, EYES, HAIR, HAIR_COLORS, HATS, LASHES, NAIL_COLORS, OUTFITS, printOf, randomRecipe, SHOES, SHORTS_ONLY_FROM, type Library, type Recipe } from '@eco/characters';
+import { BEARDS, BROWS, checkRecipe, dressed, CLOTH_COLORS, EYES, HAIR, HAIR_COLORS, HATS, LASHES, NAIL_COLORS, OUTFITS, printOf, randomRecipe, SHOES, SHORTS_ONLY_FROM, type Library, type Recipe } from '@eco/characters';
 import { applyLook, ENGINE_MESSAGES, followPage, startEngine, type EngineHandle, type NearPart } from '@eco/engine';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon.tsx';
@@ -388,7 +388,7 @@ export default function CharacterEditor({ character }: { character: Character })
 
           {tab === 'tenue' && (
             <div role="tabpanel" aria-label="Tenue">
-              <Picks name="outfit" label="Tenue" options={recipe.shape >= SHORTS_ONLY_FROM ? OUTFITS : withoutShorts} recipe={recipe} onPick={(outfit) => choose({ outfit })} />
+              <Picks name="outfit" label="Tenue" options={recipe.shape >= SHORTS_ONLY_FROM ? OUTFITS : withoutShorts} recipe={recipe} onPick={(outfit) => choose(dressed(recipe, outfit))} />
               <Swatches name="topColor" label={ONE_COLOR.has(recipe.outfit) ? 'Couleur' : 'Haut'} colors={CLOTH_COLORS} value={recipe.topColor} onPick={(topColor) => slide({ topColor })} />
               {!ONE_COLOR.has(recipe.outfit) && <Swatches name="bottomColor" label="Bas" colors={CLOTH_COLORS} value={recipe.bottomColor} onPick={(bottomColor) => slide({ bottomColor })} />}
               <Picks name="shoes" label="Aux pieds" options={SHOES} recipe={recipe} onPick={(shoes) => choose({ shoes })} />

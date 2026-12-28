@@ -5,6 +5,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 import details
+import soldier
 import strands
 
 SMOOTH = Image.LANCZOS
@@ -212,4 +213,8 @@ def make(src, P, fit, out):
     for k in ('blue', 'brown', 'darkbrown', 'green', 'grey', 'brownlight'):
         save(_sheet(src, f'eyes_{k}.png').convert('RGBA').resize((256, 256), SMOOTH).quantize(128, method=Image.Quantize.FASTOCTREE), f'yeux-{k}.png', optimize=True)
     save(_teeth(src), 'dents.jpg', quality=82)
+    save(soldier.cloth_picture(src), f'tenue-{soldier.OUTFIT}.jpg', quality=80)
+    save(soldier.boots_picture(src), f'chaussures-{soldier.BOOTS}.jpg', quality=84)
+    save(soldier.gear_picture(), f'equipement-{soldier.OUTFIT}.jpg', quality=84)
+    save(soldier.helmet_picture(), f'chapeau-{soldier.HELMET}.jpg', quality=84)
     return sum(os.path.getsize(f'{out}/{f}') for f in os.listdir(out))
