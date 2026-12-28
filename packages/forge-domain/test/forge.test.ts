@@ -97,7 +97,7 @@ describe('Forge — du questionnaire au projet', () => {
     expect(a.risks[0]?.level).toBe('élevé');
   });
 
-  it('les jeux, les moteurs et les objets 3D s’appuient sur le moteur de Forge, pas sur un autre', async () => {
+  it('les jeux, les moteurs et les objets 3D s’appuient sur BoréalFX, pas sur un autre', async () => {
     const core = (await started()).core();
     const others = ['threejs', 'babylonjs', 'pixijs'];
     const projects: Record<string, string | string[]>[] = [

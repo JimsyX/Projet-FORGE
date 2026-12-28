@@ -57,9 +57,9 @@ export function plan(bp: Blueprint): PrototypePlan {
         keep: ['Boucle principale', 'Un triangle puis un modèle', 'Caméra'],
         later,
         steps: [
-          step('Boucle et fenêtre de rendu', 'Écran effacé à chaque image', 1, 'Laboratoire moteur'),
-          step('Première géométrie', 'Un modèle affiché', 2, 'Laboratoire moteur'),
-          step('Caméra et contrôle', 'Navigation dans la scène', 1, 'Laboratoire moteur'),
+          step('Boucle et fenêtre de rendu', 'Écran effacé à chaque image', 1, 'BoréalFX'),
+          step('Première géométrie', 'Un modèle affiché', 2, 'BoréalFX'),
+          step('Caméra et contrôle', 'Navigation dans la scène', 1, 'BoréalFX'),
           step('Matériau personnalisé', 'Un effet visuel', 2, 'Graphe de shaders'),
           step('Mesure de performance', 'Rapport d’images par seconde', 0.5),
         ],

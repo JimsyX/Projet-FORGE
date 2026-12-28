@@ -468,7 +468,7 @@ test('Placer dans ma scène : la chaise est posée à sa vraie taille, et retrou
   await page.getByTestId('conception-place').click();
 
   // Le Laboratoire s'ouvre sur l'éditeur de scène, moteur démarré, et la chaise y est posée.
-  await expect(page.getByRole('heading', { name: 'Laboratoire moteur' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'BoréalFX' })).toBeVisible();
   const editor = page.getByTestId('editor');
   await expect(editor).toHaveAttribute('data-editor-objects', '1', { timeout: 20_000 });
   await expect(page.getByTestId('editor-note')).toContainText('« Chaise » est posé dans la scène à sa vraie taille (44 × 44 × 85 cm)');

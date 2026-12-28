@@ -431,9 +431,9 @@ test('projet Moteur graphique sur téléphone : chaque prochaine étape mène qu
   await expect(review.locator('ol li')).toHaveText([/^Préparation/, /^Création/, /^Assemblage/, /^Vérification/, /^Livraison/]);
   await card.getByRole('button', { name: /C’est fait/ }).click();
 
-  // 2. Le Laboratoire moteur : un titre court, et un bouton qui l'ouvre.
-  await expect(title).toHaveText('Laboratoire moteur');
-  await expect(card.getByRole('link', { name: /Ouvrir le Laboratoire moteur/ })).toHaveAttribute('href', '#/moteur');
+  // 2. BoréalFX : un titre court, et un bouton qui l'ouvre.
+  await expect(title).toHaveText('BoréalFX');
+  await expect(card.getByRole('link', { name: /Ouvrir BoréalFX/ })).toHaveAttribute('href', '#/moteur');
   // Plus aucune étape n'attend un outil : l'Empaqueteur mobile est arrivé en 14h, le graphe de nœuds en 14k-3b.
   await expect(card.getByTestId('next-waiting')).toHaveCount(0);
   await card.getByRole('button', { name: /C’est fait/ }).click();

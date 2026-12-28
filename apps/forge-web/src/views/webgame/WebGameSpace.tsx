@@ -1,6 +1,6 @@
 import type { Project } from '@eco/forge';
-import type { WebApp } from '@eco/web-app';
-import { useState } from 'react';
+import { keepCharacters, type WebApp } from '@eco/web-app';
+import { lazy, Suspense, useState } from 'react';
 import { Card } from '../../components/ui.tsx';
 import { forge, useAsync } from '../../forge.ts';
 import { href } from '../../router.ts';
@@ -8,6 +8,8 @@ import { aboutOf, weight, type WebGameAbout } from './about.ts';
 import { PickZip } from './BringGame.tsx';
 import { webGames } from './shelf.ts';
 import { WebGameReport } from './WebGameReport.tsx';
+
+const GameCharacters = lazy(() => import('./GameCharacters.tsx'));
 
 type Note = { ok: boolean; text: string; undo?: () => Promise<void> };
 
@@ -27,17 +29,23 @@ export function WebGameSpace({ project, web }: { project: Project; web: WebGameA
       await shelf.put(project.id, app);
       setNote({ ok: true, text: 'Les fichiers du jeu sont là.' });
     } else {
-      const before = await shelf.get(project.id);
-      await shelf.put(project.id, app);
-      try {
-        const next = await forge.core().projects.update(project.id, { content: { ...project.content, webGame: aboutOf(app) } }, { bump: 'minor', note: 'Nouveaux fichiers du jeu' });
-        setNote({ ok: true, text: `Le jeu passe en version ${next.version}. Ta progression est gardée.` });
-      } catch (e) {
-        if (before) await shelf.put(project.id, before);
-        throw e;
-      }
+      const version = await save(await keepCharacters(await shelf.get(project.id), app), 'Nouveaux fichiers du jeu');
+      setNote({ ok: true, text: `Le jeu passe en version ${version}. Ta progression est gardée.` });
     }
     setTurn((t) => t + 1);
+  };
+
+  /** Range ces fichiers, et le projet change de version ; s'il refuse, les anciens reviennent. */
+  const save = async (app: WebApp, what: string): Promise<string> => {
+    const shelf = webGames();
+    const before = await shelf.get(project.id);
+    await shelf.put(project.id, app);
+    try {
+      return (await forge.core().projects.update(project.id, { content: { ...project.content, webGame: aboutOf(app) } }, { bump: 'minor', note: what })).version;
+    } catch (e) {
+      if (before) await shelf.put(project.id, before);
+      throw e;
+    }
   };
 
   const erase = async () => {
@@ -62,18 +70,18 @@ export function WebGameSpace({ project, web }: { project: Project; web: WebGameA
           {data && !data.here ? (
             <>
               <p className="alert alert-warn" role="alert" data-testid="web-game-absent">
-                Les fichiers de ce jeu ne sont pas sur cet appareil. Donne son .zip pour y jouer ici (il faut environ {weight(web.bytes)} de libre).
+                Les fichiers de ce jeu ne sont pas sur cet appareil. Donne son fichier (.zip ou .apk) pour y jouer ici (il faut environ {weight(web.bytes)} de libre).
               </p>
-              <PickZip primary label="Choisir le .zip du jeu" onApp={replace} onError={(text) => setNote(text ? { ok: false, text } : undefined)} />
+              <PickZip primary label="Choisir le fichier du jeu" onApp={replace} onError={(text) => setNote(text ? { ok: false, text } : undefined)} />
             </>
           ) : (
             <>
-              <p>Il vient d’ailleurs, et il est complet : il n’y a pas d’étapes à suivre. Pour le changer, retourne là où tu l’as fait, puis redonne son .zip ici.</p>
+              <p>Il vient d’ailleurs, et il est complet : il n’y a pas d’étapes à suivre. Pour le changer, retourne là où tu l’as fait, puis redonne son .zip ou son .apk ici.</p>
               <div className="row">
                 <a className="btn btn-primary" href={href({ name: 'jouer', project: project.id })}>
                   ▶ Jouer
                 </a>
-                <PickZip label="Donner une nouvelle version (.zip)" onApp={replace} onError={(text) => setNote(text ? { ok: false, text } : undefined)} />
+                <PickZip label="Donner une nouvelle version" onApp={replace} onError={(text) => setNote(text ? { ok: false, text } : undefined)} />
                 {data?.kept && (
                   <button className="btn" onClick={() => void erase()} data-testid="web-game-erase">
                     Effacer la progression
@@ -94,6 +102,18 @@ export function WebGameSpace({ project, web }: { project: Project; web: WebGameA
             </p>
           )}
         </Card>
+        {data?.here && (
+          <Suspense fallback={null}>
+            <GameCharacters
+              project={project.id}
+              print={web.print}
+              onChange={async (app, what) => {
+                const version = await save(app, what);
+                setNote({ ok: true, text: `${what}. Le jeu passe en version ${version}.` });
+              }}
+            />
+          </Suspense>
+        )}
         <Card title="Où il tourne" icon="🛡️">
           <p>Dans une boîte fermée : il a l’écran, le son, le clavier, la souris, les doigts et la manette. Il n’a pas Internet, et ne voit ni tes autres projets ni tes clés.</p>
         </Card>

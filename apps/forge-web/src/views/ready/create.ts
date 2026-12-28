@@ -9,7 +9,7 @@ import type { ReadyGame } from './list.ts';
 export async function keepAssets(game: Pick<Game, 'assets'>, shelf: Pick<ModelShelf, 'keep'>): Promise<void> {
   for (const { key, kind, files, plan } of game.assets) {
     const result = await shelf.keep({ key, ...(kind === 'sound' ? { kind } : {}), files, ...(plan !== undefined ? { plan } : {}) });
-    if (result === 'full') throw new Error('Il n’y a plus de place pour les modèles de ce jeu. Dans le Laboratoire moteur, retire ceux qui ne servent plus, puis recommence.');
+    if (result === 'full') throw new Error('Il n’y a plus de place pour les modèles de ce jeu. Dans BoréalFX, retire ceux qui ne servent plus, puis recommence.');
     if (result === 'failed') throw new Error('Cet appareil refuse de garder les modèles du jeu (stockage plein, ou navigation privée). Rien n’a été créé.');
   }
 }

@@ -11,3 +11,4 @@ export { readWebApp, REMOVED_KEY, screenOf, WebAppError, type ReadOptions, type 
 export type { PlayerKind } from './players.ts';
 export { problem, remarks } from './remarks.ts';
 export { playInWindow, PROJECT_PARAM } from './window.ts';
+export { CHARACTER_SHEET, characterSlots, keepCharacters, withCharacter, type CharacterSlot, type SlotCharacter } from './characters.ts';

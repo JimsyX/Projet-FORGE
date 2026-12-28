@@ -4,7 +4,7 @@ import { isMobileApp } from './platform.ts';
 /**
  * Chargement du moteur graphique (phase 14a). Le module WebAssembly est produit par
  * « pnpm engine:build » dans packages/engine/pkg/ ; s'il est absent (clone sans Rust),
- * Forge démarre quand même et le Laboratoire moteur explique comment le compiler.
+ * Forge démarre quand même et BoréalFX explique comment le compiler.
  * Le fichier .wasm n'est téléchargé qu'à l'ouverture du Laboratoire (chargement à la demande).
  */
 interface WasmBindgenModule extends EngineModule {
@@ -50,7 +50,7 @@ export const engineState = (): Promise<string> =>
 export const mobileDevice = isMobileApp || (typeof navigator !== 'undefined' && /Android|iPhone|iPad/i.test(navigator.userAgent));
 
 /**
- * Caméra en orbite au doigt et à la souris (Laboratoire moteur, Conception 3D) : un doigt (ou la
+ * Caméra en orbite au doigt et à la souris (BoréalFX, Conception 3D) : un doigt (ou la
  * souris) tourne, deux doigts pincent pour zoomer, la molette zoome. `active` dit si les gestes
  * sont pour la caméra (dans l'éditeur de scène, ils sont pour l'éditeur). Renvoie la fonction
  * qui retire ce suivi.

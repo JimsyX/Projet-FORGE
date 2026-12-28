@@ -152,7 +152,7 @@ describe('Carte des zones du dépôt', () => {
       'apps/forge-web/src/components/DeveloperPanel.tsx',
       'apps/forge-web/src/components/NewModule.tsx',
       'docs/ROADMAP.md',
-      // 14a : le moteur graphique (Rust), son chargeur et le Laboratoire moteur.
+      // 14a : le moteur graphique (Rust), son chargeur et BoréalFX.
       'engine/crates/engine-core/src/caps.rs',
       'engine/crates/engine-core/src/step.rs',
       'engine/crates/engine-core/src/frame.rs',

@@ -55,12 +55,12 @@ export const FORGE_RULES: Rule<Recommendation>[] = [
 
   // 2D & animation
   { id: 'animation', when: { any: [{ tag: 'type:animation' }, { tag: 'animation' }] }, because: 'Animation', then: [...tools('tool.animator-2d'), ...tech('lottie'), ...mods(M.render)] },
-  { id: '2d-render', when: { all: [{ tag: '2d' }, { any: [{ tag: 'type:game' }, { tag: 'type:engine' }] }] }, because: 'Rendu 2D par le moteur de Forge', then: tech(...FORGE_ENGINE) },
+  { id: '2d-render', when: { all: [{ tag: '2d' }, { any: [{ tag: 'type:game' }, { tag: 'type:engine' }] }] }, because: 'Rendu 2D par BoréalFX', then: tech(...FORGE_ENGINE) },
   { id: '2d-animation', when: { all: [{ tag: '2d' }, { tag: 'type:animation' }] }, because: 'Dessin animé en 2D', then: tech('pixijs') },
 
   // Jeu
   { id: 'game', when: { tag: 'type:game' }, because: 'Jeu vidéo', then: [...tools('tool.game-logic', 'tool.scene-editor'), ...mods(M.render, M.data)] },
-  { id: 'game-3d', when: { all: [{ tag: 'type:game' }, { tag: '3d' }] }, because: 'Jeu en 3D, par le moteur de Forge', then: [...tools('tool.modeler-3d'), ...tech(...FORGE_ENGINE, 'gltf')] },
+  { id: 'game-3d', when: { all: [{ tag: 'type:game' }, { tag: '3d' }] }, because: 'Jeu en 3D, par BoréalFX', then: [...tools('tool.modeler-3d'), ...tech(...FORGE_ENGINE, 'gltf')] },
   { id: 'physics', when: { tag: 'physics' }, because: 'Le genre ou les fonctions demandent de la physique', then: [...tools('tool.physics'), ...tech('rapier')] },
   { id: 'game-audio', when: { tag: 'type:game' }, because: 'Sons et musique du jeu', then: [...tools('tool.audio-studio'), ...tech('web-audio')] },
 

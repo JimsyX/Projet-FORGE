@@ -31,7 +31,7 @@ export default function WebPlay({ project }: { project: string }) {
         </div>
       </header>
       <div className="alert" role="alert" data-testid="player-blocked">
-        <p>Les fichiers de ce jeu ne sont pas sur cet appareil : donne son .zip depuis la page du projet.</p>
+        <p>Les fichiers de ce jeu ne sont pas sur cet appareil : donne son fichier depuis la page du projet.</p>
         <a className="btn" href={back}>
           Ouvrir le projet
         </a>
