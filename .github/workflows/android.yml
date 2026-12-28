@@ -332,7 +332,7 @@ jobs:
           for m in set read exists delete; do
             grep -q "name *: '$m'" "$dex/coffre.txt" || { echo "VaultPlugin.$m absent de Forge"; exit 1; }
           done
-          # ADR-170 : l'IA du téléphone. Le greffon et son moteur gardent leurs vrais noms ; le moteur n'existe
+          # ADR-171 : l'IA du téléphone. Le greffon et son moteur gardent leurs vrais noms ; le moteur n'existe
           # qu'en 64 bits, et ses bibliothèques sont rangées pour les pages de mémoire de 16 Ko.
           awk "/Class descriptor  : 'Lapp\/ecosysteme\/forge\/BrainPlugin;'/{on=1} on&&/^Class #/{exit} on" "$dex/dump.txt" > "$dex/ia.txt"
           for m in info answer stop close awake; do
@@ -527,7 +527,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      # L'IA du téléphone (ADR-170) : un modèle d'essai officiel de LiteRT-LM, minuscule et rempli au hasard, de la
+      # L'IA du téléphone (ADR-171) : un modèle d'essai officiel de LiteRT-LM, minuscule et rempli au hasard, de la
       # même version que le moteur rangé dans Forge (gen/android/app/build.gradle.kts).
       - name: Modèle d'essai pour l'IA du téléphone
         run: |

@@ -8,7 +8,7 @@ import { Copy } from './Exchange.tsx';
 import { ProposedModels } from './ModelGuide.tsx';
 
 /**
- * L'IA du téléphone (ADR-170) : ce qu'il peut faire, le modèle à télécharger, et sa vitesse mesurée ici, pas
+ * L'IA du téléphone (ADR-171) : ce qu'il peut faire, le modèle à télécharger, et sa vitesse mesurée ici, pas
  * promise ailleurs.
  */
 

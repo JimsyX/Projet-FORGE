@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { asked, insideTheApp } from './inside-app.ts';
 
-// L'IA du téléphone (ADR-170), dans Forge pour Android : la page, avec un faux backend. Ce que fait le vrai est
+// L'IA du téléphone (ADR-171), dans Forge pour Android : la page, avec un faux backend. Ce que fait le vrai est
 // vérifié en Rust (src/phone.rs), puis sur un téléphone Android émulé, avec le vrai moteur (emulator.sh).
 
 test.use({

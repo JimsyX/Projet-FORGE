@@ -58,7 +58,7 @@ export interface OllamaOptions {
 }
 
 /**
- * Ollama : IA locale, installation simple, gère le téléchargement des modèles. L'IA du téléphone (ADR-170)
+ * Ollama : IA locale, installation simple, gère le téléchargement des modèles. L'IA du téléphone (ADR-171)
  * parle comme lui, par le backend de Forge : même fournisseur, autre transport.
  */
 export function ollama(options: OllamaOptions = {}): ProviderAdapter {

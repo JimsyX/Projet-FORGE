@@ -1,5 +1,5 @@
 /**
- * L'IA du téléphone (ADR-170) dans Forge installé, sur l'émulateur Android (emulator.sh) : le vrai moteur, avec un
+ * L'IA du téléphone (ADR-171) dans Forge installé, sur l'émulateur Android (emulator.sh) : le vrai moteur, avec un
  * modèle d'essai officiel de LiteRT-LM, minuscule (32 Mo) et rempli au hasard. Ses réponses ne veulent rien dire ;
  * tout le chemin, lui, est le vrai : la page, le backend, le greffon Android, le moteur.
  *

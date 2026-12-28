@@ -479,6 +479,8 @@ mod tests {
                 streams: crate::ai::Streams::default(),
                 downloads: crate::forge_source::Downloads::default(),
                 phone: None,
+                updates: crate::game_update::Updates::default(),
+                parcel: Default::default(),
             },
             approver,
         )

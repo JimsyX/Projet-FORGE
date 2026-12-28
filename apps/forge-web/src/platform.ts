@@ -15,7 +15,7 @@ export const isDesktop: boolean = typeof window !== 'undefined' && '__TAURI_INTE
  */
 export const isMobileApp: boolean = isDesktop && typeof navigator !== 'undefined' && /Android|iPhone|iPad/i.test(navigator.userAgent);
 
-/** Forge installé sur Android : l'IA y tourne dans le téléphone (ADR-170). */
+/** Forge installé sur Android : l'IA y tourne dans le téléphone (ADR-171). */
 export const isAndroidApp: boolean = isMobileApp && /Android/i.test(navigator.userAgent);
 
 type DesktopModule = typeof import('./desktop.ts');

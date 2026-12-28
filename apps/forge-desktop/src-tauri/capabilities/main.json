@@ -45,6 +45,10 @@
     "allow-github-status",
     "allow-github-token-status",
     "allow-web-game-open",
+    "allow-game-update-look",
+    "allow-game-update-get",
+    "allow-game-update-send",
+    "allow-parcel-add",
     "allow-app-ready"
   ]
 }

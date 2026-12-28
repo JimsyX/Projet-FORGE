@@ -85,7 +85,7 @@ export interface ProposedModel {
  */
 export const PROPOSED_MODELS: readonly ProposedModel[] = proposed;
 
-/** Pour Forge sur Android (ADR-170) : `phone-models.json`, lu aussi par le backend, avec l'adresse et l'empreinte. */
+/** Pour Forge sur Android (ADR-171) : `phone-models.json`, lu aussi par le backend, avec l'adresse et l'empreinte. */
 export const PHONE_MODELS: readonly ProposedModel[] = phone;
 
 /**

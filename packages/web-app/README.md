@@ -36,6 +36,39 @@ une fiche `personnages.json` :
 garde son personnage. Le modèle a le squelette de Forge (68 os, sans rotation au repos), en mètres ; au jeu de le
 faire bouger. `keepCharacters` reporte les choix sur une nouvelle version du jeu. Voir ADR-166.
 
+Une place peut aussi avoir une `recipe` : les réglages d'atelier du personnage livré avec le jeu, dans le fichier
+`model`. « Modifier » le fait alors entrer dans « Mes personnages ».
+`node apps/forge-web/scripts/personnages-d-un-jeu.mjs <dossier>` fabrique tous ces fichiers d'après leurs recettes.
+
+## Sa lumière et ses mises à jour (16-2)
+
+Deux autres fiches, à la racine du jeu elles aussi, et que **le jeu lit** à son démarrage.
+
+`rendu.json` : des réglages de 0 à 100, parmi `LOOK_SETTINGS`. À 50 (100 pour `style`), le jeu est tel qu'il a été
+fait. `withLook` les change, `keepLook` les reporte sur une nouvelle version du jeu.
+
+```json
+{ "format": "forge-rendu", "version": 1, "settings": { "exposure": 50, "sun": 50, "fog": 50, "style": 100 } }
+```
+
+`jeu.json` : où sont ses versions construites (une publication GitHub, et le nom du `.zip`), et son application
+Android.
+
+```json
+{
+  "format": "forge-jeu", "version": 1, "id": "mon-jeu", "build": 12,
+  "update": { "github": "Studio/Mon-Jeu", "tag": "derniere", "file": "jeu.zip" },
+  "android": "com.studio.jeu"
+}
+```
+
+« Mettre à jour le jeu » prend ce `.zip` (backend de Forge, `src-tauri/src/game_update.rs`), y remet les choix faits
+dans Forge, puis le remet à l'application installée : l'action `app.ecosysteme.forge.action.UPDATE_GAME`, le type
+`application/zip`, et une adresse `content://` à lire. À l'application de vérifier que l'envoi vient de
+`app.ecosysteme.forge` (`getCallingPackage()`), de demander, de ranger les fichiers à côté des anciens, et de répondre
+`RESULT_OK`. Strain Chronicles (`android-app/`) sert d'exemple : une version qui ne démarre pas y laisse la place à la
+précédente. Voir ADR-170.
+
 ## Publier (15-2)
 
 Dans Forge, « 🚀 Publier » fait du projet une application **Android** (APK, ou fichier pour Google Play),

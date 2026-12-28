@@ -187,7 +187,7 @@ Hope utilise aujourd'hui Gemini directement depuis le navigateur (faille S1 dans
 - **L'ambiance animée s'arrête pendant que l'IA de l'appareil calcule** : sans carte graphique, elle prenait un cœur entier, et le modèle n'avait écrit que 38 jetons en une minute ; ambiance arrêtée, des réponses entières arrivent en 17 à 33 s.
 - **Limites connues** : un petit modèle se trompe et le dit rarement ; la page web publiée sur Internet ne peut pas joindre l'IA de l'ordinateur, l'application installée si.
 
-## 12. L'IA du téléphone (ADR-170)
+## 12. L'IA du téléphone (ADR-171)
 
 Dans Forge pour Android, l'IA de l'appareil est **LiteRT-LM**, rangé dans l'application. Rien d'autre ne change : même page, même Hub, mêmes règles.
 

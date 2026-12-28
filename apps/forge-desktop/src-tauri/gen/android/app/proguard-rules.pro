@@ -20,6 +20,6 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
-# L'IA du téléphone (ADR-170) : la bibliothèque native de LiteRT-LM appelle ces classes par leur nom, et ne
+# L'IA du téléphone (ADR-171) : la bibliothèque native de LiteRT-LM appelle ces classes par leur nom, et ne
 # fournit pas de règle pour elle-même.
 -keep class com.google.ai.edge.litertlm.** { *; }

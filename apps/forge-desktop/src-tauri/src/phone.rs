@@ -1,4 +1,4 @@
-//! L'IA du téléphone (ADR-170) : un modèle rangé sur l'appareil, qui répond sans Internet.
+//! L'IA du téléphone (ADR-171) : un modèle rangé sur l'appareil, qui répond sans Internet.
 //!
 //! Le calcul est fait par LiteRT-LM, le moteur libre de Google (`BrainPlugin.kt`). Ici :
 //!
@@ -550,7 +550,7 @@ impl PhoneAi {
         while done < model.bytes {
             let from = done;
             let mut told = Instant::now();
-            let received = http.download(&model.url, from, stop, &mut |event| {
+            let received = http.receive(&model.url, from, stop, &mut |event| {
                 match event {
                     Chunk::FromStart => {
                         restart(&mut part)?;
@@ -1169,7 +1169,7 @@ mod tests {
         assert_eq!(lines[0]["error"], "tu as quitté Forge");
 
         // Un texte trop long se dit clairement, et la puce graphique n'y est pour rien.
-        Files::new(&dir.0, &name())
+        Files::new(&dir.0, name())
             .keep(&Tuning {
                 gpu: true,
                 ..Tuning::default()

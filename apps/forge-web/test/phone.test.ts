@@ -5,7 +5,7 @@ import { report } from '../src/views/assistant/Phone.tsx';
 
 const speed = (shortAnswer: number, heat = 0): PhoneSpeed => ({ loadMs: 1500, firstMs: 900, readPerSecond: 219.6, writePerSecond: 17.26, memoryMb: 1900, heat, shortAnswer });
 
-describe('L’IA du téléphone (ADR-170)', () => {
+describe('L’IA du téléphone (ADR-171)', () => {
   it('la mesure à copier : le téléphone, le modèle et des chiffres, rien d’autre', () => {
     expect(report('Google Pixel 6 · Android 16', 'gemma-4-e2b', { gpu: false, cpuSpeed: speed(12.04, 7), gpuProblem: 'Elle a cessé de répondre.' }).split('\n')).toEqual([
       'Google Pixel 6 · Android 16 · gemma-4-e2b',

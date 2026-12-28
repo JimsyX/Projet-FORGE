@@ -63,7 +63,7 @@ class Job {
 }
 
 /**
- * L'IA du téléphone (ADR-170) : LiteRT-LM, le moteur libre de Google, et un seul modèle à la fois.
+ * L'IA du téléphone (ADR-171) : LiteRT-LM, le moteur libre de Google, et un seul modèle à la fois.
  *
  * - Le modèle reste en mémoire entre deux messages ; `close` la rend.
  * - Tant que la conversation continue, le moteur garde ce qu'il a déjà lu : seul le nouveau message est lu.

@@ -57,7 +57,7 @@ class BrainAwake {
 private const val KEEP_MS = 3 * 60_000L
 
 /**
- * L'IA du téléphone (ADR-170), côté Android : la mémoire et la place du téléphone, et les réponses de `Brain`.
+ * L'IA du téléphone (ADR-171), côté Android : la mémoire et la place du téléphone, et les réponses de `Brain`.
  *
  * Ce greffon n'est appelé que par le backend Rust (`phone.rs`). La page web ne peut pas l'appeler : aucune
  * capacité ne lui en donne le droit (`capabilities/main.json`). Il n'écrit rien dans le journal du téléphone.
