@@ -1,6 +1,6 @@
-import { MemoryStorage, type AIProvider } from '@eco/core';
+import { MemoryStorage, staticSource, type AIProvider, type UpdateSource } from '@eco/core';
 import { describe, expect, it, vi } from 'vitest';
-import { createForge, FORGE_MODULES as M, FORGE_QUESTIONNAIRE, FORGE_RULES, validateProject, type Forge } from '../src/index.ts';
+import { createForge, FORGE_MODULES as M, FORGE_QUESTIONNAIRE, FORGE_RULES, TOOLS, validateProject, type Forge } from '../src/index.ts';
 
 const GAME = {
   type: 'game',
@@ -8,9 +8,7 @@ const GAME = {
   experience: 'beginner',
   game_dimension: '3d',
   game_genre: 'platformer',
-  multiplayer: true,
   platforms: ['web', 'windows', 'android'],
-  data_storage: 'cloud',
   audience: 'public',
   publish: true,
   team: 'solo',
@@ -18,8 +16,8 @@ const GAME = {
   timeline: 'weekend',
 };
 
-async function started(storage = new MemoryStorage()): Promise<Forge> {
-  const forge = createForge({ storage });
+async function started(storage = new MemoryStorage(), updateSources: UpdateSource[] = []): Promise<Forge> {
+  const forge = createForge({ storage, updateSources });
   await forge.start();
   return forge;
 }
@@ -62,7 +60,7 @@ describe('Forge — du questionnaire au projet', () => {
   it('chaque type de projet produit un plan cohérent', async () => {
     const forge = await started();
     const core = forge.core();
-    for (const type of core.catalogs.projectTypes.all()) {
+    for (const type of core.catalogs.projectTypes.all().filter((t) => t.ready)) {
       // Répond automatiquement : premier choix de chaque question visible.
       const s = core.startQuestionnaire({ type: type.id });
       for (let q = s.current(); q; q = s.current()) {
@@ -80,15 +78,17 @@ describe('Forge — du questionnaire au projet', () => {
     }
   });
 
-  it('un jeu 3D multijoueur entraîne réseau, physique, alertes et publication', async () => {
+  it('un jeu 3D entraîne physique, Conception 3D, alertes et publication', async () => {
     const forge = await started();
     const bp = forge.core().blueprint(GAME);
     const tools = bp.tools.map((t) => t.item.id);
     const techs = bp.technologies.map((t) => t.item.id);
-    expect(tools).toEqual(expect.arrayContaining(['tool.realtime', 'tool.physics', 'tool.modeler-3d', 'tool.packager-mobile', 'tool.packager-desktop']));
-    expect(techs).toEqual(expect.arrayContaining(['websocket', 'webrtc', 'rapier', 'wgpu', 'capacitor', 'tauri']));
+    expect(tools).toEqual(expect.arrayContaining(['tool.scene-editor', 'tool.physics', 'tool.architect', 'tool.packager-mobile', 'tool.packager-desktop']));
+    expect(techs).toEqual(expect.arrayContaining(['rapier', 'wgpu', 'tauri']));
     expect(bp.publishTargets.map((t) => t.item.id)).toEqual(expect.arrayContaining(['web-link', 'play-store', 'pc-stores', 'download']));
     expect(bp.warnings.length).toBeGreaterThanOrEqual(3);
+    // Rien d'annoncé : chaque outil cité existe et s'ouvre (ADR-168).
+    expect(bp.tools.filter((t) => t.item.maturity === 'prévu')).toEqual([]);
     // Chaque recommandation est justifiée.
     expect(bp.tools.every((t) => t.reasons.length > 0)).toBe(true);
 
@@ -97,14 +97,12 @@ describe('Forge — du questionnaire au projet', () => {
     expect(a.risks[0]?.level).toBe('élevé');
   });
 
-  it('les jeux, les moteurs et les objets 3D s’appuient sur BoréalFX, pas sur un autre', async () => {
+  it('les jeux et les objets 3D s’appuient sur BoréalFX, pas sur un autre', async () => {
     const core = (await started()).core();
     const others = ['threejs', 'babylonjs', 'pixijs'];
     const projects: Record<string, string | string[]>[] = [
       { type: 'game', game_dimension: '3d' },
       { type: 'game', game_dimension: '2d' },
-      { type: 'engine', engine_target: '2d' },
-      { type: 'engine', engine_target: 'realtime-3d' },
       { type: 'model3d', model_usage: ['viz'] },
     ];
     for (const answers of projects) {
@@ -161,32 +159,42 @@ describe('Forge — du questionnaire au projet', () => {
   it('génère un squelette portable et un audit de sécurité', async () => {
     const forge = await started();
     const core = forge.core();
-    const bp = core.blueprint({ type: 'app-mobile', goal: 'commercial', experience: 'intermediate', app_features: ['accounts', 'payments'], platforms: ['android', 'ios'], data_storage: 'cloud', audience: 'public', publish: true, team: 'small', budget: 'small', timeline: 'quarter' });
-    const project = await core.projects.create('Boutique', bp);
+    const bp = core.blueprint(GAME);
+    const project = await core.projects.create('Luciole', bp);
     const files = forge.builder().scaffold(project);
     const manifest = JSON.parse(files.find((f) => f.path === 'forge.json')!.content);
     expect(manifest.modules[M.core]).toBe('1.0.0');
-    expect(files.some((f) => f.path === 'donnees/orders.schema.json')).toBe(true);
     expect(forge.data().checkModel(forge.data().suggest(bp))).toEqual([]);
 
     const leaky = { ...project, content: { note: 'clé: sk_live_abcdefghijklmnop1234' } };
     const findings = forge.security().audit(leaky);
     expect(findings[0]).toMatchObject({ severity: 'critique' });
-    expect(findings.some((f) => f.title.includes('confidentialité'))).toBe(true);
     expect(JSON.stringify(findings)).not.toContain('sk_live_abcdefghijklmnop1234');
   });
 });
 
 describe('Forge — mises à jour', () => {
+  /** Deux versions d'essai d'outils : Forge ne livre plus de mise à jour qui ne change qu'un texte (ADR-168). */
+  const tool = (id: string) => TOOLS.find((t) => t.id === id)!;
+  const TRIAL = staticSource('essai', [
+    { targetId: 'tool.publisher', version: '0.4.0', channel: 'stable', payload: tool('tool.publisher') },
+    { targetId: 'tool.physics', version: '9.0.0-beta.1', channel: 'beta', payload: tool('tool.physics') },
+  ]);
+
+  it('Forge ne livre que des mises à jour qui apportent quelque chose', async () => {
+    const available = await (await started()).update().check();
+    expect(available.map((u) => `${u.target.id}@${u.release.version}`)).toEqual([`${M.references}@1.1.0`]);
+  });
+
   it('met à jour un module à chaud, le garde après redémarrage, et revient en arrière', async () => {
     const storage = new MemoryStorage();
-    const forge = await started(storage);
+    const forge = await started(storage, [TRIAL]);
     const before = forge.kernel.registry.api<{ all(): { id: string }[] }>(M.references).all().length;
 
     const available = await forge.update().check();
     const ids = available.map((u) => `${u.target.id}@${u.release.version}`);
-    expect(ids).toEqual(expect.arrayContaining([`${M.references}@1.1.0`, 'tool.publisher@0.3.0']));
-    expect(ids).not.toContain('tool.data-studio@0.3.0-beta.1'); // canal bêta non suivi
+    expect(ids).toEqual(expect.arrayContaining([`${M.references}@1.1.0`, 'tool.publisher@0.4.0']));
+    expect(ids).not.toContain('tool.physics@9.0.0-beta.1'); // canal bêta non suivi
 
     const { applied } = await forge.update().applySafe();
     expect(applied.map((t) => t.id)).toEqual(expect.arrayContaining([M.references, 'tool.publisher']));
@@ -195,20 +203,20 @@ describe('Forge — mises à jour', () => {
     expect(forge.kernel.registry.status(M.ai)).toBe('active');
     const after = forge.kernel.registry.api<{ all(): { id: string }[] }>(M.references).all().length;
     expect(after).toBe(before + 4);
-    expect(forge.core().catalogs.tools.get('tool.publisher')?.version).toBe('0.3.0');
+    expect(forge.core().catalogs.tools.get('tool.publisher')?.version).toBe('0.4.0');
 
-    const again = await started(storage);
+    const again = await started(storage, [TRIAL]);
     expect(again.kernel.registry.manifest(M.references)?.version).toBe('1.1.0');
-    expect(again.core().catalogs.tools.get('tool.publisher')?.version).toBe('0.3.0');
+    expect(again.core().catalogs.tools.get('tool.publisher')?.version).toBe('0.4.0');
 
     await again.update().rollback(M.references);
     await again.update().rollback('tool.publisher');
     expect(again.kernel.registry.manifest(M.references)?.version).toBe('1.0.0');
-    expect(again.core().catalogs.tools.get('tool.publisher')?.version).toBe('0.2.0');
+    expect(again.core().catalogs.tools.get('tool.publisher')?.version).toBe('0.3.0');
 
-    await again.update().setChannel('tool.data-studio', 'beta');
-    await again.update().apply('tool.data-studio');
-    expect(again.core().catalogs.tools.get('tool.data-studio')?.version).toBe('0.3.0-beta.1');
+    await again.update().setChannel('tool.physics', 'beta');
+    await again.update().apply('tool.physics');
+    expect(again.core().catalogs.tools.get('tool.physics')?.version).toBe('9.0.0-beta.1');
   });
 });
 

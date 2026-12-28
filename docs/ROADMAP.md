@@ -69,6 +69,7 @@ _Statut : **approuvée** · Règle : **un seul grand système à la fois**_
 | 14q-3c-3 · Soldat américain de 1944 | ✅ 28/12/2026 : **une tenue complète d'un seul toucher** (casque, veste de campagne, pantalon, ceinturon à poches, bretelles, gourde, guêtres, brodequins), sans insigne d'une vraie unité ; « Jack », le septième départ. L'équipement se pose sur le corps réel, et les cheveux tombent sur les vêtements (ADR-165, [ENGINE §6 octodecies](ENGINE.md)) |
 | 16-1 · BoréalFX, et ses personnages dans un jeu fait ailleurs | ✅ 28/12/2026 : le moteur prend son nom, **BoréalFX** ; Forge ouvre aussi l'**APK** d'un jeu web ; dans le projet, **« Ses personnages »** met ceux de « Mes personnages » à la place de ceux du jeu, s'il le permet (Strain Chronicles : 15 personnages) (ADR-166, [web-app](../packages/web-app/README.md)) |
 | 14q-4a · Marcher juste | ✅ 28/12/2026 : on **prend son élan** et on s'arrête en douceur, **les pieds ne glissent plus**, on monte et on descend **escaliers et pentes** ; deux formes de plus, « Pente » et « Escalier » ; un seul choix, « La marche », naturelle ou immédiate. Par calcul, sans IA. Les jeux déjà faits ne changent pas (ADR-167, [ENGINE §6 novodecies](ENGINE.md)) |
+| Étape 0 · Ne garder que ce qui marche | ✅ 28/12/2026 : Forge ne propose plus que **le jeu vidéo, le site web et la conception 3D**, plus l'import d'un jeu web. Retirés : sept types de projet sans résultat réel et « Moteur graphique » (BoréalFX le remplace), 17 outils et 3 assistants annoncés, trois onglets (Rendu, Publication, Données), deux mises à jour qui ne changeaient qu'un texte, et les choix sans outil derrière (multijoueur, réalité virtuelle, paiements, comptes, iPhone, macOS). **Les projets déjà faits s'ouvrent toujours et ne changent pas.** Une page **« Prochaines sorties »** dit ce qui se prépare, dans l'ordre et sans date (ADR-168) |
 | Après 11 · Consolidation | ✅ 16/12/2026 : **APK construit par GitHub Actions** (`android.yml`, signé, vérifié, téléchargeable dans « Actions ») ; **tests d'intégration entre phases** (`tests/integration` : un projet du questionnaire au retour en arrière en passant par le Visual Studio, le Code Studio, le Runtime et Control ; deux appareils synchronisés ; agents et IA ; mises à jour et exécution). Ils ont trouvé et fait corriger **deux défauts de confidentialité** (ADR-073 : données d'un projet confidentiel envoyées à une IA distante sans accord ; ADR-074 : nom d'un projet confidentiel dans un paquet de synchronisation) |
 
 ### La direction du moteur (demande du 27/12/2026)
@@ -93,6 +94,20 @@ _Statut : **approuvée** · Règle : **un seul grand système à la fois**_
 Principe gardé : les méthodes classiques d'abord (données plus légères, calcul seulement de ce qui se voit), l'IA en dernier recours.
 
 **Jeux matures** : violence, horreur, histoires dures, classement 16 ou 18 ans, oui. Les personnages du créateur sont toujours adultes ; le corps se juge en tenue ajustée (short et brassière, ou short seul), sans nudité intime ni contenu sexuel.
+
+### Forge AI, étape par étape
+
+Le but à long terme : un assistant qui fonctionne **sur l'appareil**, se souvient des projets et aide à créer, sans dépendre d'un service extérieur. Une étape à la fois, chacune approuvée avant d'être commencée.
+
+| Étape | Ce qu'elle apporte | État |
+|---|---|---|
+| **0** | Ne garder dans Forge que ce qui marche, annoncer le reste | ✅ ADR-168 |
+| **1** | Une vraie conversation avec un modèle local ; l'IA distante **éteinte au départ** ; des modèles dont la licence permet un usage commercial | À présenter |
+| **2** | La mémoire : retrouver ce qui a été dit et décidé, projet par projet, avec le droit d'effacer | Après 1 |
+| **3** | Des choix guidés (A, B, C, D) à toucher plutôt qu'à écrire | Après 2 |
+| **4** | Essai et mesures sur un vrai téléphone | Après 3 |
+| **5 à 7** | Exemples visuels, aide au code, lecture de l'état de BoréalFX | Plus tard |
+| **8 et 9** | Un agent surveillé qui demande avant d'agir, puis ses mesures ; l'autonomie complète reste éteinte | Plus tard |
 
 > **En clair** : on construit Forge comme une maison. D'abord les fondations et les règles de sécurité, ensuite les murs (plan de projet, évolution, desktop), puis les pièces (IA, studios, exécution, synchronisation). Chaque étape a des **critères de sortie** : on ne passe à la suivante que quand ils sont vérifiés.
 

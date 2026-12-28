@@ -6,7 +6,7 @@ import { COINS_OBJECTS, COINS_PLAY } from '../android/coins-game.ts';
 import { LEVELS_GAMES, levelsGame } from '../android/levels-game.ts';
 import { shapesGame } from '../android/shapes-game.ts';
 import { androidBridge, withoutWebgpu } from './android.ts';
-import { createEngineProject, keptLevels } from './project.ts';
+import { createGameProject, keptLevels } from './project.ts';
 
 // Progression et records (14n-2) : un jeu fermé se reprend où l'on en était, son record est gardé sur
 // l'appareil, et tout s'efface. Dans Boreal, dans l'application d'un jeu seul, et réglé dans Forge.
@@ -293,7 +293,7 @@ test('14n-2 : dans Forge, on choisit le record ; il part avec le jeu, et l’ess
   test.setTimeout(120_000);
   await withoutWebgpu(page);
   const errors = watch(page);
-  const { id, name } = await createEngineProject(page);
+  const { id, name } = await createGameProject(page);
   await page.evaluate(([key, text]) => localStorage.setItem(key!, text!), [`forge.engine.scene.v1:${id}`, writeSceneFile([...COINS_OBJECTS], COINS_PLAY)]);
   await page.goto(`/#/moteur/editeur/${encodeURIComponent(id)}`);
   await expect(page.getByTestId('editor')).toBeVisible({ timeout: 20_000 });

@@ -7,6 +7,7 @@ import {
   type ModuleDefinition,
   type Resolution,
 } from '@eco/core';
+import { livePlan } from '../../live.ts';
 import { MANIFESTS } from '../../manifests.ts';
 import { FORGE_MODULES as M, type Blueprint } from '../../types.ts';
 import type { ForgeCoreAPI } from '../core.ts';
@@ -139,7 +140,7 @@ const definition: ModuleDefinition<ForgeAIAPI> = {
         const tech = relevant(core.catalogs.technologies.searchScored(question, 1))[0];
         const refs = references.search(question).slice(0, 3);
         const parts: string[] = [];
-        if (tool) parts.push(`${tool.item.icon} ${tool.item.name} : ${tool.item.description} (outil ${tool.item.maturity}).`);
+        if (tool) parts.push(`${tool.item.icon} ${tool.item.name} : ${tool.item.description}.`);
         if (tech) parts.push(`${tech.item.name} : ${tech.item.description} — ${tech.item.url}`);
         if (!parts.length) return null;
         const coverage = Math.max(tool?.coverage ?? 0, tech?.coverage ?? 0);
@@ -169,7 +170,9 @@ const definition: ModuleDefinition<ForgeAIAPI> = {
     };
 
     return {
-      dossier(name, bp) {
+      dossier(name, kept) {
+        // Un projet d'avant l'ADR-168 : on ne montre que ce qui marche ; le projet, lui, ne change pas.
+        const bp = livePlan(kept);
         const parts = {
           vision: vision.envision(name, bp),
           analysis: analyse.analyze(bp),
@@ -181,7 +184,7 @@ const definition: ModuleDefinition<ForgeAIAPI> = {
         };
         return { ...parts, readme: docs.readme(name, bp, parts) };
       },
-      ask: (question, context = {}) => chain.resolve({ question, blueprint: context.blueprint }, { allowAI: settings.allowAI && !!provider }),
+      ask: (question, context = {}) => chain.resolve({ question, blueprint: context.blueprint && livePlan(context.blueprint) }, { allowAI: settings.allowAI && !!provider }),
       settings: () => settings,
       async setSettings(patch) {
         settings = await settingsStore.update((s) => ({ ...s, ...patch }));

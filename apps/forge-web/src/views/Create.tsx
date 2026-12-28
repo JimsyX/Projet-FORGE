@@ -12,6 +12,7 @@ import {
   type Project,
   type ProjectTypeId,
   type Starter,
+  type Understanding,
 } from '@eco/forge';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { Icon } from '../components/Icon.tsx';
@@ -21,6 +22,7 @@ import { handOff } from '../handoff.ts';
 import { ProjectRow } from './project/ProjectRow.tsx';
 import { readyGame } from './ready/list.ts';
 import { ReadyGames, useReadyGame } from './ready/ReadyGames.tsx';
+import { NOT_YET, UPCOMING } from './upcoming/list.ts';
 import { BringGame } from './webgame/BringGame.tsx';
 import { href, navigate } from '../router.ts';
 
@@ -32,18 +34,17 @@ import { href, navigate } from '../router.ts';
 type Answers = Record<string, AnswerValue>;
 type Stage = 'idea' | 'shape' | 'forge';
 
-/** Idées proposées en un clic sous le champ. */
-const SUGGESTIONS = ['un jeu de plateforme en 2D', 'un podcast hebdomadaire', 'une appli pour suivre mes plantes', 'un clip pour ma musique'];
+/** Idées proposées en un clic sous le champ : chacune va jusqu'à un résultat (ADR-168). */
+const SUGGESTIONS = ['un jeu de plateforme en 2D', 'un site pour mon restaurant', 'un objet 3D à exposer', 'un portfolio pour mes dessins'];
 
 /** Libellés courts des questions oui/non, pour les pastilles. */
 const BOOLEAN_LABELS: Record<string, [string, string]> = {
-  multiplayer: ['Multijoueur en ligne', 'Un seul joueur'],
   publish: ['À publier', 'Sans publication'],
 };
 
 const question = (id: string) => FORGE_QUESTIONNAIRE.questions.find((q) => q.id === id);
 
-/** « Android, iPhone / iPad » : le libellé lisible d'une réponse. */
+/** « Android, Windows » : le libellé lisible d'une réponse. */
 function answerText(id: string, value: AnswerValue): string {
   const q = question(id);
   if (typeof value === 'boolean') return BOOLEAN_LABELS[id]?.[value ? 0 : 1] ?? (value ? 'Oui' : 'Non');
@@ -59,6 +60,8 @@ export default function Create() {
   const [stage, setStage] = useState<Stage>('idea');
   const [idea, setIdea] = useState('');
   const [answers, setAnswers] = useState<Answers>({});
+  /** Ce que l'idée demande et que Forge ne sait pas encore faire : dit avant de créer. */
+  const [limits, setLimits] = useState<Pick<Understanding, 'notYet' | 'missing'>>({ missing: [] });
   const [asked, setAsked] = useState<string[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const [name, setName] = useState('');
@@ -76,6 +79,7 @@ export default function Create() {
     const u = understandIdea(text);
     setIdea(text);
     setAnswers(u.answers);
+    setLimits(u);
     setName(u.name);
     setNameTouched(false);
     setAsked([]);
@@ -86,6 +90,7 @@ export default function Create() {
   const startFromStarter = (s: Starter) => {
     setIdea(s.pitch);
     setAnswers({ ...s.answers, pitch: s.pitch });
+    setLimits({ missing: [] });
     setName(s.projectName);
     setNameTouched(false);
     setAsked([]);
@@ -101,6 +106,7 @@ export default function Create() {
     // Le questionnaire retire les réponses devenues hors sujet (ex. après un changement de type).
     const kept = { ...core.startQuestionnaire(next).getAnswers() };
     setAnswers(kept);
+    if (id === 'type') setLimits({ missing: [] });
     if (id === 'type' && !nameTouched) setName(suggestName(idea, value as ProjectTypeId));
     if (editing === id) setEditing(null);
     else setAsked((a) => [...a, id]);
@@ -149,7 +155,13 @@ export default function Create() {
         </div>
       </header>
 
+      {limits.notYet && <NotYet type={limits.notYet.value as ProjectTypeId} />}
       <Understood answers={answers} onEdit={setEditing} active={editing} />
+      {limits.missing.length > 0 && (
+        <p className="alert alert-info" role="note" data-testid="idea-missing">
+          Pas encore dans Forge : {limits.missing.join(', ')}. Ton projet se fera sans. <a href={href({ name: 'prochaines-sorties' })}>Prochaines sorties</a>
+        </p>
+      )}
 
       {q ? (
         <>
@@ -162,7 +174,7 @@ export default function Create() {
           <QuestionStep
             key={q.id}
             question={q}
-            initial={answers[q.id] ?? beginnerDefault(q.id, answers.type as string | undefined)}
+            initial={answers[q.id] ?? beginnerDefault(q.id)}
             onSubmit={(v) => answer(q.id, v)}
             onBack={editing ? () => setEditing(null) : undefined}
           />
@@ -211,7 +223,7 @@ function IdeaStage({ onIdea, onStarter }: { onIdea: (text: string) => void; onSt
             value={text}
             onChange={(e) => setText(e.target.value)}
             aria-label="Ton idée"
-            placeholder="Ex. : un site pour présenter mes photos de voyage, avec une carte"
+            placeholder="Ex. : un site pour présenter mes photos de voyage"
             maxLength={500}
             enterKeyHint="go"
           />
@@ -259,6 +271,14 @@ function IdeaStage({ onIdea, onStarter }: { onIdea: (text: string) => void; onSt
           </div>
         </section>
       )}
+
+      <section aria-labelledby="titre-sorties">
+        <div className="section-head">
+          <h2 id="titre-sorties">Prochaines sorties</h2>
+          <a href={href({ name: 'prochaines-sorties' })}>Voir ce qui se prépare →</a>
+        </div>
+        <p className="muted">{UPCOMING.map((u) => u.name).join(' · ')}. Ici, Forge ne montre que ce qui marche déjà.</p>
+      </section>
     </div>
   );
 }
@@ -266,6 +286,24 @@ function IdeaStage({ onIdea, onStarter }: { onIdea: (text: string) => void; onSt
 // ————————————————————————————————————————————————————————————————
 // 2. Ce que Forge a compris, et les réglages
 // ————————————————————————————————————————————————————————————————
+
+/** L'idée a été reconnue, mais Forge ne sait pas la mener jusqu'au bout : il le dit, et propose ce qu'il sait faire. */
+function NotYet({ type }: { type: ProjectTypeId }) {
+  return (
+    <div className="alert alert-info not-yet" role="note" data-testid="idea-not-yet">
+      {type === 'engine' ? (
+        <p>
+          Forge a déjà son moteur graphique : <strong>BoréalFX</strong>. Tu peux <a href={href({ name: 'moteur' })}>l’ouvrir</a>, ou créer un jeu qui s’en sert.
+        </p>
+      ) : (
+        <p>
+          Forge ne sait pas encore créer <strong>{NOT_YET[type]}</strong> jusqu’au bout. <a href={href({ name: 'prochaines-sorties' })}>Voir les prochaines sorties</a>
+        </p>
+      )}
+      <p>Voici ce qu’il sait faire aujourd’hui&#8239;:</p>
+    </div>
+  );
+}
 
 function Understood({ answers, onEdit, active }: { answers: Answers; onEdit: (id: string) => void; active: string | null }) {
   const shown = shownQuestions(answers);

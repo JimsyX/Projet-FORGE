@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { GateRefusedError, MemoryStorage } from '@eco/core';
-import { createForge } from '@eco/forge';
+import { GateRefusedError, MemoryStorage, staticSource } from '@eco/core';
+import { createForge, TOOLS } from '@eco/forge';
 import type { Actor, Scope } from '@eco/contracts';
 import { Control, ControlError, LOCAL_USER, redact, sha256 } from '../src/index.ts';
 
@@ -217,7 +217,9 @@ describe('Forge sous Control', () => {
   async function forgeWithControl() {
     const storage = new MemoryStorage();
     const control = await make({ storage });
-    const forge = createForge({ storage, gate: control.gate(LOCAL_USER) });
+    // Une version d'essai, en plus de celle livrée avec Forge : l'accord porte sur l'ensemble.
+    const trial = staticSource('essai', [{ targetId: 'tool.publisher', version: '0.4.0', channel: 'stable', payload: TOOLS.find((t) => t.id === 'tool.publisher') }]);
+    const forge = createForge({ storage, gate: control.gate(LOCAL_USER), updateSources: [trial] });
     await forge.start();
     return { forge, control };
   }

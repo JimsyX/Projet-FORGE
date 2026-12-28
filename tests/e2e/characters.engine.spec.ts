@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { readGame } from '../../packages/engine/src/game.ts';
 import { withoutWebgpu } from './android.ts';
-import { createEngineProject, keptLevels } from './project.ts';
+import { createGameProject, keptLevels } from './project.ts';
 
 // « Mes personnages » (14q-3b) : au téléphone, on en crée un au doigt ; il va dans le jeu de son choix, où il garde
 // sa version tant qu'on ne demande pas la mise à jour.
@@ -230,7 +230,7 @@ test('14q-3b : il va dans le jeu choisi, qui garde sa version jusqu’à la mise
   test.setTimeout(150_000);
   await withoutWebgpu(page);
   const errors = watch(page);
-  const { id: project, name } = await createEngineProject(page);
+  const { id: project, name } = await createGameProject(page);
   await page.goto('/#/personnages');
   await page.getByTestId('start-Tom').click();
   await ready(page);

@@ -20,6 +20,7 @@ export { FORGE_RULES, type Recommendation } from './rules.ts';
 export { createBlueprint, hasTag, hasTool, hasModule } from './blueprint.ts';
 export { toBlueprintV1, fromBlueprintV1, slugify, type IntakeRecord } from './blueprint-v1.ts';
 export { answerLabel, answerLabels } from './labels.ts';
+export { isReadyType, livePlan } from './live.ts';
 export {
   STARTERS,
   MAX_QUICK_QUESTIONS,
@@ -50,8 +51,8 @@ export type { Reference } from './modules/ai/references.ts';
 export type { ForgeBuilderAPI, BuildStage, VirtualFile } from './modules/builder.ts';
 export type { ForgeDataAPI, DataModel, Collection, Field } from './modules/data.ts';
 export type { ForgeUpdateAPI } from './modules/update.ts';
-export type { ForgeNetworkAPI, PublishStep, Connectivity, Publisher } from './modules/network.ts';
-export type { ForgeRenderAPI, RenderProfile } from './modules/render.ts';
+export type { ForgeNetworkAPI, PublishStep, Publisher } from './modules/network.ts';
+export type { ForgeRenderAPI } from './modules/render.ts';
 export type { ForgeSecurityAPI, Finding } from './modules/security.ts';
 export type { ForgeDocumentationAPI, DocPage } from './modules/documentation.ts';
 

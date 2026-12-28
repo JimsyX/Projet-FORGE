@@ -7,7 +7,7 @@ import { PolicyStore } from '@eco/ai-hub';
 import { CodeWorkspace } from '@eco/code-studio';
 import type { ApprovalRequest } from '@eco/contracts';
 import { Control, LOCAL_USER } from '@eco/control';
-import { MemoryStorage, namespaced, type StorageAdapter } from '@eco/core';
+import { MemoryStorage, namespaced, type StorageAdapter, type UpdateSource } from '@eco/core';
 import { BLUEPRINT_FILE, blueprintChecks, Evolution, MemoryRepository } from '@eco/evolution';
 import { createForge, toBlueprintV1, type Project } from '@eco/forge';
 import { clearProjectSpaces, SPACES } from '@eco/forge-app/src/project-spaces.ts';
@@ -21,8 +21,8 @@ export const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 /** Réponses d'un questionnaire Forge : un petit jeu de plateforme. */
 export const GAME_ANSWERS = {
-  type: 'game', goal: 'hobby', experience: 'beginner', game_dimension: '2d', game_genre: 'platformer', multiplayer: false,
-  platforms: ['web'], data_storage: 'local', audience: 'public', publish: false, team: 'solo', budget: 'free', timeline: 'weekend',
+  type: 'game', goal: 'hobby', experience: 'beginner', game_dimension: '2d', game_genre: 'platformer',
+  platforms: ['web'], audience: 'public', publish: false, team: 'solo', budget: 'free', timeline: 'weekend',
 };
 
 /** « later » : la demande reste affichée, sans réponse (le test décide lui-même). */
@@ -57,6 +57,7 @@ function humanFor(control: Control): Human {
 export interface DeviceOptions {
   storage?: StorageAdapter;
   now?: () => Date;
+  updateSources?: UpdateSource[];
 }
 
 export async function device(name: string, options: DeviceOptions = {}) {
@@ -64,7 +65,7 @@ export async function device(name: string, options: DeviceOptions = {}) {
   const control = await Control.create({ brand: 'forge', storage: namespaced(storage, 'eco:forge:control') });
   const human = humanFor(control);
   const gate = control.gate(LOCAL_USER);
-  const forge = createForge({ storage, gate, logLevel: 'error' });
+  const forge = createForge({ storage, gate, logLevel: 'error', ...(options.updateSources && { updateSources: options.updateSources }) });
   await forge.start();
 
   // Comme apps/forge-web/src/evolution.ts : une Evolution et un brouillon par projet, oubliés après une synchronisation.

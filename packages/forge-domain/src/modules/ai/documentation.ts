@@ -44,11 +44,13 @@ export function readme(name: string, bp: Blueprint, p: DocParts): string {
   }
 
   line('## Outils Forge');
-  list(bp.tools.map((t) => `${t.item.icon} **${t.item.name}** — ${t.item.description ?? ''}${t.item.maturity !== 'disponible' ? ` _(${t.item.maturity})_` : ''}`));
+  list(bp.tools.map((t) => `${t.item.icon} **${t.item.name}** — ${t.item.description ?? ''}`));
   line();
-  line('## Technologies (pilotées par Forge)');
-  list(bp.technologies.map((t) => `${t.item.name} — ${t.item.description ?? ''} (${t.item.license})`));
-  line();
+  if (bp.technologies.length) {
+    line('## Technologies (pilotées par Forge)');
+    list(bp.technologies.map((t) => `${t.item.name} — ${t.item.description ?? ''} (${t.item.license})`));
+    line();
+  }
 
   if (p.architecture) {
     line('## Architecture');

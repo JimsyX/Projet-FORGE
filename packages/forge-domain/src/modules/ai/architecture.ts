@@ -1,5 +1,5 @@
 import type { ModuleDefinition } from '@eco/core';
-import { hasTag, hasTool } from '../../blueprint.ts';
+import { hasTag } from '../../blueprint.ts';
 import { MANIFESTS } from '../../manifests.ts';
 import type { Blueprint } from '../../types.ts';
 
@@ -52,8 +52,8 @@ function specs(bp: Blueprint): { style: string; layers: LayerSpec[] } {
         style: 'Pipeline de création 3D',
         layers: [
           { id: 'model', name: 'Modélisation', role: 'Créer les formes', components: [[true, 'Formes et maillages'], [true, 'Matériaux et textures']] },
-          { id: 'scene', name: 'Scène', role: 'Composer', components: [[true, 'Lumières et caméras'], [t('animation'), 'Animation']] },
-          { id: 'export', name: 'Export', role: 'Livrer', components: [[true, 'Export glTF'], [t('print'), 'Vérification et export STL'], [t('vr'), 'Aperçu VR']] },
+          { id: 'scene', name: 'Scène', role: 'Composer', components: [[true, 'Lumières et caméras']] },
+          { id: 'export', name: 'Export', role: 'Livrer', components: [[true, 'Fichier .glb']] },
         ],
       };
     case 'game':
@@ -61,9 +61,8 @@ function specs(bp: Blueprint): { style: string; layers: LayerSpec[] } {
         style: 'Architecture entité-composant (ECS) avec boucle de jeu',
         layers: [
           { id: 'content', name: 'Contenu', role: 'Niveaux, personnages, sons', components: [[true, 'Scènes et niveaux'], [t('3d'), 'Modèles 3D'], [t('2d'), 'Sprites'], [true, 'Sons et musique'], [t('narrative'), 'Dialogues']] },
-          { id: 'logic', name: 'Logique', role: 'Règles du jeu', components: [[true, 'Boucle de jeu'], [true, 'Logique visuelle (blocs)'], [t('physics'), 'Physique'], [t('data'), 'Inventaire / sauvegardes']] },
+          { id: 'logic', name: 'Logique', role: 'Règles du jeu', components: [[true, 'Boucle de jeu'], [true, 'Logique visuelle (blocs)'], [t('physics'), 'Physique'], [true, 'Partie gardée et records']] },
           { id: 'render', name: 'Rendu', role: 'Afficher', components: [[true, 'Caméra et rendu'], [true, 'Interface (HUD, menus)']] },
-          { id: 'net', name: 'Réseau', role: 'Jouer ensemble', components: [[t('realtime-net'), 'Salons et synchronisation']] },
           { id: 'platform', name: 'Plateformes', role: 'Distribuer', components: [[true, 'Version web'], [t('mobile'), 'Paquet mobile'], [t('desktop'), 'Paquet PC']] },
         ],
       };
@@ -80,12 +79,11 @@ function specs(bp: Blueprint): { style: string; layers: LayerSpec[] } {
       };
     case 'website':
       return {
-        style: 'Site statique généré, enrichi au besoin',
+        style: 'Site en pages simples, sans serveur',
         layers: [
-          { id: 'content', name: 'Contenu', role: 'Textes, images, pages', components: [[true, 'Pages et sections'], [t('data'), 'Articles / fiches']] },
+          { id: 'content', name: 'Contenu', role: 'Textes, images, pages', components: [[true, 'Pages et blocs'], [true, 'Photos']] },
           { id: 'ui', name: 'Présentation', role: 'Thème et mise en page', components: [[true, 'Thème'], [true, 'Navigation']] },
-          { id: 'services', name: 'Services', role: 'Fonctions dynamiques', components: [[t('payments'), 'Paiement'], [t('auth'), 'Espace membre'], [t('notifications'), 'Notifications']] },
-          { id: 'delivery', name: 'Diffusion', role: 'Mise en ligne', components: [[true, 'Hébergement statique'], [true, 'Optimisation (images, cache)']] },
+          { id: 'delivery', name: 'Diffusion', role: 'Mise en ligne', components: [[true, 'Une page ou une archive à mettre en ligne'], [true, 'Photos allégées']] },
         ],
       };
     default:
@@ -94,7 +92,7 @@ function specs(bp: Blueprint): { style: string; layers: LayerSpec[] } {
         layers: [
           { id: 'ui', name: 'Interface', role: 'Écrans et navigation', components: [[true, 'Écrans (constructeur visuel)'], [true, 'Thème et accessibilité']] },
           { id: 'logic', name: 'Logique', role: 'Comportements', components: [[true, 'Flux logiques'], [t('offline'), 'Synchronisation hors ligne']] },
-          { id: 'data', name: 'Données', role: 'Collections et stockage', components: [[hasTool(bp, 'tool.data-studio'), 'Modèle de données'], [t('storage-local') || t('offline'), 'Stockage sur l’appareil'], [t('storage-cloud'), 'Base en ligne']] },
+          { id: 'data', name: 'Données', role: 'Collections et stockage', components: [[true, 'Modèle de données'], [t('storage-local') || t('offline'), 'Stockage sur l’appareil'], [t('storage-cloud'), 'Base en ligne']] },
           { id: 'services', name: 'Services', role: 'Fonctions connectées', components: [[t('auth'), 'Comptes'], [t('payments'), 'Paiements'], [t('notifications'), 'Notifications'], [t('realtime-net'), 'Temps réel'], [t('media-upload'), 'Médias'], [t('map'), 'Carte']] },
           { id: 'platform', name: 'Plateformes', role: 'Empaquetage', components: [[true, 'Web / PWA'], [t('mobile') || t('type:app-mobile'), 'Android / iOS'], [t('desktop') || t('type:app-desktop'), 'Bureau']] },
         ],
@@ -105,7 +103,7 @@ function specs(bp: Blueprint): { style: string; layers: LayerSpec[] } {
 const LAYER_TECH: Record<string, string[]> = {
   sources: ['audio'], process: ['audio'], export: ['format', 'video'], media: ['video', 'audio'], timeline: ['video'],
   encode: ['video', 'format'], model: ['3d'], scene: ['3d', 'rendu'], content: ['3d', 'format'], logic: ['physique'],
-  render: ['rendu', '3d'], net: ['réseau'], platform: ['plateforme'], kernel: ['plateforme'], sim: ['physique'],
+  render: ['rendu', '3d'], platform: ['plateforme'], kernel: ['plateforme'], sim: ['physique'],
   tools: ['interface'], backend: ['rendu'], ui: ['interface'], data: ['données'], services: ['réseau', 'sécurité', 'paiement'],
   delivery: ['plateforme'],
 };

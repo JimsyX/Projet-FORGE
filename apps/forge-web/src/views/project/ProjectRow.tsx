@@ -45,7 +45,7 @@ export function ProjectRow({ project, after }: { project: Project; after?: React
         <span>
           <strong>{project.name}</strong>
           <small>
-            {type?.icon} {type?.name} · {webGameOf(project) ? 'Jeu web, prêt à jouer' : progress.next ? `Prochaine étape : ${stepView(progress.next, project).title}` : progress.waiting.length ? 'Le reste attend de nouveaux outils' : 'Plan terminé'}
+            {type?.icon} {type?.name} · {webGameOf(project) ? 'Jeu web, prêt à jouer' : progress.next ? `Prochaine étape : ${stepView(progress.next, project).title}` : 'Plan terminé'}
           </small>
         </span>
         {after}

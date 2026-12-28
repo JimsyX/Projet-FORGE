@@ -4,7 +4,7 @@ import { readGame, writeGame } from '../../packages/engine/src/game.ts';
 import { shapesGame as shapesGameBytes } from '../android/shapes-game.ts';
 import { androidBack, androidBridge, withoutWebgpu } from './android.ts';
 import { decodePng } from './png.ts';
-import { createEngineProject, keptLevels } from './project.ts';
+import { createGameProject, keptLevels } from './project.ts';
 
 // Éditeur de scène (phase 14e). Le critère de sortie : une scène faite au doigt (téléphone
 // Android émulé, vrais événements tactiles) est identique, au millimètre près, à la même scène
@@ -456,7 +456,7 @@ test('14g : un projet a sa scène ; ▶ Jouer la lance sous le nom du projet, de
   const errors: string[] = [];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.on('pageerror', (e) => errors.push(String(e)));
-  const { id, name } = await createEngineProject(page);
+  const { id, name } = await createGameProject(page);
   // Pas encore de scène : pas de ▶ Jouer sur la page du projet.
   await expect(page.getByTestId('project-play')).toHaveCount(0);
 
@@ -492,7 +492,7 @@ test('14h : « 📦 Publier en APK » est proposé pour la scène d’un projet 
   const errors = await openEditor(page);
   await expect(page.getByTestId('editor-publish')).toHaveCount(0);
 
-  const { id } = await createEngineProject(page);
+  const { id } = await createGameProject(page);
   await page.goto(`/#/moteur/editeur/${encodeURIComponent(id)}`);
   await expect(page.getByTestId('editor')).toBeVisible({ timeout: 20_000 });
   // Scène vide : rien à publier.
@@ -554,7 +554,7 @@ test('14g · critère de sortie : un jeu créé dans Forge se lance dans Boreal,
   watch(page);
 
   // Dans Forge : un projet, sa scène (la maison et une sphère), le jeu exporté.
-  const { id, name } = await createEngineProject(page);
+  const { id, name } = await createGameProject(page);
   await page.goto(`/#/moteur/editeur/${encodeURIComponent(id)}`);
   await expect(page.getByTestId('editor')).toBeVisible({ timeout: 20_000 });
   await page.getByTestId('editor-sample').click();

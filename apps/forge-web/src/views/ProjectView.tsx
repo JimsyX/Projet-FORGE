@@ -1,4 +1,4 @@
-import { answerLabel, FORGE_MODULES, type ChangeKind, type Project, type VersionsAPI } from '@eco/forge';
+import { answerLabel, FORGE_MODULES, isReadyType, livePlan, type ChangeKind, type Project, type VersionsAPI } from '@eco/forge';
 import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/Icon.tsx';
 import { Markdown } from '../components/Markdown.tsx';
@@ -35,7 +35,8 @@ export default function ProjectView({ id, tab }: { id: string; tab?: string }) {
 }
 
 function ProjectBody({ project, tab }: { project: Project; tab: string }) {
-  const bp = project.blueprint;
+  // Le projet reste tel quel ; sa page ne montre que ce qui marche (ADR-168).
+  const bp = useMemo(() => livePlan(project.blueprint), [project.blueprint]);
   const dossier = useMemo(() => forge.ai().dossier(project.name, bp), [project.name, bp]);
   const type = forge.core().catalogs.projectTypes.get(bp.projectType);
   const mode = useMode();
@@ -97,6 +98,14 @@ function ProjectBody({ project, tab }: { project: Project; tab: string }) {
         </div>
       </header>
       {problem && <p className="alert alert-warn" role="alert">{problem}</p>}
+      {!isReadyType(bp.projectType) && (
+        <p className="alert alert-info" role="note" data-testid="project-kept">
+          {bp.projectType === 'engine'
+            ? 'Forge ne crée plus ce type de projet : ton moteur graphique, c’est BoréalFX. Celui-ci est gardé tel quel, avec ses scènes.'
+            : 'Forge ne sait pas encore mener ce type de projet jusqu’au bout. Le tien est gardé tel quel : tu peux le lire, l’exporter ou le supprimer.'}{' '}
+          <a href={href({ name: 'prochaines-sorties' })}>Prochaines sorties</a>
+        </p>
+      )}
 
       <nav className="spaces" aria-label="Espaces du projet">
         {spacesFor(mode).map((s) => (
@@ -219,7 +228,6 @@ function ProjectBody({ project, tab }: { project: Project; tab: string }) {
             <p>Délai souhaité : <Badge tone={dossier.analysis.feasibility === 'réaliste' ? 'ok' : dossier.analysis.feasibility === 'serré' ? 'warn' : 'danger'}>{dossier.analysis.feasibility}</Badge></p>
             {dossier.analysis.strengths.length > 0 && <><h4>Points forts</h4><ul>{dossier.analysis.strengths.map((s) => <li key={s}>{s}</li>)}</ul></>}
             {dossier.analysis.gaps.length > 0 && <><h4>À clarifier</h4><ul>{dossier.analysis.gaps.map((s) => <li key={s}>{s}</li>)}</ul></>}
-            {dossier.analysis.pendingTools.length > 0 && <p className="muted">Outils encore en construction dans Forge : {dossier.analysis.pendingTools.join(', ')}.</p>}
           </Card>
           <Card title="Risques" icon="⚠️">
             {dossier.analysis.risks.length ? (
@@ -298,9 +306,6 @@ function ProjectBody({ project, tab }: { project: Project; tab: string }) {
 
       {tab === 'tests' && <TestSpace project={project} />}
 
-      {tab === 'donnees' && <DataTab project={project} />}
-      {tab === 'rendu' && <RenderTab project={project} readme={dossier.readme} />}
-      {tab === 'publication' && <PublishTab project={project} readme={dossier.readme} />}
 
       {tab === 'securite' && (
         <Card title="Audit de sécurité" icon="🛡️">
@@ -397,117 +402,6 @@ function VersionsTab({ project }: { project: Project }) {
       </div>
       <Card title="Journal des versions" icon="📜">
         <Markdown source={versionsApi.changelog(project.name, history)} />
-      </Card>
-    </div>
-  );
-}
-
-function DataTab({ project }: { project: Project }) {
-  const data = forge.data();
-  const model = data.suggest(project.blueprint);
-  const problems = data.checkModel(model);
-  if (!model.collections.length) return <Card title="Données" icon="🗃️"><Empty>Ce projet n’a pas besoin de données structurées.</Empty></Card>;
-  return (
-    <div className="grid-2">
-      {problems.length > 0 && <div className="alert alert-warn">{problems.join(' · ')}</div>}
-      {model.collections.map((c) => (
-        <Card key={c.id} title={c.name} icon="🗃️" actions={<button className="btn btn-small" onClick={() => download(`${c.id}.schema.json`, JSON.stringify(data.toJSONSchema(c), null, 2))}>⬇ Schéma</button>}>
-          <table>
-            <thead><tr><th>Champ</th><th>Type</th><th>Obligatoire</th></tr></thead>
-            <tbody>
-              {c.fields.map((f) => (
-                <tr key={f.id}><td>{f.label}</td><td>{f.type}{f.options ? ` (${f.options.join(', ')})` : ''}{f.ref ? ` → ${f.ref}` : ''}</td><td>{f.required ? 'oui' : ''}</td></tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
-      ))}
-    </div>
-  );
-}
-
-function RenderTab({ project, readme }: { project: Project; readme: string }) {
-  useForgeTick();
-  const render = forge.render();
-  const profiles = render.profiles(project.blueprint);
-  const tasks = render.tasks();
-
-  const exportProject = () => {
-    render.queue.add(`Archive de « ${project.name} » v${project.version}`, async ({ progress, signal }) => {
-      const steps = ['squelette', 'documentation', 'archive'];
-      const files = forge.builder().scaffold(project, readme);
-      for (let i = 0; i < steps.length; i++) {
-        if (signal.aborted) throw new Error('annulé');
-        progress((i + 1) / steps.length);
-        await new Promise((r) => setTimeout(r, 150));
-      }
-      download(`${slug(project.name)}-v${project.version}.forge.json`, forge.network().bundle(files));
-    }, 5);
-  };
-
-  return (
-    <div className="grid-2">
-      <Card title="Profils d’export" icon="🎨">
-        {profiles.length ? (
-          <ul className="list">
-            {profiles.map((p) => (
-              <li key={p.id}>
-                <Badge tone="info">{p.kind}</Badge>
-                <span>
-                  <strong>{p.name}</strong>
-                  <small>{Object.entries(p.settings).map(([k, v]) => `${k} : ${v}`).join(' · ')}</small>
-                  {p.formats.length > 0 && <small className="why">Formats : {p.formats.join(', ')}</small>}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : <Empty>Aucun profil spécifique.</Empty>}
-      </Card>
-      <Card title="File de rendu" icon="⏱️" actions={<button className="btn btn-small" onClick={exportProject}>Exporter l’archive</button>}>
-        <p className="muted">Les rendus et exports passent par une file à priorités : progression visible, annulation possible.</p>
-        {tasks.length ? (
-          <ul className="list">
-            {tasks.map((t) => (
-              <li key={t.id}>
-                <Badge tone={t.status === 'terminée' ? 'ok' : t.status === 'échouée' ? 'danger' : t.status === 'en cours' ? 'warn' : 'neutral'}>{t.status}</Badge>
-                <span>
-                  <strong>{t.label}</strong>
-                  <Meter value={t.progress} max={1} label="Progression" />
-                </span>
-                {(t.status === 'en cours' || t.status === 'en attente') && <button className="btn btn-small" onClick={() => render.queue.cancel(t.id)}>Annuler</button>}
-              </li>
-            ))}
-          </ul>
-        ) : <Empty>Aucune tâche.</Empty>}
-      </Card>
-    </div>
-  );
-}
-
-function PublishTab({ project, readme }: { project: Project; readme: string }) {
-  const network = forge.network();
-  const plan = network.publishPlan(project.blueprint);
-  const conn = network.connectivity(project.blueprint);
-  return (
-    <div className="grid-2">
-      <div className="stack">
-        <Card title="Connectivité" icon="🔌">
-          <p>Mode : <Badge tone="info">{conn.mode}</Badge></p>
-          <p>Hébergement : {conn.hosting}</p>
-          {conn.services.length > 0 && <div className="chips">{conn.services.map((s) => <span key={s} className="chip">{s}</span>)}</div>}
-        </Card>
-        <Card title="Archive portable" icon="📦">
-          <p className="muted">Toujours disponible, sans service externe : manifeste forge.json, schémas de données, README et dossiers du projet.</p>
-          <button className="btn" onClick={() => download(`${slug(project.name)}-v${project.version}.forge.json`, network.bundle(forge.builder().scaffold(project, readme)))}>⬇ Télécharger l’archive</button>
-        </Card>
-      </div>
-      <Card title="Plan de publication" icon="🚀">
-        {plan.length ? plan.map((p) => (
-          <div key={p.target.id} className="publish">
-            <h4>{p.target.icon} {p.target.name} {p.target.external && <Badge tone="warn">compte tiers</Badge>}</h4>
-            <ol>{p.steps.map((s) => <li key={s}>{s}</li>)}</ol>
-          </div>
-        )) : <Empty>Aucune publication prévue.</Empty>}
       </Card>
     </div>
   );

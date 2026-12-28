@@ -1,5 +1,5 @@
 import type { ModuleDefinition, ModuleRegistry } from '@eco/core';
-import { hasTag } from '../blueprint.ts';
+import { livePlan } from '../live.ts';
 import { MANIFESTS } from '../manifests.ts';
 import { FORGE_MODULES as M, type Blueprint, type Project } from '../types.ts';
 import type { ForgeDataAPI } from './data.ts';
@@ -50,30 +50,21 @@ const definition: ModuleDefinition<ForgeBuilderAPI> = {
     const toolOf = (bp: Blueprint, id: string) => bp.tools.find((t) => t.item.id === id)?.item.name;
 
     return {
-      plan(bp) {
-        const t = (tag: string) => hasTag(bp, tag);
+      plan(kept) {
+        const bp = livePlan(kept);
         const creation = bp.tools
           .filter((x) => !['tool.questionnaire', 'tool.blueprint', 'tool.publisher', 'tool.packager-mobile', 'tool.packager-desktop'].includes(x.item.id))
           .map((x) => ({ title: x.item.description ?? x.item.name, tool: x.item.name }));
         const stages: BuildStage[] = [
           { id: 'prepare', title: 'Préparation', tasks: [{ title: 'Répondre au questionnaire', tool: toolOf(bp, 'tool.questionnaire') }, { title: 'Valider le plan et la vision', tool: 'Forge AI' }] },
-          { id: 'data', title: 'Données', tasks: data.suggest(bp).collections.map((c) => ({ title: `Collection « ${c.name} »`, tool: toolOf(bp, 'tool.data-studio') })) },
           { id: 'create', title: 'Création', tasks: creation },
-          {
-            id: 'assemble',
-            title: 'Assemblage',
-            tasks: [
-              { title: 'Relier les éléments du projet', tool: 'Forge Builder' },
-              ...(t('auth') || t('payments') || t('realtime-net') ? [{ title: 'Brancher les services en ligne', tool: 'Forge Network' }] : []),
-            ],
-          },
+          { id: 'assemble', title: 'Assemblage', tasks: [{ title: 'Relier les éléments du projet', tool: 'Forge Builder' }] },
           { id: 'verify', title: 'Vérification', tasks: [{ title: 'Dérouler le plan de tests', tool: 'Forge AI · Tests' }, { title: 'Audit de sécurité', tool: 'Forge Security' }] },
           {
             id: 'deliver',
             title: 'Livraison',
             tasks: [
-              { title: 'Rendu et export final', tool: 'Forge Render' },
-              ...(toolOf(bp, 'tool.packager-mobile') ? [{ title: 'Paquets Android / iOS', tool: toolOf(bp, 'tool.packager-mobile') }] : []),
+              ...(toolOf(bp, 'tool.packager-mobile') ? [{ title: 'Application Android', tool: toolOf(bp, 'tool.packager-mobile') }] : []),
               ...(toolOf(bp, 'tool.packager-desktop') ? [{ title: 'Applications Windows / Linux', tool: toolOf(bp, 'tool.packager-desktop') }] : []),
               ...(bp.publishTargets.length ? [{ title: `Publier : ${bp.publishTargets.map((p) => p.item.name).join(', ')}`, tool: 'Forge Network' }] : []),
             ],

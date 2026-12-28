@@ -1,5 +1,5 @@
 import type { ModuleDefinition } from '@eco/core';
-import { hasTag } from '../blueprint.ts';
+import { livePlan } from '../live.ts';
 import { MANIFESTS } from '../manifests.ts';
 import { FORGE_MODULES as M, type Blueprint, type PublishTarget } from '../types.ts';
 import type { VirtualFile } from './builder.ts';
@@ -12,12 +12,6 @@ export interface PublishStep {
   automated: boolean;
 }
 
-export interface Connectivity {
-  mode: 'hors ligne' | 'en ligne' | 'temps réel';
-  services: string[];
-  hosting: string;
-}
-
 /** Connecteur de publication vers une plateforme (hébergeur, store…). */
 export interface Publisher {
   targetId: string;
@@ -28,7 +22,6 @@ export interface Publisher {
 export interface ForgeNetworkAPI {
   targets(): PublishTarget[];
   publishPlan(bp: Blueprint): PublishStep[];
-  connectivity(bp: Blueprint): Connectivity;
   registerPublisher(publisher: Publisher): void;
   publish(targetId: string, files: VirtualFile[], meta: { name: string; version: string }): Promise<{ url?: string; message: string }>;
   /** Archive portable du projet (JSON) : toujours disponible, sans service externe. */
@@ -44,35 +37,15 @@ const definition: ModuleDefinition<ForgeNetworkAPI> = {
     return {
       targets: () => core.catalogs.publishTargets.all(),
       publishPlan(bp) {
-        return bp.publishTargets.map(({ item }) => ({
+        return livePlan(bp).publishTargets.map(({ item }) => ({
           target: item,
           automated: publishers.has(item.id),
           steps: [
             'Audit Forge Security sans alerte critique',
             ...item.requirements.map((r) => `Préparer : ${r}`),
-            'Rendu et export final (Forge Render)',
             publishers.has(item.id) ? `Publication automatique via ${publishers.get(item.id)?.label}` : 'Publication guidée pas à pas',
           ],
         }));
-      },
-      connectivity(bp) {
-        const t = (tag: string) => hasTag(bp, tag);
-        const services = [
-          t('auth') && 'Authentification',
-          t('payments') && 'Paiements',
-          t('notifications') && 'Notifications',
-          t('storage-cloud') && 'Base de données synchronisée',
-          t('realtime-net') && 'Serveur temps réel',
-          t('media-upload') && 'Stockage de fichiers',
-        ].filter((s): s is string => !!s);
-        const mode = t('realtime-net') ? 'temps réel' : services.length ? 'en ligne' : 'hors ligne';
-        const hosting =
-          mode === 'hors ligne'
-            ? 'Hébergement statique (aucun serveur à gérer)'
-            : t('scale')
-              ? 'Serveurs dimensionnés pour le grand public'
-              : 'Petit serveur ou service managé';
-        return { mode, services, hosting };
       },
       registerPublisher(p) {
         publishers.set(p.targetId, p);

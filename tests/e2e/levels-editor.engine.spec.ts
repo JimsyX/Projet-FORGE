@@ -4,7 +4,7 @@ import { readGame } from '../../packages/engine/src/game.ts';
 import { writeSceneFile } from '../../packages/engine/src/editor.ts';
 import { LEVELS_GAMES, levelsGame } from '../android/levels-game.ts';
 import { withoutWebgpu } from './android.ts';
-import { createEngineProject, keptLevels } from './project.ts';
+import { createGameProject, keptLevels } from './project.ts';
 
 // Les niveaux d'un projet, faits dans Forge (14n-1) : ajouter, copier, renommer, ranger, supprimer
 // (et annuler), choisir comment on avance et les compteurs qui continuent ; puis jouer le tout.
@@ -42,7 +42,7 @@ test('14n-1 · critère de sortie : un jeu à trois niveaux fait dans Forge, gar
   test.setTimeout(150_000);
   await withoutWebgpu(page);
   const errors = watch(page);
-  const { id, name } = await createEngineProject(page);
+  const { id, name } = await createGameProject(page);
   // Le projet a une scène d'avant 14n-1 : elle devient son premier niveau.
   await page.evaluate(([key, text]) => localStorage.setItem(key!, text!), [`${SCENE_KEY}:${id}`, writeSceneFile([...park.objects], park.play)]);
   await openScene(page, id);
@@ -144,7 +144,7 @@ test('14n-1 : un jeu à plusieurs niveaux s’ouvre dans un projet ; un niveau p
   test.setTimeout(120_000);
   await withoutWebgpu(page);
   const errors = watch(page);
-  const { id } = await createEngineProject(page);
+  const { id } = await createGameProject(page);
   await openScene(page, id);
   const open = (kind: 'aventure' | 'musee') => page.getByTestId('editor-open-input').setInputFiles({ name: `${kind}.forgejeu`, mimeType: 'application/zip', buffer: Buffer.from(levelsGame(kind)) });
   // Le projet est vide : il devient ce jeu, avec sa façon d'avancer.
@@ -212,7 +212,7 @@ test('14n-1 : les modèles d’un niveau ne prennent plus de mémoire dans le su
     };
   });
   const errors = watch(page);
-  const { id } = await createEngineProject(page);
+  const { id } = await createGameProject(page);
   await openScene(page, id);
   // La maison dans un niveau, une chaise dans l'autre.
   await page.getByTestId('editor-sample').click();
@@ -261,7 +261,7 @@ test('14n-1 : sur un téléphone, la barre des niveaux tient dans l’écran et 
   const page = await context.newPage();
   await withoutWebgpu(page);
   const errors = watch(page);
-  const { id } = await createEngineProject(page);
+  const { id } = await createGameProject(page);
   await openScene(page, id);
   await page.getByTestId('editor-add-cube').tap();
   await page.getByTestId('level-copy').tap();

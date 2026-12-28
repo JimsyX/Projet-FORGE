@@ -1,14 +1,14 @@
 import { expect, type BrowserContext, type Page } from '@playwright/test';
 import { levelsGame } from '../android/levels-game.ts';
 import { withoutWebgpu } from './android.ts';
-import { createEngineProject } from './project.ts';
+import { createGameProject } from './project.ts';
 
 /** Le jeu des essais : une introduction, puis deux niveaux à gagner ; le meilleur score est gardé. */
 export const adventure = () => levelsGame('aventure', { record: { counter: 'Score', best: 'high' } });
 
 /** Dans Forge : un projet neuf, dont la scène devient ce jeu, et le panneau « 🚀 Publier » ouvert. */
 export async function openPublish(page: Page, game: Uint8Array) {
-  const project = await createEngineProject(page);
+  const project = await createGameProject(page);
   await page.goto(`/#/moteur/editeur/${encodeURIComponent(project.id)}`);
   await expect(page.getByTestId('editor')).toBeVisible({ timeout: 20_000 });
   await page.getByTestId('editor-open-input').setInputFiles({ name: 'jeu.forgejeu', mimeType: 'application/zip', buffer: Buffer.from(game) });

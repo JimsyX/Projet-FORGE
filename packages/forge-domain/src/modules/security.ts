@@ -62,20 +62,11 @@ export function audit(project: Project): Finding[] {
       severity: 'critique',
       title: `${s.kind} trouvé dans le projet`,
       detail: `Extrait masqué : ${s.excerpt}. Un secret publié peut être utilisé par n’importe qui.`,
-      fix: 'Retire-le du projet et révoque-le ; Forge Network stockera les secrets dans un coffre séparé.',
+      fix: 'Retire-le du projet et révoque-le auprès du service qui te l’a donné.',
     });
   }
   if (t('personal-data') && !project.content.privacyPolicy) {
     findings.push({ severity: 'élevé', title: 'Politique de confidentialité manquante', detail: 'Le projet collecte des données personnelles.', fix: 'Générer la politique et le recueil du consentement avant publication.' });
-  }
-  if (t('auth')) {
-    findings.push({ severity: 'moyen', title: 'Comptes utilisateurs', detail: 'Les identifiants sont une cible privilégiée.', fix: 'Privilégier les passkeys (WebAuthn), limiter les tentatives de connexion.' });
-  }
-  if (t('payments')) {
-    findings.push({ severity: 'moyen', title: 'Paiements', detail: 'Les données bancaires ne doivent jamais transiter par le projet.', fix: 'Utiliser la page de paiement hébergée du prestataire.' });
-  }
-  if (t('realtime-net')) {
-    findings.push({ severity: 'moyen', title: 'Messages réseau', detail: 'Un client peut envoyer des messages trafiqués.', fix: 'Le serveur valide chaque action (jamais de confiance aveugle au client).' });
   }
   if (t('goal:commercial')) {
     const copyleft = bp.technologies.filter((x) => /GPL/.test(x.item.license));

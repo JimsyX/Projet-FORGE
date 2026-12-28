@@ -147,6 +147,7 @@ textarea { resize: vertical; }
 .chip-small { font-size: 0.75rem; padding: 0.15rem 0.5rem; }
 .alert { padding: 0.7rem 0.9rem; border-radius: 9px; margin: 0 0 0.6rem; border: 1px solid; }
 .alert p { margin: 0; }
+.alert p + p { margin-top: 0.4rem; }
 .alert-info { border-color: rgba(90, 169, 255, 0.35); background: rgba(90, 169, 255, 0.08); }
 .alert-warn { border-color: rgba(245, 176, 65, 0.35); background: rgba(245, 176, 65, 0.08); }
 .alert-danger { border-color: rgba(255, 93, 93, 0.35); background: rgba(255, 93, 93, 0.08); }
@@ -439,6 +440,10 @@ body:has(canvas.engine-canvas, canvas.player-canvas) .ambient > * { animation-pl
 /* Phase 13b : « Créer » en moins d'une minute */
 .btn-ghost { background: transparent; }
 .btn-forge { min-height: 48px; padding: 0.7rem 1.3rem; font-size: 1rem; border-radius: 14px; }
+.upcoming { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 1rem; }
+.upcoming .card { margin: 0; }
+.upcoming h2 { display: flex; align-items: center; gap: 0.6rem; margin: 0 0 0.3rem; font-size: 1.2rem; }
+.upcoming ul { margin: 0.6rem 0 0; padding-left: 1.2rem; display: grid; gap: 0.3rem; }
 .section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
 .create-home { display: flex; flex-direction: column; gap: 2.6rem; max-width: 1080px; }
 .create-home h2 { margin: 0 0 1rem; font-size: 1.45rem; }

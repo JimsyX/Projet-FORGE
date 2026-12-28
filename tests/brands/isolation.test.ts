@@ -11,8 +11,8 @@ import { HopeStore } from '@eco/hope/data/hopeStore.ts';
 import { BorealLibrary } from '@eco/boreal/src/library.ts';
 
 const GAME = {
-  type: 'game', goal: 'hobby', experience: 'beginner', game_dimension: '2d', game_genre: 'platformer', multiplayer: false,
-  platforms: ['web'], data_storage: 'local', audience: 'public', publish: false, team: 'solo', budget: 'free', timeline: 'weekend',
+  type: 'game', goal: 'hobby', experience: 'beginner', game_dimension: '2d', game_genre: 'platformer',
+  platforms: ['web'], audience: 'public', publish: false, team: 'solo', budget: 'free', timeline: 'weekend',
 };
 
 const item = { id: '1', name: 'Lait', location: 'Frigo', quantity: 1, unit: 'L', expiryDate: '2026-12-20', addedDate: '2026-12-16', userId: '1' };

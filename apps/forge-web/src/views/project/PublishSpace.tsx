@@ -61,7 +61,10 @@ export function PublishSpace({ project, readme, hasGame, web }: { project: Proje
                 <span aria-hidden>{p.target.icon}</span>
                 <span>
                   <strong>{p.target.name}</strong> {p.target.external && <Badge tone="warn">compte tiers</Badge>}
-                  <small>{p.steps.length} étape{p.steps.length > 1 ? 's' : ''} : {p.steps[0]}{p.steps.length > 1 ? '…' : ''}</small>
+                  <details>
+                    <summary>{p.steps.length} étapes à suivre</summary>
+                    <ol>{p.steps.map((x) => <li key={x}>{x}</li>)}</ol>
+                  </details>
                 </span>
               </li>
             ))}

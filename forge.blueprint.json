@@ -10,14 +10,14 @@
     "description": "Plateforme modulaire de création (Forge), de bien-être (Hope) et de divertissement (Boreal), sur un cerveau commun.",
     "license": "UNLICENSED"
   },
-  "version": "0.66.0",
+  "version": "0.67.0",
   "goals": [
     { "id": "g.create", "text": "Créer tout type de projet sans avoir besoin de coder" },
     { "id": "g.safe", "text": "Aucune action sensible sans approbation humaine, tout est journalisé" },
     { "id": "g.evolve", "text": "Chaque module, outil et projet peut évoluer et revenir en arrière" }
   ],
   "features": [
-    { "id": "f.questionnaire", "name": "Questionnaire et plan technique", "status": "done", "goals": ["g.create"], "modules": ["m.forge.core"] },
+    { "id": "f.questionnaire", "name": "Questionnaire et plan technique : seulement ce qui mène à un résultat (jeu vidéo, site web, conception 3D), les projets d'avant toujours lisibles, et une page « Prochaines sorties »", "status": "done", "goals": ["g.create"], "modules": ["m.forge.core"] },
     { "id": "f.modules", "name": "Modules chargés à la demande, versionnés", "status": "done", "goals": ["g.evolve"] },
     { "id": "f.updates", "name": "Mises à jour et retours arrière", "status": "done", "goals": ["g.evolve"], "modules": ["m.forge.update"] },
     { "id": "f.control", "name": "Permissions, approbations, journal d'audit", "status": "done", "goals": ["g.safe"] },
@@ -222,5 +222,5 @@
     ]
   },
   "history": { "vcs": "git" },
-  "provenance": { "createdBy": "human", "updatedBy": "human", "updatedAt": "2026-12-27T14:56:00Z" }
+  "provenance": { "createdBy": "human", "updatedBy": "human", "updatedAt": "2026-12-28T03:02:00Z" }
 }

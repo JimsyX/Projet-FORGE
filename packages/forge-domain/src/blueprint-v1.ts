@@ -4,6 +4,7 @@ import type { AnswerValue } from '@eco/core';
 import type { BlueprintV1, BrandId, Platform } from '@eco/contracts';
 import type { ForgeCatalogs } from './catalog/index.ts';
 import { answerLabel } from './labels.ts';
+import { RETIRED_TARGETS, RETIRED_TOOLS } from './live.ts';
 import { MANIFESTS } from './manifests.ts';
 import { FORGE_QUESTIONNAIRE } from './questionnaire.ts';
 import type { Blueprint, ForgeModuleId, Project, ProjectTypeId, Reason, Warning } from './types.ts';
@@ -101,6 +102,7 @@ export function toBlueprintV1(project: Project, options: { brand?: BrandId } = {
 /**
  * Blueprint v1 → plan du questionnaire, reconstruit à partir de « x-intake » et des catalogues.
  * Sert à prouver que la conversion est sans perte, et à rouvrir un Blueprint importé dans Forge.
+ * Les outils et cibles qui ont quitté Forge (ADR-168) sont passés, sans empêcher la relecture.
  */
 export function fromBlueprintV1(v1: BlueprintV1, catalogs: ForgeCatalogs): Blueprint {
   const intake = v1['x-intake'] as IntakeRecord | undefined;
@@ -115,10 +117,10 @@ export function fromBlueprintV1(v1: BlueprintV1, catalogs: ForgeCatalogs): Bluep
     answers: intake.answers,
     tags: intake.tags,
     scores: intake.scores,
-    tools: intake.tools.map((t) => ({ item: need(catalogs.tools.get(t.id), 'outil', t.id), reasons: t.reasons })),
+    tools: intake.tools.filter((t) => !RETIRED_TOOLS.has(t.id)).map((t) => ({ item: need(catalogs.tools.get(t.id), 'outil', t.id), reasons: t.reasons })),
     technologies: intake.technologies.map((t) => ({ item: need(catalogs.technologies.get(t.id), 'technologie', t.id), reasons: t.reasons })),
     modules: intake.modules.map((m) => ({ item: m.id, reasons: m.reasons })),
-    publishTargets: intake.publishTargets.map((t) => ({ item: need(catalogs.publishTargets.get(t.id), 'cible', t.id), reasons: t.reasons })),
+    publishTargets: intake.publishTargets.filter((t) => !RETIRED_TARGETS.has(t.id)).map((t) => ({ item: need(catalogs.publishTargets.get(t.id), 'cible', t.id), reasons: t.reasons })),
     warnings: intake.warnings,
     createdAt: intake.createdAt,
   };

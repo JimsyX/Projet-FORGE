@@ -1,8 +1,8 @@
-import type { Dossier, Project } from '@eco/forge';
+import { livePlan, type Dossier, type Project } from '@eco/forge';
 import { useMemo, useState } from 'react';
-import { Badge, Card } from '../../components/ui.tsx';
+import { Card } from '../../components/ui.tsx';
 import { href } from '../../router.ts';
-import { canDoStep, stepView, type StepView } from './next-action.ts';
+import { stepView, type StepView } from './next-action.ts';
 import { projectInputs } from './inputs.ts';
 import { AUTO_DONE, isDone, progressOf, setDone, stepId, useDone } from './progress.ts';
 
@@ -12,7 +12,8 @@ const NOT_KEPT = 'Cochée, mais cet appareil n’a pas pu la garder (stockage pl
 export function CreateSpace({ project, vision }: { project: Project; vision: Dossier['vision'] }) {
   const done = useDone(project.id);
   const { plan, groups } = useMemo(() => projectInputs(project), [project]);
-  const progress = progressOf(plan, groups, done, canDoStep(project));
+  const tools = useMemo(() => livePlan(project.blueprint).tools, [project.blueprint]);
+  const progress = progressOf(plan, groups, done);
   const next = progress.next;
   const view = next && stepView(next, project);
   const [note, setNote] = useState<string>();
@@ -35,7 +36,7 @@ export function CreateSpace({ project, vision }: { project: Project; vision: Dos
             </>
           ) : (
             <>
-              <p className="next-title">{progress.waiting.length ? 'Tout ce que Forge sait faire aujourd’hui est fait 🎉' : 'Toutes les étapes sont faites 🎉'}</p>
+              <p className="next-title">Toutes les étapes sont faites 🎉</p>
               <p className="muted">Il reste à vérifier le projet, puis à le publier.</p>
               <div className="row">
                 <a className="btn btn-primary" href={href({ name: 'projet', id: project.id, tab: 'tests' })}>Tester →</a>
@@ -44,16 +45,10 @@ export function CreateSpace({ project, vision }: { project: Project; vision: Dos
             </>
           )}
           {note && <p className="alert alert-warn" role="alert">{note}</p>}
-          {progress.waiting.length > 0 && (
-            <p className="muted next-waiting" data-testid="next-waiting">
-              {progress.waiting.length === 1 ? 'Une étape attend' : `${progress.waiting.length} étapes attendent`} un outil que Forge n’a pas encore :{' '}
-              {progress.waiting.map((w) => later(stepView(w, project))).join(' · ')}. Elles ne te bloquent pas.
-            </p>
-          )}
         </Card>
         <Card title="Outils choisis pour toi" icon="🧰">
           <ul className="list">
-            {project.blueprint.tools.map(({ item, reasons }) => (
+            {tools.map(({ item, reasons }) => (
               <li key={item.id}>
                 <span aria-hidden>{item.icon}</span>
                 <span>
@@ -84,7 +79,6 @@ export function CreateSpace({ project, vision }: { project: Project; vision: Dos
                           <span>
                             {v.title}
                             {t.tool && t.tool !== v.title && <small> · {t.tool}</small>}
-                            {v.action.kind === 'later' && <> <Badge>{v.action.phase ? `Prévu · ${v.action.phase}` : 'Prévu'}</Badge></>}
                           </span>
                         </label>
                       </li>
@@ -97,11 +91,6 @@ export function CreateSpace({ project, vision }: { project: Project; vision: Dos
       </Card>
     </div>
   );
-}
-
-/** « Constructeur de site (15) ». */
-function later(v: StepView): string {
-  return v.action.kind === 'later' && v.action.phase ? `${v.action.tool} (${v.action.phase})` : v.title;
 }
 
 /** Ce qui aide à faire l'étape, sous son titre. */
