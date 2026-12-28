@@ -1,0 +1,16 @@
+{
+  "name": "@eco/ai-chat",
+  "version": "0.1.0",
+  "description": "Conversation de Forge AI : gardée sur l'appareil, réponses sans IA d'abord, puis l'IA au fil de l'eau par l'Intelligence Hub.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@eco/ai-hub": "workspace:^",
+    "@eco/core": "workspace:^",
+    "zod": "^4.6.7"
+  },
+  "license": "UNLICENSED"
+}

@@ -1,0 +1,201 @@
+import { expect, test, type Page } from '@playwright/test';
+import { asked, insideTheApp } from './inside-app.ts';
+import { fakeOllama, LOCAL_AI } from './ollama.ts';
+import { createGameProject } from './project.ts';
+
+// Forge AI (ADR-169) : une conversation gardée sur l'appareil. Rien ne part sur Internet sans accord, rien ne
+// se télécharge sans accord, et l'indicateur dit toujours où partirait le prochain message.
+
+const box = (page: Page) => page.getByLabel('Ton message');
+const answers = (page: Page) => page.getByRole('article', { name: 'Réponse de Forge AI' });
+const where = (page: Page) => page.locator('.where');
+
+async function say(page: Page, text: string) {
+  await box(page).fill(text);
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+}
+
+function watch(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  // Tout ce que la page demande ailleurs que chez elle ou au moteur de l'appareil.
+  page.on('request', (r) => {
+    const { protocol, hostname } = new URL(r.url());
+    if (protocol.startsWith('http') && !['localhost', '127.0.0.1', 'tauri.localhost', 'ipc.localhost'].includes(hostname)) errors.push(`envoi vers ${r.url()}`);
+  });
+  return errors;
+}
+
+test('sans IA : Forge répond avec ce qu’il sait, et explique comment en avoir une', async ({ page }) => {
+  const errors = watch(page);
+  await page.route(LOCAL_AI, (route) => route.abort('connectionrefused'));
+  const { name } = await createGameProject(page);
+  await page.goto('/#/assistant');
+  await expect(where(page)).toContainText('Sans IA');
+  await expect(page.getByRole('link', { name: 'ollama.com' })).toHaveAttribute('href', 'https://ollama.com/download');
+
+  await page.getByRole('button', { name: 'Conception 3D', exact: true }).click();
+  await expect(answers(page)).toContainText('Forge, sans IA');
+  await expect(answers(page)).toContainText('une phrase en français');
+
+  // Une question d'idées demande une IA : dit simplement, et la question n'est pas perdue.
+  await say(page, 'Invente une histoire de dragon qui a peur du feu et qui voudrait devenir pompier');
+  await expect(answers(page).last()).toContainText('Pas de réponse.');
+  await expect(answers(page).last()).toContainText('Ollama');
+  await expect(page.locator('.bubble-me').last()).toContainText('dragon');
+
+  // À propos d'un projet : ses propres réponses, toujours sans IA.
+  await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
+  await page.getByLabel('Projet concerné').selectOption({ label: name });
+  await page.getByRole('button', { name: 'Combien de temps ?' }).click();
+  await expect(answers(page)).toContainText('Effort estimé');
+  await expect(page.locator('.composer')).toContainText(`À propos de : ${name}`);
+  expect(errors).toEqual([]);
+});
+
+test('un modèle ne se télécharge qu’avec ton accord, en annonçant son poids', async ({ page }) => {
+  const errors = watch(page);
+  const engine = await fakeOllama(page, () => 'Bonjour', { models: [] });
+  await page.goto('/#/assistant');
+  await expect(where(page)).toContainText('Sans IA');
+  const list = page.getByRole('list', { name: 'Modèles proposés' });
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await expect(list).toContainText('Téléchargement : 3,3 Go · mémoire utilisée : 4 Go · licence Apache 2.0, usage commercial permis');
+
+  const button = list.getByRole('button', { name: 'Télécharger (1,4 Go)' });
+  const dialog = page.getByRole('alertdialog');
+  await button.click();
+  await expect(dialog).toContainText('1,4 Go');
+  await dialog.getByRole('button', { name: 'Refuser' }).click();
+  await expect(page.getByText('Refusé : rien n’a été téléchargé.')).toBeVisible();
+  expect(engine.pulled).toEqual([]);
+
+  await button.click();
+  await dialog.getByRole('button', { name: 'Approuver' }).click();
+  await expect(page.getByRole('progressbar')).toBeVisible();
+  await expect(where(page)).toContainText('Sur ton appareil');
+  await expect(where(page)).toContainText('qwen3:1.7b');
+  expect(engine.pulled).toEqual(['qwen3:1.7b']);
+  expect(errors).toEqual([]);
+});
+
+test('une conversation : au fil de l’eau, « Arrêter », gardée sur l’appareil, effacée sur demande', async ({ page }) => {
+  const errors = watch(page);
+  const long = 'Un petit mot après l’autre. '.repeat(40);
+  const engine = await fakeOllama(page, (b) => (b.messages.at(-1)!.content.includes('longue') ? long : 'Trois idées :\n\n*   **Un labyrinthe**\n\n*   Une course\n'), { wait: 25, models: ['qwen2.5:7b', 'qwen2.5:3b'] });
+  await page.goto('/#/assistant');
+  await expect(where(page)).toContainText('Sur ton appareil');
+  await page.getByRole('button', { name: 'Trouve trois idées de petits jeux faciles à faire' }).click();
+  await expect(answers(page).locator('li')).toHaveCount(2);
+  await expect(answers(page).locator('strong')).toHaveText('Un labyrinthe');
+  await expect(answers(page)).toContainText('qwen2.5:7b');
+
+  // La réponse se lit pendant qu'elle s'écrit, même en revenant d'une autre page ; l'ambiance laisse le processeur à l'IA.
+  await say(page, 'Raconte une histoire longue sur le deuxième jeu, avec des détails');
+  const writing = page.getByRole('article', { name: 'Réponse en cours' });
+  await expect(writing).toContainText('Un petit mot');
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'still');
+  await page.goto('/#/projets');
+  await page.goto('/#/assistant');
+  await expect(writing).toContainText('Un petit mot');
+  await page.getByRole('button', { name: 'Arrêter' }).click();
+  await expect(answers(page).last()).toContainText('Arrêtée à ta demande.');
+  await expect(answers(page).last()).toContainText('Un petit mot');
+  await expect.poll(() => engine.stopped).toBe(1);
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'live');
+  // L'IA a relu le début de la conversation.
+  const sent = engine.seen.at(-1)!;
+  expect(sent.messages.map((m) => m.role)).toEqual(['system', 'user', 'assistant', 'user']);
+  expect(sent.messages[0]!.content).toContain('Forge');
+
+  // Un mot de passe ne part jamais, même vers l'IA de l'appareil.
+  const before = engine.seen.length;
+  await say(page, `Voici ma clé, garde-la : AIza${'x'.repeat(35)}`);
+  await expect(page.getByRole('alert')).toContainText('ne l’envoie pas et ne le garde pas');
+  expect(engine.seen).toHaveLength(before);
+
+  // Gardée sur l'appareil, puis effacée pour de bon.
+  await page.reload();
+  await expect(page.locator('.bubble-me')).toHaveCount(2);
+  page.once('dialog', (d) => void d.dismiss());
+  await page.getByRole('button', { name: 'Tout effacer' }).click();
+  await expect(page.locator('.bubble-me')).toHaveCount(2);
+  page.once('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: /^Effacer « Trouve/ }).click();
+  await expect(page.locator('.bubble-me')).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('.chat-list li')).toHaveCount(0);
+
+  // Les réglages : le modèle qui répond se choisit, et le journal ne garde jamais ce qui est écrit.
+  await page.getByText('Réglages de l’IA').click();
+  await expect(page.getByRole('table', { name: 'Modèles disponibles' })).toContainText('pas pour un projet à vendre');
+  await page.getByLabel('Modèle pour la conversation').selectOption('qwen2.5:3b');
+  await expect(where(page)).toContainText('qwen2.5:3b');
+  await say(page, 'Un petit texte pour mon écran de victoire, plein de joie');
+  await expect(answers(page)).toContainText('qwen2.5:3b');
+  const journal = page.getByRole('table', { name: 'Journal de l’IA' });
+  await expect(journal).toContainText('Conversation');
+  await expect(journal).not.toContainText('victoire');
+  // Dans un navigateur, l'IA distante n'existe pas : pas de réglage pour l'allumer.
+  await expect(page.getByLabel('Mode de l’IA')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test.describe('au téléphone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('l’indicateur et le bouton restent à l’écran, le texte ne passe pas dessous et rien ne dépasse', async ({ page }) => {
+    await fakeOllama(page, () => Array.from({ length: 25 }, (_, i) => `Paragraphe ${i + 1}, assez long pour passer à la ligne sur un téléphone.`).join('\n\n'));
+    await page.goto('/#/assistant');
+    await say(page, 'Une question');
+    await expect(answers(page)).toContainText('Paragraphe 25');
+    const foot = answers(page).locator('.bubble-foot');
+    // Tout en bas : la fin de la réponse est lisible, juste au-dessus de la zone d'écriture.
+    await expect.poll(async () => (await page.locator('.composer').boundingBox())!.y - ((await foot.boundingBox())!.y + (await foot.boundingBox())!.height)).toBeGreaterThan(0);
+    await page.evaluate(() => window.scrollBy(0, -700));
+    for (const part of [where(page), page.getByRole('button', { name: 'Envoyer' })]) await expect(part).toBeInViewport({ ratio: 1 });
+    const tabs = (await page.locator('.tabbar').boundingBox())!;
+    const composer = (await page.locator('.composer').boundingBox())!;
+    expect(composer.y + composer.height).toBeLessThanOrEqual(tabs.y + 1);
+    // Rien ne dépasse sur le côté, réglages et journal ouverts compris (innerWidth, lui, s'élargirait avec la page).
+    await page.getByText('Réglages de l’IA').click();
+    await expect(page.getByRole('table', { name: 'Journal de l’IA' }).getByRole('row')).toHaveCount(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+});
+
+test('dans l’application : l’IA distante est éteinte, et seule la fenêtre du système peut l’allumer', async ({ page }) => {
+  const errors = watch(page);
+  await insideTheApp(page, { model: 'qwen3.5:4b' });
+  await page.goto('/#/assistant');
+  await expect(where(page)).toContainText('Sur ton appareil');
+
+  // La réponse passe par le backend, mot à mot ; « Arrêter » la coupe là-bas aussi.
+  await say(page, 'Raconte-moi une histoire assez longue pour mon jeu');
+  await expect(page.getByRole('article', { name: 'Réponse en cours' })).toContainText('Voici une réponse');
+  await page.getByRole('button', { name: 'Arrêter' }).click();
+  await expect(answers(page)).toContainText('Arrêtée à ta demande.');
+  const started = (await asked(page, 'ai_local_stream'))!.args as { request: { id: string; engine: string; path: string } };
+  expect(started.request).toMatchObject({ engine: 'ollama', path: '/api/chat' });
+  expect((await asked(page, 'ai_local_stop'))!.args).toEqual({ id: started.request.id });
+  await page.getByRole('button', { name: 'Réessayer' }).click();
+  await expect(answers(page)).toContainText('Copier');
+  await expect(answers(page)).not.toContainText('Arrêtée');
+
+  await page.getByText('Réglages de l’IA').click();
+  const mode = page.getByLabel('Mode de l’IA');
+  await expect(mode).toHaveValue('local-only');
+  await page.evaluate(() => ((window as unknown as { system: { systemAnswer: boolean } }).system.systemAnswer = false));
+  await mode.selectOption('auto');
+  await expect(page.getByText('Refusé : rien n’a été modifié.')).toBeVisible();
+  await expect(mode).toHaveValue('local-only');
+
+  await page.evaluate(() => ((window as unknown as { system: { systemAnswer: boolean } }).system.systemAnswer = true));
+  await mode.selectOption('auto');
+  await expect(mode).toHaveValue('auto');
+  // L'IA de l'appareil reste la première, même quand la distante est permise.
+  await expect(where(page)).toContainText('Sur ton appareil');
+  await mode.selectOption('local-only');
+  expect((await asked(page, 'ai_cloud_enable'))!.args).toMatchObject({ on: false });
+  expect(errors).toEqual([]);
+});

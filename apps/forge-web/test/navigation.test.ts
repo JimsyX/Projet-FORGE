@@ -101,6 +101,10 @@ describe('animations d’ambiance', () => {
     expect(motionMode({ ...base, hidden: true })).toBe('still');
     expect(motionMode({ ...base, saveData: true })).toBe('still');
   });
+  it('arrêtées pendant que l’IA de l’appareil répond', () => {
+    expect(motionMode({ ...base, computing: true })).toBe('still');
+    expect(motionMode({ ...base, computing: false })).toBe('live');
+  });
   it('arrêtées si la batterie est faible et ne charge pas', () => {
     expect(motionMode({ ...base, battery: { level: 0.15, charging: false } })).toBe('still');
     expect(motionMode({ ...base, battery: { level: 0.15, charging: true } })).toBe('live');

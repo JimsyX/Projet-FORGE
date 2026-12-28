@@ -1,0 +1,18 @@
+[
+  {
+    "name": "qwen3.5:4b",
+    "label": "Qwen 3.5 · 4 milliards",
+    "sizeGb": 3.3,
+    "memoryGb": 4,
+    "licence": "Apache 2.0",
+    "hint": "Le meilleur français de nos essais, et le plus honnête sur ce qu’il ne sait pas. Sans carte graphique : 6 à 40 secondes par réponse sur notre ordinateur d’essai."
+  },
+  {
+    "name": "qwen3:1.7b",
+    "label": "Qwen 3 · 1,7 milliard",
+    "sizeGb": 1.4,
+    "memoryGb": 2.5,
+    "licence": "Apache 2.0",
+    "hint": "Plus léger et plus rapide, pour un ordinateur modeste. Il se trompe plus souvent : vérifie ce qu’il affirme."
+  }
+]

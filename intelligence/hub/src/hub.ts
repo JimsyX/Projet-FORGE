@@ -2,8 +2,10 @@ import type { ModelInfo, Sensitivity } from '@eco/contracts';
 import { canonicalJson, GateRefusedError, LRUCache, sha256, type AIProvider, type Gate } from '@eco/core';
 import { classify, type Classification } from './classify.ts';
 import type { PolicyStore } from './policy.ts';
+import { PROPOSED_MODELS } from './catalog.ts';
 import { route, type RoutingDecision } from './router.ts';
-import type { AgentOrAssistant, ChatMessage, HubRequest, ProviderAdapter, TaskProfile } from './types.ts';
+import { ThoughtFilter, withoutThoughts } from './thoughts.ts';
+import type { AgentOrAssistant, ChatMessage, HubRequest, InstallProgress, OnText, ProviderAdapter, TaskProfile } from './types.ts';
 
 /** Ce que le journal de l'IA retient : des métadonnées, jamais le contenu. */
 export interface HubLogEntry {
@@ -28,6 +30,10 @@ export interface HubResult {
   classification: Classification;
   durationMs: number;
   cached: boolean;
+  /** Jetons écrits par le modèle, s'il le dit. */
+  outputTokens?: number;
+  /** La réponse a atteint la longueur permise : elle est coupée. */
+  truncated?: boolean;
 }
 
 export type HubRefusalCode = 'secret' | 'no-model' | 'rejected' | 'failed';
@@ -60,6 +66,11 @@ export interface HubOptions {
   memoryGb?: () => number | undefined;
   /** Délai maximal d'une réponse (défaut : 2 minutes, les modèles locaux peuvent être lents). */
   timeoutMs?: number;
+  /**
+   * Au fil de l'eau : silence maximal du moteur (défaut : 5 minutes, le temps de charger un modèle depuis un
+   * disque lent). Il n'y a pas de durée totale : tu vois la réponse avancer et tu peux l'arrêter.
+   */
+  silenceMs?: number;
   /** Durée pendant laquelle l'état des moteurs est réutilisé (défaut : 15 s). */
   statusTtlMs?: number;
   now?: () => number;
@@ -105,11 +116,14 @@ export class Hub {
   /** Profil d'une demande : sensibilité (le maximum de son contenu), taille, besoins. */
   profile(request: HubRequest): { profile: TaskProfile; classification: Classification } {
     const policy = this.options.policy.get(request.projectId);
-    const classification = classify(request.parts, policy.dataSensitivity ?? 'internal');
-    const chars = (request.system?.length ?? 0) + request.parts.reduce((n, p) => n + p.text.length, 0);
+    // Les messages précédents repartent avec la demande : un e-mail donné plus tôt compte encore.
+    const everything = [...(request.history ?? []), ...request.parts];
+    const classification = classify(everything, policy.dataSensitivity ?? 'internal');
+    const chars = (request.system?.length ?? 0) + everything.reduce((n, p) => n + p.text.length, 0);
     const profile: TaskProfile = {
       agent: request.agent,
       complexity: request.complexity ?? 'moyenne',
+      ...(request.bestLocal && { bestLocal: true }),
       needs: [...new Set([...(request.needs ?? ['chat']), ...(request.json ? (['json'] as const) : [])])],
       // ~4 caractères par jeton, plus la place de la réponse.
       contextTokens: Math.ceil(chars / 4) + (request.maxTokens ?? 1024),
@@ -134,7 +148,31 @@ export class Hub {
     return { profile, classification, decision };
   }
 
-  async run(request: HubRequest, signal?: AbortSignal): Promise<HubResult> {
+  /**
+   * Télécharge un modèle proposé par Forge, après ton accord (Forge Control). Rien n'est jamais téléchargé
+   * tout seul.
+   */
+  async install(name: string, options: { signal?: AbortSignal; onProgress?: (p: InstallProgress) => void } = {}): Promise<void> {
+    const model = PROPOSED_MODELS.find((m) => m.name === name);
+    if (!model) throw new HubRefusal('Forge ne propose pas ce modèle.', 'no-model');
+    const { providers } = await this.status(true);
+    const provider = this.options.providers.find((p) => p.install && p.location === 'local' && providers.some((x) => x.id === p.id && x.available));
+    if (!provider) throw new HubRefusal('Le moteur Ollama n’est pas lancé sur cet appareil.', 'no-model');
+    const grant = await this.options.gate.authorize({
+      kind: 'net.download',
+      target: `modele:${name}`,
+      reason: `Télécharger le modèle d’IA « ${model.label} » avec ${provider.label} (${String(model.sizeGb).replace('.', ',')} Go, licence ${model.licence})`,
+      consumeLater: true,
+    });
+    try {
+      await provider.install!(name, { ...options, grant: grant ?? undefined });
+    } finally {
+      this.statusCache = null;
+    }
+  }
+
+  /** Avec `onText`, la réponse arrive au fil de l'eau ; interrompre `signal` arrête le modèle. */
+  async run(request: HubRequest, signal?: AbortSignal, onText?: OnText): Promise<HubResult> {
     const started = this.now();
     let { profile, classification, decision } = await this.plan(request);
     const base = { agent: request.agent, sensitivity: profile.sensitivity };
@@ -144,8 +182,8 @@ export class Hub {
       throw new HubRefusal(decision.reason, 'secret', decision);
     }
 
-    // Cache : seulement pour des données publiques ou internes, et cloisonné par marque.
-    const cacheable = profile.sensitivity === 'public' || profile.sensitivity === 'internal';
+    // Cache : jamais une conversation ; seulement des données publiques ou internes, et cloisonné par marque.
+    const cacheable = !request.history && !onText && (profile.sensitivity === 'public' || profile.sensitivity === 'internal');
     const key = cacheable ? sha256(canonicalJson({ brand: this.brand, agent: request.agent, system: request.system ?? '', parts: request.parts.map((p) => p.text), json: !!request.json })) : '';
     const hit = cacheable ? this.cache.get(key) : undefined;
     if (hit && decision.candidates.some((m) => m.id === hit.model.id)) {
@@ -155,7 +193,7 @@ export class Hub {
 
     let grant: string | undefined;
     if (!decision.model && decision.requiresApproval) {
-      // Données confidentielles, pas d'IA locale capable : c'est à toi de décider, dans Forge Control.
+      // Données d'un projet ou confidentielles, pas d'IA locale capable : c'est à toi de décider, dans Forge Control.
       try {
         const authorized = await this.options.gate.authorize({
           kind: 'ai.cloud.sensitive',
@@ -183,15 +221,19 @@ export class Hub {
 
     const messages: ChatMessage[] = [
       ...(request.system ? [{ role: 'system' as const, content: request.system }] : []),
+      ...(request.history ?? []).map((t) => ({ role: t.role, content: t.text })),
       { role: 'user', content: request.parts.map((p) => p.text).join('\n\n') },
     ];
     const tried: string[] = [];
+    let shown = false;
     // Repli : uniquement parmi les modèles déjà permis par les filtres.
     for (const model of decision.candidates) {
       const provider = this.options.providers.find((p) => p.id === model.provider);
       if (!provider) continue;
       const t0 = this.now();
-      const timeout = AbortSignal.timeout(this.options.timeoutMs ?? 120_000);
+      const limit = onText ? new Silence(this.options.silenceMs ?? 300_000) : null;
+      const thoughts = new ThoughtFilter();
+      const timeout = limit?.signal ?? AbortSignal.timeout(this.options.timeoutMs ?? 120_000);
       try {
         const res = await provider.complete(
           {
@@ -203,8 +245,16 @@ export class Hub {
             ...(model.location === 'cloud' && grant ? { grant } : {}),
           },
           signal ? AbortSignal.any([signal, timeout]) : timeout,
+          onText &&
+            ((delta) => {
+              limit!.heard();
+              const visible = thoughts.push(delta);
+              if (visible) shown = true;
+              onText(visible);
+            }),
         );
-        if (!res.text.trim()) throw new Error('réponse vide');
+        const text = withoutThoughts(res.text);
+        if (!text.trim()) throw new Error('réponse vide');
         const durationMs = this.now() - t0;
         this.log({
           ...base,
@@ -217,17 +267,30 @@ export class Hub {
           fallbackFrom: tried.length ? [...tried] : undefined,
           reason: decision.reason,
         });
-        if (cacheable) this.cache.set(key, { text: res.text, model });
+        if (cacheable) this.cache.set(key, { text, model });
         const chosen = tried.length ? { ...decision, model, reason: `${decision.reason} (repli après : ${tried.join(', ')})` } : decision;
-        return { text: res.text, model, decision: chosen, classification, durationMs: this.now() - started, cached: false };
+        return {
+          text,
+          model,
+          decision: chosen,
+          classification,
+          durationMs: this.now() - started,
+          cached: false,
+          ...(res.outputTokens !== undefined && { outputTokens: res.outputTokens }),
+          ...(res.finish === 'length' && { truncated: true }),
+        };
       } catch (e) {
         if (signal?.aborted) throw e;
         tried.push(model.id);
+        // Une réponse déjà commencée ne reprend pas avec un autre modèle : elle serait mélangée.
+        if (shown) break;
         // Un grant est à usage unique : il ne sert qu'au premier moteur distant essayé.
         if (model.location === 'cloud') grant = undefined;
+      } finally {
+        limit?.done();
       }
     }
-    const reason = `Aucun moteur n’a pu répondre (${tried.join(', ')}).`;
+    const reason = shown ? `La réponse s’est interrompue (${tried.at(-1)}).` : `Aucun moteur n’a pu répondre (${tried.join(', ')}).`;
     this.log({ ...base, outcome: 'failed', reason, fallbackFrom: tried });
     this.statusCache = null;
     throw new HubRefusal(reason, 'failed', decision);
@@ -235,6 +298,25 @@ export class Hub {
 
   private log(entry: Omit<HubLogEntry, 'at'>): void {
     this.options.log?.({ at: new Date(this.now()).toISOString(), ...entry });
+  }
+}
+
+/** Coupe un moteur qui ne dit plus rien ; chaque mot reçu remet le compteur à zéro. */
+class Silence {
+  private readonly controller = new AbortController();
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  constructor(private readonly ms: number) {
+    this.heard();
+  }
+  get signal(): AbortSignal {
+    return this.controller.signal;
+  }
+  heard(): void {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.controller.abort(new Error('le moteur ne répond plus')), this.ms);
+  }
+  done(): void {
+    clearTimeout(this.timer);
   }
 }
 

@@ -1,4 +1,5 @@
 import type { Capability, EngineLocation, ModelInfo } from '@eco/contracts';
+import proposed from './models.json';
 
 /**
  * Registre des modèles : à partir du nom (et de ce que le moteur en dit), estime
@@ -64,3 +65,27 @@ export function describeModel(provider: string, name: string, location: EngineLo
   if (location === 'local' && billions !== null) info.requirements = { memoryGb: Math.round((billions * 0.6 + 0.5) * 10) / 10 };
   return info;
 }
+
+/** Un modèle que Forge propose de télécharger : licence libre, taille annoncée, essayé pour de vrai. */
+export interface ProposedModel {
+  name: string;
+  label: string;
+  /** Ce qui est téléchargé, en Go. */
+  sizeGb: number;
+  /** Mémoire prise pendant une conversation, mesurée, en Go. */
+  memoryGb: number;
+  licence: string;
+  hint: string;
+}
+
+/**
+ * La liste est la même pour le backend de l'application (il refuse tout autre téléchargement) :
+ * `models.json`. Le premier donne les meilleures réponses, les suivants sont plus légers.
+ */
+export const PROPOSED_MODELS: readonly ProposedModel[] = proposed;
+
+/**
+ * Modèles dont la licence interdit l'usage commercial : utilisables pour essayer, pas pour un projet que
+ * tu veux vendre. (Licence « Qwen Research » : la taille 3b de Qwen 2.5 seulement.)
+ */
+export const nonCommercial = (name: string): boolean => /^qwen2\.5(-coder)?:3b(-|$)/i.test(name);

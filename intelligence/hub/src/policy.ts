@@ -14,24 +14,65 @@ interface Stored {
 }
 
 /**
+ * L'interrupteur de l'IA distante tenu par le backend (application installée). C'est lui qui demande
+ * l'accord et qui bloque les envois : la page ne peut pas l'allumer toute seule.
+ */
+export interface RemoteSwitch {
+  enabled(): Promise<boolean>;
+  /** Allumer demande ton accord (lève une erreur s'il est refusé) ; éteindre, jamais. */
+  set(on: boolean): Promise<void>;
+}
+
+/**
+ * Avant l'ADR-169, l'IA distante était permise sans demande pour les données « internes » : personne ne
+ * l'avait choisi. Tout le monde repart donc éteint ; les autres réglages (confidentialité d'un projet,
+ * modèle préféré, plafond de coût) sont gardés.
+ */
+function turnRemoteOff(data: unknown): Stored {
+  const old = (data ?? {}) as Partial<Stored>;
+  const brand = AIPolicySchema.safeParse(old.brand);
+  const projects: Record<string, AIPolicyPatch> = {};
+  for (const [id, patch] of Object.entries(old.projects ?? {})) {
+    const parsed = AIPolicyPatchSchema.safeParse(patch);
+    if (!parsed.success) continue;
+    const { mode: _mode, allowCloudFor: _allow, ...kept } = parsed.data;
+    projects[id] = kept;
+  }
+  return {
+    brand: brand.success ? { ...brand.data, mode: DEFAULT_AI_POLICY.mode, allowCloudFor: DEFAULT_AI_POLICY.allowCloudFor } : DEFAULT_AI_POLICY,
+    projects,
+  };
+}
+
+/**
  * Politique d'IA : une par marque, surchargeable par projet.
  * Élargir l'accès aux IA distantes (mode, sensibilités permises) est une autorisation
  * générale : elle passe par Forge Control (« ai.cloud.sensitive », toujours demandée).
+ * Éteinte pour la marque, l'IA distante l'est pour tous les projets.
  */
 export class PolicyStore {
   private data: Stored = { brand: DEFAULT_AI_POLICY, projects: {} };
   private readonly store: VersionedStore<Stored>;
   private readonly listeners = new Set<() => void>();
 
+  /** Ce que dit le backend ; sans backend, seule la politique compte. */
+  private remoteOn = true;
+
   private constructor(
     storage: StorageAdapter,
     private readonly gate: Gate,
+    private readonly remote?: RemoteSwitch,
   ) {
-    this.store = new VersionedStore<Stored>(storage, 'ai.policy', { version: 1, defaults: () => ({ brand: DEFAULT_AI_POLICY, projects: {} }) });
+    this.store = new VersionedStore<Stored>(storage, 'ai.policy', {
+      version: 2,
+      defaults: () => ({ brand: DEFAULT_AI_POLICY, projects: {} }),
+      migrations: { 2: turnRemoteOff },
+    });
   }
 
-  static async open(storage: StorageAdapter, gate: Gate): Promise<PolicyStore> {
-    const p = new PolicyStore(storage, gate);
+  static async open(storage: StorageAdapter, gate: Gate, remote?: RemoteSwitch): Promise<PolicyStore> {
+    const p = new PolicyStore(storage, gate, remote);
+    if (remote) p.remoteOn = await remote.enabled().catch(() => false);
     const raw = await p.store.load();
     // Une politique illisible ou trafiquée est remplacée par la politique par défaut (la plus prudente).
     const brand = AIPolicySchema.safeParse(raw.brand);
@@ -48,7 +89,9 @@ export class PolicyStore {
   /** Politique en vigueur pour un projet (ou pour la marque). */
   get(projectId?: string): AIPolicy {
     const patch = projectId ? this.data.projects[projectId] : undefined;
-    return patch ? AIPolicySchema.parse({ ...this.data.brand, ...patch }) : this.data.brand;
+    const policy = patch ? AIPolicySchema.parse({ ...this.data.brand, ...patch }) : this.data.brand;
+    const off = !this.remoteOn || this.data.brand.mode === 'local-only';
+    return off && policy.mode !== 'local-only' ? { ...policy, mode: 'local-only' } : policy;
   }
 
   /** Réglage propre au projet (sans la politique de la marque). */
@@ -60,7 +103,14 @@ export class PolicyStore {
     const parsed = AIPolicyPatchSchema.parse(patch);
     const before = this.get(projectId);
     const after = AIPolicySchema.parse({ ...before, ...parsed });
-    const widened = widening(before, after);
+    const switchedOn = !projectId && before.mode === 'local-only' && after.mode !== 'local-only';
+    // Un seul accord : quand le backend tient l'interrupteur, c'est lui qui demande.
+    const byBackend = switchedOn && !!this.remote;
+    if (byBackend) {
+      await this.remote!.set(true);
+      this.remoteOn = true;
+    }
+    const widened = widening(byBackend ? { ...before, mode: after.mode } : before, after);
     if (widened) {
       await this.gate.authorize({
         kind: 'ai.cloud.sensitive',
@@ -74,6 +124,11 @@ export class PolicyStore {
         ? { ...s, projects: { ...s.projects, [projectId]: { ...s.projects[projectId], ...parsed } } }
         : { ...s, brand: AIPolicySchema.parse({ ...s.brand, ...parsed }) },
     );
+    // Éteindre : la politique d'abord (effet immédiat), puis l'interrupteur du backend.
+    if (!projectId && after.mode === 'local-only' && this.remote && this.remoteOn) {
+      this.remoteOn = false;
+      await this.remote.set(false);
+    }
     this.listeners.forEach((l) => l());
     return this.get(projectId);
   }
@@ -89,8 +144,8 @@ export function widening(before: AIPolicy, after: AIPolicy): string | null {
   const changes: string[] = [];
   if (before.mode === 'local-only' && after.mode !== 'local-only') changes.push(`mode « ${after.mode} »`);
   const added = after.allowCloudFor.filter((s) => !before.allowCloudFor.includes(s));
-  // Ajouter « public » ou « internal » reste dans la politique par défaut ; au-delà, c'est une autorisation générale.
-  const sensitive = added.filter((s) => SENSITIVITIES.indexOf(s) >= SENSITIVITIES.indexOf('confidential'));
+  // Ajouter « public » reste dans la politique par défaut ; au-delà (données d'un projet), c'est une autorisation générale.
+  const sensitive = added.filter((s) => SENSITIVITIES.indexOf(s) >= SENSITIVITIES.indexOf('internal'));
   if (sensitive.length) changes.push(`envoi de données ${sensitive.join(', ')} sans demande`);
   // Baisser la sensibilité déclarée d'un projet confidentiel le rend envoyable vers le distant.
   const rank = (s: AIPolicy['dataSensitivity']) => SENSITIVITIES.indexOf(s ?? 'internal');

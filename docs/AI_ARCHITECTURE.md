@@ -66,13 +66,15 @@ interface ProviderAdapter {
   location: EngineLocation;
   available(): Promise<boolean>;                         // serveur local lancé ? réseau ? clé présente ?
   listModels(): Promise<ModelInfo[]>;
-  complete(req: AIRequest, signal: AbortSignal): Promise<AIResponse>;
-  stream?(req: AIRequest, signal: AbortSignal): AsyncIterable<AIChunk>;
+  // Avec `onText`, la réponse arrive aussi au fil de l'eau ; interrompre `signal` arrête le calcul.
+  complete(req: AIRequest, signal?: AbortSignal, onText?: (delta: string) => void): Promise<AIResponse>;
+  install?(model: string, options): Promise<void>;       // Ollama ; jamais sans ton accord (`net.download`)
 }
 
 interface TaskProfile {
   agent: AgentRole;
   complexity: 'simple' | 'moyenne' | 'complexe';
+  bestLocal?: boolean;               // conversation : le meilleur modèle de l'appareil, le distant seulement s'il n'y en a aucun
   needs: ModelInfo['capabilities'];
   contextTokens: number;
   sensitivity: Sensitivity;          // le maximum des données incluses
@@ -80,8 +82,8 @@ interface TaskProfile {
 }
 
 interface AIPolicy {
-  mode: 'local-only' | 'cloud-only' | 'auto';
-  allowCloudFor: Sensitivity[];      // défaut : ['public', 'internal']
+  mode: 'local-only' | 'cloud-only' | 'auto';   // défaut : 'local-only' (ADR-169)
+  allowCloudFor: Sensitivity[];      // défaut : ['public'] ; tout autre niveau demande un accord à chaque envoi
   maxCostPerTaskUsd?: number;
   preferredModels?: Partial<Record<AgentRole, string>>;
   scope: { brand: BrandId; projectId?: string };   // politique par marque, surchargeable par projet
@@ -101,7 +103,7 @@ interface RoutingDecision {
 2. **Classification** : la sensibilité de la demande est le **maximum** des sensibilités de tout ce qu'elle contient (fichiers, Blueprint, texte saisi). Un secret détecté donne `secret`. La sensibilité du projet (politique de l'IA) est un **minimum** pour toute donnée du projet : un morceau marqué « interne » d'un projet confidentiel est confidentiel ; seules les consignes génériques, marquées « public », gardent leur niveau (ADR-073).
 3. **Filtres durs** (élimination, jamais compensée par un score) :
    - `secret` → **aucun moteur** : le contenu est retiré ou la tâche refusée.
-   - `confidential` → moteurs **locaux** uniquement, sauf `ApprovalGrant` explicite pour `ai.cloud.sensitive`.
+   - tout ce qui n'est pas dans `allowCloudFor` (au départ, tout sauf `public` : les données d'un **projet** comprises) → moteurs **locaux** uniquement, sauf `ApprovalGrant` explicite pour `ai.cloud.sensitive`, valable pour cet envoi.
    - mode `local-only` → locaux uniquement ; mode `cloud-only` → cloud uniquement, **mais les filtres de confidentialité s'appliquent quand même** (une tâche confidentielle en `cloud-only` est refusée avec une explication, jamais envoyée).
    - moteur indisponible, capacité manquante, contexte trop petit, mémoire insuffisante → éliminé.
 4. **Score** des moteurs restants (poids réglables) : adéquation qualité/complexité, latence (prioritaire en mode interactif), coût (plafond de la politique), charge des ressources locales (batterie, mémoire libre).
@@ -161,7 +163,26 @@ Hope utilise aujourd'hui Gemini directement depuis le navigateur (faille S1 dans
 **Réalisé (phase 6)** : étapes 1 à 4. Notes de mise en œuvre :
 
 - Code : `intelligence/hub` (classification, politique, routeur, Hub), `intelligence/providers`, `intelligence/agents`, et `apps/forge-desktop/src-tauri/src/ai.rs` pour le desktop.
-- Modèles locaux conseillés : 3 milliards de paramètres ou plus pour l'Architecte (`qwen2.5:3b`, `qwen2.5:7b`…). Avec un très petit modèle (0,5 à 1,5 milliard), ses propositions sont souvent hors format : elles sont alors **écartées proprement** (rien n'est préparé). Mesuré ici : 0,5 B ≈ 1 proposition valable sur 5, 1,5 B ≈ 4 sur 5.
+- Modèles locaux conseillés : 3 milliards de paramètres ou plus pour l'Architecte (`qwen3.5:4b`, `qwen2.5:7b`… ; `qwen2.5:3b` marche, mais sa licence interdit l'usage commercial). Avec un très petit modèle (0,5 à 1,5 milliard), ses propositions sont souvent hors format : elles sont alors **écartées proprement** (rien n'est préparé). Mesuré ici : 0,5 B ≈ 1 proposition valable sur 5, 1,5 B ≈ 4 sur 5.
 - Web : les moteurs locaux sont joints directement sur `localhost` (Ollama accepte les pages servies depuis `localhost` par défaut ; pour une autre adresse, régler `OLLAMA_ORIGINS`). Aucune IA distante dans le navigateur.
 - Desktop : IA distantes configurables (page Forge AI) ; l'adresse doit être en HTTPS, la clé va dans le trousseau.
-- Limites connues : pas de réponse en continu (streaming) ; la détection de données personnelles repose sur des motifs (e-mail, téléphone, IBAN, sécurité sociale, carte) et ne reconnaît pas un nom ou une adresse postale : déclarez le projet « confidentiel » dans l'onglet Agents si besoin.
+- Limites connues : la détection de données personnelles repose sur des motifs (e-mail, téléphone, IBAN, sécurité sociale, carte) et ne reconnaît pas un nom ou une adresse postale : déclarez le projet « confidentiel » dans l'onglet Agents si besoin.
+
+## 11. La conversation (étape 1 de Forge AI, ADR-169)
+
+`intelligence/chat` (`@eco/ai-chat`) tient la conversation ; la page est `apps/forge-web/src/views/Assistant.tsx`.
+
+- **Dans l'ordre** : Forge répond d'abord sans IA, mais seulement s'il est **sûr du sujet** (la question ne parle que de ce qu'il a trouvé) ; sinon l'IA de l'appareil ; l'IA distante seulement si tu l'as allumée et qu'aucun modèle local n'existe. « Demander plutôt à l'IA » reste toujours possible.
+- **Au fil de l'eau** : NDJSON pour Ollama, « data: » pour llama.cpp, un canal Tauri dans l'application. Une IA distante répond d'un bloc, parce que le backend relit la réponse entière. « Arrêter » coupe la connexion : le moteur cesse vraiment de calculer (vérifié avec un vrai Ollama, dans le navigateur et par le backend). Sans un mot pendant 5 minutes, la demande est abandonnée.
+- **Ce que l'IA reçoit** : ce que Forge sait et ne sait pas faire (`views/assistant/facts.ts`, un test refuse un type prêt oublié), la fiche du projet choisi (nom, idée, réponses ; **jamais ses fichiers**), les derniers messages (12 000 caractères). Quand la question porte sur ce que Forge ne sait pas faire, l'application l'ajoute au message : avec ses seules consignes, le petit modèle promettait « tu peux faire une chanson avec Forge ».
+- **Gardé sur l'appareil** (`eco:forge:chat`, 1 million de caractères au plus, 8 000 par message), jamais synchronisé, effacé un par un, d'un coup, ou avec le projet. Un message qui contient une clé ou un mot de passe n'est ni gardé, ni envoyé.
+- **Modèles proposés** (`intelligence/hub/src/models.json`, la même liste pour la page et pour le backend, qui refuse les autres) :
+
+| Modèle | À télécharger | Mémoire pendant la conversation | Licence | Sur la machine d'essai (4 cœurs, sans carte graphique) |
+|---|---|---|---|---|
+| `qwen3.5:4b` | 3,3 Go | 3,95 Go | Apache 2.0 | 6 à 40 s par réponse selon sa longueur, premier mot en 1 à 7 s |
+| `qwen3:1.7b` | 1,4 Go | 2,45 Go | Apache 2.0 | 1 à 13 s par réponse selon sa longueur, premier mot en 0,3 à 3,5 s ; plus d'erreurs |
+
+- Un modèle « cloud » d'Ollama (`:cloud`, `remote_host`) passe par le moteur de l'appareil mais calcule sur Internet : il n'est jamais montré ni appelé.
+- **L'ambiance animée s'arrête pendant que l'IA de l'appareil calcule** : sans carte graphique, elle prenait un cœur entier, et le modèle n'avait écrit que 38 jetons en une minute ; ambiance arrêtée, des réponses entières arrivent en 17 à 33 s.
+- **Limites connues** : pas encore d'IA sur téléphone (rien n'y a été mesuré) ; un petit modèle se trompe et le dit rarement ; la page web publiée sur Internet ne peut pas joindre l'IA de l'ordinateur, l'application installée si.

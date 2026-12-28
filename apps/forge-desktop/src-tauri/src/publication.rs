@@ -476,6 +476,7 @@ mod tests {
                 vault: Arc::new(MemoryVault::default()),
                 http: Arc::new(crate::ai::UreqHttp::new()),
                 engines: crate::ai::LocalEngines::from_env(),
+                streams: crate::ai::Streams::default(),
                 downloads: crate::forge_source::Downloads::default(),
             },
             approver,

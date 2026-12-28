@@ -1,44 +1,44 @@
-import { describeModel, Hub, hubProvider, HubRefusal, PolicyStore, type HubLogEntry, type HubResult, type ProviderAdapter } from '@eco/ai-hub';
+import { describeModel, Hub, PolicyStore, type HubLogEntry, type ProviderAdapter } from '@eco/ai-hub';
 import { llamaCpp, ollama, openAICompatible } from '@eco/ai-providers';
 import type { ModelInfo } from '@eco/contracts';
-import { namespaced, type AIProvider } from '@eco/core';
+import { namespaced } from '@eco/core';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { localUserGate } from './control.ts';
-import { forge } from './forge.ts';
+import { whileStill } from './motion.ts';
 import { SPACES } from './project-spaces.ts';
 import { appStorage, isDesktop, loadDesktop } from './platform.ts';
 
 /**
- * L'Intelligence Hub côté interface (chargé à la demande, avec l'Assistant ou les agents).
+ * L'Intelligence Hub côté interface (chargé à la demande, avec la conversation ou les agents).
  *
  * - Navigateur : Ollama et llama.cpp sur cette machine (localhost), joints directement.
  * - Ordinateur : tout passe par le backend Rust (adresses locales imposées, clés des IA
- *   distantes dans le trousseau, revérification de la confidentialité).
- * Le Hub est branché comme dernier niveau de l'Assistant : règles → connaissances → calcul → IA.
+ *   distantes dans le trousseau, revérification de la confidentialité). L'interrupteur de l'IA
+ *   distante est tenu par ce backend : la page ne peut pas l'allumer toute seule.
  */
 export interface Intelligence {
   hub: Hub;
   policy: PolicyStore;
   /** Journal de l'IA : métadonnées seulement (modèle, durée, sensibilité), jamais le contenu. */
   log: readonly HubLogEntry[];
-  /** Dernier passage par l'IA de l'Assistant : réponse ou raison du refus. */
-  last?: { result?: HubResult; refusal?: string };
 }
 
 let current: Intelligence | null = null;
 let loading: Promise<Intelligence> | null = null;
 let version = 0;
-let activeProject: string | undefined;
 const listeners = new Set<() => void>();
 const notify = () => {
   version++;
   listeners.forEach((l) => l());
 };
 
+/** Un moteur de l'appareil : pendant qu'il répond, l'ambiance de la page lui laisse le processeur. */
+const onDevice = (p: ProviderAdapter): ProviderAdapter => ({ ...p, complete: (...args) => whileStill(() => p.complete(...args)) });
+
 async function providers(): Promise<ProviderAdapter[]> {
-  if (!isDesktop) return [ollama({ baseUrl: 'http://127.0.0.1:11434' }), llamaCpp({ baseUrl: 'http://127.0.0.1:8080' })];
+  if (!isDesktop) return [ollama({ baseUrl: 'http://127.0.0.1:11434' }), llamaCpp({ baseUrl: 'http://127.0.0.1:8080' })].map(onDevice);
   const d = await loadDesktop();
-  const list: ProviderAdapter[] = [ollama({ transport: d.desktopLocalTransport('ollama') }), llamaCpp({ transport: d.desktopLocalTransport('llamacpp') })];
+  const list: ProviderAdapter[] = [ollama({ transport: d.desktopLocalTransport('ollama') }), llamaCpp({ transport: d.desktopLocalTransport('llamacpp') })].map(onDevice);
   for (const c of await d.listCloudProviders().catch(() => [])) {
     if (!c.hasKey) continue;
     const models: ModelInfo[] = c.models.map((m) => ({
@@ -52,7 +52,10 @@ async function providers(): Promise<ProviderAdapter[]> {
 }
 
 async function build(): Promise<Intelligence> {
-  const policy = await PolicyStore.open(namespaced(appStorage(), SPACES.ai), localUserGate);
+  const desktop = isDesktop ? await loadDesktop() : null;
+  // Une page rechargée n'attend plus les réponses d'avant : le moteur cesse de les calculer.
+  await desktop?.stopLocalAnswers().catch(() => undefined);
+  const policy = await PolicyStore.open(namespaced(appStorage(), SPACES.ai), localUserGate, desktop?.desktopRemoteSwitch());
   const log: HubLogEntry[] = [];
   const state: Intelligence = { hub: undefined as unknown as Hub, policy, log };
   state.hub = new Hub({
@@ -67,22 +70,6 @@ async function build(): Promise<Intelligence> {
     },
   });
   policy.subscribe(notify);
-  // Branché dans l'Assistant ; un refus est retenu pour être expliqué.
-  const inner = hubProvider(state.hub, { projectId: () => activeProject, onResult: (result) => ((state.last = { result }), notify()) });
-  const provider: AIProvider = {
-    ...inner,
-    async complete(request) {
-      state.last = undefined;
-      try {
-        return await inner.complete(request);
-      } catch (e) {
-        state.last = { refusal: e instanceof HubRefusal ? e.message : `L’IA n’a pas pu répondre (${e instanceof Error ? e.message : String(e)}).` };
-        notify();
-        throw e;
-      }
-    },
-  };
-  forge.ai().setProvider(provider);
   return state;
 }
 
@@ -96,11 +83,6 @@ export function reloadIntelligence(): Promise<Intelligence> {
   loading = null;
   current = null;
   return loadIntelligence();
-}
-
-/** Le projet concerné par les prochaines questions : sa politique et sa sensibilité s'appliquent. */
-export function setActiveProject(projectId: string | undefined): void {
-  activeProject = projectId;
 }
 
 /** Hub (undefined pendant le chargement) ; se redessine à chaque changement (politique, journal). */
@@ -120,14 +102,14 @@ export function useIntelligence(): Intelligence | undefined {
 }
 
 export const MODE_LABELS = {
-  'local-only': 'Local uniquement (rien ne sort de cette machine)',
-  auto: 'Automatique (local d’abord, distant si permis)',
-  'cloud-only': 'Distant uniquement (sauf données confidentielles)',
+  'local-only': 'Sur cet appareil seulement (rien ne sort)',
+  auto: 'Sur cet appareil d’abord, à distance si besoin',
+  'cloud-only': 'À distance seulement',
 } as const;
 
 export const SENSITIVITY_TEXT = {
   public: 'Publiques',
-  internal: 'Internes',
-  confidential: 'Confidentielles (restent sur ta machine sauf accord)',
+  internal: 'Internes (ton accord à chaque envoi)',
+  confidential: 'Confidentielles (ton accord à chaque envoi)',
   secret: 'Secrètes (jamais envoyées)',
 } as const;

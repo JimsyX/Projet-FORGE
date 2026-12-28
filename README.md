@@ -25,9 +25,10 @@ pnpm dev:desktop   # Forge pour ordinateur (Tauri 2 ; prérequis : apps/forge-de
 pnpm test:desktop  # tests du backend Rust
 ```
 
-IA locale (facultative, hors ligne) : installez [Ollama](https://ollama.com), puis par exemple
-`ollama pull qwen2.5:3b`. Forge le détecte tout seul (page Forge AI → Intelligence Hub). Sans moteur,
-tout fonctionne quand même : règles et connaissances d'abord, l'IA n'est qu'un dernier recours.
+IA locale (facultative, hors ligne) : installe [Ollama](https://ollama.com/download) et ouvre-le. La page Forge AI le
+détecte et propose un modèle, avec sa taille et sa licence ; rien n'est téléchargé sans accord. L'IA distante est
+éteinte au départ. Sans moteur, tout fonctionne quand même : règles et connaissances d'abord, l'IA n'est qu'un
+dernier recours.
 
 Hope : `pnpm dev:hope`. La clé `GEMINI_API_KEY` se place dans `brands/hope/apps/hope-home/.env.local` ; elle reste côté serveur (relais) et n'est jamais envoyée au navigateur.
 
@@ -51,6 +52,7 @@ sync/                        @eco/sync — Sync : paquets chiffrés entre appare
 intelligence/
   hub/                       @eco/ai-hub — Intelligence Hub : confidentialité, politique, routage (local d'abord)
   providers/                 @eco/ai-providers — moteurs : Ollama, llama.cpp, compatibles OpenAI
+  chat/                      @eco/ai-chat — la conversation de Forge AI, gardée sur l'appareil
   agents/                    @eco/ai-agents — agents Analyste et Architecte (les 4 autres sont déclarés)
 apps/
   forge-web/                 interface web de Forge (React + Vite)

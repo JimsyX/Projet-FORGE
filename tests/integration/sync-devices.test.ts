@@ -9,7 +9,9 @@ import { BLUEPRINT_FILE } from '@eco/evolution';
 import { PasswordRequiredError, SyncRefusedError } from '@eco/sync';
 import { device, HUMAN_AUTHOR, newGame, type Device } from './device.ts';
 import type { Project } from '@eco/forge';
+import { conversationsIn } from '@eco/forge-app/src/project-spaces.ts';
 
+const NOW = '2026-12-28T10:00:00.000Z';
 const PASSWORD = 'une phrase de passe assez longue';
 
 async function integrate(d: Device, project: Project, path: string, content: string, title: string) {
@@ -35,6 +37,8 @@ describe('synchronisation entre deux appareils', () => {
     await integrate(a, project, 'logique/moteur.ts', 'export const vitesse = 2;\n', 'Moteur du jeu');
     const wsA = await a.workspaceFor(project);
     await wsA.create('notes.md', '# À faire\n\n- sauter plus haut\n'); // brouillon en cours, pas encore proposé
+    // Une conversation sur ce projet : elle reste sur son appareil (ADR-169).
+    await conversationsIn(a.storage).save({ id: 'c1', title: 'Causerie privée', projectId: project.id, createdAt: NOW, updatedAt: NOW, messages: [{ id: 'm1', role: 'user', at: NOW, text: 'Causerie privée' }] });
 
     const exported = await a.sync.exportPackage({ password: PASSWORD });
     expect(exported.count).toBe(3); // projet, historique, brouillon
@@ -66,7 +70,7 @@ describe('synchronisation entre deux appareils', () => {
 
     // Jamais synchronisés : le journal de Control, la politique de l'IA, les journaux d'exécution.
     const plain = JSON.stringify(pkg);
-    for (const never of ['eco:forge:control', 'ai.policy', 'eco:forge:runtime', 'requested', 'allowed']) expect(plain).not.toContain(never);
+    for (const never of ['eco:forge:control', 'ai.policy', 'eco:forge:runtime', 'requested', 'allowed', 'eco:forge:chat', 'Causerie privée']) expect(plain).not.toContain(never);
     expect(b.control.audit.list().some((e) => e.note?.includes('Moteur du jeu'))).toBe(false);
     expect(b.control.audit.verify()).toMatchObject({ ok: true });
 

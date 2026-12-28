@@ -3,6 +3,7 @@
  * questionnaire (1) → Blueprint v1 (3) → Visual Studio (8) → Code Studio (7) → Evolution (4)
  * → Runtime (9) → retour en arrière, chaque étape sensible passant par Forge Control (2).
  */
+import { conversationsIn } from '@eco/forge-app/src/project-spaces.ts';
 import { describe, expect, it } from 'vitest';
 import { validateBlueprint } from '@eco/blueprint';
 import { matchesPath, unitTestPatterns } from '@eco/code-studio';
@@ -32,6 +33,8 @@ const TESTS = [
   '});',
   '',
 ].join('\n');
+
+const NOW = '2026-12-28T10:00:00.000Z';
 
 describe('cycle de vie d’un projet, de la création au retour en arrière', () => {
   it('chaque phase s’enchaîne, et la version stable ne bouge qu’avec votre accord', async () => {
@@ -167,10 +170,12 @@ describe('cycle de vie d’un projet, de la création au retour en arrière', ()
     for (const p of [project, neighbour]) {
       await (await d.workspaceFor(p)).create('notes.md', `secret de ${p.name}`);
       await d.policy.set({ dataSensitivity: 'secret' }, p.id);
+      // Une conversation qui parle de lui (ADR-169).
+      await conversationsIn(d.storage).save({ id: `causerie-${p.id}`, title: p.name, projectId: p.id, createdAt: NOW, updatedAt: NOW, messages: [{ id: 'm1', role: 'user', at: NOW, text: `secret de ${p.name}` }] });
     }
     const kept = async (id: string) => (await d.storage.keys()).filter((k) => k.includes(id));
     const before = (await kept(neighbour.id)).sort();
-    expect((await kept(project.id)).length).toBe(3); // une version, les références, le brouillon
+    expect((await kept(project.id)).length).toBe(4); // une version, les références, le brouillon, la conversation
 
     // Non : rien ne bouge.
     d.human.answer = () => 'reject';

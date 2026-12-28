@@ -3,8 +3,10 @@ import { Fragment, type ReactNode } from 'react';
 /**
  * Rendu Markdown minimal et sûr (aucun HTML injecté) : titres, listes, cases à cocher,
  * citations, tableaux, blocs de code, gras, italique, code et liens.
+ * `links={false}` : les liens s'affichent en texte (une réponse d'IA peut inventer une adresse).
  */
-export function Markdown({ source }: { source: string }) {
+export function Markdown({ source, links = true }: { source: string; links?: boolean }) {
+  const inline = (text: string) => inlineWith(text, links);
   const lines = source.split('\n');
   const out: ReactNode[] = [];
   let i = 0;
@@ -45,8 +47,10 @@ export function Markdown({ source }: { source: string }) {
       const items: string[] = [];
       for (; i < lines.length && /^(- |\d+\. )/.test(lines[i]!); i++) items.push(lines[i]!.replace(/^(- |\d+\. )/, ''));
       const List = ordered ? 'ol' : 'ul';
+      // « 1. … » puis une sous-liste, puis « 2. … » : la numérotation continue.
+      const start = ordered ? { start: Number.parseInt(line, 10) } : {};
       out.push(
-        <List key={key++}>
+        <List key={key++} {...start}>
           {items.map((it, j) => {
             const box = /^\[( |x)\] (.*)$/.exec(it);
             return <li key={j} className={box ? 'check' : undefined}>{box ? <label><input type="checkbox" defaultChecked={box[1] === 'x'} /> <span>{inline(box[2]!)}</span></label> : inline(it)}</li>;
@@ -63,7 +67,7 @@ export function Markdown({ source }: { source: string }) {
   return <div className="markdown">{out}</div>;
 }
 
-function inline(text: string): ReactNode {
+function inlineWith(text: string, links: boolean): ReactNode {
   const parts: ReactNode[] = [];
   const re = /(\*\*[^*]+\*\*|_[^_]+_|`[^`]+`|\[[^\]]+\]\([^)]+\))/g;
   let last = 0;
@@ -76,6 +80,11 @@ function inline(text: string): ReactNode {
     else if (t.startsWith('`')) parts.push(<code key={k++}>{t.slice(1, -1)}</code>);
     else {
       const [, label, url] = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(t)!;
+      if (!links) {
+        parts.push(`${label} (${url})`);
+        last = m.index! + t.length;
+        continue;
+      }
       const safe = /^https?:\/\//.test(url!) ? url : undefined;
       parts.push(<a key={k++} href={safe} target="_blank" rel="noreferrer noopener">{label}</a>);
     }
