@@ -172,7 +172,7 @@ impl Scene {
             return self.spawn_model(shape.pieces, fit_on_floor(shape.min, shape.max, size));
         }
         let place = (Vec3::ZERO, Quat::IDENTITY, show_size(shape, size));
-        let shown = pieces_of(shape, place, Some(&Life::Auto), &Pose::default(), 0);
+        let shown = pieces_of(shape, place, Some(&Life::Auto), &Pose::default(), 0, None);
         (shape.pieces.iter().zip(shown))
             .filter_map(|(piece, place)| {
                 let place = place?;

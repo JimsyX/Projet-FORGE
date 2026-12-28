@@ -42,6 +42,7 @@ fn game(rules: Vec<Rule>) -> PlaySetup {
         }),
         rules,
         lively: true,
+        gait: None,
         ..Default::default()
     }
 }
@@ -155,6 +156,7 @@ fn walked(steps: u32, speed: i64) -> Pose {
                 rising: false,
                 real: false,
                 looping: false,
+                strides: None,
             }),
             false,
         );
@@ -309,6 +311,7 @@ fn feet_do_not_slide_much() {
                     rising: false,
                     real: false,
                     looping: false,
+                    strides: None,
                 }),
                 false,
             );
@@ -736,6 +739,7 @@ fn the_parade_ends_the_same_everywhere() {
     // Que les personnages bougent ou qu'ils glissent, c'est la même partie.
     let gliding = PlaySetup {
         lively: false,
+        gait: None,
         ..setup.clone()
     };
     for setup in [setup, gliding] {

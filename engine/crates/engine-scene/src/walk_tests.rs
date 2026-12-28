@@ -139,6 +139,12 @@ impl<'a> Eye<'a> {
         }
     }
 
+    /// Un pas de la partie, et des pieds.
+    pub fn step(&mut self, play: &mut Play) {
+        play.step();
+        self.view.tread(play, self.asset);
+    }
+
     pub fn see(&mut self, play: &Play) -> FrameData {
         let mut frame = FrameData::default();
         self.view.sync(play, &mut self.scene, self.asset, false);
@@ -408,7 +414,7 @@ fn a_character_turned_in_its_file_moves_the_same_way() {
             min,
             max,
         };
-        alive(&asset, life, pose, max - min).bones
+        alive(&asset, life, pose, max - min, None).bones
     };
     let mut pose = Pose::default();
     for _ in 0..100 {
@@ -421,6 +427,7 @@ fn a_character_turned_in_its_file_moves_the_same_way() {
                 rising: false,
                 real: true,
                 looping: true,
+                strides: None,
             }),
             false,
         );

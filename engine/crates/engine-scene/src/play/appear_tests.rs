@@ -116,6 +116,7 @@ fn game(physics: bool, rules: Vec<Rule>) -> PlaySetup {
         seed: None,
         angle: Angle::Slant,
         lively: false,
+        gait: None,
     }
 }
 

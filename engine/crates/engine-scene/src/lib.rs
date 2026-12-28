@@ -14,6 +14,7 @@
 mod components;
 pub mod demo;
 pub mod editor;
+mod footing;
 mod model;
 pub mod play;
 mod pose;
