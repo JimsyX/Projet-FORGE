@@ -478,6 +478,8 @@ mod tests {
                 engines: crate::ai::LocalEngines::from_env(),
                 streams: crate::ai::Streams::default(),
                 downloads: crate::forge_source::Downloads::default(),
+                updates: crate::game_update::Updates::default(),
+                parcel: Default::default(),
             },
             approver,
         )

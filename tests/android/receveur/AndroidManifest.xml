@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tient la place d'un jeu installé qui sait recevoir une mise à jour de Forge (16-2). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.ecosysteme.essai" android:versionCode="1" android:versionName="1">
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
+    <application android:label="Receveur">
+        <activity android:name=".Receveur" android:exported="true">
+            <intent-filter>
+                <action android:name="app.ecosysteme.forge.action.UPDATE_GAME" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/zip" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

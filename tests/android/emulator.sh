@@ -12,6 +12,7 @@
 # 5. Boreal pour Android s'installe et ouvre sa ludothèque.
 #    5 bis. 15-1 : un jeu web, ajouté au doigt, s'y joue et garde sa progression ; puis (B2, B3) un jeu Flash, un jeu LÖVE et un projet Scratch.
 #    5 ter. 15-1e : dans Forge installé, le même jeu devient un projet et se joue dans son écran à part.
+#    5 ter (suite). 16-2 : Forge envoie ce jeu à son application installée (tests/android/receveur), et le sait.
 #    5 ter bis. 14q-3b : dans Forge installé, un personnage se crée (son visage modelé d'un vrai doigt, son corps
 #    en direct), et il est toujours là quand Forge est rouvert.
 #    5 quater. 15-2 · critère de sortie : le même jeu, publié sur l'appareil, est une application à part
@@ -605,6 +606,30 @@ scroll_and_tap "Essai &amp; compagnie"
 tap_text "▶ Jouer"
 wait_log "ouverture n° 2"
 adb logcat -d -s ForgeJeu:V | tr -d '\r' | tee -a "$OUT/journal-forge-web.txt"
+adb shell am force-stop app.ecosysteme.forge
+
+echo "== 5 ter (suite). 16-2 : Forge envoie le jeu à son application installée, qui sait qui l'envoie, et répond"
+receiver="$(mktemp -d)"
+jar="$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
+"$ANDROID_BUILD_TOOLS/aapt2" link -o "$receiver/receveur.apk" --manifest tests/android/receveur/AndroidManifest.xml -I "$jar"
+javac -encoding UTF-8 -source 11 -target 11 -classpath "$jar" -d "$receiver" tests/android/receveur/Receveur.java
+"$ANDROID_BUILD_TOOLS/d8" --min-api 24 --lib "$jar" --output "$receiver" "$receiver"/app/ecosysteme/essai/*.class
+(cd "$receiver" && zip -q receveur.apk classes.dex)
+"$ANDROID_BUILD_TOOLS/zipalign" 4 "$receiver/receveur.apk" "$receiver/aligne.apk"
+keytool -genkeypair -keystore "$receiver/essai.keystore" -storepass android -keypass android -alias essai -keyalg RSA -validity 30 -dname CN=Essai 2> /dev/null
+"$ANDROID_BUILD_TOOLS/apksigner" sign --ks "$receiver/essai.keystore" --ks-pass pass:android "$receiver/aligne.apk"
+launch app.ecosysteme.forge
+tap_text "Projets" 60
+scroll_and_tap "Essai &amp; compagnie"
+# D'abord sans l'application : Forge le dit.
+scroll_and_tap "Envoyer mes réglages au jeu installé"
+tap_text "pas installé sur ce téléphone" 60
+adb install -r "$receiver/aligne.apk" > /dev/null
+tap_text "Envoyer mes réglages au jeu installé"
+wait_log "mise à jour reçue de app.ecosysteme.forge, avec sa page"
+tap_text "Le jeu installé sur ce téléphone est à jour" 60
+adb exec-out screencap -p > "$OUT/forge-envoi.png"
+adb uninstall app.ecosysteme.essai > /dev/null
 adb shell am force-stop app.ecosysteme.forge
 
 echo "== 5 ter bis. 14q-3b : dans Forge installé, un personnage se crée au doigt, et se retrouve"
