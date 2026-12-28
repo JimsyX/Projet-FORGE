@@ -6,8 +6,9 @@
  */
 import { bit, type Library, type Piece, type PieceKind } from './library.ts';
 import { wornOutfit, type Recipe } from './recipe.ts';
+import { drapeHair, keep, layGear, normalsOf, tuckHair } from './settle.ts';
 
-export type PartKind = 'body' | 'nails' | 'mouth' | 'top' | 'bottom' | Exclude<PieceKind, 'outfits'>;
+export type PartKind = 'body' | 'nails' | 'mouth' | 'top' | 'bottom' | 'gear' | Exclude<PieceKind, 'outfits'>;
 
 /** Une expression du visage : quels points bougent, et de combien (mètres). */
 export interface FaceMove {
@@ -145,29 +146,6 @@ function stretch(at: Float32Array, piece: Piece, taut: Uint8Array): void {
   }
 }
 
-/** Une surface lisse, même là où l'image est coupée. `triangles` : des numéros de points. */
-export function normalsOf(points: Float32Array, triangles: ArrayLike<number>): Float32Array {
-  const out = new Float32Array(points.length);
-  for (let i = 0; i < triangles.length; i += 3) {
-    const [a, b, c] = [triangles[i]! * 3, triangles[i + 1]! * 3, triangles[i + 2]! * 3];
-    const ux = points[b]! - points[a]!, uy = points[b + 1]! - points[a + 1]!, uz = points[b + 2]! - points[a + 2]!;
-    const vx = points[c]! - points[a]!, vy = points[c + 1]! - points[a + 1]!, vz = points[c + 2]! - points[a + 2]!;
-    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
-    for (const o of [a, b, c]) {
-      out[o]! += x;
-      out[o + 1]! += y;
-      out[o + 2]! += z;
-    }
-  }
-  for (let i = 0; i < out.length; i += 3) {
-    const k = 1 / (Math.hypot(out[i]!, out[i + 1]!, out[i + 2]!) || 1);
-    out[i]! *= k;
-    out[i + 1]! *= k;
-    out[i + 2]! *= k;
-  }
-  return out;
-}
-
 /** Partout la même direction : pour ce qui ne doit pas prendre la lumière (dents, fond de la bouche). */
 function facing(length: number): Float32Array {
   const out = new Float32Array(length);
@@ -189,6 +167,8 @@ export function buildBody(library: Library, r: Recipe, { face = true }: { face?:
   const worn = chosen.filter(([, id]) => id).flatMap(([kind, id]) => library.pieces.get(`${kind}:${id}`) ?? []);
   if (worn[0]?.kind !== 'outfits') throw new Error(`Tenue absente de la bibliothèque : ${outfit}.`);
   const fitted = new Map(worn.map((p) => [p, wear(p, points)]));
+
+  layGear(library, worn[0], fitted.get(worn[0])!);
 
   // Le sol : sous les semelles, ou sous les pieds nus.
   let floor = Infinity;
@@ -264,6 +244,8 @@ export function buildBody(library: Library, r: Recipe, { face = true }: { face?:
   let hem = Infinity;
   for (const v of worn[0].vertices) hem = Math.min(hem, cloth[v * 3 + 1]! - floor);
   const hat = worn.find((p) => p.kind === 'hats');
+  for (const piece of worn) if (piece.kind === 'hair' || piece.kind === 'beards') drapeHair(piece, fitted.get(piece)!, worn[0], cloth);
+  const helmet = hat?.id.startsWith('casque') ? hat : undefined;
   let brim = Infinity;
   if (hat) for (const v of hat.vertices) brim = Math.min(brim, fitted.get(hat)![v * 3 + 1]!);
   for (const piece of worn) {
@@ -273,14 +255,16 @@ export function buildBody(library: Library, r: Recipe, { face = true }: { face?:
     // Le haut d'une chaussure caché par un pantalon, et le dessus des cheveux caché par un chapeau, sont retirés.
     if (piece.kind === 'shoes' && hem < 1.5) faces = keep(faces, (t) => Math.min(...heights(t)) < floor + hem + 0.25);
     // Des mèches en touffes dépassent plus que des nappes de cheveux : elles s'arrêtent plus bas.
-    if (piece.kind === 'hair' && hat) faces = keep(faces, (t) => Math.max(...heights(t)) < brim + (piece.light ? 0.04 : 0.16));
+    if (piece.kind === 'hair' && helmet) faces = tuckHair(piece, at, helmet, fitted.get(helmet)!);
+    else if (piece.kind === 'hair' && hat) faces = keep(faces, (t) => Math.max(...heights(t)) < brim + (piece.light ? 0.04 : 0.16));
     const normal = piece.kind === 'teeth' ? facing(at.length) : piece.light ? Float32Array.from(piece.light, (v) => v / 127) : normalsOf(at, Array.from(faces, (i) => piece.vertices[i]!));
     const follows = face && (piece.kind === 'beards' || piece.kind === 'eyebrows' || piece.kind === 'eyelashes' || piece.kind === 'teeth');
     const moves = follows ? (welded: Uint16Array) => pieceFace(library, piece, points, at, welded) : undefined;
     const put = (kind: PartKind, some: ArrayLike<number>) => push(kind, piece.id, piece.rough, metres(at), normal, piece, some, moves);
     if (piece.kind === 'outfits') {
       put('top', faces.subarray(0, piece.split * 3));
-      put('bottom', faces.subarray(piece.split * 3));
+      put('bottom', faces.subarray(piece.split * 3, piece.gear * 3));
+      put('gear', faces.subarray(piece.gear * 3));
     } else put(piece.kind, faces);
   }
 
@@ -292,12 +276,6 @@ export function buildBody(library: Library, r: Recipe, { face = true }: { face?:
   let height = 0;
   for (const v of body.vertices) height = Math.max(height, skinAt[v * 3 + 1]!);
   return { parts, heads, height, triangles: parts.reduce((sum, p) => sum + p.indices.length / 3, 0) };
-}
-
-function keep(faces: Uint16Array, wanted: (first: number) => boolean): Uint16Array {
-  const out: number[] = [];
-  for (let t = 0; t < faces.length; t += 3) if (wanted(t)) out.push(faces[t]!, faces[t + 1]!, faces[t + 2]!);
-  return Uint16Array.from(out);
 }
 
 /** Retire la fine peau tendue entre les lèvres dans la forme d'origine : la bouche peut s'ouvrir. */

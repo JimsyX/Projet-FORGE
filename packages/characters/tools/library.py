@@ -20,6 +20,7 @@ sys.path.insert(0, HERE)
 import fitted  # noqa: E402
 import nails  # noqa: E402
 import pictures  # noqa: E402
+import soldier  # noqa: E402
 import strands  # noqa: E402
 from bones import Bones  # noqa: E402
 from lighten import decimate  # noqa: E402
@@ -220,9 +221,15 @@ def main(assets, out, only=''):
         piece['X'] = (P[piece['refs']] * piece['share'][..., None]).sum(1) + piece['offset']
         pieces.append(piece)
         log('mèches', piece['id'], len(piece['T']), 'triangles')
+    # La tenue et le casque de 1944.
+    uniform = soldier.Uniform(src, P, decimate).piece(MOST['outfits'])
+    uniform['under'] = hidden(*uniform.pop('first'))
+    pieces += [uniform, soldier.helmet(src, P)]
+    log('soldat', len(uniform['T']), 'triangles, dont', len(uniform['T']) - uniform['gear'], "d'équipement ; casque", len(pieces[-1]['T']))
     # Chaque vêtement est indépendant : ils sont préparés en même temps.
     with ProcessPoolExecutor(mp_context=get_context('fork')) as pool:
         pieces += pool.map(prepare, [(kind, name) for kind, names in WEAR.items() for name in names] + [('eyes', 'eyes'), ('teeth', 'teeth')])
+    pieces.append({**next(d for d in pieces if d['id'] == soldier.SHOES), 'id': soldier.BOOTS})
     log('morceaux', len(pieces))
 
     # Quelle que soit la tenue, la peau que la tenue ajustée cacherait n'est jamais dessinée : même si un tissu est
@@ -355,7 +362,7 @@ def main(assets, out, only=''):
                 u = np.zeros(src.count, bool)
                 u[np.unique(T)] = d['under'][np.unique(T)]
                 w.put(n + '.u', np.packbits(u[V], bitorder='little'))
-        meta['pieces'].append({'k': d['kind'], 'id': d['id'], 'r': d['rough'], 'tri': len(d['T']), 'split': d.get('split', len(d['T'])), 'sc': [[int(at[a]), int(at[b]), float(c)] for a, b, c in d['scale']]})
+        meta['pieces'].append({'k': d['kind'], 'id': d['id'], 'r': d['rough'], 'tri': len(d['T']), 'split': d.get('split', len(d['T'])), **({'gear': d['gear']} if 'gear' in d else {}), 'sc': [[int(at[a]), int(at[b]), float(c)] for a, b, c in d['scale']]})
     meta['arrays'] = w.index
     fiche = json.dumps(meta, separators=(',', ':'), ensure_ascii=False).encode()
     fiche += b' ' * (-len(fiche) % 4)
