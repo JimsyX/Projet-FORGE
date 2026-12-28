@@ -37,10 +37,10 @@ if (step === 'creer') {
   const [{ recipe }] = (await kept()) as [Awaited<ReturnType<typeof kept>>[0]];
   console.log(`forge: visage modelé au doigt : ${Object.entries(recipe.fine).map(([id, v]) => `${id}=${v}`).join(' ')}`);
 
-  // Son corps, en tenue de sport : il grandit sans être rechargé.
+  // Son corps, en maillot de bain : il grandit sans être rechargé.
   await click('tab-corps');
   // Sans ses chaussures, il a un morceau de moins : il est rechargé une fois, puis plus jamais.
-  await until('sa tenue de sport', `${at('character-view')}.dataset.full === '2' && /m$/.test(${at('character-height')}?.textContent ?? '')`);
+  await until('son maillot de bain', `${at('character-view')}.dataset.full === '2' && /m$/.test(${at('character-height')}?.textContent ?? '')`);
   const small = await read<string>(`${at('character-height')}.textContent`);
   const [full] = await counts();
   await push('body-height', 0.9);

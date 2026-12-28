@@ -5,7 +5,7 @@
  * qu'on glisse le curseur. Les points du corps sont en unités de 10 cm, le résultat en mètres, pieds à zéro.
  */
 import { bit, type Library, type Piece, type PieceKind } from './library.ts';
-import { wornOutfit, type Recipe } from './recipe.ts';
+import { FITTED, wornOutfit, type Recipe } from './recipe.ts';
 import { drapeHair, keep, layGear, normalsOf, tuckHair } from './settle.ts';
 
 export type PartKind = 'body' | 'nails' | 'mouth' | 'top' | 'bottom' | 'gear' | Exclude<PieceKind, 'outfits'>;
@@ -224,7 +224,10 @@ export function buildBody(library: Library, r: Recipe, { face = true }: { face?:
   const skinNormals = normalsOf(points, skinTriangles);
   const inner = points.slice();
   for (let i = 0; i < library.count; i++) {
-    if (worn.some((p) => p.under && bit(p.under, i))) for (let k = 0; k < 3; k++) inner[i * 3 + k]! -= skinNormals[i * 3 + k]! * 0.07;
+    const over = worn.filter((p) => p.under && bit(p.under, i));
+    // Un maillot, taillé dans la peau, est tout près d'elle.
+    const deep = over.length ? (over.every((p) => FITTED.has(p.id)) ? 0.06 : 0.07) : 0;
+    if (deep) for (let k = 0; k < 3; k++) inner[i * 3 + k]! -= skinNormals[i * 3 + k]! * deep;
   }
   const skinAt = metres(inner);
   const [skin, nails, mouth]: [number[], number[], number[]] = [[], [], []];

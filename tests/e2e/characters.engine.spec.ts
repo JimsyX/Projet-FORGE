@@ -51,7 +51,7 @@ test('14q-3b : on modèle son visage du doigt, on voit son corps en direct, tout
   await page.getByTestId('character-redo').click();
   expect((await kept(page))[0]!.recipe).toEqual(shaped);
 
-  // Son corps, en tenue de sport : les mesures changent sous les yeux, sans jamais tout recharger.
+  // Son corps, en maillot de bain : les mesures changent sous les yeux, sans jamais tout recharger.
   await page.getByTestId('tab-corps').click();
   await expect(page.getByTestId('character-height')).toHaveText('1,63 m');
   // Sans ses chaussures, il a un morceau de moins : il est rechargé une fois, puis plus jamais.
@@ -62,12 +62,23 @@ test('14q-3b : on modèle son visage du doigt, on voit son corps en direct, tout
   await expect.poll(async () => (await kept(page))[0]!.recipe.weight).toBe(1);
   await expect(view(page)).toHaveAttribute('data-full', '2');
   expect(Number(await view(page).getAttribute('data-light'))).toBeGreaterThan(2);
+  // En tenue de sport, puis habillé, puis de nouveau en maillot : ses réglages et sa vraie tenue ne changent pas.
+  await expect(page.getByTestId('body-slip')).toHaveAttribute('aria-pressed', 'true');
+  const seen = async () => view(page).locator('canvas').screenshot();
+  const swim = await seen();
+  for (const way of ['body-short', 'body-habille', 'body-slip']) {
+    await page.getByTestId(way).click();
+    await expect(page.getByTestId(way)).toHaveAttribute('aria-pressed', 'true');
+    if (way !== 'body-slip') await expect.poll(async () => swim.equals(await seen()), { timeout: 20_000 }).toBe(false);
+  }
   // Sa vraie tenue n'a pas changé.
   expect((await kept(page))[0]!.recipe.outfit).toBe('female_casualsuit01');
 
   await page.getByTestId('tab-tenue').click();
-  // « Short seul » n'est proposé qu'aux silhouettes masculines ; il n'y a jamais de choix « sans ».
-  await expect(page.getByTestId('outfit-short')).toHaveCount(0);
+  // Le torse nu n'est proposé qu'aux silhouettes masculines ; il n'y a jamais de choix « sans ».
+  for (const bare of ['short', 'slip']) await expect(page.getByTestId(`outfit-${bare}`)).toHaveCount(0);
+  await page.getByTestId('outfit-bikini').click();
+  await expect.poll(async () => (await kept(page))[0]!.recipe.outfit).toBe('bikini');
   await expect(page.getByTestId('outfit-none')).toHaveCount(0);
   await page.getByTestId('outfit-female_sportsuit01').click();
   await page.getByTestId('tab-jeu').click();
@@ -107,7 +118,7 @@ test('14q-3c : sa peau se règle de près, sans jamais le recharger, et tout est
   await page.getByTestId('start-Tom').click();
   await ready(page);
   await page.getByTestId('tab-peau').click();
-  // En tenue de sport, sans ses chaussures : rechargé une fois, puis plus jamais.
+  // En maillot de bain, sans ses chaussures : rechargé une fois, puis plus jamais.
   await expect(view(page)).toHaveAttribute('data-full', '2', { timeout: 20_000 });
   const light = async () => Number(await view(page).getAttribute('data-light'));
   // Le milieu de l'image seulement : ni ses bords arrondis, ni ses boutons.

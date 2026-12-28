@@ -1,4 +1,4 @@
-import { BEARDS, BROWS, checkRecipe, dressed, CLOTH_COLORS, EYES, HAIR, HAIR_COLORS, HATS, LASHES, NAIL_COLORS, OUTFITS, printOf, randomRecipe, SHOES, SHORTS_ONLY_FROM, type Library, type Recipe } from '@eco/characters';
+import { BARE_CHEST, BARE_CHEST_FROM, BEARDS, BROWS, checkRecipe, dressed, CLOTH_COLORS, EYES, HAIR, HAIR_COLORS, HATS, LASHES, NAIL_COLORS, OUTFITS, printOf, randomRecipe, SHOES, type Library, type Recipe } from '@eco/characters';
 import { applyLook, ENGINE_MESSAGES, followPage, startEngine, type EngineHandle, type NearPart } from '@eco/engine';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon.tsx';
@@ -26,7 +26,9 @@ const MAX_STEPS = 60;
 const FULL = 'Les changements n’ont pas pu être gardés : le stockage de cet appareil est plein ou refusé.';
 
 /** Dans les onglets « Corps » et « Peau », ce qu'il porte pour qu'on le voie bien. Son choix de tenue ne change pas. */
-const sporty = (r: Recipe): Recipe => ({ ...r, outfit: r.shape >= SHORTS_ONLY_FROM ? 'short' : 'ajustee', shoes: '', hat: '' });
+const WEARS = { slip: 'En maillot', short: 'En tenue de sport', '': 'Habillé' } as const;
+type Wears = keyof typeof WEARS;
+const light = (r: Recipe, wears: Wears): Recipe => (wears ? { ...r, outfit: wears, shoes: '', hat: '' } : r);
 
 /** Ce qu'on regarde de près dans cet onglet ; `null` : tout le personnage. */
 const nearOf = (tab: Tab, skin: SkinZone): NearPart | null => (tab === 'peau' ? SKIN_ZONES.find((z) => z.id === skin)!.near : tab === 'visage' || tab === 'cheveux' ? 'face' : null);
@@ -52,7 +54,7 @@ export default function CharacterEditor({ character }: { character: Character })
   const [tab, setTab] = useState<Tab>('visage');
   const [zone, setZone] = useState<string>('visage');
   const [skin, setSkin] = useState<SkinZone>('visage');
-  const [body, setBody] = useState(true);
+  const [wears, setWears] = useState<Wears>('slip');
   const [sliding, setSliding] = useState(false);
   const [note, setNote] = useState<Note>();
   const [problem, setProblem] = useState(() => (engineBuilt ? '' : ENGINE_MESSAGES['not-built']));
@@ -156,8 +158,10 @@ export default function CharacterEditor({ character }: { character: Character })
   }, [engine, library]);
 
   // ---- Montrer ce que l'on règle.
-  const fitted = tab === 'peau' || (tab === 'corps' && body);
-  const shown = useMemo(() => (fitted ? sporty(recipe) : recipe), [fitted, recipe]);
+  // De près, la peau se règle toujours sans vêtement qui la cache.
+  const seen = tab === 'corps' ? wears : tab === 'peau' ? wears || 'slip' : '';
+  const fitted = seen !== '';
+  const shown = useMemo(() => light(recipe, seen), [seen, recipe]);
   const nameNow = useRef(name);
   nameNow.current = name;
   useEffect(() => {
@@ -344,10 +348,13 @@ export default function CharacterEditor({ character }: { character: Character })
 
           {tab === 'corps' && (
             <div role="tabpanel" aria-label="Corps">
-              <label className="check">
-                <input type="checkbox" checked={body} onChange={(e) => setBody(e.target.checked)} data-testid="body-sport" />
-                <span>Voir le corps en tenue de sport</span>
-              </label>
+              <div className="chips" role="group" aria-label="Comment voir le corps">
+                {(Object.keys(WEARS) as Wears[]).map((w) => (
+                  <button key={w} type="button" className="chip" aria-pressed={wears === w} onClick={() => setWears(w)} data-testid={`body-${w || 'habille'}`}>
+                    {WEARS[w]}
+                  </button>
+                ))}
+              </div>
               {BODY.map((b) => (
                 <CharacterSlider key={b.key} id={`body-${b.key}`} label={b.label} slider={{ less: b.less, more: b.more, both: false }} value={recipe[b.key]} onSlide={(v) => slide({ [b.key]: v })} />
               ))}
@@ -388,7 +395,7 @@ export default function CharacterEditor({ character }: { character: Character })
 
           {tab === 'tenue' && (
             <div role="tabpanel" aria-label="Tenue">
-              <Picks name="outfit" label="Tenue" options={recipe.shape >= SHORTS_ONLY_FROM ? OUTFITS : withoutShorts} recipe={recipe} onPick={(outfit) => choose(dressed(recipe, outfit))} />
+              <Picks name="outfit" label="Tenue" options={recipe.shape >= BARE_CHEST_FROM ? OUTFITS : withTop} recipe={recipe} onPick={(outfit) => choose(dressed(recipe, outfit))} />
               <Swatches name="topColor" label={ONE_COLOR.has(recipe.outfit) ? 'Couleur' : 'Haut'} colors={CLOTH_COLORS} value={recipe.topColor} onPick={(topColor) => slide({ topColor })} />
               {!ONE_COLOR.has(recipe.outfit) && <Swatches name="bottomColor" label="Bas" colors={CLOTH_COLORS} value={recipe.bottomColor} onPick={(bottomColor) => slide({ bottomColor })} />}
               <Picks name="shoes" label="Aux pieds" options={SHOES} recipe={recipe} onPick={(shoes) => choose({ shoes })} />
@@ -413,7 +420,7 @@ export default function CharacterEditor({ character }: { character: Character })
   );
 }
 
-const { short: _short, ...withoutShorts } = OUTFITS;
+const withTop = Object.fromEntries(Object.entries(OUTFITS).filter(([id]) => !(id in BARE_CHEST)));
 
 /** Le mettre dans un jeu, et les jeux où il est déjà. */
 function InGames({ id, name, recipe, stage, onNote }: { id: string; name: string; recipe: Recipe; stage: CharacterStage | undefined; onNote: (note: Note) => void }) {

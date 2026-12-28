@@ -171,12 +171,15 @@ def make(src, P, fit, out):
     os.makedirs(out, exist_ok=True)
     save = lambda im, name, **k: im.save(f'{out}/{name}', **k)
     red = _red(src)
-    # Sous la tenue ajustée (à un centimètre du bord), la peau est unie : aucune image de Forge ne montre un corps nu.
+    # Sous le maillot de bain, la plus petite des tenues (et un centimètre autour), la peau est unie : aucune image
+    # de Forge ne montre un corps nu.
     trunk = fit.trunk[src.T].min(1) > .3
     whole = _drawn(src, np.ones(len(src.T), bool), SKIN)
     lips = np.asarray(Image.fromarray(red).resize((SKIN, SKIN)))
-    shorts = _drawn(src, (fit.shorts(P)[src.T].min(1) > .1) & trunk & (fit.leg[src.T].min(1) > .3), SKIN)
-    bra = _drawn(src, (fit.bra(P)[src.T].min(1) > .1) & trunk, SKIN)
+    low = _drawn(src, (fit.briefs(P)[src.T].min(1) > .1) & trunk & (fit.leg[src.T].min(1) > .3), SKIN)
+    top = _drawn(src, (fit.swim_top(P)[src.T].min(1) > .1) & trunk, SKIN)
+    # Les cheveux de la photo touchent presque la hanche, dans l'image : leur couleur ne sert pas à remplir le corps.
+    head = _drawn(src, P[src.T][..., 1].min(1) > fit.neck, SKIN)
     for g in ('female', 'male'):
         for age in ('young', 'old'):
             for r in ('african', 'asian', 'caucasian'):
@@ -185,9 +188,9 @@ def make(src, P, fit, out):
                 inside = red if red.shape == a.shape[:2] else np.asarray(Image.fromarray(red).resize(a.shape[1::-1]))
                 a[inside] = (24, 8, 8)
                 a = np.asarray(Image.fromarray(a.astype('u1')).resize((SKIN, SKIN), SMOOTH)).astype('f4')
-                a = _erase(a, shorts | bra if g == 'female' else shorts, whole, lips)
+                a = _erase(a, low | top if g == 'female' else low, whole, lips | head)
                 save(Image.fromarray(np.clip(a, 0, 255).astype('u1')), f'peau-{g}-{age}-{r}.jpg', quality=84)
-    _details(src, save, {'female': _edge(shorts | bra), 'male': _edge(shorts)}, lips)
+    _details(src, save, {'female': _edge(low | top), 'male': _edge(low)}, lips)
     save(_nails(), 'ongles.jpg', quality=92)
     save(_bleed(strands.beard_picture()), 'barbe.png', optimize=True)
     for k in strands.HAIRS:

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { bit } from '../src/library.ts';
-import { BASE, BEARDS, BROWS, buildBody, checkRecipe, DETAILS, dressed, EYES, faceTouch, HAIR, HATS, heightsOf, LASHES, LEAST, NAIL_COLORS, OUTFITS, pictureOf, PRESETS, printOf, randomName, randomRecipe, readLibrary, SHOES, SHORTS_ONLY_FROM, skinKey, skinOf, wornOutfit, writeGlb, type Library, type Recipe } from '../src/index.ts';
+import { BASE, BEARDS, BROWS, buildBody, checkRecipe, DETAILS, dressed, EYES, faceTouch, HAIR, HATS, heightsOf, LASHES, LEAST, NAIL_COLORS, OUTFITS, pictureOf, PRESETS, printOf, randomName, randomRecipe, readLibrary, SHOES, BARE_CHEST, BARE_CHEST_FROM, FITTED, skinKey, skinOf, wornOutfit, writeGlb, type Library, type Recipe } from '../src/index.ts';
 
 const DATA = new URL('../data/', import.meta.url);
 let library: Library;
@@ -95,19 +95,19 @@ const BODIES: Partial<Recipe>[] = [{ shape: 1 }, { shape: 0 }, { shape: 1, weigh
 describe('un personnage', () => {
   it('est toujours habillé : la peau sous la tenue ajustée n’est jamais dessinée', () => {
     const least = library.pieces.get(`outfits:${LEAST}`)!;
-    const shorts = library.pieces.get('outfits:short')!;
     const random = dice(7);
     const recipes = [...everything(), ...Array.from({ length: 60 }, () => randomRecipe(library.sliders, random))];
     // Des recettes écrites à la main, jamais passées par la relecture.
     for (const outfit of ['', 'toString', '__proto__', 'nu', 'female_casualsuit09']) recipes.push({ ...BASE, outfit });
-    for (const shape of [0, 0.5, SHORTS_ONLY_FROM - 0.01]) recipes.push({ ...BASE, shape, outfit: 'short' });
+    for (const shape of [0, 0.5, BARE_CHEST_FROM - 0.01]) for (const outfit of Object.keys(BARE_CHEST)) recipes.push({ ...BASE, shape, outfit });
     for (const recipe of recipes) {
       const worn = wornOutfit(recipe);
       const body = buildBody(library, recipe, { face: false });
       const skin = body.parts.find((p) => p.kind === 'body')!;
       const drawn = new Set<number>();
       for (let t = 0; t < skin.indices.length; t += 3) drawn.add([0, 1, 2].map((k) => skin.origins[skin.indices[t + k]!]!).sort((a, b) => a - b).join() as never);
-      const cover = worn === 'short' ? shorts : least;
+      // Une tenue taillée dans la peau cache ce qu'elle couvre ; les autres, au moins ce que la tenue de sport couvre.
+      const cover = FITTED.has(worn) ? library.pieces.get(`outfits:${worn}`)! : least;
       const { faces, vertices } = library.body;
       for (let t = 0; t < library.body.mouth; t++) {
         if (!bit(cover.hides!, t)) continue;
@@ -116,7 +116,7 @@ describe('un personnage', () => {
       }
       // Une salopette est d'une seule pièce : c'est un « haut » qui descend aux chevilles.
       expect(body.parts.reduce((n, p) => n + (p.kind === 'top' || p.kind === 'bottom' ? p.indices.length / 3 : 0), 0), recipe.outfit).toBeGreaterThan(1000);
-      expect(body.parts.some((p) => p.kind === 'top'), recipe.outfit).toBe(worn !== 'short');
+      expect(body.parts.some((p) => p.kind === 'top'), recipe.outfit).toBe(!(worn in BARE_CHEST));
     }
   });
 
@@ -150,10 +150,46 @@ describe('un personnage', () => {
     expect(most).toBeLessThan(1.6);
   });
 
-  it('« short seul » est réservé aux torses masculins', () => {
-    expect(wornOutfit({ ...BASE, shape: 1, outfit: 'short' })).toBe('short');
-    expect(wornOutfit({ ...BASE, shape: SHORTS_ONLY_FROM - 0.01, outfit: 'short' })).toBe(LEAST);
-    expect(skinOf({ ...BASE, shape: 1, outfit: 'short' }).every((l) => l.file.includes('male') && !l.file.includes('female'))).toBe(true);
+  it('le torse nu est réservé aux silhouettes masculines ; les autres ont le même vêtement avec un haut', () => {
+    for (const [outfit, instead] of Object.entries(BARE_CHEST)) {
+      expect(wornOutfit({ ...BASE, shape: 1, outfit })).toBe(outfit);
+      expect(wornOutfit({ ...BASE, shape: BARE_CHEST_FROM - 0.01, outfit })).toBe(instead);
+      expect(skinOf({ ...BASE, shape: 1, outfit }).every((l) => l.file.includes('male') && !l.file.includes('female'))).toBe(true);
+    }
+  });
+
+  it('un maillot de bain couvre moins que la tenue de sport, sans trou entre lui et la peau', () => {
+    const hides = (id: string) => library.pieces.get(`outfits:${id}`)!.hides!;
+    const count = (id: string) => Array.from({ length: library.body.mouth }, (_, t) => bit(hides(id), t)).filter(Boolean).length;
+    expect(count('bikini')).toBeLessThan(count('ajustee'));
+    expect(count('slip')).toBeLessThan(count('short'));
+    for (const body of BODIES) {
+      const recipe = { ...BASE, ...body, outfit: 'slip', shoes: '' };
+      const { parts } = buildBody(library, recipe, { face: false });
+      const skin = parts.find((p) => p.kind === 'body')!;
+      const cloth = parts.filter((p) => p.kind === 'top' || p.kind === 'bottom');
+      // Le bord de la peau dessinée (hors tête, mains et pieds) est toujours sous le tissu, à moins de deux centimètres.
+      const sides = new Map<string, number[]>();
+      for (let t = 0; t < skin.indices.length; t += 3) {
+        for (let k = 0; k < 3; k++) {
+          const [a, b] = [skin.indices[t + k]!, skin.indices[t + ((k + 1) % 3)]!];
+          const key = [skin.origins[a]!, skin.origins[b]!].sort((x, y) => x - y).join();
+          sides.set(key, [...(sides.get(key) ?? []), a]);
+        }
+      }
+      const points = cloth.flatMap((p) => Array.from({ length: p.positions.length / 3 }, (_, i) => p.positions.subarray(i * 3, i * 3 + 3)));
+      const [low, high] = [Math.min(...points.map((p) => p[1]!)), Math.max(...points.map((p) => p[1]!))];
+      let [seen, far] = [0, 0];
+      for (const users of sides.values()) {
+        if (users.length !== 1) continue;
+        const at = skin.positions.subarray(users[0]! * 3, users[0]! * 3 + 3);
+        if (at[1]! < low || at[1]! > high || Math.abs(at[0]!) > 0.24) continue;
+        seen++;
+        far = Math.max(far, Math.min(...points.map((p) => Math.hypot(p[0]! - at[0]!, p[1]! - at[1]!, p[2]! - at[2]!))));
+      }
+      expect(seen).toBeGreaterThan(40);
+      expect(far).toBeLessThan(0.02);
+    }
   });
 
   it('est un adulte bien proportionné, posé sur le sol, même avec les réglages aux extrêmes', () => {
@@ -357,7 +393,7 @@ describe('la recette', () => {
     const some = Array.from({ length: 30 }, () => randomRecipe(library.sliders, random));
     for (const r of some) {
       expect(checkRecipe(r, library.sliders)).toEqual(r);
-      expect(['short', 'ajustee', 'soldat1944']).not.toContain(r.outfit);
+      expect([...FITTED, 'soldat1944']).not.toContain(r.outfit);
       expect(randomName(r, random).length).toBeGreaterThan(1);
     }
     expect(new Set(some.map(printOf)).size).toBe(30);
