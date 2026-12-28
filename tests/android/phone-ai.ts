@@ -66,7 +66,10 @@ if (step === 'sans-modele') {
   await read(`(() => { const t = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, 'Raconte-moi une longue histoire de dragon pour mon prochain jeu, avec une fin surprenante'); t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await press('Envoyer');
   await until('la raison', `${main}.includes('trop long pour lui')`);
-  console.log('forge: un texte trop long est refusé clairement, et Forge continue');
+  // Ce refus sort le modèle de la mémoire (BrainPlugin) : la question suivante doit le recharger, et répondre.
+  const after = await say('essai-3b', ['Et maintenant ?'], 24);
+  check(textOf(after).length > 0, `Pas de réponse après un texte trop long : ${JSON.stringify(after)}`);
+  console.log('forge: un texte trop long est refusé clairement, et Forge répond à la question suivante');
 } else if (step === 'revenir') {
   // Revenu dans Forge : le modèle se recharge et répond.
   const again = await say('essai-4', ['Me revoilà'], 8);
