@@ -12,3 +12,4 @@ export type { PlayerKind } from './players.ts';
 export { problem, remarks } from './remarks.ts';
 export { playInWindow, PROJECT_PARAM } from './window.ts';
 export { CHARACTER_SHEET, characterSlots, keepCharacters, withCharacter, type CharacterSlot, type SlotCharacter } from './characters.ts';
+export { gameLook, gameSheet, keepLook, withLook, zipWebApp, LOOK_SETTINGS, type GameSheet, type Look, type LookSetting, type UpdateSource } from './sheet.ts';

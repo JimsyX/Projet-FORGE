@@ -29,6 +29,8 @@ getrandom = "0.3"
 regex = "1"
 time = { version = "0.3", features = ["formatting"] }
 ureq = "3"
+# Android ne transmet pas d'octets bruts de la page au backend : ils arrivent en texte.
+base64 = "0.23"
 # 14h : assembler, signer et publier les APK des jeux (dans ce dépôt, sans nouvelle bibliothèque).
 forge-apk = { path = "forge-apk" }
 

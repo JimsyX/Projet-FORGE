@@ -477,6 +477,8 @@ mod tests {
                 http: Arc::new(crate::ai::UreqHttp::new()),
                 engines: crate::ai::LocalEngines::from_env(),
                 downloads: crate::forge_source::Downloads::default(),
+                updates: crate::game_update::Updates::default(),
+                parcel: Default::default(),
             },
             approver,
         )

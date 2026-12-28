@@ -10,7 +10,7 @@
     "description": "Plateforme modulaire de création (Forge), de bien-être (Hope) et de divertissement (Boreal), sur un cerveau commun.",
     "license": "UNLICENSED"
   },
-  "version": "0.67.0",
+  "version": "0.68.0",
   "goals": [
     { "id": "g.create", "text": "Créer tout type de projet sans avoir besoin de coder" },
     { "id": "g.safe", "text": "Aucune action sensible sans approbation humaine, tout est journalisé" },
@@ -117,6 +117,7 @@
     { "name": "keyring", "kind": "cargo", "version": "3", "purpose": "coffre-fort du système pour les secrets", "manifest": "apps/forge-desktop/src-tauri/Cargo.toml" },
     { "name": "rsa", "kind": "cargo", "version": "0.10", "purpose": "créer la clé d'envoi Google Play (RSA 2048), et rien d'autre : ring signe", "manifest": "apps/forge-desktop/src-tauri/forge-apk/Cargo.toml" },
     { "name": "ureq", "kind": "cargo", "version": "3", "purpose": "requêtes vers les moteurs d'IA (backend desktop)", "manifest": "apps/forge-desktop/src-tauri/Cargo.toml" },
+    { "name": "base64", "kind": "cargo", "version": "0.23", "purpose": "Android : recevoir de la page un fichier, en morceaux de texte", "manifest": "apps/forge-desktop/src-tauri/Cargo.toml" },
     { "name": "tauri-plugin-fs", "kind": "cargo", "version": "2", "purpose": "mobile : écrire le fichier choisi dans « Enregistrer » (adresse content:// d'Android)", "manifest": "apps/forge-desktop/src-tauri/Cargo.toml" },
     { "name": "wry", "kind": "cargo", "version": "0.58", "purpose": "lecteur Windows et Linux : la page du jeu dans le navigateur du système", "manifest": "apps/player-desktop/Cargo.toml" },
     { "name": "tao", "kind": "cargo", "version": "0.38", "purpose": "lecteur Windows et Linux : la fenêtre", "manifest": "apps/player-desktop/Cargo.toml" },

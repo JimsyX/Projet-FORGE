@@ -3,7 +3,8 @@ import { GateRefusedError, type Gate, type GateRequest, type StorageAdapter } fr
 import type { Actor, AuditEntry, Decision, PermissionKind } from '@eco/contracts';
 import type { HttpResponse, HttpTransport } from '@eco/ai-providers';
 import type { LabGitHubStatus, PushRequest, PushResult } from '@eco/lab';
-import type { WebScreen } from '@eco/web-app';
+import type { UpdateSource, WebScreen } from '@eco/web-app';
+import { isMobileApp } from './platform.ts';
 
 /** Entrée du journal tenu par le backend (il ajoute quelques événements : secrets, exports). */
 export type DesktopAuditEntry = Omit<AuditEntry, 'type'> & { type: string };
@@ -145,8 +146,32 @@ export const exportFile = (name: string, contents: string) => call<string | null
  * tels quels (corps brut), le nom dans un en-tête. Sur Android, la page ne peut pas télécharger.
  */
 export async function exportBinaryFile(name: string, bytes: Uint8Array): Promise<string | null> {
+  return callWithBytes<string | null>('export_binary_file', bytes, { 'x-forge-file-name': encodeURIComponent(name) });
+}
+
+/** La taille d'un morceau : un multiple de 3, pour que le base64 des morceaux se suive. */
+const PART = 768 * 1024;
+const base64 = (bytes: Uint8Array) => {
+  let text = '';
+  for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  return btoa(text);
+};
+
+/**
+ * Un appel accompagné d'un fichier. Sur ordinateur, ses octets partent tels quels (corps brut). La WebView d'Android ne
+ * sait pas les transmettre : le fichier y est donné d'avance, en morceaux (`parcel_add`), et l'appel suit.
+ */
+async function callWithBytes<T>(command: string, bytes: Uint8Array, headers: Record<string, string>): Promise<T> {
+  if (!isMobileApp) {
+    try {
+      return await invoke<T>(command, bytes, { headers });
+    } catch (e) {
+      throw new Error(errorText(e));
+    }
+  }
+  for (let at = 0; at === 0 || at < bytes.length; at += PART) await call('parcel_add', { first: at === 0, part: base64(bytes.subarray(at, at + PART)) });
   try {
-    return await invoke<string | null>('export_binary_file', bytes, { headers: { 'x-forge-file-name': encodeURIComponent(name) } });
+    return await invoke<T>(command, {}, { headers });
   } catch (e) {
     throw new Error(errorText(e));
   }
@@ -204,26 +229,30 @@ export async function publishGame(place: AndroidPlace, { game, icon, screen }: G
   const body = new Uint8Array(iconBytes + game.length);
   if (icon) body.set(icon);
   body.set(game, iconBytes);
-  try {
-    return await invoke<PublishedGame>(`publish_${place}`, body, {
-      headers: {
-        'x-forge-actor': encodeURIComponent(JSON.stringify(actor)),
-        'x-forge-project': encodeURIComponent(info.projectId),
-        'x-forge-name': encodeURIComponent(info.name),
-        'x-forge-version': encodeURIComponent(info.version),
-        'x-forge-icon-bytes': String(iconBytes),
-        ...(screen ? { 'x-forge-screen': SCREENS[screen] } : {}),
-      },
-    });
-  } catch (e) {
-    throw new Error(errorText(e));
-  }
+  return callWithBytes<PublishedGame>(`publish_${place}`, body, {
+    'x-forge-actor': encodeURIComponent(JSON.stringify(actor)),
+    'x-forge-project': encodeURIComponent(info.projectId),
+    'x-forge-name': encodeURIComponent(info.name),
+    'x-forge-version': encodeURIComponent(info.version),
+    'x-forge-icon-bytes': String(iconBytes),
+    ...(screen ? { 'x-forge-screen': SCREENS[screen] } : {}),
+  });
 }
 
 // ---------------------------------------------------------------- Jeux web (15-1e)
 
 /** Ouvre le jeu web du projet dans sa fenêtre à lui, qui n'a droit à aucune commande de Forge. */
 export const openWebGame = (project: string, name: string) => call<void>('web_game_open', { project, name });
+
+/** La clé de lecture GitHub des jeux rangés dans un dépôt privé : la page la donne, et ne la relit jamais. */
+export const GAMES_TOKEN_REF = 'secret://forge/jeux/github';
+/** La dernière version d'un jeu ; `closed` : GitHub ne montre pas son dépôt (`key` : une clé était pourtant là). */
+export type LatestGame = { state: 'found'; digest: string; bytes: number } | { state: 'closed'; key: boolean };
+/** « Mettre à jour le jeu » (16-2) : le backend regarde, avec ton accord (`token`), puis télécharge et vérifie. */
+export const gameUpdateLook = (token: string, source: UpdateSource, actor: Actor = LOCAL_USER) => call<LatestGame>('game_update_look', { actor, token, source });
+export const gameUpdateGet = async (): Promise<Blob> => new Blob([await call<ArrayBuffer>('game_update_get')], { type: 'application/zip' });
+/** Remet le jeu à son application installée, qui demande si tu acceptes (Android). */
+export const gameUpdateSend = (app: string, zip: Uint8Array) => callWithBytes<'done' | 'refused' | 'absent'>('game_update_send', zip, { 'x-forge-app': app });
 
 // ---------------------------------------------------------------- Code de Forge (dogfooding)
 

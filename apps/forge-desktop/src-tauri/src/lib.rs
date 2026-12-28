@@ -5,6 +5,7 @@
 pub mod ai;
 pub mod control;
 pub mod forge_source;
+pub mod game_update;
 pub mod github;
 pub mod publication;
 pub mod secrets;
@@ -17,7 +18,7 @@ use secrets::SystemVault;
 use secrets::{parse_ref, Vault};
 use serde::Serialize;
 use serde_json::Value;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use storage::Store;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -34,6 +35,9 @@ pub struct Backend {
     pub http: Arc<dyn ai::Http>,
     pub engines: ai::LocalEngines,
     pub downloads: forge_source::Downloads,
+    pub updates: game_update::Updates,
+    /// Le fichier que la page est en train de donner (voir `parcel_add`).
+    pub parcel: Mutex<Vec<u8>>,
 }
 
 type Shared = Arc<Backend>;
@@ -307,6 +311,45 @@ pub fn percent_decode(text: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+/// Le plus gros fichier que la page donne au backend.
+const MAX_PARCEL_BYTES: usize = 160 * 1024 * 1024;
+
+/// Android ne transmet pas les octets bruts d'un appel (limite de sa WebView, dite par Tauri) : la page donne alors le
+/// fichier d'avance, en morceaux de texte (base64) ; `first` en commence un nouveau.
+pub fn parcel_add_op(parcel: &Mutex<Vec<u8>>, first: bool, part: &str) -> CmdResult<()> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(part)
+        .map_err(|_| Refusal::Invalid("morceau de fichier illisible".into()))?;
+    let mut parcel = parcel.lock().map_err(internal)?;
+    if first {
+        parcel.clear();
+    }
+    if parcel.len() + bytes.len() > MAX_PARCEL_BYTES {
+        *parcel = Vec::new();
+        return Err(Refusal::Invalid("fichier trop volumineux".into()));
+    }
+    parcel.extend_from_slice(&bytes);
+    Ok(())
+}
+
+#[tauri::command]
+async fn parcel_add(state: State<'_, Shared>, first: bool, part: String) -> CmdResult<()> {
+    parcel_add_op(&state.parcel, first, &part)
+}
+
+/// Les octets qui accompagnent un appel : dans son corps, ou donnés d'avance (Android).
+fn given_bytes(b: &Backend, request: &tauri::ipc::Request<'_>) -> CmdResult<Vec<u8>> {
+    if let tauri::ipc::InvokeBody::Raw(data) = request.body() {
+        return Ok(data.clone());
+    }
+    let data = std::mem::take(&mut *b.parcel.lock().map_err(internal)?);
+    if data.is_empty() {
+        return Err(Refusal::Invalid("contenu binaire attendu".into()));
+    }
+    Ok(data)
+}
+
 /// Comme [`export_file`], pour un contenu binaire (un jeu `.forgejeu`, un modèle `.glb`…) : les
 /// octets arrivent tels quels (corps brut de l'appel), le nom dans l'en-tête `x-forge-file-name`.
 /// Sur Android, c'est le seul moyen d'enregistrer un fichier : la page ne peut pas télécharger.
@@ -316,9 +359,7 @@ async fn export_binary_file(
     state: State<'_, Shared>,
     request: tauri::ipc::Request<'_>,
 ) -> CmdResult<Option<String>> {
-    let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
-        return Err(Refusal::Invalid("contenu binaire attendu".into()));
-    };
+    let data = given_bytes(&state, &request)?;
     let name = request
         .headers()
         .get("x-forge-file-name")
@@ -329,7 +370,6 @@ async fn export_binary_file(
     if data.len() > MAX_EXPORT_BYTES {
         return Err(Refusal::Invalid("fichier trop volumineux".into()));
     }
-    let data = data.clone();
     let b = state.inner().clone();
     blocking(move || {
         let Some(chosen) = app
@@ -465,9 +505,7 @@ async fn publish(
     request: tauri::ipc::Request<'_>,
     place: publication::Place,
 ) -> CmdResult<PublishedView> {
-    let tauri::ipc::InvokeBody::Raw(body) = request.body() else {
-        return Err(Refusal::Invalid("jeu attendu (.forgejeu)".into()));
-    };
+    let body = given_bytes(&state, &request)?;
     let icon_bytes: usize = header(&request, "x-forge-icon-bytes")?
         .parse()
         .ok()
@@ -490,7 +528,6 @@ async fn publish(
                 .ok_or_else(|| Refusal::Invalid("sens de l'écran inconnu".into()))?,
         ),
     };
-    let body = body.clone();
     let b = state.inner().clone();
     blocking(move || {
         let (icon, game) = body.split_at(icon_bytes);
@@ -725,6 +762,62 @@ async fn web_game_open(
     .await
 }
 
+/// Y a-t-il une nouvelle version de ce jeu ? `token` : ton accord « net.download » pour son dépôt.
+#[tauri::command]
+async fn game_update_look(
+    state: State<'_, Shared>,
+    actor: Actor,
+    token: String,
+    source: game_update::Source,
+) -> CmdResult<game_update::Latest> {
+    let b = state.inner().clone();
+    blocking(move || {
+        b.updates.look(
+            &b.control,
+            b.vault.as_ref(),
+            b.http.as_ref(),
+            &actor,
+            &token,
+            &source,
+        )
+    })
+    .await
+}
+
+/// Les fichiers de la version que l'on vient de regarder, vérifiés.
+#[tauri::command]
+async fn game_update_get(state: State<'_, Shared>) -> CmdResult<tauri::ipc::Response> {
+    let b = state.inner().clone();
+    blocking(move || {
+        b.updates
+            .get(b.vault.as_ref(), b.http.as_ref())
+            .map(tauri::ipc::Response::new)
+    })
+    .await
+}
+
+/// Envoie le jeu (son `.zip`, dans le corps) à l'application installée sur ce téléphone, qui demande si tu acceptes.
+#[tauri::command]
+async fn game_update_send(
+    app: AppHandle,
+    state: State<'_, Shared>,
+    request: tauri::ipc::Request<'_>,
+) -> CmdResult<game_update::Sent> {
+    let id = header(&request, "x-forge-app")?;
+    game_update::check_app(&id)?;
+    let zip = given_bytes(&state, &request)?;
+    let b = state.inner().clone();
+    blocking(move || {
+        let sent = game_update::send(&app, &id, &zip)?;
+        if sent == game_update::Sent::Done {
+            b.control
+                .append("game.updated", "humain:local", None, Some(&id), None)?;
+        }
+        Ok(sent)
+    })
+    .await
+}
+
 // ---------------------------------------------------------------- Démarrage
 
 /// Ce que le test de fumée demande à l'interface, en plus de démarrer.
@@ -929,6 +1022,8 @@ pub fn run() {
                 http: Arc::new(ai::UreqHttp::new()),
                 engines: ai::LocalEngines::from_env(),
                 downloads: forge_source::Downloads::default(),
+                updates: game_update::Updates::default(),
+                parcel: Mutex::default(),
             }));
             #[cfg(target_os = "linux")]
             web_game::open_forge(app)?;
@@ -968,6 +1063,10 @@ pub fn run() {
             github_status,
             github_token_status,
             web_game_open,
+            game_update_look,
+            game_update_get,
+            game_update_send,
+            parcel_add,
             app_ready
         ])
         .run(context)
@@ -990,9 +1089,22 @@ mod tests {
                 http: Arc::new(ai::UreqHttp::new()),
                 engines: ai::LocalEngines::from_env(),
                 downloads: forge_source::Downloads::default(),
+                updates: game_update::Updates::default(),
+                parcel: Mutex::default(),
             },
             approver,
         )
+    }
+
+    #[test]
+    fn un_fichier_donne_en_morceaux() {
+        let parcel = Mutex::default();
+        parcel_add_op(&parcel, true, "Ym9u").unwrap();
+        parcel_add_op(&parcel, false, "am91cg==").unwrap();
+        assert_eq!(*parcel.lock().unwrap(), b"bonjour");
+        assert!(parcel_add_op(&parcel, false, "pas du base64 !").is_err());
+        parcel_add_op(&parcel, true, "T0s=").unwrap();
+        assert_eq!(*parcel.lock().unwrap(), b"OK");
     }
 
     #[test]

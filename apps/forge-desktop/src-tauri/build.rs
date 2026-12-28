@@ -36,6 +36,10 @@ fn main() {
             "github_status",
             "github_token_status",
             "web_game_open",
+            "game_update_look",
+            "game_update_get",
+            "game_update_send",
+            "parcel_add",
             "app_ready",
         ]),
     ))

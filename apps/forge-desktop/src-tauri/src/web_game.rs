@@ -289,10 +289,38 @@ mod screen {
             .run_mobile_plugin::<()>("open", opening)
             .map_err(internal)
     }
+
+    #[derive(Serialize)]
+    struct Parcel<'a> {
+        app: &'a str,
+        path: String,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Answer {
+        state: crate::game_update::Sent,
+    }
+
+    /// Remet ce `.zip` à un jeu installé, et attend sa réponse (16-2).
+    pub fn send(
+        app: &AppHandle,
+        id: &str,
+        zip: &std::path::Path,
+    ) -> CmdResult<crate::game_update::Sent> {
+        let parcel = Parcel {
+            app: id,
+            path: zip.to_string_lossy().into_owned(),
+        };
+        app.state::<Screen>()
+            .0
+            .run_mobile_plugin::<Answer>("send", parcel)
+            .map(|answer| answer.state)
+            .map_err(internal)
+    }
 }
 
 #[cfg(target_os = "android")]
-pub use screen::{open, plugin};
+pub use screen::{open, plugin, send};
 
 #[cfg(target_os = "ios")]
 pub fn open(_app: &AppHandle, _project: &str, _name: &str) -> CmdResult<()> {

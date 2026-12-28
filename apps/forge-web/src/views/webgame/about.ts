@@ -30,5 +30,8 @@ const SCREENS: readonly WebScreen[] = ['landscape', 'portrait', 'any'];
 /** Comment le jeu se tient sur un téléphone, si l'auteur l'a choisi (15-2). Rangé à part : de nouveaux fichiers ne l'effacent pas. */
 export const webScreenOf = (project: Pick<Project, 'content'>): WebScreen | undefined => SCREENS.find((s) => s === project.content?.webScreen);
 
+/** La version publiée dont viennent les fichiers (« Mettre à jour le jeu », 16-2) ; vide s'ils ont été donnés à la main. */
+export const webReleaseOf = (project: Pick<Project, 'content'>): string | undefined => (typeof project.content?.webRelease === 'string' ? project.content.webRelease : undefined);
+
 /** « 41 Mo », « 620 ko ». */
 export const weight = (bytes: number) => (bytes >= 1024 * 1024 ? `${Math.round(bytes / 1024 / 1024)} Mo` : `${Math.max(1, Math.round(bytes / 1024))} ko`);

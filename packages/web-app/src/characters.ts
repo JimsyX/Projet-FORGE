@@ -24,6 +24,8 @@ export interface CharacterSlot {
   name: string;
   /** Vide : c'est celui du jeu. */
   character?: SlotCharacter;
+  /** Les réglages d'atelier de celui du jeu, s'il vient de Forge : on peut le reprendre pour le modifier. */
+  recipe?: object;
 }
 
 type Sheet = { slots: Record<string, unknown>[] } & Record<string, unknown>;
@@ -47,6 +49,7 @@ function readSlot(raw: Record<string, unknown> | null, app: Pick<WebApp, 'files'
   const id = raw?.id;
   if (typeof id !== 'string' || !ID.test(id)) return undefined;
   const slot: CharacterSlot = { id, name: word(raw?.name, 80) || id };
+  if (typeof raw?.recipe === 'object' && raw.recipe !== null) slot.recipe = raw.recipe;
   const made = raw?.character as Partial<SlotCharacter> | undefined;
   const there = raw?.file === fileOf(id) && app.files.some((f) => f.path === fileOf(id));
   if (there && typeof made?.id === 'string' && typeof made.print === 'string') slot.character = { id: made.id, name: word(made.name, 80), print: made.print };

@@ -118,6 +118,11 @@ pub trait Http: Send + Sync {
         body: Option<&str>,
         bearer: Option<&str>,
     ) -> Result<HttpReply, String>;
+
+    /// Un fichier de l'API de GitHub, de `max` octets au plus. La clé n'est pas donnée à l'adresse où GitHub renvoie.
+    fn download(&self, _url: &str, _bearer: Option<&str>, _max: u64) -> Result<Vec<u8>, String> {
+        Err("téléchargement non prévu".into())
+    }
 }
 
 /// Client HTTP : sans intermédiaire pour la machine locale, proxy du système pour l'extérieur.
@@ -192,6 +197,31 @@ impl Http for UreqHttp {
             .read_to_string()
             .map_err(|e| e.to_string())?;
         Ok(HttpReply { status, text })
+    }
+
+    fn download(&self, url: &str, bearer: Option<&str>, max: u64) -> Result<Vec<u8>, String> {
+        let mut request = self
+            .remote
+            .get(url)
+            .config()
+            // Des dizaines de Mo, sur un réseau de téléphone.
+            .timeout_global(Some(Duration::from_secs(900)))
+            .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never)
+            .build()
+            .header("Accept", "application/octet-stream");
+        if let Some(key) = bearer {
+            request = request.header("Authorization", format!("Bearer {key}"));
+        }
+        let mut reply = request.call().map_err(|e| redact(&e.to_string()))?;
+        if reply.status().as_u16() != 200 {
+            return Err(format!("réponse {}", reply.status().as_u16()));
+        }
+        reply
+            .body_mut()
+            .with_config()
+            .limit(max + 1)
+            .read_to_vec()
+            .map_err(|e| e.to_string())
     }
 }
 
