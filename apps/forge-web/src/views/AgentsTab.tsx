@@ -97,9 +97,9 @@ export default function AgentsTab({ project }: { project: Project }) {
           les propositions de l’Architecte attendent ta décision dans l’onglet Blueprint, celles du Développeur vont dans le brouillon du Code Studio, après ton clic.
         </p>
         <div className="agent-grid">
-          {Object.values(AGENTS).map((a) => (
+          {Object.values(AGENTS).filter((a) => a.status === 'active').map((a) => (
             <div key={a.role}>
-              <strong>{a.icon} {a.label}</strong> <Badge tone={a.status === 'active' ? 'ok' : 'neutral'}>{a.status === 'active' ? 'actif' : 'prévu'}</Badge>
+              <strong>{a.icon} {a.label}</strong>
               <p className="muted">{a.mission}</p>
             </div>
           ))}

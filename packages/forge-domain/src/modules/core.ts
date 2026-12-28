@@ -65,8 +65,9 @@ const definition: ModuleDefinition<ForgeCoreAPI> = {
     const projectsStore = new VersionedStore<ProjectMap>(ctx.storage, 'projects', { version: 1, defaults: () => ({}) });
     const toolOverrides = new VersionedStore<Record<string, ForgeTool>>(ctx.storage, 'tools', { version: 1, defaults: () => ({}) });
 
-    // Outils mis à jour précédemment : on réapplique leurs versions installées.
-    for (const tool of Object.values(await toolOverrides.load())) catalogs.tools.upsert(tool);
+    // Outils mis à jour précédemment : on réapplique leurs versions installées, sauf ceux qui ont quitté Forge (ADR-168).
+    for (const tool of Object.values(await toolOverrides.load())) if (catalogs.tools.get(tool.id)) catalogs.tools.upsert(tool);
+    for (const { id } of updates.list('tool')) if (!catalogs.tools.get(id)) await updates.untrack(id);
     for (const tool of catalogs.tools.all()) {
       const known = updates.get(tool.id);
       await updates.track({ id: tool.id, kind: 'tool', name: tool.name, version: tool.version });

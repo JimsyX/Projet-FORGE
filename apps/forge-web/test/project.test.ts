@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from '@eco/forge';
-import { canDoStep, REVIEW_STEP, stepView } from '../src/views/project/next-action.ts';
+import { REVIEW_STEP, stepView } from '../src/views/project/next-action.ts';
 import { AUTO_DONE, checkId, doneFor, dropDone, progressOf, resetProgressCache, setDone, stepId } from '../src/views/project/progress.ts';
 import { DEFAULT_SECTION, isBeyond, LEGACY_SECTIONS, locate, sectionsFor, SPACES, spacesFor } from '../src/views/project/spaces.ts';
+
+/** Sections retirées par ADR-168 : progression simulée, doublon, simple suggestion. */
+const RETIRED: Record<string, string> = { rendu: 'diffuser', publication: 'diffuser', donnees: 'plan' };
 
 describe('espaces du projet (phase 13c)', () => {
   it('chaque section est dans exactement un espace', () => {
@@ -11,9 +14,9 @@ describe('espaces du projet (phase 13c)', () => {
     expect(SPACES.map((s) => s.label)).toEqual(['Créer', 'Tester', 'Publier', 'Avancé']);
   });
 
-  it('aucune des 17 sections d’avant n’est supprimée : chaque ancienne adresse mène à sa section', () => {
+  it('chacune des 17 anciennes adresses mène à sa section, ou à celle qui la remplace (ADR-168)', () => {
     expect(LEGACY_SECTIONS).toHaveLength(17);
-    for (const id of LEGACY_SECTIONS) expect(locate(id).section.id).toBe(id);
+    for (const id of LEGACY_SECTIONS) expect(locate(id).section.id).toBe(RETIRED[id] ?? id);
   });
 
   it('une adresse sans section ou inconnue mène aux étapes', () => {
@@ -32,7 +35,8 @@ describe('espaces du projet (phase 13c)', () => {
   it('le mode Expert montre tout', () => {
     expect(spacesFor('expert')).toHaveLength(4);
     const shown = spacesFor('expert').flatMap((s) => sectionsFor(s, 'expert').map((x) => x.id));
-    for (const id of LEGACY_SECTIONS) expect(shown).toContain(id);
+    for (const id of LEGACY_SECTIONS) if (!RETIRED[id]) expect(shown).toContain(id);
+    for (const id of Object.keys(RETIRED)) expect(shown).not.toContain(id);
     for (const id of shown) expect(isBeyond(id, 'expert')).toBe(false);
   });
 
@@ -105,19 +109,12 @@ const ENGINE = {
     tools: [
       { item: { id: 'tool.engine-lab', name: 'BoréalFX', description: LAB, maturity: 'prototype' } },
       { item: { id: 'tool.site-builder', name: 'Constructeur de site', description: 'Une page sans coder.', maturity: 'prototype' } },
-      { item: { id: 'tool.ui-builder', name: 'Constructeur d’interface', description: 'Construire des écrans.', maturity: 'prévu' } },
       { item: { id: 'tool.packager-desktop', name: 'Empaqueteur bureau', description: 'Applications Windows et Linux.', maturity: 'prototype' } },
       { item: { id: 'tool.scene-editor', name: 'Éditeur de scène', description: 'Placer objets, lumières et caméras.', maturity: 'prévu' } },
-      { item: { id: 'tool.packager-mobile', name: 'Empaqueteur mobile', description: 'Paquets Android et iOS.', maturity: 'prototype' } },
+      { item: { id: 'tool.packager-mobile', name: 'Empaqueteur mobile', description: 'Application Android.', maturity: 'prototype' } },
     ],
   },
 } as unknown as Project;
-const ENGINE_PLAN = [
-  { id: 'prepare', title: 'Préparation', tasks: [{ title: 'Répondre au questionnaire' }, { title: 'Valider le plan et la vision', tool: 'Forge AI' }] },
-  { id: 'create', title: 'Création', tasks: [{ title: LAB, tool: 'BoréalFX' }, { title: 'Construire des écrans.', tool: 'Constructeur d’interface' }, { title: 'Placer objets, lumières et caméras.', tool: 'Éditeur de scène' }] },
-  { id: 'verify', title: 'Vérification', tasks: [{ title: 'Dérouler le plan de tests', tool: 'Forge AI · Tests' }, { title: 'Écrire le mode d’emploi' }] },
-  { id: 'deliver', title: 'Livraison', tasks: [{ title: 'Paquets Android / iOS', tool: 'Empaqueteur mobile' }] },
-];
 const item = (stage: string, title: string, tool?: string) => ({ id: stepId(stage, title), title, group: stage, tool });
 
 describe('prochaine étape utile : on ne reste plus bloqué', () => {
@@ -138,13 +135,12 @@ describe('prochaine étape utile : on ne reste plus bloqué', () => {
     expect(stepView(item('verify', 'Écrire le mode d’emploi'), ENGINE).action).toEqual({ kind: 'check' });
   });
 
-  it('un outil pas encore construit dit quand il arrive', () => {
-    expect(stepView(item('create', 'Construire des écrans.', 'Constructeur d’interface'), ENGINE).action).toEqual({ kind: 'later', tool: 'Constructeur d’interface', phase: '15' });
+  it('chaque outil du plan s’ouvre à sa place', () => {
     // 15-3a : le site d'un projet se fait sur sa page.
     expect(stepView(item('create', 'Une page sans coder.', 'Constructeur de site'), ENGINE).action).toEqual({ kind: 'open', href: '#/site/prj_moteur', label: 'Ouvrir ton site' });
     // 14h, 14l : la publication (page web, Windows et Linux, Android) est dans la scène du projet.
     expect(stepView(item('deliver', 'Applications Windows / Linux', 'Empaqueteur bureau'), ENGINE).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur/prj_moteur', label: 'Ouvrir la scène (🚀 Publier)' });
-    expect(stepView(item('deliver', 'Paquets Android / iOS', 'Empaqueteur mobile'), ENGINE).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur/prj_moteur', label: 'Ouvrir la scène (🚀 Publier)' });
+    expect(stepView(item('deliver', 'Application Android', 'Empaqueteur mobile'), ENGINE).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur/prj_moteur', label: 'Ouvrir la scène (🚀 Publier)' });
     // 14i : les règles du jeu se font sous la scène du projet.
     const game = { ...ENGINE, blueprint: { tools: [{ item: { id: 'tool.game-logic', name: 'Logique visuelle', description: 'Règles du jeu.', maturity: 'prototype' } }] } } as unknown as typeof ENGINE;
     expect(stepView(item('create', 'Règles du jeu.', 'Logique visuelle'), game).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur/prj_moteur', label: 'Ouvrir la scène (🎮 Règles du jeu)' });
@@ -155,21 +151,6 @@ describe('prochaine étape utile : on ne reste plus bloqué', () => {
     // 14k-3b : le graphe de nœuds aussi, même pour un projet dont le plan date d'avant son arrivée.
     const made = { ...ENGINE, blueprint: { tools: [{ item: { id: 'tool.shader-graph', name: 'Graphe de shaders', description: 'Des nœuds.', maturity: 'prévu' } }] } } as unknown as typeof ENGINE;
     expect(stepView(item('create', 'Des nœuds.', 'Graphe de shaders'), made).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur/prj_moteur', label: 'Ouvrir la scène (🧪 matière d’un objet)' });
-  });
-
-  it('la prochaine étape saute celles qui attendent un outil, sans les cocher ni les retirer du compte', () => {
-    const canDo = canDoStep(ENGINE);
-    const done = new Set([REVIEW_STEP, stepId('create', LAB)]);
-    const p = progressOf(ENGINE_PLAN, [], done, canDo);
-    expect(p.next?.title).toBe('Placer objets, lumières et caméras.');
-    expect(p.waiting.map((w) => w.tool)).toEqual(['Constructeur d’interface']);
-    expect(p).toMatchObject({ done: 3, total: 8 });
-    // Tout ce qui est faisable est fait : plus de prochaine étape, mais pas 100 %.
-    const all = new Set([...done, stepId('create', 'Placer objets, lumières et caméras.'), stepId('verify', 'Dérouler le plan de tests'), stepId('verify', 'Écrire le mode d’emploi'), stepId('deliver', 'Paquets Android / iOS')]);
-    const q = progressOf(ENGINE_PLAN, [], all, canDo);
-    expect(q.next).toBeUndefined();
-    expect(q.waiting).toHaveLength(1);
-    expect(q.ratio).toBeCloseTo(7 / 8);
   });
 
   it('cocher dit si l’appareil a pu le garder', () => {

@@ -1,7 +1,6 @@
 import { FORGE_MODULES, type Project, type TestCategory } from '@eco/forge';
 import { forge } from '../../forge.ts';
 import { webGameOf } from '../webgame/about.ts';
-import { canDoStep } from './next-action.ts';
 import { progressOf, type Progress } from './progress.ts';
 
 /** Le plan de construction et la liste de vérification d'un projet, tels que Forge les calcule. */
@@ -11,12 +10,12 @@ export function projectInputs(project: Project) {
   return { plan, groups };
 }
 
-/** Progression d'un projet sur cet appareil ; la prochaine étape est une étape que Forge permet déjà de faire. */
+/** Progression d'un projet sur cet appareil. */
 export function projectProgress(project: Project, done: ReadonlySet<string>): Progress {
   // Un jeu apporté tout fait (15-1) n'a pas d'étapes à suivre dans Forge.
-  if (webGameOf(project)) return { done: 1, total: 1, ratio: 1, waiting: [] };
+  if (webGameOf(project)) return { done: 1, total: 1, ratio: 1 };
   const { plan, groups } = projectInputs(project);
-  return progressOf(plan, groups, done, canDoStep(project));
+  return progressOf(plan, groups, done);
 }
 
 /** Nom de fichier sûr : « Mes plantes » → « mes-plantes ». */

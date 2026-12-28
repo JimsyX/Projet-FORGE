@@ -30,8 +30,6 @@ export function roadmap(bp: Blueprint): Milestone[] {
       goals: publish ? ['Audit de sécurité validé', `Mise en ligne : ${bp.publishTargets.map((t) => t.item.name).join(', ') || 'à définir'}`] : ['Projet terminé et archivé dans Forge'],
     },
   ];
-  if (hasTag(bp, 'realtime-net')) milestones[1]!.goals.push('Réseau testé entre plusieurs appareils');
-  if (hasTag(bp, 'payments')) milestones[2]!.goals.push('Paiements testés en mode bac à sable');
   return milestones;
 }
 

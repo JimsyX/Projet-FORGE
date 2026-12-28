@@ -1,7 +1,7 @@
 /**
  * Ce que l'on fait d'une étape du plan : un titre court et un geste qui mène quelque part.
  * Avant, la « Prochaine étape » ne proposait que « C'est fait ✓ » : rien pour lire le plan à valider,
- * rien pour ouvrir l'outil, et des étapes qui demandent un outil pas encore construit bloquaient tout.
+ * ni pour ouvrir l'outil. Le plan ne cite plus que des outils qui marchent (ADR-168).
  */
 import type { Project } from '@eco/forge';
 import { href, type Route } from '../../router.ts';
@@ -16,9 +16,7 @@ export type StepAction =
   /** Un outil ou une section de Forge qui existe déjà. */
   | { kind: 'open'; href: string; label: string }
   /** Rien à ouvrir : à faire soi-même, puis « C'est fait ». */
-  | { kind: 'check' }
-  /** L'outil n'existe pas encore dans Forge : l'étape attend, sans bloquer les autres. */
-  | { kind: 'later'; tool: string; phase?: string };
+  | { kind: 'check' };
 
 export interface StepView {
   /** Titre court (le nom de l'outil quand l'étape n'est que sa description). */
@@ -36,7 +34,6 @@ const TOOL_PAGES: Record<string, { route: (p: Project) => Route; label: string }
   'tool.architect': { route: () => ({ name: 'conception' }), label: 'Ouvrir la Conception 3D' },
   // 15-3a : une page faite sans coder, écrite directement dedans.
   'tool.site-builder': { route: (p) => ({ name: 'site', project: p.id }), label: 'Ouvrir ton site' },
-  'tool.data-studio': { route: (p) => ({ name: 'projet', id: p.id, tab: 'donnees' }), label: 'Ouvrir les données' },
   'tool.blueprint': { route: (p) => ({ name: 'projet', id: p.id, tab: 'plan' }), label: 'Ouvrir le plan détaillé' },
   'tool.publisher': { route: (p) => ({ name: 'projet', id: p.id, tab: 'diffuser' }), label: 'Ouvrir Publier' },
   // 14h, 14l : « 🚀 Publier » (page web, Windows et Linux, Android) est dans la scène du projet.
@@ -57,13 +54,7 @@ const SECTION_OF: Record<string, { tab: string; label: string }> = {
   'Forge Builder': { tab: 'visuel', label: 'Ouvrir le studio visuel' },
   'Forge AI · Tests': { tab: 'tests', label: 'Ouvrir les vérifications' },
   'Forge Security': { tab: 'securite', label: 'Ouvrir la sécurité' },
-  'Forge Render': { tab: 'rendu', label: 'Ouvrir le rendu' },
   'Forge Network': { tab: 'diffuser', label: 'Ouvrir Publier' },
-};
-
-/** Les outils prévus et la phase de la feuille de route qui les apporte (docs/ROADMAP.md). */
-export const PLANNED_PHASE: Readonly<Record<string, string>> = {
-  'tool.ui-builder': '15',
 };
 
 /** Titre court, détail et geste d'une étape du plan d'un projet. */
@@ -76,11 +67,7 @@ export function stepView(step: Item, project: Project): StepView {
   if (step.id === REVIEW_STEP) return { title, action: { kind: 'review' } };
   const page = tool && TOOL_PAGES[tool.id];
   if (page) return { title, detail, action: { kind: 'open', href: href(page.route(project)), label: page.label } };
-  if (tool?.maturity === 'prévu') return { title, detail, action: { kind: 'later', tool: tool.name, phase: PLANNED_PHASE[tool.id] } };
   const section = step.tool ? SECTION_OF[step.tool] : undefined;
   if (section) return { title, detail, action: { kind: 'open', href: href({ name: 'projet', id: project.id, tab: section.tab }), label: section.label } };
   return { title, detail, action: { kind: 'check' } };
 }
-
-/** Une étape que l'on peut faire aujourd'hui (son outil existe, ou elle se fait à la main). */
-export const canDoStep = (project: Project) => (step: Item) => stepView(step, project).action.kind !== 'later';

@@ -27,10 +27,8 @@ export interface Progress {
   total: number;
   /** Entre 0 et 1. */
   ratio: number;
-  /** La prochaine étape du plan que l'on peut faire aujourd'hui, s'il en reste. */
+  /** La prochaine étape du plan, s'il en reste. */
   next?: Item;
-  /** Les étapes pas encore faites qui attendent un outil que Forge n'a pas encore. */
-  waiting: Item[];
 }
 
 export const stepId = (stage: string, task: string) => `step:${stage}:${task}`;
@@ -47,19 +45,17 @@ export function checks(groups: readonly CheckGroupLike[]): Item[] {
   return groups.flatMap((g) => g.checks.map((c) => ({ id: checkId(g.name, c), title: c, group: g.name })));
 }
 
-export const isDone = (done: ReadonlySet<string>, id: string) => AUTO_DONE.has(id) || done.has(id);
+/** Étapes renommées : cochées sous leur ancien nom, elles restent cochées. */
+const RENAMED: Readonly<Record<string, string>> = { [stepId('deliver', 'Application Android')]: stepId('deliver', 'Paquets Android / iOS') };
 
-/**
- * Calcule la progression : étapes du plan puis vérifications ; la prochaine étape suit l'ordre du plan.
- * `canDo` écarte de la « prochaine étape » celles qui attendent un outil pas encore dans Forge : elles
- * restent dans le plan et dans le compte (rien n'est coché à ta place), mais ne te bloquent plus.
- */
-export function progressOf(plan: readonly StageLike[], groups: readonly CheckGroupLike[], done: ReadonlySet<string>, canDo: (step: Item) => boolean = () => true): Progress {
+export const isDone = (done: ReadonlySet<string>, id: string) => AUTO_DONE.has(id) || done.has(id) || done.has(RENAMED[id] ?? id);
+
+/** Calcule la progression : étapes du plan puis vérifications ; la prochaine étape suit l'ordre du plan. */
+export function progressOf(plan: readonly StageLike[], groups: readonly CheckGroupLike[], done: ReadonlySet<string>): Progress {
   const s = steps(plan);
   const all = [...s, ...checks(groups)];
   const count = all.filter((i) => isDone(done, i.id)).length;
-  const todo = s.filter((i) => !isDone(done, i.id));
-  return { done: count, total: all.length, ratio: all.length ? count / all.length : 1, next: todo.find(canDo), waiting: todo.filter((i) => !canDo(i)) };
+  return { done: count, total: all.length, ratio: all.length ? count / all.length : 1, next: s.find((i) => !isDone(done, i.id)) };
 }
 
 // ————————————————————————————————————————————————————————————————

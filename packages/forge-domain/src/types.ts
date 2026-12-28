@@ -40,6 +40,11 @@ export interface ProjectType extends CatalogEntry {
   id: ProjectTypeId;
   icon: string;
   description: string;
+  /**
+   * Forge mène ce type de projet jusqu'à un résultat : il est proposé (ADR-168). Les autres restent
+   * connus, pour ouvrir, exporter et synchroniser les projets déjà créés, mais ne sont plus proposés.
+   */
+  ready: boolean;
 }
 
 export type TechCategory =
@@ -65,6 +70,7 @@ export interface Technology extends CatalogEntry {
   external?: boolean;
 }
 
+/** « prévu » ne se trouve plus que dans les plans d'avant l'ADR-168 : Forge ne montre que ce qui marche. */
 export type ToolMaturity = 'disponible' | 'prototype' | 'prévu';
 
 /** Outil (studio) de Forge : l'interface sans code qui produit une partie du projet. */

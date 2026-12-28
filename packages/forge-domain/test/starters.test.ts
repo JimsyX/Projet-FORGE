@@ -8,6 +8,7 @@ import {
   MAX_QUICK_QUESTIONS,
   nextQuickQuestion,
   PROJECT_TYPES,
+  READY_TYPES,
   STARTERS,
   suggestName,
   understandIdea,
@@ -136,8 +137,38 @@ const core = forge.core();
 describe('Création rapide — comprendre une idée (B-1)', () => {
   it(`reconnaît le type de projet dans ${IDEAS.length} phrases de débutant`, () => {
     expect(IDEAS.length).toBeGreaterThanOrEqual(100);
-    const wrong = IDEAS.filter(([text, type]) => understandIdea(text).answers.type !== type).map(([text, type]) => `${text} → ${understandIdea(text).answers.type ?? '?'} (attendu ${type})`);
+    const wrong = IDEAS.filter(([text, type]) => guessType(text)?.type !== type).map(([text, type]) => `${text} → ${guessType(text)?.type ?? '?'} (attendu ${type})`);
     expect(wrong).toEqual([]);
+  });
+
+  it('ne propose que ce qui va jusqu’au bout, et le dit pour le reste (ADR-168)', () => {
+    expect(READY_TYPES.map((t) => t.id)).toEqual(['game', 'website', 'model3d']);
+    expect(FORGE_QUESTIONNAIRE.questions.find((q) => q.id === 'type')?.options?.map((o) => o.value)).toEqual(['game', 'website', 'model3d']);
+    // Les onze types restent connus : les projets d'avant gardent leur nom et leur icône.
+    expect(PROJECT_TYPES).toHaveLength(11);
+    const ready = new Set<string>(READY_TYPES.map((t) => t.id));
+    for (const [text, type] of IDEAS) {
+      const u = understandIdea(text);
+      if (ready.has(type)) {
+        expect(u, text).toMatchObject({ typeFound: true, answers: { type } });
+        expect(u.notYet, text).toBeUndefined();
+      } else {
+        // Reconnue, mais pas encore faisable : aucune réponse n'est remplie à la place de la personne.
+        expect(u.notYet, text).toMatchObject({ question: 'type', value: type });
+        expect(u, text).toMatchObject({ typeFound: false, answers: {}, findings: [] });
+        expect(nextQuickQuestion(u.answers, [])).toBe('type');
+      }
+    }
+  });
+
+  it('dit ce que l’idée demande et que Forge ne sait pas encore faire', () => {
+    const missing = (t: string) => understandIdea(t).missing;
+    expect(missing('un jeu multijoueur en ligne entre amis')).toEqual(['le multijoueur en ligne']);
+    expect(missing('un jeu en 3D sur Android et iPhone')).toEqual(['la version iPhone']);
+    expect(missing('un site pour présenter mes photos de voyage, avec une carte')).toEqual(['la carte géographique dans la page']);
+    expect(missing('un modèle 3D pour l’impression 3D')).toEqual(['l’impression 3D']);
+    // Rien d'inventé : une phrase simple, ou un refus clair, ne donne aucun message.
+    for (const t of ['un jeu de plateforme en 2D', 'un jeu pas multijoueur', 'un site pour mon restaurant', 'un objet 3D à exposer', 'un jeu de cartes', 'un soldat avec son casque dans un jeu', 'un site pour mon club, avec la carte du restaurant']) expect(missing(t), t).toEqual([]);
   });
 
   it('ne devine rien quand la phrase ne dit rien du type', () => {
@@ -157,26 +188,25 @@ describe('Création rapide — comprendre une idée (B-1)', () => {
 
   it('déduit aussi les réponses utiles, et dit pourquoi', () => {
     const u = understandIdea('un site pour présenter mes photos de voyage, avec une carte');
-    expect(u.answers).toMatchObject({ type: 'website', site_kind: 'portfolio', app_features: ['media', 'map'] });
-    expect(u.findings.map((f) => f.question)).toEqual(['type', 'site_kind', 'app_features', 'app_features']);
+    expect(u.answers).toMatchObject({ type: 'website', site_kind: 'portfolio' });
+    expect(u.findings.map((f) => f.question)).toEqual(['type', 'site_kind']);
     expect(u.findings[0]).toMatchObject({ value: 'website', because: 'site' });
 
     expect(understandIdea('un jeu de plateforme en 2D').answers).toMatchObject({ game_dimension: '2d', game_genre: 'platformer' });
-    expect(understandIdea('un jeu en 3D multijoueur sur Android et iPhone').answers).toMatchObject({ game_dimension: '3d', multiplayer: true, platforms: ['android', 'ios'] });
-    expect(understandIdea('un podcast avec des invités à distance').answers).toMatchObject({ podcast_format: 'remote' });
-    expect(understandIdea('composer une musique pour mon jeu').answers.music_output).toEqual(['game-loop']);
+    expect(understandIdea('un jeu en 3D sur Android et Windows').answers).toMatchObject({ game_dimension: '3d', platforms: ['android', 'windows'] });
+    expect(understandIdea('une boutique en ligne de bijoux').answers).toMatchObject({ type: 'website', site_kind: 'shop' });
   });
 
   it('comprend la négation (« sans », « pas »)', () => {
-    expect(understandIdea('un jeu pas multijoueur').answers.multiplayer).toBe(false);
-    expect(understandIdea('une appli sans compte').answers.app_features).toBeUndefined();
-    expect(understandIdea('une appli avec des comptes').answers.app_features).toEqual(['accounts']);
+    expect(understandIdea('un jeu en 3D, pas sur Android').answers).toMatchObject({ game_dimension: '3d' });
+    expect(understandIdea('un jeu en 3D, pas sur Android').answers.platforms).toBeUndefined();
+    expect(understandIdea('un jeu sans multijoueur').missing).toEqual([]);
   });
 
   it('garde la phrase comme idée du projet, et seulement des réponses valides', () => {
     for (const [text] of IDEAS) {
       const u = understandIdea(text);
-      expect(u.answers.pitch).toBe(text);
+      if (!u.notYet) expect(u.answers.pitch).toBe(text);
       const session = new QuestionnaireSession(FORGE_QUESTIONNAIRE, u.answers);
       expect(session.getAnswers()).toEqual(u.answers);
       for (const f of u.findings) expect(u.answers[f.question]).toBeDefined();
@@ -200,7 +230,7 @@ describe('Création rapide — trois questions au plus (B-2)', () => {
         expect(answers[id]).toBeUndefined();
         expect(asked).not.toContain(id);
         asked.push(id);
-        const value = id === 'type' ? 'app-mobile' : completeWithDefaults({ type: answers.type ?? 'app-mobile', ...answers }).answers[id] ?? [];
+        const value = id === 'type' ? 'game' : completeWithDefaults({ type: answers.type ?? 'game', ...answers }).answers[id] ?? [];
         answers = { ...answers, [id]: value };
       }
       expect(asked.length).toBeLessThanOrEqual(MAX_QUICK_QUESTIONS);
@@ -213,11 +243,11 @@ describe('Création rapide — trois questions au plus (B-2)', () => {
   });
 
   it('chaque type de projet devient complet avec les valeurs par défaut', () => {
-    for (const t of PROJECT_TYPES) {
+    for (const t of READY_TYPES) {
       const { answers, defaulted } = completeWithDefaults({ type: t.id });
       expect(new QuestionnaireSession(FORGE_QUESTIONNAIRE, answers).isComplete()).toBe(true);
       expect(defaulted).not.toContain('type');
-      expect(answers.experience).toBe(t.id === 'engine' ? 'intermediate' : 'beginner');
+      expect(answers.experience).toBe('beginner');
       expect(() => core.blueprint(answers)).not.toThrow();
     }
   });
@@ -235,9 +265,9 @@ describe('Création rapide — trois questions au plus (B-2)', () => {
 });
 
 describe('Création rapide — modèles (B-3)', () => {
-  it('propose 6 modèles aux identifiants uniques', () => {
-    expect(STARTERS).toHaveLength(6);
-    expect(new Set(STARTERS.map((s) => s.id)).size).toBe(6);
+  it('propose un modèle par type qui marche', () => {
+    expect(STARTERS.map((s) => s.answers.type).sort()).toEqual(READY_TYPES.map((t) => t.id).sort());
+    expect(new Set(STARTERS.map((s) => s.id)).size).toBe(STARTERS.length);
   });
 
   it.each(STARTERS.map((s) => [s.name, s] as const))('« %s » produit un projet valide sans aucune question', async (_name, s) => {

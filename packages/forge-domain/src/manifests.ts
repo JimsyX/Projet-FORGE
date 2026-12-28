@@ -45,8 +45,8 @@ export const MANIFESTS = {
   builder: forge({ id: M.builder, name: 'Forge Builder', version: '1.0.0', icon: '🛠️', description: 'Plan de construction et squelette du projet, prêt à être assemblé sans code.', dependencies: { ...CORE, [M.data]: '^1.0.0' } }),
   data: forge({ id: M.data, name: 'Forge Data', version: '1.0.0', icon: '🗃️', description: 'Modèles de données sans code : collections, champs, validation.', dependencies: CORE }),
   update: forge({ id: M.update, name: 'Forge Update', version: '1.0.0', icon: '🔄', description: 'Mises à jour et retours arrière des modules, outils et projets.', dependencies: CORE }),
-  network: forge({ id: M.network, name: 'Forge Network', version: '1.0.0', icon: '🌐', description: 'Publication, connectivité, temps réel et services en ligne.', dependencies: CORE }),
-  render: forge({ id: M.render, name: 'Forge Render', version: '1.0.0', icon: '🎨', description: 'Profils de rendu et d’export, file de rendu prioritaire.', dependencies: CORE }),
+  network: forge({ id: M.network, name: 'Forge Network', version: '1.0.0', icon: '🌐', description: 'Plan de publication par plateforme et archive portable du projet.', dependencies: CORE }),
+  render: forge({ id: M.render, name: 'Forge Render', version: '1.0.0', icon: '🎨', description: 'Accueille les outils d’image, de 3D et de son ; file de tâches à priorités.', dependencies: CORE }),
   security: forge({ id: M.security, name: 'Forge Security', version: '1.0.0', icon: '🛡️', description: 'Audit de projet : secrets, données personnelles, licences, publication.', dependencies: CORE }),
   documentation: forge({ id: M.documentation, name: 'Forge Documentation', version: '1.0.0', icon: '📖', description: 'Documentation de Forge elle-même : chaque module, outil et concept.', dependencies: CORE }),
 } satisfies Record<string, ModuleManifest>;

@@ -1,0 +1,3216 @@
+[
+ {
+  "id": "prj_avantpodcast",
+  "name": "Mon podcast",
+  "version": "0.1.0",
+  "blueprint": {
+   "questionnaireVersion": "1.0.0",
+   "projectType": "podcast",
+   "answers": {
+    "type": "podcast",
+    "podcast_format": "remote",
+    "audience": "community",
+    "publish": true,
+    "pitch": "Un podcast avec un générique et des épisodes réguliers",
+    "goal": "personal",
+    "experience": "beginner",
+    "team": "solo",
+    "budget": "free",
+    "timeline": "month"
+   },
+   "tags": [
+    "audio",
+    "budget:free",
+    "goal:personal",
+    "level:beginner",
+    "network",
+    "publish",
+    "recording",
+    "remote-call",
+    "type:podcast"
+   ],
+   "scores": {
+    "complexity": 1,
+    "reach": 2,
+    "time": 4
+   },
+   "tools": [
+    {
+     "item": {
+      "id": "tool.questionnaire",
+      "name": "Assistant de démarrage",
+      "icon": "🧭",
+      "version": "1.0.0",
+      "maturity": "disponible",
+      "module": "forge.core",
+      "tags": [
+       "all"
+      ],
+      "technologies": [],
+      "description": "Questionnaire qui détermine outils et technologies."
+     },
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.blueprint",
+      "name": "Plan de projet",
+      "icon": "📐",
+      "version": "1.0.0",
+      "maturity": "disponible",
+      "module": "forge.builder",
+      "tags": [
+       "all"
+      ],
+      "technologies": [],
+      "description": "Plan de construction, architecture et squelette du projet."
+     },
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.recorder",
+      "name": "Enregistreur",
+      "icon": "⏺️",
+      "version": "0.1.0",
+      "maturity": "prévu",
+      "module": "forge.render",
+      "tags": [
+       "audio",
+       "video",
+       "recording"
+      ],
+      "technologies": [
+       "media-recorder",
+       "web-audio"
+      ],
+      "description": "Enregistrer voix, instruments, caméra ou écran."
+     },
+     "reasons": [
+      {
+       "ruleId": "recording",
+       "because": "Enregistrement demandé"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.podcast",
+      "name": "Studio podcast",
+      "icon": "🎙️",
+      "version": "0.1.0",
+      "maturity": "prévu",
+      "module": "forge.render",
+      "tags": [
+       "podcast",
+       "audio"
+      ],
+      "technologies": [
+       "web-audio",
+       "rss"
+      ],
+      "description": "Montage voix, nettoyage du son, flux RSS."
+     },
+     "reasons": [
+      {
+       "ruleId": "podcast",
+       "because": "Podcast"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.realtime",
+      "name": "Temps réel & multijoueur",
+      "icon": "🔌",
+      "version": "0.1.0",
+      "maturity": "prévu",
+      "module": "forge.network",
+      "tags": [
+       "realtime",
+       "network"
+      ],
+      "technologies": [
+       "websocket",
+       "webrtc"
+      ],
+      "description": "Synchroniser joueurs ou utilisateurs en direct."
+     },
+     "reasons": [
+      {
+       "ruleId": "remote-call",
+       "because": "Invités à distance"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.publisher",
+      "name": "Publication",
+      "icon": "🚀",
+      "version": "0.2.0",
+      "maturity": "prototype",
+      "module": "forge.network",
+      "tags": [
+       "publish"
+      ],
+      "technologies": [],
+      "description": "Préparer et suivre la publication."
+     },
+     "reasons": [
+      {
+       "ruleId": "publish",
+       "because": "Publication souhaitée"
+      }
+     ]
+    }
+   ],
+   "technologies": [
+    {
+     "item": {
+      "id": "media-recorder",
+      "name": "MediaRecorder",
+      "category": "audio",
+      "tags": [
+       "audio",
+       "video",
+       "recording"
+      ],
+      "license": "Standard web",
+      "url": "https://developer.mozilla.org/docs/Web/API/MediaRecorder",
+      "description": "Enregistrement micro, caméra et écran."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.recorder",
+       "because": "Utilisé par Enregistreur"
+      },
+      {
+       "ruleId": "recording",
+       "because": "Enregistrement demandé"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "web-audio",
+      "name": "Web Audio API",
+      "category": "audio",
+      "tags": [
+       "audio",
+       "synth"
+      ],
+      "license": "Standard web",
+      "url": "https://developer.mozilla.org/docs/Web/API/Web_Audio_API",
+      "description": "Synthèse, effets et mixage audio en temps réel."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.recorder",
+       "because": "Utilisé par Enregistreur"
+      },
+      {
+       "ruleId": "tool.podcast",
+       "because": "Utilisé par Studio podcast"
+      },
+      {
+       "ruleId": "podcast",
+       "because": "Podcast"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "ffmpeg-wasm",
+      "name": "ffmpeg.wasm",
+      "category": "video",
+      "tags": [
+       "video",
+       "audio",
+       "encode"
+      ],
+      "license": "MIT / LGPL",
+      "url": "https://github.com/ffmpegwasm/ffmpeg.wasm",
+      "description": "Conversion et export multi-formats dans le navigateur."
+     },
+     "reasons": [
+      {
+       "ruleId": "music-export",
+       "because": "Export audio multi-formats"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "rss",
+      "name": "RSS 2.0",
+      "category": "format",
+      "tags": [
+       "podcast",
+       "publish"
+      ],
+      "license": "Format ouvert",
+      "url": "https://www.rssboard.org/rss-specification",
+      "description": "Flux de diffusion des podcasts."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.podcast",
+       "because": "Utilisé par Studio podcast"
+      },
+      {
+       "ruleId": "podcast",
+       "because": "Podcast"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "websocket",
+      "name": "WebSocket",
+      "category": "réseau",
+      "tags": [
+       "realtime",
+       "network"
+      ],
+      "license": "Standard web",
+      "url": "https://developer.mozilla.org/docs/Web/API/WebSockets_API",
+      "description": "Communication temps réel client ↔ serveur."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.realtime",
+       "because": "Utilisé par Temps réel & multijoueur"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "webrtc",
+      "name": "WebRTC",
+      "category": "réseau",
+      "tags": [
+       "realtime",
+       "p2p",
+       "audio",
+       "video"
+      ],
+      "license": "Standard web",
+      "url": "https://developer.mozilla.org/docs/Web/API/WebRTC_API",
+      "description": "Pair-à-pair : jeu en réseau, appels audio/vidéo."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.realtime",
+       "because": "Utilisé par Temps réel & multijoueur"
+      },
+      {
+       "ruleId": "remote-call",
+       "because": "Invités à distance"
+      }
+     ]
+    }
+   ],
+   "modules": [
+    {
+     "item": "forge.core",
+     "reasons": [
+      {
+       "ruleId": "tool.questionnaire",
+       "because": "Héberge Assistant de démarrage"
+      },
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.builder",
+     "reasons": [
+      {
+       "ruleId": "tool.blueprint",
+       "because": "Héberge Plan de projet"
+      },
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.vision",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.analyse",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.architecture",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.documentation",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.versions",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.tests",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.prototypes",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.references",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.update",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.security",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.documentation",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.render",
+     "reasons": [
+      {
+       "ruleId": "tool.recorder",
+       "because": "Héberge Enregistreur"
+      },
+      {
+       "ruleId": "tool.podcast",
+       "because": "Héberge Studio podcast"
+      },
+      {
+       "ruleId": "podcast",
+       "because": "Podcast"
+      }
+     ]
+    },
+    {
+     "item": "forge.network",
+     "reasons": [
+      {
+       "ruleId": "tool.realtime",
+       "because": "Héberge Temps réel & multijoueur"
+      },
+      {
+       "ruleId": "tool.publisher",
+       "because": "Héberge Publication"
+      },
+      {
+       "ruleId": "publish",
+       "because": "Publication souhaitée"
+      }
+     ]
+    }
+   ],
+   "publishTargets": [
+    {
+     "item": {
+      "id": "podcast-feed",
+      "name": "Flux podcast",
+      "icon": "📡",
+      "tags": [
+       "podcast"
+      ],
+      "external": false,
+      "requirements": [
+       "Flux RSS",
+       "Pochette carrée",
+       "Hébergement des épisodes"
+      ],
+      "description": "Diffusion sur les applications de podcast."
+     },
+     "reasons": [
+      {
+       "ruleId": "publish-podcast",
+       "because": "Podcast"
+      }
+     ]
+    }
+   ],
+   "warnings": [],
+   "createdAt": "2026-12-20T10:00:00.000Z"
+  },
+  "content": {},
+  "createdAt": "2026-12-20T10:00:00.000Z",
+  "updatedAt": "2026-12-20T10:00:00.000Z"
+ },
+ {
+  "id": "prj_avantappli",
+  "name": "Mon suivi",
+  "version": "0.1.0",
+  "blueprint": {
+   "questionnaireVersion": "1.0.0",
+   "projectType": "app-mobile",
+   "answers": {
+    "type": "app-mobile",
+    "app_features": [
+     "data",
+     "accounts",
+     "payments",
+     "notifications",
+     "offline"
+    ],
+    "platforms": [
+     "android",
+     "ios"
+    ],
+    "data_storage": "cloud",
+    "pitch": "Une application pour noter, classer et retrouver ce qui compte pour moi",
+    "goal": "personal",
+    "experience": "beginner",
+    "audience": "friends",
+    "publish": true,
+    "team": "solo",
+    "budget": "free",
+    "timeline": "month"
+   },
+   "tags": [
+    "app",
+    "auth",
+    "budget:free",
+    "data",
+    "goal:personal",
+    "level:beginner",
+    "mobile",
+    "network",
+    "notifications",
+    "offline",
+    "payments",
+    "personal-data",
+    "platform:android",
+    "platform:ios",
+    "publish",
+    "storage-cloud",
+    "type:app-mobile"
+   ],
+   "scores": {
+    "complexity": 5,
+    "reach": 1,
+    "time": 4
+   },
+   "tools": [
+    {
+     "item": {
+      "id": "tool.questionnaire",
+      "name": "Assistant de démarrage",
+      "icon": "🧭",
+      "version": "1.0.0",
+      "maturity": "disponible",
+      "module": "forge.core",
+      "tags": [
+       "all"
+      ],
+      "technologies": [],
+      "description": "Questionnaire qui détermine outils et technologies."
+     },
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.blueprint",
+      "name": "Plan de projet",
+      "icon": "📐",
+      "version": "1.0.0",
+      "maturity": "disponible",
+      "module": "forge.builder",
+      "tags": [
+       "all"
+      ],
+      "technologies": [],
+      "description": "Plan de construction, architecture et squelette du projet."
+     },
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.ui-builder",
+      "name": "Constructeur d’interface",
+      "icon": "🧱",
+      "version": "0.1.0",
+      "maturity": "prévu",
+      "module": "forge.builder",
+      "tags": [
+       "app",
+       "web"
+      ],
+      "technologies": [
+       "react",
+       "vite"
+      ],
+      "description": "Écrans par glisser-déposer."
+     },
+     "reasons": [
+      {
+       "ruleId": "app",
+       "because": "Application"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.logic-flows",
+      "name": "Flux logiques",
+      "icon": "🔀",
+      "version": "0.1.0",
+      "maturity": "prévu",
+      "module": "forge.builder",
+      "tags": [
+       "app"
+      ],
+      "technologies": [],
+      "description": "Automatisations et comportements sans code."
+     },
+     "reasons": [
+      {
+       "ruleId": "app",
+       "because": "Application"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.data-studio",
+      "name": "Studio de données",
+      "icon": "🗃️",
+      "version": "0.2.0",
+      "maturity": "prototype",
+      "module": "forge.data",
+      "tags": [
+       "app",
+       "game",
+       "data"
+      ],
+      "technologies": [
+       "indexeddb",
+       "sqlite-wasm"
+      ],
+      "description": "Définir ses données (fiches, champs, liens) sans code."
+     },
+     "reasons": [
+      {
+       "ruleId": "data",
+       "because": "Données structurées"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.accounts",
+      "name": "Comptes utilisateurs",
+      "icon": "👤",
+      "version": "0.1.0",
+      "maturity": "prévu",
+      "module": "forge.security",
+      "tags": [
+       "auth"
+      ],
+      "technologies": [
+       "webauthn",
+       "web-crypto"
+      ],
+      "description": "Inscription et connexion sécurisées."
+     },
+     "reasons": [
+      {
+       "ruleId": "auth",
+       "because": "Comptes utilisateurs"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.payments",
+      "name": "Paiements",
+      "icon": "💳",
+      "version": "0.1.0",
+      "maturity": "prévu",
+      "module": "forge.network",
+      "tags": [
+       "payments"
+      ],
+      "technologies": [
+       "stripe"
+      ],
+      "description": "Vendre produits, abonnements ou contenus."
+     },
+     "reasons": [
+      {
+       "ruleId": "payments",
+       "because": "Paiements"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.notifications",
+      "name": "Notifications",
+      "icon": "🔔",
+      "version": "0.1.0",
+      "maturity": "prévu",
+      "module": "forge.network",
+      "tags": [
+       "notifications"
+      ],
+      "technologies": [
+       "web-push"
+      ],
+      "description": "Prévenir les utilisateurs."
+     },
+     "reasons": [
+      {
+       "ruleId": "notifications",
+       "because": "Notifications"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.packager-mobile",
+      "name": "Empaqueteur mobile",
+      "icon": "📦",
+      "version": "0.3.0",
+      "maturity": "prototype",
+      "module": "forge.network",
+      "tags": [
+       "mobile"
+      ],
+      "technologies": [
+       "rust"
+      ],
+      "description": "Publier le jeu du projet en application Android (APK) ou en fichier pour Google Play (AAB), signés par tes clés, depuis l’ordinateur ou le téléphone ; iOS plus tard."
+     },
+     "reasons": [
+      {
+       "ruleId": "platform-mobile",
+       "because": "Mobile"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.publisher",
+      "name": "Publication",
+      "icon": "🚀",
+      "version": "0.2.0",
+      "maturity": "prototype",
+      "module": "forge.network",
+      "tags": [
+       "publish"
+      ],
+      "technologies": [],
+      "description": "Préparer et suivre la publication."
+     },
+     "reasons": [
+      {
+       "ruleId": "publish",
+       "because": "Publication souhaitée"
+      }
+     ]
+    }
+   ],
+   "technologies": [
+    {
+     "item": {
+      "id": "react",
+      "name": "React",
+      "category": "interface",
+      "tags": [
+       "ui",
+       "app",
+       "web"
+      ],
+      "license": "MIT",
+      "url": "https://react.dev",
+      "description": "Interfaces générées par le constructeur visuel."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.ui-builder",
+       "because": "Utilisé par Constructeur d’interface"
+      },
+      {
+       "ruleId": "app",
+       "because": "Application"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "vite",
+      "name": "Vite",
+      "category": "plateforme",
+      "tags": [
+       "build",
+       "web"
+      ],
+      "license": "MIT",
+      "url": "https://vite.dev",
+      "description": "Assemblage et optimisation des projets web."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.ui-builder",
+       "because": "Utilisé par Constructeur d’interface"
+      },
+      {
+       "ruleId": "app",
+       "because": "Application"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "indexeddb",
+      "name": "IndexedDB",
+      "category": "données",
+      "tags": [
+       "storage",
+       "offline"
+      ],
+      "license": "Standard web",
+      "url": "https://developer.mozilla.org/docs/Web/API/IndexedDB_API",
+      "description": "Base de données locale sur l’appareil."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.data-studio",
+       "because": "Utilisé par Studio de données"
+      },
+      {
+       "ruleId": "storage-local",
+       "because": "Données sur l’appareil"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "sqlite-wasm",
+      "name": "SQLite (WASM)",
+      "category": "données",
+      "tags": [
+       "storage",
+       "sql"
+      ],
+      "license": "Domaine public",
+      "url": "https://sqlite.org/wasm",
+      "description": "Base SQL complète sur l’appareil."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.data-studio",
+       "because": "Utilisé par Studio de données"
+      },
+      {
+       "ruleId": "storage-sql",
+       "because": "Données nombreuses et liées"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "pwa",
+      "name": "Progressive Web App",
+      "category": "plateforme",
+      "tags": [
+       "web",
+       "offline",
+       "mobile"
+      ],
+      "license": "Standard web",
+      "url": "https://developer.mozilla.org/docs/Web/Progressive_web_apps",
+      "description": "Application installable, fonctionne hors ligne."
+     },
+     "reasons": [
+      {
+       "ruleId": "offline",
+       "because": "Fonctionnement hors ligne"
+      },
+      {
+       "ruleId": "platform-mobile",
+       "because": "Mobile"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "webauthn",
+      "name": "WebAuthn (passkeys)",
+      "category": "sécurité",
+      "tags": [
+       "auth",
+       "security"
+      ],
+      "license": "Standard web",
+      "url": "https://developer.mozilla.org/docs/Web/API/Web_Authentication_API",
+      "description": "Connexion sans mot de passe."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.accounts",
+       "because": "Utilisé par Comptes utilisateurs"
+      },
+      {
+       "ruleId": "auth",
+       "because": "Comptes utilisateurs"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "web-crypto",
+      "name": "Web Crypto",
+      "category": "sécurité",
+      "tags": [
+       "security",
+       "encryption"
+      ],
+      "license": "Standard web",
+      "url": "https://developer.mozilla.org/docs/Web/API/Web_Crypto_API",
+      "description": "Chiffrement et signatures."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.accounts",
+       "because": "Utilisé par Comptes utilisateurs"
+      },
+      {
+       "ruleId": "auth",
+       "because": "Comptes utilisateurs"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "stripe",
+      "name": "Stripe",
+      "category": "paiement",
+      "tags": [
+       "payments"
+      ],
+      "license": "Service commercial",
+      "url": "https://docs.stripe.com",
+      "external": true,
+      "description": "Paiements en ligne (compte requis, commissions)."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.payments",
+       "because": "Utilisé par Paiements"
+      },
+      {
+       "ruleId": "payments",
+       "because": "Paiements"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "web-push",
+      "name": "Push API",
+      "category": "réseau",
+      "tags": [
+       "notifications"
+      ],
+      "license": "Standard web",
+      "url": "https://developer.mozilla.org/docs/Web/API/Push_API",
+      "description": "Notifications, même application fermée."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.notifications",
+       "because": "Utilisé par Notifications"
+      },
+      {
+       "ruleId": "notifications",
+       "because": "Notifications"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "rust",
+      "name": "Rust",
+      "category": "plateforme",
+      "tags": [
+       "performance",
+       "engine"
+      ],
+      "license": "MIT / Apache-2.0",
+      "url": "https://www.rust-lang.org",
+      "description": "Langage de BoréalFX, compilé en WebAssembly ou en natif."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.packager-mobile",
+       "because": "Utilisé par Empaqueteur mobile"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "capacitor",
+      "name": "Capacitor",
+      "category": "plateforme",
+      "tags": [
+       "mobile",
+       "android",
+       "ios"
+      ],
+      "license": "MIT",
+      "url": "https://capacitorjs.com",
+      "description": "Empaquetage pour Android et iOS."
+     },
+     "reasons": [
+      {
+       "ruleId": "platform-mobile",
+       "because": "Mobile"
+      }
+     ]
+    }
+   ],
+   "modules": [
+    {
+     "item": "forge.core",
+     "reasons": [
+      {
+       "ruleId": "tool.questionnaire",
+       "because": "Héberge Assistant de démarrage"
+      },
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.builder",
+     "reasons": [
+      {
+       "ruleId": "tool.blueprint",
+       "because": "Héberge Plan de projet"
+      },
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      },
+      {
+       "ruleId": "tool.ui-builder",
+       "because": "Héberge Constructeur d’interface"
+      },
+      {
+       "ruleId": "tool.logic-flows",
+       "because": "Héberge Flux logiques"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.vision",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.analyse",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.architecture",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.documentation",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.versions",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.tests",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.prototypes",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.references",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.update",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.security",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      },
+      {
+       "ruleId": "tool.accounts",
+       "because": "Héberge Comptes utilisateurs"
+      }
+     ]
+    },
+    {
+     "item": "forge.documentation",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.data",
+     "reasons": [
+      {
+       "ruleId": "app",
+       "because": "Application"
+      },
+      {
+       "ruleId": "tool.data-studio",
+       "because": "Héberge Studio de données"
+      },
+      {
+       "ruleId": "data",
+       "because": "Données structurées"
+      }
+     ]
+    },
+    {
+     "item": "forge.network",
+     "reasons": [
+      {
+       "ruleId": "auth",
+       "because": "Comptes utilisateurs"
+      },
+      {
+       "ruleId": "tool.payments",
+       "because": "Héberge Paiements"
+      },
+      {
+       "ruleId": "payments",
+       "because": "Paiements"
+      },
+      {
+       "ruleId": "tool.notifications",
+       "because": "Héberge Notifications"
+      },
+      {
+       "ruleId": "notifications",
+       "because": "Notifications"
+      },
+      {
+       "ruleId": "cloud",
+       "because": "Données synchronisées en ligne"
+      },
+      {
+       "ruleId": "tool.packager-mobile",
+       "because": "Héberge Empaqueteur mobile"
+      },
+      {
+       "ruleId": "tool.publisher",
+       "because": "Héberge Publication"
+      },
+      {
+       "ruleId": "publish",
+       "because": "Publication souhaitée"
+      }
+     ]
+    }
+   ],
+   "publishTargets": [
+    {
+     "item": {
+      "id": "pwa",
+      "name": "Application installable (PWA)",
+      "icon": "📲",
+      "tags": [
+       "web",
+       "mobile"
+      ],
+      "external": false,
+      "requirements": [
+       "Icônes de l’application",
+       "Fonctionnement hors ligne",
+       "HTTPS"
+      ],
+      "description": "S’installe depuis le navigateur, sans store."
+     },
+     "reasons": [
+      {
+       "ruleId": "offline",
+       "because": "Fonctionnement hors ligne"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "play-store",
+      "name": "Google Play",
+      "icon": "🤖",
+      "tags": [
+       "android"
+      ],
+      "external": true,
+      "requirements": [
+       "Compte développeur Google Play (frais d’inscription)",
+       "Politique de confidentialité",
+       "Captures d’écran",
+       "Classification du contenu"
+      ],
+      "description": "Store Android."
+     },
+     "reasons": [
+      {
+       "ruleId": "platform-android",
+       "because": "Android"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "app-store",
+      "name": "App Store",
+      "icon": "🍎",
+      "tags": [
+       "ios"
+      ],
+      "external": true,
+      "requirements": [
+       "Compte Apple Developer (abonnement annuel)",
+       "Politique de confidentialité",
+       "Captures d’écran",
+       "Revue Apple"
+      ],
+      "description": "Store iOS / iPadOS."
+     },
+     "reasons": [
+      {
+       "ruleId": "platform-ios",
+       "because": "iOS"
+      }
+     ]
+    }
+   ],
+   "warnings": [
+    {
+     "level": "attention",
+     "text": "Tu collecteras des données personnelles : Forge Security préparera une politique de confidentialité et le consentement (RGPD)."
+    },
+    {
+     "level": "attention",
+     "text": "Certains services demandés sont payants (compte Apple Developer, commissions de paiement). Une PWA gratuite est proposée en alternative."
+    },
+    {
+     "level": "info",
+     "text": "Projet ambitieux pour un débutant : Forge Prototypes propose de commencer par une version réduite."
+    }
+   ],
+   "createdAt": "2026-12-20T10:00:00.000Z"
+  },
+  "content": {},
+  "createdAt": "2026-12-20T10:00:00.000Z",
+  "updatedAt": "2026-12-20T10:00:00.000Z"
+ },
+ {
+  "id": "prj_avantjeu",
+  "name": "Mon jeu en ligne",
+  "version": "0.1.0",
+  "blueprint": {
+   "questionnaireVersion": "1.0.0",
+   "projectType": "game",
+   "answers": {
+    "type": "game",
+    "game_dimension": "3d",
+    "game_genre": "shooter",
+    "multiplayer": true,
+    "platforms": [
+     "web",
+     "android",
+     "ios",
+     "macos",
+     "vr"
+    ],
+    "data_storage": "cloud",
+    "audience": "public",
+    "publish": true,
+    "goal": "personal",
+    "experience": "beginner",
+    "team": "solo",
+    "budget": "free",
+    "timeline": "month"
+   },
+   "tags": [
+    "3d",
+    "budget:free",
+    "desktop",
+    "goal:personal",
+    "interactive",
+    "level:beginner",
+    "mobile",
+    "network",
+    "personal-data",
+    "physics",
+    "platform:android",
+    "platform:ios",
+    "platform:macos",
+    "platform:web",
+    "publish",
+    "realtime",
+    "realtime-net",
+    "scale",
+    "storage-cloud",
+    "type:game",
+    "vr"
+   ],
+   "scores": {
+    "complexity": 8,
+    "reach": 3,
+    "time": 4
+   },
+   "tools": [
+    {
+     "item": {
+      "id": "tool.questionnaire",
+      "name": "Assistant de démarrage",
+      "icon": "🧭",
+      "version": "1.0.0",
+      "maturity": "disponible",
+      "module": "forge.core",
+      "tags": [
+       "all"
+      ],
+      "technologies": [],
+      "description": "Questionnaire qui détermine outils et technologies."
+     },
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.blueprint",
+      "name": "Plan de projet",
+      "icon": "📐",
+      "version": "1.0.0",
+      "maturity": "disponible",
+      "module": "forge.builder",
+      "tags": [
+       "all"
+      ],
+      "technologies": [],
+      "description": "Plan de construction, architecture et squelette du projet."
+     },
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.xr",
+      "name": "Réalité virtuelle",
+      "icon": "🥽",
+      "version": "0.1.0",
+      "maturity": "prévu",
+      "module": "forge.render",
+      "tags": [
+       "vr"
+      ],
+      "technologies": [
+       "webxr"
+      ],
+      "description": "Rendre un projet compatible casques VR/AR."
+     },
+     "reasons": [
+      {
+       "ruleId": "vr",
+       "because": "Réalité virtuelle"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.game-logic",
+      "name": "Logique visuelle",
+      "icon": "🧩",
+      "version": "0.2.0",
+      "maturity": "prototype",
+      "module": "forge.builder",
+      "tags": [
+       "game",
+       "interactive"
+      ],
+      "technologies": [
+       "rust"
+      ],
+      "description": "Règles du jeu en phrases « Quand… alors… » (héros, compteurs, groupes), sans code : elles se jouent pareil dans Forge, Boreal et l’APK."
+     },
+     "reasons": [
+      {
+       "ruleId": "game",
+       "because": "Jeu vidéo"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.scene-editor",
+      "name": "Éditeur de scène",
+      "icon": "🏞️",
+      "version": "0.2.0",
+      "maturity": "prototype",
+      "module": "forge.render",
+      "tags": [
+       "3d",
+       "game"
+      ],
+      "technologies": [
+       "wgpu",
+       "rust",
+       "wasm",
+       "webgpu",
+       "webgl2",
+       "gltf"
+      ],
+      "description": "Placer, déplacer et tourner les objets de la scène du projet, à la souris ou au doigt ; ▶ Jouer pour la visiter."
+     },
+     "reasons": [
+      {
+       "ruleId": "game",
+       "because": "Jeu vidéo"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.modeler-3d",
+      "name": "Atelier 3D",
+      "icon": "🧊",
+      "version": "0.1.0",
+      "maturity": "prévu",
+      "module": "forge.render",
+      "tags": [
+       "3d"
+      ],
+      "technologies": [
+       "wgpu",
+       "rust",
+       "wasm",
+       "webgpu",
+       "webgl2",
+       "gltf"
+      ],
+      "description": "Modélisation par formes, sculpture simple, matériaux."
+     },
+     "reasons": [
+      {
+       "ruleId": "game-3d",
+       "because": "Jeu en 3D, par BoréalFX"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.physics",
+      "name": "Physique",
+      "icon": "🪀",
+      "version": "0.2.0",
+      "maturity": "prototype",
+      "module": "forge.render",
+      "tags": [
+       "game",
+       "physics"
+      ],
+      "technologies": [
+       "rapier",
+       "rust"
+      ],
+      "description": "Gravité (Terre, Lune ou aucune), objets fixes, mobiles ou fantômes, rebond, saut : la même partie, au millimètre, dans Forge, Boreal et l’APK."
+     },
+     "reasons": [
+      {
+       "ruleId": "physics",
+       "because": "Le genre ou les fonctions demandent de la physique"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.audio-studio",
+      "name": "Studio audio",
+      "icon": "🎛️",
+      "version": "0.2.0",
+      "maturity": "prototype",
+      "module": "forge.render",
+      "tags": [
+       "audio",
+       "music"
+      ],
+      "technologies": [
+       "web-audio",
+       "rust"
+      ],
+      "description": "Sons et musique du jeu : fichiers WAV et Ogg vérifiés, écoutés, joués par les règles depuis leur place dans la scène, musique de fond. Séquenceur, instruments et mixage : plus tard."
+     },
+     "reasons": [
+      {
+       "ruleId": "game-audio",
+       "because": "Sons et musique du jeu"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.realtime",
+      "name": "Temps réel & multijoueur",
+      "icon": "🔌",
+      "version": "0.1.0",
+      "maturity": "prévu",
+      "module": "forge.network",
+      "tags": [
+       "realtime",
+       "network"
+      ],
+      "technologies": [
+       "websocket",
+       "webrtc"
+      ],
+      "description": "Synchroniser joueurs ou utilisateurs en direct."
+     },
+     "reasons": [
+      {
+       "ruleId": "realtime",
+       "because": "Temps réel en ligne"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.packager-mobile",
+      "name": "Empaqueteur mobile",
+      "icon": "📦",
+      "version": "0.3.0",
+      "maturity": "prototype",
+      "module": "forge.network",
+      "tags": [
+       "mobile"
+      ],
+      "technologies": [
+       "rust"
+      ],
+      "description": "Publier le jeu du projet en application Android (APK) ou en fichier pour Google Play (AAB), signés par tes clés, depuis l’ordinateur ou le téléphone ; iOS plus tard."
+     },
+     "reasons": [
+      {
+       "ruleId": "platform-mobile",
+       "because": "Mobile"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.packager-desktop",
+      "name": "Empaqueteur bureau",
+      "icon": "📦",
+      "version": "0.2.0",
+      "maturity": "prototype",
+      "module": "forge.network",
+      "tags": [
+       "desktop"
+      ],
+      "technologies": [
+       "rust"
+      ],
+      "description": "Publier le jeu du projet en application Windows (un seul .exe) ou Linux, depuis l’ordinateur, le navigateur ou le téléphone ; macOS plus tard."
+     },
+     "reasons": [
+      {
+       "ruleId": "platform-desktop",
+       "because": "Ordinateur"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.publisher",
+      "name": "Publication",
+      "icon": "🚀",
+      "version": "0.2.0",
+      "maturity": "prototype",
+      "module": "forge.network",
+      "tags": [
+       "publish"
+      ],
+      "technologies": [],
+      "description": "Préparer et suivre la publication."
+     },
+     "reasons": [
+      {
+       "ruleId": "publish",
+       "because": "Publication souhaitée"
+      }
+     ]
+    }
+   ],
+   "technologies": [
+    {
+     "item": {
+      "id": "webxr",
+      "name": "WebXR",
+      "category": "rendu",
+      "tags": [
+       "vr",
+       "ar"
+      ],
+      "license": "Standard web",
+      "url": "https://developer.mozilla.org/docs/Web/API/WebXR_Device_API",
+      "description": "Réalité virtuelle et augmentée."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.xr",
+       "because": "Utilisé par Réalité virtuelle"
+      },
+      {
+       "ruleId": "vr",
+       "because": "Réalité virtuelle"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "rust",
+      "name": "Rust",
+      "category": "plateforme",
+      "tags": [
+       "performance",
+       "engine"
+      ],
+      "license": "MIT / Apache-2.0",
+      "url": "https://www.rust-lang.org",
+      "description": "Langage de BoréalFX, compilé en WebAssembly ou en natif."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.game-logic",
+       "because": "Utilisé par Logique visuelle"
+      },
+      {
+       "ruleId": "tool.scene-editor",
+       "because": "Utilisé par Éditeur de scène"
+      },
+      {
+       "ruleId": "tool.modeler-3d",
+       "because": "Utilisé par Atelier 3D"
+      },
+      {
+       "ruleId": "game-3d",
+       "because": "Jeu en 3D, par BoréalFX"
+      },
+      {
+       "ruleId": "tool.physics",
+       "because": "Utilisé par Physique"
+      },
+      {
+       "ruleId": "tool.audio-studio",
+       "because": "Utilisé par Studio audio"
+      },
+      {
+       "ruleId": "tool.packager-mobile",
+       "because": "Utilisé par Empaqueteur mobile"
+      },
+      {
+       "ruleId": "tool.packager-desktop",
+       "because": "Utilisé par Empaqueteur bureau"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "wgpu",
+      "name": "wgpu",
+      "category": "rendu",
+      "tags": [
+       "render",
+       "gpu",
+       "engine"
+      ],
+      "license": "MIT / Apache-2.0",
+      "url": "https://wgpu.rs",
+      "description": "Le rendu de BoréalFX : WebGPU, WebGL2, Vulkan, Direct3D 12 ou Metal avec un seul code."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.scene-editor",
+       "because": "Utilisé par Éditeur de scène"
+      },
+      {
+       "ruleId": "tool.modeler-3d",
+       "because": "Utilisé par Atelier 3D"
+      },
+      {
+       "ruleId": "game-3d",
+       "because": "Jeu en 3D, par BoréalFX"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "wasm",
+      "name": "WebAssembly",
+      "category": "plateforme",
+      "tags": [
+       "performance"
+      ],
+      "license": "Standard W3C",
+      "url": "https://webassembly.org",
+      "description": "Code natif rapide dans le navigateur."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.scene-editor",
+       "because": "Utilisé par Éditeur de scène"
+      },
+      {
+       "ruleId": "tool.modeler-3d",
+       "because": "Utilisé par Atelier 3D"
+      },
+      {
+       "ruleId": "game-3d",
+       "because": "Jeu en 3D, par BoréalFX"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "webgpu",
+      "name": "WebGPU",
+      "category": "rendu",
+      "tags": [
+       "render",
+       "gpu",
+       "compute"
+      ],
+      "license": "Standard web",
+      "url": "https://developer.mozilla.org/docs/Web/API/WebGPU_API",
+      "description": "Accès moderne au GPU : rendu et calcul."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.scene-editor",
+       "because": "Utilisé par Éditeur de scène"
+      },
+      {
+       "ruleId": "tool.modeler-3d",
+       "because": "Utilisé par Atelier 3D"
+      },
+      {
+       "ruleId": "game-3d",
+       "because": "Jeu en 3D, par BoréalFX"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "webgl2",
+      "name": "WebGL 2",
+      "category": "rendu",
+      "tags": [
+       "render",
+       "gpu"
+      ],
+      "license": "Standard web",
+      "url": "https://developer.mozilla.org/docs/Web/API/WebGL_API",
+      "description": "Rendu GPU compatible avec la plupart des appareils."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.scene-editor",
+       "because": "Utilisé par Éditeur de scène"
+      },
+      {
+       "ruleId": "tool.modeler-3d",
+       "because": "Utilisé par Atelier 3D"
+      },
+      {
+       "ruleId": "game-3d",
+       "because": "Jeu en 3D, par BoréalFX"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "gltf",
+      "name": "glTF",
+      "category": "format",
+      "tags": [
+       "3d",
+       "export"
+      ],
+      "license": "Standard Khronos",
+      "url": "https://www.khronos.org/gltf/",
+      "description": "Format d’échange de modèles 3D."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.scene-editor",
+       "because": "Utilisé par Éditeur de scène"
+      },
+      {
+       "ruleId": "tool.modeler-3d",
+       "because": "Utilisé par Atelier 3D"
+      },
+      {
+       "ruleId": "game-3d",
+       "because": "Jeu en 3D, par BoréalFX"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "rapier",
+      "name": "Rapier",
+      "category": "physique",
+      "tags": [
+       "physics",
+       "game"
+      ],
+      "license": "Apache-2.0",
+      "url": "https://rapier.rs",
+      "description": "Moteur physique 2D/3D (WebAssembly)."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.physics",
+       "because": "Utilisé par Physique"
+      },
+      {
+       "ruleId": "physics",
+       "because": "Le genre ou les fonctions demandent de la physique"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "web-audio",
+      "name": "Web Audio API",
+      "category": "audio",
+      "tags": [
+       "audio",
+       "synth"
+      ],
+      "license": "Standard web",
+      "url": "https://developer.mozilla.org/docs/Web/API/Web_Audio_API",
+      "description": "Synthèse, effets et mixage audio en temps réel."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.audio-studio",
+       "because": "Utilisé par Studio audio"
+      },
+      {
+       "ruleId": "game-audio",
+       "because": "Sons et musique du jeu"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "websocket",
+      "name": "WebSocket",
+      "category": "réseau",
+      "tags": [
+       "realtime",
+       "network"
+      ],
+      "license": "Standard web",
+      "url": "https://developer.mozilla.org/docs/Web/API/WebSockets_API",
+      "description": "Communication temps réel client ↔ serveur."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.realtime",
+       "because": "Utilisé par Temps réel & multijoueur"
+      },
+      {
+       "ruleId": "realtime",
+       "because": "Temps réel en ligne"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "webrtc",
+      "name": "WebRTC",
+      "category": "réseau",
+      "tags": [
+       "realtime",
+       "p2p",
+       "audio",
+       "video"
+      ],
+      "license": "Standard web",
+      "url": "https://developer.mozilla.org/docs/Web/API/WebRTC_API",
+      "description": "Pair-à-pair : jeu en réseau, appels audio/vidéo."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.realtime",
+       "because": "Utilisé par Temps réel & multijoueur"
+      },
+      {
+       "ruleId": "realtime",
+       "because": "Temps réel en ligne"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "capacitor",
+      "name": "Capacitor",
+      "category": "plateforme",
+      "tags": [
+       "mobile",
+       "android",
+       "ios"
+      ],
+      "license": "MIT",
+      "url": "https://capacitorjs.com",
+      "description": "Empaquetage pour Android et iOS."
+     },
+     "reasons": [
+      {
+       "ruleId": "platform-mobile",
+       "because": "Mobile"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "pwa",
+      "name": "Progressive Web App",
+      "category": "plateforme",
+      "tags": [
+       "web",
+       "offline",
+       "mobile"
+      ],
+      "license": "Standard web",
+      "url": "https://developer.mozilla.org/docs/Web/Progressive_web_apps",
+      "description": "Application installable, fonctionne hors ligne."
+     },
+     "reasons": [
+      {
+       "ruleId": "platform-mobile",
+       "because": "Mobile"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tauri",
+      "name": "Tauri",
+      "category": "plateforme",
+      "tags": [
+       "desktop"
+      ],
+      "license": "MIT / Apache-2.0",
+      "url": "https://tauri.app",
+      "description": "Empaquetage léger pour Windows, macOS et Linux."
+     },
+     "reasons": [
+      {
+       "ruleId": "platform-desktop",
+       "because": "Ordinateur"
+      }
+     ]
+    }
+   ],
+   "modules": [
+    {
+     "item": "forge.core",
+     "reasons": [
+      {
+       "ruleId": "tool.questionnaire",
+       "because": "Héberge Assistant de démarrage"
+      },
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.builder",
+     "reasons": [
+      {
+       "ruleId": "tool.blueprint",
+       "because": "Héberge Plan de projet"
+      },
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      },
+      {
+       "ruleId": "tool.game-logic",
+       "because": "Héberge Logique visuelle"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.vision",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.analyse",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.architecture",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.documentation",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.versions",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.tests",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.prototypes",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.references",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.update",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.security",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.documentation",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.render",
+     "reasons": [
+      {
+       "ruleId": "tool.xr",
+       "because": "Héberge Réalité virtuelle"
+      },
+      {
+       "ruleId": "tool.scene-editor",
+       "because": "Héberge Éditeur de scène"
+      },
+      {
+       "ruleId": "game",
+       "because": "Jeu vidéo"
+      },
+      {
+       "ruleId": "tool.modeler-3d",
+       "because": "Héberge Atelier 3D"
+      },
+      {
+       "ruleId": "tool.physics",
+       "because": "Héberge Physique"
+      },
+      {
+       "ruleId": "tool.audio-studio",
+       "because": "Héberge Studio audio"
+      }
+     ]
+    },
+    {
+     "item": "forge.data",
+     "reasons": [
+      {
+       "ruleId": "game",
+       "because": "Jeu vidéo"
+      }
+     ]
+    },
+    {
+     "item": "forge.network",
+     "reasons": [
+      {
+       "ruleId": "tool.realtime",
+       "because": "Héberge Temps réel & multijoueur"
+      },
+      {
+       "ruleId": "realtime",
+       "because": "Temps réel en ligne"
+      },
+      {
+       "ruleId": "cloud",
+       "because": "Données synchronisées en ligne"
+      },
+      {
+       "ruleId": "tool.packager-mobile",
+       "because": "Héberge Empaqueteur mobile"
+      },
+      {
+       "ruleId": "tool.packager-desktop",
+       "because": "Héberge Empaqueteur bureau"
+      },
+      {
+       "ruleId": "tool.publisher",
+       "because": "Héberge Publication"
+      },
+      {
+       "ruleId": "publish",
+       "because": "Publication souhaitée"
+      }
+     ]
+    }
+   ],
+   "publishTargets": [
+    {
+     "item": {
+      "id": "web-link",
+      "name": "Lien web",
+      "icon": "🔗",
+      "tags": [
+       "web"
+      ],
+      "external": false,
+      "requirements": [
+       "Hébergement statique",
+       "Nom de domaine (optionnel)"
+      ],
+      "description": "Accessible par un simple lien."
+     },
+     "reasons": [
+      {
+       "ruleId": "platform-web",
+       "because": "Navigateur"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "play-store",
+      "name": "Google Play",
+      "icon": "🤖",
+      "tags": [
+       "android"
+      ],
+      "external": true,
+      "requirements": [
+       "Compte développeur Google Play (frais d’inscription)",
+       "Politique de confidentialité",
+       "Captures d’écran",
+       "Classification du contenu"
+      ],
+      "description": "Store Android."
+     },
+     "reasons": [
+      {
+       "ruleId": "platform-android",
+       "because": "Android"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "app-store",
+      "name": "App Store",
+      "icon": "🍎",
+      "tags": [
+       "ios"
+      ],
+      "external": true,
+      "requirements": [
+       "Compte Apple Developer (abonnement annuel)",
+       "Politique de confidentialité",
+       "Captures d’écran",
+       "Revue Apple"
+      ],
+      "description": "Store iOS / iPadOS."
+     },
+     "reasons": [
+      {
+       "ruleId": "platform-ios",
+       "because": "iOS"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "download",
+      "name": "Fichier téléchargeable",
+      "icon": "💾",
+      "tags": [
+       "desktop",
+       "file"
+      ],
+      "external": false,
+      "requirements": [
+       "Installateur signé (recommandé)"
+      ],
+      "description": "Installateur ou archive à partager."
+     },
+     "reasons": [
+      {
+       "ruleId": "platform-desktop",
+       "because": "Ordinateur"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "pc-stores",
+      "name": "Stores PC (itch.io, Steam…)",
+      "icon": "🕹️",
+      "tags": [
+       "desktop",
+       "game"
+      ],
+      "external": true,
+      "requirements": [
+       "Compte sur la plateforme",
+       "Page du jeu (visuels, description)",
+       "Frais selon la plateforme"
+      ],
+      "description": "Distribution de jeux et logiciels PC."
+     },
+     "reasons": [
+      {
+       "ruleId": "pc-stores",
+       "because": "Jeu sur PC"
+      }
+     ]
+    }
+   ],
+   "warnings": [
+    {
+     "level": "attention",
+     "text": "Tu collecteras des données personnelles : Forge Security préparera une politique de confidentialité et le consentement (RGPD)."
+    },
+    {
+     "level": "attention",
+     "text": "Certains services demandés sont payants (compte Apple Developer, commissions de paiement). Une PWA gratuite est proposée en alternative."
+    },
+    {
+     "level": "info",
+     "text": "Projet ambitieux pour un débutant : Forge Prototypes propose de commencer par une version réduite."
+    },
+    {
+     "level": "attention",
+     "text": "Le temps réel pour le grand public nécessite des serveurs : Forge Network dimensionnera l’hébergement."
+    }
+   ],
+   "createdAt": "2026-12-20T10:00:00.000Z"
+  },
+  "content": {},
+  "createdAt": "2026-12-20T10:00:00.000Z",
+  "updatedAt": "2026-12-20T10:00:00.000Z"
+ },
+ {
+  "id": "prj_avantmoteur",
+  "name": "Mon moteur",
+  "version": "0.1.0",
+  "blueprint": {
+   "questionnaireVersion": "1.0.0",
+   "projectType": "engine",
+   "answers": {
+    "type": "engine",
+    "engine_target": "realtime-3d",
+    "engine_features": [
+     "shaders",
+     "editor"
+    ],
+    "platforms": [
+     "android"
+    ],
+    "goal": "personal",
+    "experience": "intermediate",
+    "audience": "friends",
+    "publish": true,
+    "team": "solo",
+    "budget": "free",
+    "timeline": "month"
+   },
+   "tags": [
+    "3d",
+    "budget:free",
+    "editor",
+    "goal:personal",
+    "level:intermediate",
+    "mobile",
+    "platform:android",
+    "publish",
+    "realtime",
+    "render",
+    "shaders",
+    "type:engine"
+   ],
+   "scores": {
+    "complexity": 7,
+    "reach": 1,
+    "time": 4
+   },
+   "tools": [
+    {
+     "item": {
+      "id": "tool.questionnaire",
+      "name": "Assistant de démarrage",
+      "icon": "🧭",
+      "version": "1.0.0",
+      "maturity": "disponible",
+      "module": "forge.core",
+      "tags": [
+       "all"
+      ],
+      "technologies": [],
+      "description": "Questionnaire qui détermine outils et technologies."
+     },
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.blueprint",
+      "name": "Plan de projet",
+      "icon": "📐",
+      "version": "1.0.0",
+      "maturity": "disponible",
+      "module": "forge.builder",
+      "tags": [
+       "all"
+      ],
+      "technologies": [],
+      "description": "Plan de construction, architecture et squelette du projet."
+     },
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.engine-lab",
+      "name": "BoréalFX",
+      "icon": "⚙️",
+      "version": "0.11.0",
+      "maturity": "prototype",
+      "module": "forge.render",
+      "tags": [
+       "engine",
+       "render",
+       "2d",
+       "3d",
+       "assets",
+       "gltf",
+       "editor"
+      ],
+      "technologies": [
+       "webgpu",
+       "webgl2",
+       "wasm",
+       "rust",
+       "wgpu",
+       "bevy-ecs"
+      ],
+      "description": "Le moteur graphique de Forge (Rust + wgpu) : jusqu’à 10 000 objets (ECS), objets 3D éclairés en caméra orbitale, plan 2D avec texte, styles graphiques (animé, crayonné, comics, réaliste), matières vivantes (eau, lave, hologramme, métal, ou faites soi-même en reliant des boîtes), import d’images, de modèles glTF et de sons vérifiés, éditeur de scène à la souris et au doigt (annuler, aimantation, fichier de scène, objets de la Conception 3D posés à leur vraie taille), une scène par projet avec ses modèles gardés, export du jeu en .forgejeu et ▶ Jouer avec le lecteur universel (le même que Boreal), en WebGPU ou WebGL2 ; sobre : il ne dessine que ce qui change et adapte sa finesse aux appareils lents."
+     },
+     "reasons": [
+      {
+       "ruleId": "engine",
+       "because": "Moteur graphique"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.shader-graph",
+      "name": "Graphe de shaders",
+      "icon": "🔮",
+      "version": "0.2.0",
+      "maturity": "prototype",
+      "module": "forge.render",
+      "tags": [
+       "engine",
+       "render",
+       "3d"
+      ],
+      "technologies": [
+       "wgsl"
+      ],
+      "description": "Fabriquer une matière (pierre enneigée, cristal, énergie, marbre…) en reliant des boîtes, en mode Expert : elle se voit tout de suite dans la scène, sert à plusieurs objets et suit le jeu. Une recette vérifiée, jamais du code."
+     },
+     "reasons": [
+      {
+       "ruleId": "engine",
+       "because": "Moteur graphique"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.scene-editor",
+      "name": "Éditeur de scène",
+      "icon": "🏞️",
+      "version": "0.2.0",
+      "maturity": "prototype",
+      "module": "forge.render",
+      "tags": [
+       "3d",
+       "game"
+      ],
+      "technologies": [
+       "wgpu",
+       "rust",
+       "wasm",
+       "webgpu",
+       "webgl2",
+       "gltf"
+      ],
+      "description": "Placer, déplacer et tourner les objets de la scène du projet, à la souris ou au doigt ; ▶ Jouer pour la visiter."
+     },
+     "reasons": [
+      {
+       "ruleId": "engine-3d",
+       "because": "Moteur 3D"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.ui-builder",
+      "name": "Constructeur d’interface",
+      "icon": "🧱",
+      "version": "0.1.0",
+      "maturity": "prévu",
+      "module": "forge.builder",
+      "tags": [
+       "app",
+       "web"
+      ],
+      "technologies": [
+       "react",
+       "vite"
+      ],
+      "description": "Écrans par glisser-déposer."
+     },
+     "reasons": [
+      {
+       "ruleId": "engine-editor",
+       "because": "Éditeur intégré au moteur"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.packager-mobile",
+      "name": "Empaqueteur mobile",
+      "icon": "📦",
+      "version": "0.3.0",
+      "maturity": "prototype",
+      "module": "forge.network",
+      "tags": [
+       "mobile"
+      ],
+      "technologies": [
+       "rust"
+      ],
+      "description": "Publier le jeu du projet en application Android (APK) ou en fichier pour Google Play (AAB), signés par tes clés, depuis l’ordinateur ou le téléphone ; iOS plus tard."
+     },
+     "reasons": [
+      {
+       "ruleId": "platform-mobile",
+       "because": "Mobile"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "tool.publisher",
+      "name": "Publication",
+      "icon": "🚀",
+      "version": "0.2.0",
+      "maturity": "prototype",
+      "module": "forge.network",
+      "tags": [
+       "publish"
+      ],
+      "technologies": [],
+      "description": "Préparer et suivre la publication."
+     },
+     "reasons": [
+      {
+       "ruleId": "publish",
+       "because": "Publication souhaitée"
+      }
+     ]
+    }
+   ],
+   "technologies": [
+    {
+     "item": {
+      "id": "webgpu",
+      "name": "WebGPU",
+      "category": "rendu",
+      "tags": [
+       "render",
+       "gpu",
+       "compute"
+      ],
+      "license": "Standard web",
+      "url": "https://developer.mozilla.org/docs/Web/API/WebGPU_API",
+      "description": "Accès moderne au GPU : rendu et calcul."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.engine-lab",
+       "because": "Utilisé par BoréalFX"
+      },
+      {
+       "ruleId": "engine",
+       "because": "Moteur graphique"
+      },
+      {
+       "ruleId": "tool.scene-editor",
+       "because": "Utilisé par Éditeur de scène"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "webgl2",
+      "name": "WebGL 2",
+      "category": "rendu",
+      "tags": [
+       "render",
+       "gpu"
+      ],
+      "license": "Standard web",
+      "url": "https://developer.mozilla.org/docs/Web/API/WebGL_API",
+      "description": "Rendu GPU compatible avec la plupart des appareils."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.engine-lab",
+       "because": "Utilisé par BoréalFX"
+      },
+      {
+       "ruleId": "engine",
+       "because": "Moteur graphique"
+      },
+      {
+       "ruleId": "tool.scene-editor",
+       "because": "Utilisé par Éditeur de scène"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "wasm",
+      "name": "WebAssembly",
+      "category": "plateforme",
+      "tags": [
+       "performance"
+      ],
+      "license": "Standard W3C",
+      "url": "https://webassembly.org",
+      "description": "Code natif rapide dans le navigateur."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.engine-lab",
+       "because": "Utilisé par BoréalFX"
+      },
+      {
+       "ruleId": "engine",
+       "because": "Moteur graphique"
+      },
+      {
+       "ruleId": "tool.scene-editor",
+       "because": "Utilisé par Éditeur de scène"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "rust",
+      "name": "Rust",
+      "category": "plateforme",
+      "tags": [
+       "performance",
+       "engine"
+      ],
+      "license": "MIT / Apache-2.0",
+      "url": "https://www.rust-lang.org",
+      "description": "Langage de BoréalFX, compilé en WebAssembly ou en natif."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.engine-lab",
+       "because": "Utilisé par BoréalFX"
+      },
+      {
+       "ruleId": "tool.scene-editor",
+       "because": "Utilisé par Éditeur de scène"
+      },
+      {
+       "ruleId": "tool.packager-mobile",
+       "because": "Utilisé par Empaqueteur mobile"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "wgpu",
+      "name": "wgpu",
+      "category": "rendu",
+      "tags": [
+       "render",
+       "gpu",
+       "engine"
+      ],
+      "license": "MIT / Apache-2.0",
+      "url": "https://wgpu.rs",
+      "description": "Le rendu de BoréalFX : WebGPU, WebGL2, Vulkan, Direct3D 12 ou Metal avec un seul code."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.engine-lab",
+       "because": "Utilisé par BoréalFX"
+      },
+      {
+       "ruleId": "tool.scene-editor",
+       "because": "Utilisé par Éditeur de scène"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "bevy-ecs",
+      "name": "bevy_ecs",
+      "category": "3d",
+      "tags": [
+       "engine",
+       "game",
+       "ecs"
+      ],
+      "license": "MIT / Apache-2.0",
+      "url": "https://bevy.org",
+      "description": "Entités, composants et systèmes de BoréalFX (utilisé seul, derrière une façade)."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.engine-lab",
+       "because": "Utilisé par BoréalFX"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "wgsl",
+      "name": "WGSL",
+      "category": "rendu",
+      "tags": [
+       "render",
+       "shader"
+      ],
+      "license": "Standard W3C",
+      "url": "https://www.w3.org/TR/WGSL/",
+      "description": "Langage de shaders de WebGPU (généré par Forge)."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.shader-graph",
+       "because": "Utilisé par Graphe de shaders"
+      },
+      {
+       "ruleId": "engine",
+       "because": "Moteur graphique"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "gltf",
+      "name": "glTF",
+      "category": "format",
+      "tags": [
+       "3d",
+       "export"
+      ],
+      "license": "Standard Khronos",
+      "url": "https://www.khronos.org/gltf/",
+      "description": "Format d’échange de modèles 3D."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.scene-editor",
+       "because": "Utilisé par Éditeur de scène"
+      },
+      {
+       "ruleId": "engine-3d",
+       "because": "Moteur 3D"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "react",
+      "name": "React",
+      "category": "interface",
+      "tags": [
+       "ui",
+       "app",
+       "web"
+      ],
+      "license": "MIT",
+      "url": "https://react.dev",
+      "description": "Interfaces générées par le constructeur visuel."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.ui-builder",
+       "because": "Utilisé par Constructeur d’interface"
+      },
+      {
+       "ruleId": "engine-editor",
+       "because": "Éditeur intégré au moteur"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "vite",
+      "name": "Vite",
+      "category": "plateforme",
+      "tags": [
+       "build",
+       "web"
+      ],
+      "license": "MIT",
+      "url": "https://vite.dev",
+      "description": "Assemblage et optimisation des projets web."
+     },
+     "reasons": [
+      {
+       "ruleId": "tool.ui-builder",
+       "because": "Utilisé par Constructeur d’interface"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "capacitor",
+      "name": "Capacitor",
+      "category": "plateforme",
+      "tags": [
+       "mobile",
+       "android",
+       "ios"
+      ],
+      "license": "MIT",
+      "url": "https://capacitorjs.com",
+      "description": "Empaquetage pour Android et iOS."
+     },
+     "reasons": [
+      {
+       "ruleId": "platform-mobile",
+       "because": "Mobile"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "pwa",
+      "name": "Progressive Web App",
+      "category": "plateforme",
+      "tags": [
+       "web",
+       "offline",
+       "mobile"
+      ],
+      "license": "Standard web",
+      "url": "https://developer.mozilla.org/docs/Web/Progressive_web_apps",
+      "description": "Application installable, fonctionne hors ligne."
+     },
+     "reasons": [
+      {
+       "ruleId": "platform-mobile",
+       "because": "Mobile"
+      }
+     ]
+    }
+   ],
+   "modules": [
+    {
+     "item": "forge.core",
+     "reasons": [
+      {
+       "ruleId": "tool.questionnaire",
+       "because": "Héberge Assistant de démarrage"
+      },
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.builder",
+     "reasons": [
+      {
+       "ruleId": "tool.blueprint",
+       "because": "Héberge Plan de projet"
+      },
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      },
+      {
+       "ruleId": "tool.ui-builder",
+       "because": "Héberge Constructeur d’interface"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.vision",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.analyse",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.architecture",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.documentation",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.versions",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.tests",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.prototypes",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.ai.references",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.update",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.security",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.documentation",
+     "reasons": [
+      {
+       "ruleId": "base",
+       "because": "Socle de tout projet Forge"
+      }
+     ]
+    },
+    {
+     "item": "forge.render",
+     "reasons": [
+      {
+       "ruleId": "tool.engine-lab",
+       "because": "Héberge BoréalFX"
+      },
+      {
+       "ruleId": "tool.shader-graph",
+       "because": "Héberge Graphe de shaders"
+      },
+      {
+       "ruleId": "engine",
+       "because": "Moteur graphique"
+      },
+      {
+       "ruleId": "tool.scene-editor",
+       "because": "Héberge Éditeur de scène"
+      }
+     ]
+    },
+    {
+     "item": "forge.network",
+     "reasons": [
+      {
+       "ruleId": "tool.packager-mobile",
+       "because": "Héberge Empaqueteur mobile"
+      },
+      {
+       "ruleId": "tool.publisher",
+       "because": "Héberge Publication"
+      },
+      {
+       "ruleId": "publish",
+       "because": "Publication souhaitée"
+      }
+     ]
+    }
+   ],
+   "publishTargets": [
+    {
+     "item": {
+      "id": "play-store",
+      "name": "Google Play",
+      "icon": "🤖",
+      "tags": [
+       "android"
+      ],
+      "external": true,
+      "requirements": [
+       "Compte développeur Google Play (frais d’inscription)",
+       "Politique de confidentialité",
+       "Captures d’écran",
+       "Classification du contenu"
+      ],
+      "description": "Store Android."
+     },
+     "reasons": [
+      {
+       "ruleId": "platform-android",
+       "because": "Android"
+      }
+     ]
+    },
+    {
+     "item": {
+      "id": "web-link",
+      "name": "Lien web",
+      "icon": "🔗",
+      "tags": [
+       "web"
+      ],
+      "external": false,
+      "requirements": [
+       "Hébergement statique",
+       "Nom de domaine (optionnel)"
+      ],
+      "description": "Accessible par un simple lien."
+     },
+     "reasons": [
+      {
+       "ruleId": "publish-web-default",
+       "because": "Diffusion par lien"
+      }
+     ]
+    }
+   ],
+   "warnings": [],
+   "createdAt": "2026-12-20T10:00:00.000Z"
+  },
+  "content": {},
+  "createdAt": "2026-12-20T10:00:00.000Z",
+  "updatedAt": "2026-12-20T10:00:00.000Z"
+ }
+]

@@ -1,10 +1,10 @@
 import { Catalog } from '@eco/core';
-import { PROJECT_TYPES } from './project-types.ts';
+import { PROJECT_TYPES, READY_TYPES } from './project-types.ts';
 import { PUBLISH_TARGETS } from './publish-targets.ts';
 import { TECHNOLOGIES } from './technologies.ts';
 import { TOOLS } from './tools.ts';
 
-export { PROJECT_TYPES, PUBLISH_TARGETS, TECHNOLOGIES, TOOLS };
+export { PROJECT_TYPES, PUBLISH_TARGETS, READY_TYPES, TECHNOLOGIES, TOOLS };
 
 /** Catalogues indexés (une instance par Forge, pour que les outils puissent être mis à jour). */
 export function createCatalogs() {

@@ -1,7 +1,7 @@
 /**
  * Page d'un projet (phase 13c) : les sections sont rangées dans quatre espaces.
  * Le mode Débutant montre l'essentiel de Créer, Tester et Publier ; le mode Expert montre tout.
- * Aucune section n'est supprimée, et toutes les anciennes adresses fonctionnent (ADR-097).
+ * Toutes les anciennes adresses fonctionnent (ADR-097), même celles des trois sections retirées (ADR-168).
  */
 
 export type Mode = 'beginner' | 'expert';
@@ -53,8 +53,6 @@ export const SPACES: readonly Space[] = [
     hint: 'Partager et sauvegarder',
     sections: [
       { id: 'diffuser', label: 'Diffuser' },
-      { id: 'publication', label: 'Publication' },
-      { id: 'rendu', label: 'Rendu' },
       { id: 'versions', label: 'Versions' },
       { id: 'documentation', label: 'Documentation' },
     ],
@@ -62,12 +60,11 @@ export const SPACES: readonly Space[] = [
   {
     id: 'avance',
     label: 'Avancé',
-    hint: 'Blueprint, architecture, données',
+    hint: 'Blueprint, architecture, vision',
     expertOnly: true,
     sections: [
       { id: 'blueprint', label: 'Blueprint' },
       { id: 'architecture', label: 'Architecture' },
-      { id: 'donnees', label: 'Données' },
       { id: 'vision', label: 'Vision' },
       { id: 'references', label: 'Références' },
     ],
@@ -80,13 +77,20 @@ export const LEGACY_SECTIONS = [
   'versions', 'tests', 'donnees', 'rendu', 'publication', 'securite', 'documentation', 'references',
 ] as const;
 
+/**
+ * Les sections retirées (ADR-168), et celle qui les remplace : « Rendu » montrait une progression
+ * simulée, « Publication » répétait « Diffuser », « Données » n'était qu'une suggestion.
+ */
+const RETIRED_SECTIONS: Readonly<Record<string, string>> = { rendu: 'diffuser', publication: 'diffuser', donnees: 'plan' };
+
 export const DEFAULT_SECTION = 'etapes';
 
 const ALL_SECTIONS = SPACES.flatMap((s) => s.sections.map((section) => ({ space: s, section })));
 
 /** L'espace et la section d'une adresse ; une section inconnue mène aux étapes. */
 export function locate(sectionId: string | undefined): { space: Space; section: Section } {
-  return ALL_SECTIONS.find((x) => x.section.id === sectionId) ?? ALL_SECTIONS.find((x) => x.section.id === DEFAULT_SECTION)!;
+  const id = RETIRED_SECTIONS[sectionId ?? ''] ?? sectionId;
+  return ALL_SECTIONS.find((x) => x.section.id === id) ?? ALL_SECTIONS.find((x) => x.section.id === DEFAULT_SECTION)!;
 }
 
 /** Les espaces montrés dans ce mode. */

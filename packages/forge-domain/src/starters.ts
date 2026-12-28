@@ -1,4 +1,5 @@
 import { QuestionnaireSession, type AnswerValue } from '@eco/core';
+import { isReadyType } from './live.ts';
 import { FORGE_QUESTIONNAIRE } from './questionnaire.ts';
 import type { ProjectTypeId } from './types.ts';
 
@@ -47,7 +48,7 @@ export const STARTERS: readonly Starter[] = [
     tint: 'forge',
     projectName: 'Ma vitrine',
     pitch: 'Un site vitrine élégant pour présenter mon activité',
-    answers: { type: 'website', site_kind: 'showcase', app_features: [], audience: 'public', publish: true },
+    answers: { type: 'website', site_kind: 'showcase', audience: 'public', publish: true },
   },
   {
     id: 'jeu-plateforme',
@@ -57,38 +58,8 @@ export const STARTERS: readonly Starter[] = [
     tint: 'boreal',
     projectName: 'Mon jeu de plateforme',
     pitch: 'Un jeu de plateforme en 2D avec un héros, des niveaux et des pièces à ramasser',
-    answers: { type: 'game', game_dimension: '2d', game_genre: 'platformer', multiplayer: false, platforms: ['web'], data_storage: 'device' },
+    answers: { type: 'game', game_dimension: '2d', game_genre: 'platformer', platforms: ['web'] },
     ready: 'cap-sur-le-drapeau',
-  },
-  {
-    id: 'appli-suivi',
-    kind: 'Appli',
-    name: 'Suivi personnel',
-    description: 'Noter, classer et retrouver ce qui compte pour toi.',
-    tint: 'hope',
-    projectName: 'Mon suivi',
-    pitch: 'Une application pour noter, classer et retrouver ce qui compte pour moi',
-    answers: { type: 'app-mobile', app_features: ['data', 'notifications', 'offline'], platforms: ['android'], data_storage: 'device', audience: 'me' },
-  },
-  {
-    id: 'podcast',
-    kind: 'Audio',
-    name: 'Podcast',
-    description: 'Générique, épisodes et diffusion.',
-    tint: 'forge',
-    projectName: 'Mon podcast',
-    pitch: 'Un podcast avec un générique et des épisodes réguliers',
-    answers: { type: 'podcast', podcast_format: 'solo', audience: 'community', publish: true, timeline: 'month' },
-  },
-  {
-    id: 'clip-musical',
-    kind: 'Vidéo',
-    name: 'Clip musical',
-    description: 'Un montage rythmé sur ta musique, prêt à partager.',
-    tint: 'boreal',
-    projectName: 'Mon clip',
-    pitch: 'Un clip musical rythmé, monté sur ma musique',
-    answers: { type: 'video', video_needs: ['edit', 'effects', 'color'], audience: 'community', publish: true, timeline: 'weekend' },
   },
   {
     id: 'objet-3d',
@@ -109,20 +80,11 @@ export const STARTERS: readonly Starter[] = [
 const COMMON_DEFAULTS: Answers = {
   goal: 'personal',
   experience: 'beginner',
-  music_inputs: ['synths', 'samples'],
-  music_output: ['master'],
-  video_needs: ['edit', 'subtitles'],
   model_usage: ['viz'],
   game_dimension: '2d',
   game_genre: 'platformer',
-  multiplayer: false,
-  engine_target: '2d',
-  engine_features: ['lighting', 'particles'],
   site_kind: 'showcase',
-  anim_output: 'video',
-  podcast_format: 'solo',
   platforms: ['web'],
-  data_storage: 'device',
   audience: 'friends',
   publish: true,
   team: 'solo',
@@ -130,19 +92,8 @@ const COMMON_DEFAULTS: Answers = {
   timeline: 'month',
 };
 
-/** Ce qui change selon le type de projet (un débutant sur mobile vise d'abord Android, etc.). */
-const TYPE_DEFAULTS: Partial<Record<ProjectTypeId, Answers>> = {
-  'app-mobile': { platforms: ['android'] },
-  'app-desktop': { platforms: ['windows'] },
-  engine: { platforms: ['windows'], experience: 'intermediate' },
-  website: { data_storage: 'cloud' },
-};
-
-/** Valeur conseillée à un débutant pour une question, compte tenu du type de projet. */
-export function beginnerDefault(questionId: string, type?: string): AnswerValue | undefined {
-  const byType = type ? TYPE_DEFAULTS[type as ProjectTypeId] : undefined;
-  return byType?.[questionId] ?? COMMON_DEFAULTS[questionId];
-}
+/** Valeur conseillée à un débutant pour une question. */
+export const beginnerDefault = (questionId: string): AnswerValue | undefined => COMMON_DEFAULTS[questionId];
 
 /**
  * Complète les réponses avec les valeurs par défaut, jusqu'à ce que le questionnaire soit complet.
@@ -150,11 +101,10 @@ export function beginnerDefault(questionId: string, type?: string): AnswerValue 
  */
 export function completeWithDefaults(answers: Answers): { answers: Answers; defaulted: string[] } {
   const session = new QuestionnaireSession(FORGE_QUESTIONNAIRE, answers);
-  const type = session.getAnswer('type');
-  if (typeof type !== 'string') throw new Error('Le type de projet est requis.');
+  if (session.getAnswer('type') === undefined) throw new Error('Le type de projet est requis.');
   const defaulted: string[] = [];
   for (let q = session.current(); q; q = session.current()) {
-    const value = beginnerDefault(q.id, type);
+    const value = beginnerDefault(q.id);
     if (value === undefined || !session.answer(q.id, value).ok) throw new Error(`Aucune valeur par défaut pour « ${q.id} ».`);
     defaulted.push(q.id);
   }
@@ -166,18 +116,10 @@ export function completeWithDefaults(answers: Answers): { answers: Answers; defa
 // ————————————————————————————————————————————————————————————————
 
 /** Par type, les questions qui changent le plus le projet, de la plus utile à la moins utile. */
-const ESSENTIALS: Record<ProjectTypeId, string[]> = {
+const ESSENTIALS: Partial<Record<ProjectTypeId, string[]>> = {
   game: ['game_genre', 'game_dimension', 'platforms'],
-  engine: ['engine_target', 'engine_features', 'platforms'],
-  'app-web': ['app_features', 'data_storage', 'audience'],
-  'app-mobile': ['app_features', 'platforms', 'data_storage'],
-  'app-desktop': ['app_features', 'platforms', 'data_storage'],
-  website: ['site_kind', 'app_features', 'audience'],
-  music: ['music_inputs', 'music_output', 'audience'],
-  video: ['video_needs', 'audience', 'timeline'],
+  website: ['site_kind', 'audience'],
   model3d: ['model_usage', 'audience', 'timeline'],
-  animation: ['anim_output', 'audience', 'timeline'],
-  podcast: ['podcast_format', 'audience', 'timeline'],
 };
 
 /**
@@ -213,7 +155,10 @@ interface Clue {
   weight: number;
 }
 
-/** Indices de type de projet. Les expressions précises pèsent plus lourd que les mots vagues. */
+/**
+ * Indices de type de projet. Les expressions précises pèsent plus lourd que les mots vagues.
+ * Forge reconnaît aussi ce qu'il ne sait pas encore faire : il le dit, au lieu de proposer autre chose sans prévenir.
+ */
 const TYPE_CLUES: Record<ProjectTypeId, Clue[]> = {
   game: [
     { words: 'jeux? video|jeux?|game|gaming|jouable', weight: 4 },
@@ -265,7 +210,7 @@ const TYPE_CLUES: Record<ProjectTypeId, Clue[]> = {
 
 interface FeatureRule {
   question: string;
-  value: string | boolean;
+  value: string;
   words: string;
 }
 
@@ -281,66 +226,20 @@ const FEATURE_RULES: FeatureRule[] = [
   { question: 'game_genre', value: 'shooter', words: 'tir|shooter|fps|combats?|action|beat them all' },
   { question: 'game_genre', value: 'simulation', words: 'simulation|gestion|ferme|tycoon|ville|city builder|tower defense' },
   { question: 'game_genre', value: 'narrative', words: 'narratif|visual novel|histoire interactive|recit' },
-  { question: 'multiplayer', value: true, words: 'multijoueurs?|multi joueurs?|en ligne|online|cooperation|coop|entre amis|a plusieurs|en reseau' },
-  { question: 'multiplayer', value: false, words: 'solo|un seul joueur' },
-  // Moteur
-  { question: 'engine_target', value: 'pathtracing', words: 'lancer de rayons|ray ?tracing|path ?tracing|photorealiste' },
-  { question: 'engine_target', value: 'realtime-3d', words: '3d|temps reel' },
-  { question: 'engine_target', value: '2d', words: '2d' },
-  // Applications et sites
+  // Site
   { question: 'site_kind', value: 'shop', words: 'boutique|e ?commerce|e ?shop|vendre|vente|produits' },
   { question: 'site_kind', value: 'blog', words: 'blog|articles?|actualites' },
   { question: 'site_kind', value: 'portfolio', words: 'portfolio|mes (photos|dessins|creations|projets|oeuvres|realisations)|cv' },
   { question: 'site_kind', value: 'docs', words: 'documentation|wiki|guide|manuel|tutoriels?' },
   { question: 'site_kind', value: 'showcase', words: 'vitrine|restaurant|entreprise|association|artisan|salon|cabinet|mariage|evenement|presenter|presentation' },
-  { question: 'app_features', value: 'accounts', words: 'comptes?|connexion|se connecter|inscription|profils?|membres?' },
-  { question: 'app_features', value: 'payments', words: 'paiements?|payer|abonnements?|vendre|vente|caisse' },
-  { question: 'app_features', value: 'offline', words: 'hors ligne|sans internet|sans connexion|offline' },
-  { question: 'app_features', value: 'notifications', words: 'notifications?|rappels?|alertes?|me rappeler|prevenir' },
-  { question: 'app_features', value: 'realtime', words: 'chat|messagerie|discuter|discussion|temps reel|collaborer|collaboration' },
-  { question: 'app_features', value: 'data', words: 'suivre|suivi|listes?|fiches?|tableaux?|inventaire|carnet|collection|noter|classer|recettes?|budget|depenses|taches|planning|agenda|habitudes|stock' },
-  { question: 'app_features', value: 'media', words: 'photos?|images?|videos?' },
-  { question: 'app_features', value: 'map', words: 'cartes?|gps|geolocalisation|localiser|autour de moi|itineraires?|balades?|randonnees?' },
-  { question: 'data_storage', value: 'cloud', words: 'synchronis(e|er|ees?|ation)|cloud|partag(e|er|ees?)|sur tous mes appareils' },
-  { question: 'data_storage', value: 'device', words: 'sur (mon|le) (telephone|appareil|ordinateur)|en local|hors ligne|sans internet' },
   // Plateformes
   { question: 'platforms', value: 'web', words: 'navigateur|web|en ligne' },
   { question: 'platforms', value: 'android', words: 'android' },
-  { question: 'platforms', value: 'ios', words: 'iphone|ipad|ios' },
   { question: 'platforms', value: 'windows', words: 'windows|pc' },
-  { question: 'platforms', value: 'macos', words: 'mac|macos|macbook' },
   { question: 'platforms', value: 'linux', words: 'linux' },
-  { question: 'platforms', value: 'vr', words: 'vr|casque|realite virtuelle|quest' },
-  // Musique
-  { question: 'music_inputs', value: 'voice', words: 'voix|chanter|chant|chanteu(r|se)|rap|rapper|paroles' },
-  { question: 'music_inputs', value: 'instruments', words: 'guitares?|piano|batterie|basse|violons?|instruments?' },
-  { question: 'music_inputs', value: 'synths', words: 'synth(e|etiseur)s?|electro|techno|house' },
-  { question: 'music_inputs', value: 'samples', words: 'samples?|echantillons?|boucles?|loops?|beats?|lofi|lo fi' },
-  { question: 'music_inputs', value: 'midi', words: 'midi|clavier' },
-  { question: 'music_output', value: 'game-loop', words: 'jeux?|boucle de jeu' },
-  { question: 'music_output', value: 'stems', words: 'stems|pistes separees' },
-  { question: 'music_output', value: 'master', words: 'album|single|ep|master|morceau final' },
-  // Vidéo
-  { question: 'video_needs', value: 'edit', words: 'montage|monter|clips?|films?|vlog|court metrage' },
-  { question: 'video_needs', value: 'effects', words: 'effets?|transitions?|rythme|clip musical' },
-  { question: 'video_needs', value: 'subtitles', words: 'sous titres?|sous titrer|traduction' },
-  { question: 'video_needs', value: 'color', words: 'etalonnage|couleurs?|cinematographique' },
-  { question: 'video_needs', value: 'screen', words: 'capture d ecran|tutoriels?|tuto|ecran' },
-  { question: 'video_needs', value: 'motion', words: 'titres? animes?|motion design|textes? animes?' },
   // 3D
   { question: 'model_usage', value: 'game', words: 'jeux?' },
-  { question: 'model_usage', value: 'animation', words: 'animation|animer|anime' },
-  { question: 'model_usage', value: 'print', words: 'impression|imprimer|imprimante' },
   { question: 'model_usage', value: 'viz', words: 'produits?|maison|architecture|meubles?|visualis(er|ation)|exposer|presenter' },
-  { question: 'model_usage', value: 'xr', words: 'realite (virtuelle|augmentee)|vr|ar|casque' },
-  // Animation
-  { question: 'anim_output', value: 'game', words: 'jeux?|sprites?' },
-  { question: 'anim_output', value: 'web', words: 'site|appli|application|web' },
-  { question: 'anim_output', value: 'video', words: 'videos?|clips?|youtube|film' },
-  // Podcast
-  { question: 'podcast_format', value: 'remote', words: 'invites?|a distance|interviews?|visio' },
-  { question: 'podcast_format', value: 'studio', words: 'a (deux|plusieurs|trois)|entre amis|duo|avec (un|une|des|mes) (ami|amie|amis|collegues?)' },
-  { question: 'podcast_format', value: 'solo', words: 'seul|solo' },
   // Diffusion et but
   { question: 'audience', value: 'me', words: 'pour moi|perso|personnel(le)?' },
   { question: 'audience', value: 'friends', words: 'amis|famille|proches|enfants|copains' },
@@ -349,6 +248,18 @@ const FEATURE_RULES: FeatureRule[] = [
   { question: 'goal', value: 'commercial', words: 'vendre|vente|clients?|business|entreprise|gagner de l argent|monetiser|commercial' },
   { question: 'goal', value: 'learning', words: 'apprendre|m entrainer|decouvrir|debuter' },
   { question: 'goal', value: 'portfolio', words: 'portfolio' },
+];
+
+/** Ce qu'une idée demande et que Forge ne sait pas encore faire : annoncé avant de créer, jamais oublié en silence. */
+const MISSING_RULES: readonly { type: ProjectTypeId; what: string; words: string }[] = [
+  { type: 'game', what: 'le multijoueur en ligne', words: 'multijoueurs?|multi joueurs?|en ligne (avec|entre|contre)|online|cooperation|coop|entre amis|a plusieurs|en reseau|mmo' },
+  { type: 'game', what: 'la version iPhone', words: 'iphone|ipad|ios' },
+  { type: 'game', what: 'la version macOS', words: 'mac|macos|macbook' },
+  { type: 'game', what: 'la réalité virtuelle', words: 'vr|realite virtuelle|casque (vr|de realite)' },
+  { type: 'website', what: 'le paiement en ligne', words: 'boutique|e ?commerce|e ?shop|vendre|vente|paiements?|payer|abonnements?' },
+  { type: 'website', what: 'les comptes et espaces membres', words: 'comptes?|connexion|se connecter|inscription|membres?' },
+  { type: 'website', what: 'la carte géographique dans la page', words: 'cartes? (interactives?|du monde|geographiques?)|avec une carte|gps|geolocalisation' },
+  { type: 'model3d', what: 'l’impression 3D', words: 'impression|imprimer|imprimante' },
 ];
 
 /** Mots qui annulent l'indice qui suit (« sans compte », « pas multijoueur »). */
@@ -385,8 +296,12 @@ export interface Understanding {
   answers: Answers;
   /** Ce que Forge a compris, dans l'ordre du questionnaire, pour l'afficher et le corriger. */
   findings: IdeaFinding[];
-  /** Le type de projet a-t-il été reconnu ? Sinon, la première question sera « Que veux-tu créer ? ». */
+  /** Le type de projet a-t-il été reconnu, et Forge sait-il le faire ? Sinon, la première question sera « Que veux-tu créer ? ». */
   typeFound: boolean;
+  /** Le type reconnu que Forge ne sait pas encore mener jusqu'au bout : aucune réponse n'en est tirée. */
+  notYet?: IdeaFinding;
+  /** Ce que l'idée demande et que Forge ne fait pas encore, à dire avant de créer. */
+  missing: string[];
   /** Nom proposé pour le projet. */
   name: string;
 }
@@ -429,6 +344,10 @@ export function understandIdea(text: string): Understanding {
   const answers: Answers = {};
   const findings: IdeaFinding[] = [];
   const guessed = guessType(idea);
+  if (guessed && !isReadyType(guessed.type)) {
+    // L'idée parle d'autre chose que ce qui sera créé : elle ne devient pas la phrase du projet.
+    return { answers, findings, typeFound: false, notYet: { question: 'type', value: guessed.type, because: guessed.because }, missing: [], name: suggestName(idea) };
+  }
   if (idea) answers.pitch = idea;
   if (guessed) {
     answers.type = guessed.type;
@@ -444,15 +363,11 @@ export function understandIdea(text: string): Understanding {
     if (!found.length) continue;
     const negated = found.every((m) => m.negated);
     const because = found[0]!.word;
-    if (question.kind === 'boolean') {
-      if (answers[rule.question] !== undefined) continue;
-      answers[rule.question] = negated ? !rule.value : rule.value;
-      findings.push({ question: rule.question, value: answers[rule.question]!, because });
-    } else if (question.kind === 'multi') {
+    if (question.kind === 'multi') {
       if (negated) continue;
       const list = (answers[rule.question] as string[] | undefined) ?? [];
-      if (list.includes(rule.value as string)) continue;
-      answers[rule.question] = [...list, rule.value as string];
+      if (list.includes(rule.value)) continue;
+      answers[rule.question] = [...list, rule.value];
       findings.push({ question: rule.question, value: rule.value, because });
     } else if (!negated && answers[rule.question] === undefined) {
       answers[rule.question] = rule.value;
@@ -466,6 +381,7 @@ export function understandIdea(text: string): Understanding {
     answers: { ...kept },
     findings: findings.filter((f) => kept[f.question] !== undefined),
     typeFound: Boolean(guessed),
+    missing: MISSING_RULES.filter((r) => r.type === guessed?.type && matches(norm, r.words).some((m) => !m.negated)).map((r) => r.what),
     name: suggestName(idea, guessed?.type),
   };
 }
@@ -474,19 +390,7 @@ export function understandIdea(text: string): Understanding {
 // Nom proposé (décision B-5)
 // ————————————————————————————————————————————————————————————————
 
-const DEFAULT_NAMES: Record<ProjectTypeId, string> = {
-  music: 'Mon morceau',
-  video: 'Ma vidéo',
-  model3d: 'Mon objet 3D',
-  game: 'Mon jeu',
-  engine: 'Mon moteur',
-  'app-web': 'Mon application',
-  'app-mobile': 'Mon appli',
-  'app-desktop': 'Mon logiciel',
-  website: 'Mon site',
-  animation: 'Mon animation',
-  podcast: 'Mon podcast',
-};
+const DEFAULT_NAMES: Partial<Record<ProjectTypeId, string>> = { game: 'Mon jeu', website: 'Mon site', model3d: 'Mon objet 3D' };
 
 const ARTICLES = new Set(['le', 'la', 'les', 'l', 'un', 'une', 'des', 'du', 'de', 'd']);
 const POSSESSIVES = /^(mon|ma|mes|notre|nos|ton|ta|tes)$/i;

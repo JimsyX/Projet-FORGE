@@ -17,6 +17,7 @@ const Coulisses = lazy(() => import('./views/Coulisses.tsx'));
 const Projects = lazy(() => import('./views/Projects.tsx'));
 const ProjectView = lazy(() => import('./views/ProjectView.tsx'));
 const Updates = lazy(() => import('./views/Updates.tsx'));
+const UpcomingView = lazy(() => import('./views/upcoming/Upcoming.tsx'));
 const Docs = lazy(() => import('./views/Docs.tsx'));
 const Assistant = lazy(() => import('./views/Assistant.tsx'));
 const ControlView = lazy(() => import('./views/Control.tsx'));
@@ -166,6 +167,7 @@ export default function App() {
               {route.name === 'projets' && <Projects />}
               {route.name === 'projet' && <ProjectView id={route.id} tab={route.tab} />}
               {route.name === 'mises-a-jour' && <Updates />}
+              {route.name === 'prochaines-sorties' && <UpcomingView />}
               {route.name === 'documentation' && <Docs page={route.page} />}
               {route.name === 'assistant' && <Assistant />}
               {route.name === 'controle' && <ControlView />}

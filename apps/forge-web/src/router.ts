@@ -8,6 +8,7 @@ export type Route =
   | { name: 'projets' }
   | { name: 'projet'; id: string; tab?: string }
   | { name: 'mises-a-jour' }
+  | { name: 'prochaines-sorties' }
   | { name: 'documentation'; page?: string }
   | { name: 'assistant' }
   | { name: 'controle' }
@@ -35,6 +36,8 @@ export function parse(hash: string): Route {
       return b ? { name: 'projet', id: decodeURIComponent(b), tab: c } : { name: 'projets' };
     case 'mises-a-jour':
       return { name: 'mises-a-jour' };
+    case 'prochaines-sorties':
+      return { name: 'prochaines-sorties' };
     case 'documentation':
       return { name: 'documentation', page: b ? decodeURIComponent(b) : undefined };
     case 'assistant':

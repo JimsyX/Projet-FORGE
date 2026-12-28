@@ -4,13 +4,15 @@
  * est conservé après un redémarrage.
  */
 import { describe, expect, it } from 'vitest';
-import { GateRefusedError } from '@eco/core';
-import { FORGE_MODULES as M } from '@eco/forge';
+import { GateRefusedError, staticSource } from '@eco/core';
+import { FORGE_MODULES as M, TOOLS } from '@eco/forge';
 import { device, newGame } from './device.ts';
 
 describe('mises à jour des modules', () => {
   it('installer demande votre accord ; refusé, rien ne change ; la version reste après redémarrage', async () => {
-    const d = await device('Ordinateur');
+    // Des versions d'essai, en plus de celle livrée avec Forge.
+    const trial = staticSource('essai', ['tool.publisher', 'tool.physics'].map((id) => ({ targetId: id, version: '0.9.0', channel: 'stable' as const, payload: TOOLS.find((t) => t.id === id) })));
+    const d = await device('Ordinateur', { updateSources: [trial] });
     const update = d.forge.update();
     const available = await update.check();
     expect(available.map((u) => `${u.target.id}@${u.release.version}`)).toContain(`${M.references}@1.1.0`);
@@ -28,7 +30,7 @@ describe('mises à jour des modules', () => {
     // Plusieurs mises à jour sûres : une seule demande pour toutes.
     const before = d.human.asked.length;
     const { applied } = await update.applySafe();
-    expect(applied.length).toBeGreaterThan(0);
+    expect(applied).toHaveLength(2);
     expect(d.human.asked.length - before).toBe(1);
 
     // Redémarrage sur le même stockage : versions, projets et journal de Control sont conservés.

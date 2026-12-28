@@ -97,7 +97,7 @@ export default function Coulisses() {
       <BuilderModules />
 
       <h2>Outils</h2>
-      <p className="muted">Les studios avec lesquels tu crées. « Prévu » signifie conçu et planifié, pas encore construit.</p>
+      <p className="muted">Les studios avec lesquels tu crées. Tous fonctionnent ; un « prototype » s’améliore encore. Le reste est dans les <a href={href({ name: 'prochaines-sorties' })}>prochaines sorties</a>.</p>
       <div className="tools">
         {tools.map((t) => (
           <div className="tool" key={t.id} title={t.description}>

@@ -1,5 +1,5 @@
 import type { ModuleDefinition } from '@eco/core';
-import { hasTag } from '../../blueprint.ts';
+import { livePlan } from '../../live.ts';
 import { MANIFESTS } from '../../manifests.ts';
 import type { Blueprint } from '../../types.ts';
 
@@ -24,18 +24,11 @@ export interface PrototypesAPI {
 const SPEED: Record<string, number> = { beginner: 1.5, intermediate: 1, advanced: 0.7 };
 
 export function plan(bp: Blueprint): PrototypePlan {
-  const t = (tag: string) => hasTag(bp, tag);
   const k = SPEED[String(bp.answers.experience)] ?? 1;
   const step = (title: string, deliverable: string, days: number, tool?: string): PrototypeStep => ({ title, deliverable, tool, days: Math.max(0.5, Math.round(days * k * 2) / 2) });
 
   const later: string[] = [];
-  if (t('realtime-net')) later.push('Multijoueur / temps réel (après validation du solo)');
-  if (t('payments')) later.push('Paiements (simulés dans le prototype)');
-  if (t('auth')) later.push('Comptes réels (compte de démonstration dans le prototype)');
-  if (t('vr')) later.push('Mode VR');
-  if (t('pathtracing')) later.push('Lancer de rayons (rastérisation d’abord)');
-  if (t('editor')) later.push('Éditeur intégré');
-  if (bp.publishTargets.length) later.push('Publication');
+  if (livePlan(bp).publishTargets.length) later.push('Publication');
 
   switch (bp.projectType) {
     case 'game':
@@ -70,10 +63,10 @@ export function plan(bp: Blueprint): PrototypePlan {
         keep: ['Rythme', 'Basse', 'Mélodie'],
         later: [...later, 'Mixage final et mastering'],
         steps: [
-          step('Rythme', 'Boucle de batterie', 0.5, 'Studio audio'),
-          step('Harmonie et basse', 'Suite d’accords', 1, 'Studio audio'),
-          step('Mélodie', 'Thème principal', 1, t('recording') ? 'Enregistreur' : 'Studio audio'),
-          step('Structure', 'Couplet / refrain', 1, 'Studio audio'),
+          step('Rythme', 'Boucle de batterie', 0.5),
+          step('Harmonie et basse', 'Suite d’accords', 1),
+          step('Mélodie', 'Thème principal', 1),
+          step('Structure', 'Couplet / refrain', 1),
         ],
       };
     case 'podcast':
@@ -83,8 +76,8 @@ export function plan(bp: Blueprint): PrototypePlan {
         later: [...later, 'Habillage sonore complet'],
         steps: [
           step('Conducteur', 'Plan de l’épisode', 0.5),
-          step('Enregistrement', 'Pistes voix', 0.5, 'Enregistreur'),
-          step('Montage et nettoyage', 'Épisode monté', 1, 'Studio podcast'),
+          step('Enregistrement', 'Pistes voix', 0.5),
+          step('Montage et nettoyage', 'Épisode monté', 1),
           step('Écoute test', 'Retours de 3 auditeurs', 0.5),
         ],
       };
@@ -96,9 +89,9 @@ export function plan(bp: Blueprint): PrototypePlan {
         later: [...later, 'Version longue'],
         steps: [
           step('Scénarimage', 'Plans dessinés ou décrits', 1),
-          step(bp.projectType === 'video' ? 'Tournage / capture' : 'Animation des personnages', 'Rushs ou animations', 2, bp.projectType === 'video' ? 'Enregistreur' : 'Animateur 2D'),
-          step('Montage', 'Séquence montée', 1, 'Studio vidéo'),
-          step('Export', 'Fichier vidéo', 0.5, 'Studio vidéo'),
+          step(bp.projectType === 'video' ? 'Tournage / capture' : 'Animation des personnages', 'Rushs ou animations', 2),
+          step('Montage', 'Séquence montée', 1),
+          step('Export', 'Fichier vidéo', 0.5),
         ],
       };
     case 'model3d':
@@ -107,10 +100,10 @@ export function plan(bp: Blueprint): PrototypePlan {
         keep: ['Formes principales', 'Un matériau'],
         later: [...later, 'Détails fins et textures avancées'],
         steps: [
-          step('Formes principales', 'Silhouette', 1, 'Atelier 3D'),
-          step('Détails', 'Modèle détaillé', 2, 'Atelier 3D'),
-          step('Matériaux', 'Rendu coloré', 1, 'Atelier 3D'),
-          step('Export', t('print') ? 'Fichier STL vérifié' : 'Fichier glTF', 0.5, t('print') ? 'Export impression 3D' : 'Atelier 3D'),
+          step('Formes principales', 'Silhouette', 1, 'Conception 3D'),
+          step('Détails', 'Modèle détaillé', 2, 'Conception 3D'),
+          step('Matériaux', 'Rendu coloré', 1, 'Conception 3D'),
+          step('Export', 'Fichier .glb', 0.5, 'Conception 3D'),
         ],
       };
     case 'website':
@@ -132,9 +125,9 @@ export function plan(bp: Blueprint): PrototypePlan {
         later,
         steps: [
           step('Parcours utilisateur', 'Liste des écrans', 0.5),
-          step('Modèle de données', 'Collections et champs', 1, 'Studio de données'),
-          step('Écrans principaux', 'Maquette cliquable', 2, 'Constructeur d’interface'),
-          step('Comportements', 'Fonction principale active', 2, 'Flux logiques'),
+          step('Modèle de données', 'Collections et champs', 1),
+          step('Écrans principaux', 'Maquette cliquable', 2),
+          step('Comportements', 'Fonction principale active', 2),
           step('Test avec 3 personnes', 'Notes de retours', 0.5),
         ],
       };

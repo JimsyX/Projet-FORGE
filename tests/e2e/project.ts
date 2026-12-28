@@ -1,9 +1,9 @@
 import { expect, type Page } from '@playwright/test';
 
-/** Crée un projet « Moteur graphique » (comme un débutant : l'idée, puis les choix proposés) ; renvoie son numéro et son nom. */
-export async function createEngineProject(page: Page) {
+/** Crée un projet de jeu 3D (comme un débutant : l'idée, puis les choix proposés) ; renvoie son numéro et son nom. */
+export async function createGameProject(page: Page) {
   await page.goto('/');
-  await page.getByLabel('Ton idée').fill('Créer un moteur de jeu 3D sur des jeux en version mobiles sur cellulaire Android');
+  await page.getByLabel('Ton idée').fill('Un jeu 3D à jouer sur mon cellulaire Android');
   await page.keyboard.press('Enter');
   while (await page.getByText(/Question \d sur 3 au plus/).isVisible()) {
     const question = page.locator('.question');
@@ -15,7 +15,7 @@ export async function createEngineProject(page: Page) {
   }
   await page.getByRole('button', { name: /^Forger/ }).click();
   await page.getByRole('link', { name: /Ouvrir mon projet/ }).click();
-  await expect(page.locator('.project-head .eyebrow')).toContainText('Moteur graphique');
+  await expect(page.locator('.project-head .eyebrow')).toContainText('Jeu vidéo');
   const id = decodeURIComponent(/#\/projet\/([^/]+)/.exec(page.url())![1]!);
   const name = (await page.locator('.project-head h1').innerText()).replace(/\s*v\d.*$/s, '').trim();
   return { id, name };

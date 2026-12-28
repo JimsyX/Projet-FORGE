@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MemoryStorage } from '@eco/core';
-import { createForge, fromBlueprintV1, PROJECT_TYPES, toBlueprintV1 } from '@eco/forge';
+import { createForge, fromBlueprintV1, livePlan, READY_TYPES, toBlueprintV1, type Project } from '@eco/forge';
 import { checkCode, memoryProbe, migrateFormat, validateBlueprint, type FormatMigration } from '../src/index.ts';
 import { nodeProbe } from '../src/node.ts';
 
@@ -153,16 +153,34 @@ describe('Forge → Blueprint v1', () => {
     const forge = createForge({ storage: new MemoryStorage() });
     await forge.start();
     const core = forge.core();
-    expect(PROJECT_TYPES.length).toBe(11);
-    for (const type of PROJECT_TYPES) {
-      const plan = core.blueprint({ type: type.id, pitch: `Un projet ${type.name}`, goal: 'learn', platforms: ['web', 'windows', 'vr'] });
+    expect(READY_TYPES.length).toBe(3);
+    for (const type of READY_TYPES) {
+      const plan = core.blueprint({ type: type.id, pitch: `Un projet ${type.name}`, goal: 'learn', platforms: ['web', 'windows'] });
       const project = await core.projects.create(`Projet ${type.name}`, plan);
       const v1 = toBlueprintV1(project);
       const r = validateBlueprint(JSON.parse(JSON.stringify(v1)));
       expect(r.errors, type.id).toEqual([]);
       // Aller-retour : le plan reconstruit est identique à l'original.
       expect(fromBlueprintV1(r.blueprint!, core.catalogs)).toEqual(JSON.parse(JSON.stringify(plan)));
-      expect(v1.platforms).toEqual(['web', 'windows']);
+      // La question des plateformes ne concerne que les jeux.
+      if (type.id === 'game') expect(v1.platforms).toEqual(['web', 'windows']);
+    }
+  });
+
+  it('un projet créé avant le nettoyage (ADR-168) donne toujours un Blueprint valide, relu sans les outils retirés', async () => {
+    const forge = createForge({ storage: new MemoryStorage() });
+    await forge.start();
+    const { catalogs } = forge.core();
+    const before = JSON.parse(readFileSync(join(ROOT, 'packages/forge-domain/test/fixtures/projects-before-cleanup.json'), 'utf8')) as Project[];
+    expect(before.map((p) => p.blueprint.projectType)).toEqual(['podcast', 'app-mobile', 'game', 'engine']);
+    for (const project of before) {
+      const r = validateBlueprint(JSON.parse(JSON.stringify(toBlueprintV1(project))));
+      expect(r.errors, project.name).toEqual([]);
+      const back = fromBlueprintV1(r.blueprint!, catalogs);
+      expect(back.projectType).toBe(project.blueprint.projectType);
+      expect(back.answers).toEqual(project.blueprint.answers);
+      const known = new Set(back.tools.map((t) => t.item.id));
+      for (const t of livePlan(project.blueprint).tools) expect(known.has(t.item.id), t.item.id).toBe(true);
     }
   });
 });

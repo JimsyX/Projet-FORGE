@@ -20,8 +20,6 @@ export interface Analysis {
   risks: Risk[];
   gaps: string[];
   strengths: string[];
-  /** Outils nécessaires pas encore disponibles dans Forge. */
-  pendingTools: string[];
 }
 
 export interface AnalyseAPI {
@@ -32,8 +30,7 @@ const EXPERIENCE: Record<string, number> = { beginner: 1.5, intermediate: 1, adv
 const TEAM: Record<string, number> = { solo: 1, small: 0.6, large: 0.45 };
 
 export function analyze(bp: Blueprint): Analysis {
-  const features = Array.isArray(bp.answers.app_features) ? bp.answers.app_features.length : 0;
-  const raw = (bp.scores.complexity ?? 1) + bp.tools.length / 5 + features / 3;
+  const raw = (bp.scores.complexity ?? 1) + bp.tools.length / 5;
   const complexity = Math.max(1, Math.min(10, Math.round(raw)));
 
   const base = 0.5 * complexity ** 1.6; // semaines pour une personne intermédiaire
@@ -48,26 +45,18 @@ export function analyze(bp: Blueprint): Analysis {
   const add = (cond: boolean, level: RiskLevel, text: string, mitigation: string) => {
     if (cond) risks.push({ level, text, mitigation });
   };
-  add(hasTag(bp, 'realtime-net'), 'élevé', 'La synchronisation en temps réel est difficile à fiabiliser.', 'Prototyper le réseau tôt, avec deux appareils, avant le reste.');
-  add(hasTag(bp, 'payments'), 'élevé', 'Les paiements engagent ta responsabilité.', 'Passer par un prestataire certifié ; ne jamais stocker de numéro de carte.');
-  add(hasTag(bp, 'personal-data'), 'moyen', 'Données personnelles soumises au RGPD.', 'Collecter le minimum, chiffrer, rédiger la politique de confidentialité.');
-  add(hasTag(bp, 'vr'), 'moyen', 'La réalité virtuelle exige une fréquence d’image élevée et stable.', 'Budget de performance strict, tests réguliers sur casque.');
-  add(hasTag(bp, 'pathtracing'), 'élevé', 'Le lancer de rayons est très coûteux en calcul.', 'Rendu progressif et mode de secours en rastérisation.');
-  add(bp.publishTargets.some((t) => t.item.id === 'app-store' || t.item.id === 'play-store'), 'moyen', 'Les stores imposent une revue et des règles strictes.', 'Préparer tôt captures, descriptions et politique de confidentialité.');
+  add(bp.publishTargets.some((t) => t.item.id === 'play-store'), 'moyen', 'Les stores imposent une revue et des règles strictes.', 'Préparer tôt captures, descriptions et politique de confidentialité.');
   add(hasTag(bp, 'team-large'), 'moyen', 'Coordination d’une grande équipe.', 'Versions fréquentes et documentation partagée (Forge Versions).');
   add(feasibility !== 'réaliste', feasibility === 'irréaliste' ? 'élevé' : 'moyen', 'Le délai souhaité est court pour l’ampleur du projet.', 'Réduire le périmètre du premier prototype (Forge Prototypes).');
-  add(hasTag(bp, 'goal:commercial') && hasTag(bp, 'budget:free'), 'faible', 'Ambition commerciale sans budget.', 'Commencer par une distribution gratuite (lien web, PWA).');
+  add(hasTag(bp, 'goal:commercial') && hasTag(bp, 'budget:free'), 'faible', 'Ambition commerciale sans budget.', 'Commencer par une distribution gratuite (lien web, fichier à partager).');
 
   const gaps: string[] = [];
-  if (hasTag(bp, 'auth') && !hasTag(bp, 'storage-cloud')) gaps.push('Des comptes utilisateurs supposent en général des données en ligne : vérifie la réponse sur le stockage.');
-  if (hasTag(bp, 'payments') && !hasTag(bp, 'auth') && !hasTag(bp, 'type:website')) gaps.push('Des paiements sans comptes utilisateurs : comment retrouver les achats ?');
   if (hasTag(bp, 'publish') && !bp.publishTargets.length) gaps.push('Publication souhaitée mais aucune plateforme déterminée : précise les appareils ciblés.');
   if (hasTag(bp, 'type:game') && !bp.answers.platforms) gaps.push('Aucune plateforme choisie pour le jeu.');
 
   const strengths: string[] = [];
   const open = bp.technologies.filter((t) => !t.item.external).length;
   if (bp.technologies.length) strengths.push(`${open} technologie(s) sur ${bp.technologies.length} sont des standards ouverts ou libres.`);
-  if (hasTag(bp, 'offline')) strengths.push('Fonctionne hors ligne : robuste et rapide.');
   if (hasTag(bp, 'team')) strengths.push('Travail en équipe : tâches parallélisables.');
   if (complexity <= 3) strengths.push('Périmètre maîtrisé : résultat rapide possible.');
 
@@ -78,7 +67,6 @@ export function analyze(bp: Blueprint): Analysis {
     risks: risks.sort((a, b) => rank(b.level) - rank(a.level)),
     gaps,
     strengths,
-    pendingTools: bp.tools.filter((t) => t.item.maturity === 'prévu').map((t) => t.item.name),
   };
 }
 

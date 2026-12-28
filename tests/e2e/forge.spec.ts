@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
+import { createGameProject } from './project.ts';
 
 // Parcours complet de Forge : il garantit qu'aucune fonctionnalité n'est perdue
 // lors des évolutions (réorganisation, mises à jour de dépendances…).
@@ -18,6 +19,9 @@ function watchErrors(page: Page): string[] {
   return errors;
 }
 
+/** Quatre projets faits avec la version d'avant ADR-168 : podcast, application, jeu multijoueur, moteur graphique. */
+const BEFORE = JSON.parse(readFileSync(new URL('../../packages/forge-domain/test/fixtures/projects-before-cleanup.json', import.meta.url), 'utf8')) as { id: string; name: string }[];
+
 const click = (page: Page, label: string) => page.getByRole('button', { name: label, exact: false }).first().click();
 
 /** Répond à la fenêtre d'approbation de Forge Control. */
@@ -33,8 +37,8 @@ async function decide(page: Page, verdict: 'Approuver' | 'Refuser', expected: Re
 const SPACE_OF: Record<string, string> = {
   Étapes: 'Créer', 'Plan détaillé': 'Créer', Visuel: 'Créer', Code: 'Créer', Agents: 'Créer', Prototype: 'Créer',
   Vérifications: 'Tester', Sécurité: 'Tester', Analyse: 'Tester',
-  Diffuser: 'Publier', Publication: 'Publier', Rendu: 'Publier', Versions: 'Publier', Documentation: 'Publier',
-  Blueprint: 'Avancé', Architecture: 'Avancé', Données: 'Avancé', Vision: 'Avancé', Références: 'Avancé',
+  Diffuser: 'Publier', Versions: 'Publier', Documentation: 'Publier',
+  Blueprint: 'Avancé', Architecture: 'Avancé', Vision: 'Avancé', Références: 'Avancé',
 };
 
 /** Ouvre une section d'un projet : d'abord son espace, puis la section (mode Expert). */
@@ -66,10 +70,10 @@ async function createProject(page: Page) {
   await click(page, 'Jeu vidéo');
   await page.locator('textarea').fill('Un jeu de plateforme où une luciole éclaire la forêt');
   await click(page, 'Continuer');
-  for (const a of ['Pour le vendre', 'Débutant', '3D', 'Plateforme', 'Oui']) await click(page, a);
+  for (const a of ['Pour le vendre', 'Débutant', '3D', 'Plateforme']) await click(page, a);
   for (const p of ['Navigateur', 'Android', 'Windows']) await page.getByRole('button', { name: p }).click();
   await click(page, 'Continuer');
-  for (const a of ['En ligne, synchronisées', 'Le grand public', 'Oui', 'Seul', 'Gratuit uniquement', 'Un mois']) await click(page, a);
+  for (const a of ['Le grand public', 'Oui', 'Seul', 'Gratuit uniquement', 'Un mois']) await click(page, a);
   await page.getByPlaceholder('Mon projet').fill('Luciole');
   await click(page, 'Créer le projet');
   await expect(page.getByRole('heading', { name: /Luciole/ })).toBeVisible();
@@ -126,7 +130,7 @@ test('questionnaire → projet → versions → retour arrière → export', asy
   await createProject(page);
 
   // Chaque section de chaque espace s'affiche sans texte cassé (sauf les studios, testés à part).
-  const sections = ['Étapes', 'Plan détaillé', 'Prototype', 'Vérifications', 'Sécurité', 'Analyse', 'Diffuser', 'Publication', 'Rendu', 'Versions', 'Documentation', 'Architecture', 'Données', 'Vision', 'Références'];
+  const sections = ['Étapes', 'Plan détaillé', 'Prototype', 'Vérifications', 'Sécurité', 'Analyse', 'Diffuser', 'Versions', 'Documentation', 'Architecture', 'Vision', 'Références'];
   for (const t of sections) {
     await openSection(page, t);
     await expect(page.locator('.content')).not.toContainText(/introuvable|undefined|NaN/);
@@ -156,9 +160,9 @@ test('questionnaire → projet → versions → retour arrière → export', asy
   await expect(page.locator('h1 .badge')).toHaveText('v0.1.0');
 
   // Export de l'archive.
-  await openSection(page, 'Rendu');
+  await openSection(page, 'Diffuser');
   const download = page.waitForEvent('download');
-  await click(page, 'Exporter l’archive');
+  await click(page, 'Télécharger l’archive');
   expect((await download).suggestedFilename()).toBe('luciole-v0.1.0.forge.json');
   expect(errors).toEqual([]);
 });
@@ -224,7 +228,7 @@ test('mises à jour appliquées et conservées après rechargement', async ({ pa
   await click(page, 'Tout mettre à jour');
   // Une seule approbation pour l'ensemble, avec le détail de chaque élément.
   await decide(page, 'Approuver', /Références : v1\.0\.0 → v1\.1\.0/);
-  await expect(page.locator('[role=status]')).toContainText('2 mise(s) à jour appliquée(s)');
+  await expect(page.locator('[role=status]')).toContainText('1 mise(s) à jour appliquée(s)');
   await page.reload();
   const row = page.locator('tr', { hasText: 'forge.ai.references' });
   await expect(row.locator('.badge').first()).toHaveText('v1.1.0');
@@ -253,13 +257,13 @@ test('création rapide : une phrase, trois questions au plus, projet prêt', asy
   await page.goto('/');
   await expect(page.getByRole('heading', { name: /Que veux-tu forger/ })).toBeVisible();
   const started = Date.now();
-  await page.getByLabel('Ton idée').fill('une appli pour suivre mes plantes');
+  await page.getByLabel('Ton idée').fill('un site pour présenter mes photos de voyage');
   await page.keyboard.press('Enter');
 
   // Forge montre ce qu'il a compris, et chaque élément se corrige.
   const understood = page.getByRole('region', { name: 'Forge a compris' });
-  await expect(understood.getByRole('button', { name: /Application mobile/ })).toBeVisible();
-  await expect(understood.getByRole('button', { name: /Listes, fiches, tableaux/ })).toBeVisible();
+  await expect(understood.getByRole('button', { name: /Site web/ })).toBeVisible();
+  await expect(understood.getByRole('button', { name: /^Portfolio/ })).toBeVisible();
 
   // Au plus trois questions, une par écran.
   let asked = 0;
@@ -283,14 +287,14 @@ test('création rapide : une phrase, trois questions au plus, projet prêt', asy
   expect(asked).toBeGreaterThan(0);
 
   // Nom proposé à partir de l'idée, réglages par défaut visibles.
-  await expect(page.getByLabel('Nom du projet')).toHaveValue('Mes plantes');
+  await expect(page.getByLabel('Nom du projet')).toHaveValue('Mes photos de voyage');
   await expect(page.getByText(/Choisi pour toi/)).toBeVisible();
   await tap(/^Forger/);
   await expect(page.getByRole('heading', { name: 'Ton projet est prêt' })).toBeVisible({ timeout: 5_000 });
   for (const step of ['Idée comprise', 'Outils choisis', 'Plan préparé', 'Contrôles', 'Projet enregistré']) await expect(page.getByText(step, { exact: true })).toBeVisible();
   clicks++;
   await page.getByRole('link', { name: /Ouvrir mon projet/ }).click();
-  await expect(page.getByRole('heading', { name: /Mes plantes/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Mes photos de voyage/ })).toBeVisible();
 
   // Moins d'une minute, et peu de gestes : la phrase, au plus 6 clics de questions, Forger, Ouvrir.
   expect(Date.now() - started).toBeLessThan(60_000);
@@ -326,7 +330,9 @@ test('création rapide : idée non reconnue, puis « Toutes les questions » rep
   await page.getByRole('button', { name: /^Forger/ }).click();
   // Le type n'a pas été compris : c'est la première question.
   await expect(page.getByRole('heading', { name: 'Que veux-tu créer ?' })).toBeVisible();
-  await page.locator('.question').getByRole('button', { name: /Podcast/ }).click();
+  // Trois types seulement : ceux qui vont jusqu'à un résultat (ADR-168).
+  await expect(page.locator('.question .choice strong')).toHaveText(['Jeu vidéo', 'Site web', 'Conception 3D']);
+  await page.locator('.question').getByRole('button', { name: /Site web/ }).click();
   await page.getByRole('button', { name: 'Toutes les questions' }).click();
   await expect(page.getByRole('heading', { name: 'Toutes les questions' })).toBeVisible();
   // Le questionnaire complet ne repose pas la question du type.
@@ -338,10 +344,10 @@ test('création rapide : idée non reconnue, puis « Toutes les questions » rep
 test('projet simplifié : mode Débutant, prochaine étape, progression gardée, mode Expert', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('/');
-  await page.getByRole('button', { name: /Suivi personnel/ }).click();
+  await page.getByRole('button', { name: /Vitrine élégante/ }).click();
   await page.getByRole('button', { name: /^Forger/ }).click();
   await page.getByRole('link', { name: /Ouvrir mon projet/ }).click();
-  await expect(page.getByRole('heading', { name: /Mon suivi/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Ma vitrine/ })).toBeVisible();
   const id = decodeURIComponent(new URL(page.url()).hash.split('/')[2]!);
 
   // Débutant par défaut : trois espaces, l'essentiel seulement.
@@ -390,35 +396,100 @@ test('projet simplifié : mode Débutant, prochaine étape, progression gardée,
 
   // « Reprendre » montre l'avancement et la prochaine étape.
   await page.goto('/');
-  const row = page.getByRole('link', { name: /Mon suivi/ });
+  const row = page.getByRole('link', { name: /Ma vitrine/ });
   await expect(row).toContainText('Prochaine étape');
   await expect(row.getByRole('img', { name: /avancement \d+ %/ })).toBeVisible();
 
   // Sur téléphone, rien ne dépasse.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/#/projet/${encodeURIComponent(id)}`);
-  await expect(page.getByRole('heading', { name: /Mon suivi/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Ma vitrine/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   expect(errors).toEqual([]);
 });
 
-test('projet Moteur graphique sur téléphone : chaque prochaine étape mène quelque part, rien ne bloque', async ({ page }) => {
+test('une idée que Forge ne sait pas encore mener au bout : il le dit, et propose ce qui marche', async ({ page }) => {
+  const errors = watchErrors(page);
+  const say = async (text: string) => {
+    await page.goto('/');
+    await page.getByLabel('Ton idée').fill(text);
+    await page.keyboard.press('Enter');
+  };
+  await say('un podcast hebdomadaire');
+  const notYet = page.getByTestId('idea-not-yet');
+  await expect(notYet).toContainText('Forge ne sait pas encore créer des podcasts jusqu’au bout');
+  await expect(page.locator('.question .choice strong')).toHaveText(['Jeu vidéo', 'Site web', 'Conception 3D']);
+  await expect(page.getByRole('region', { name: 'Forge a compris' })).toHaveCount(0);
+  // Le lien mène aux prochaines sorties : trois, dans l'ordre prévu, sans date.
+  await notYet.getByRole('link', { name: 'Voir les prochaines sorties' }).click();
+  await expect(page.getByRole('heading', { name: 'Prochaines sorties' })).toBeVisible();
+  await expect(page.locator('.upcoming h2')).toHaveText([/1\. BoréalFX/, /2\. Forge AI/, /3\. Première application/]);
+  await expect(page.locator('.content')).not.toContainText(/20\d\d|undefined/);
+
+  // « Moteur graphique » : BoréalFX existe déjà, et un jeu s'en sert.
+  await say('Créer un moteur de jeu 3D sur des jeux en version mobiles sur cellulaire Android');
+  await expect(notYet.getByRole('link', { name: 'l’ouvrir' })).toHaveAttribute('href', '#/moteur');
+  await page.locator('.question').getByRole('button', { name: /Jeu vidéo/ }).click();
+  await expect(notYet).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Forge a compris' })).toContainText('Jeu vidéo');
+
+  // Une partie de l'idée seulement : elle est annoncée, et le reste continue.
+  await say('un site pour présenter mes photos de voyage, avec une carte');
+  await expect(page.getByTestId('idea-missing')).toContainText('Pas encore dans Forge : la carte géographique dans la page. Ton projet se fera sans.');
+  await expect(page.getByRole('region', { name: 'Forge a compris' })).toContainText('Site web');
+  expect(errors).toEqual([]);
+});
+
+test('les projets créés avant le nettoyage s’ouvrent toujours, sur ordinateur comme sur téléphone', async ({ page }) => {
+  const errors = watchErrors(page);
+  // Rangés dans l'appareil comme la version d'avant les gardait.
+  await page.evaluate((before) => {
+    localStorage.setItem('eco:forge:mod:forge.core:projects', JSON.stringify({ v: 1, d: Object.fromEntries(before.map((p) => [p.id, p])) }));
+  }, BEFORE);
+  await page.reload();
+  await page.goto('/#/projets');
+  for (const p of BEFORE) await expect(page.getByRole('link', { name: new RegExp(p.name) })).toBeVisible();
+
+  const gone = /Enregistreur|Studio podcast|Constructeur d’interface|Studio de données|Atelier 3D|Temps réel & multijoueur|introuvable|undefined|NaN/;
+  for (const [id, name, kept] of [
+    ['prj_avantpodcast', 'Mon podcast', 'Forge ne sait pas encore mener ce type de projet jusqu’au bout'],
+    ['prj_avantappli', 'Mon suivi', 'Forge ne sait pas encore mener ce type de projet jusqu’au bout'],
+    ['prj_avantmoteur', 'Mon moteur', 'ton moteur graphique, c’est BoréalFX'],
+    ['prj_avantjeu', 'Mon jeu en ligne', ''],
+  ] as const) {
+    // Les 17 anciennes adresses mènent toutes quelque part, même celles des trois sections retirées.
+    for (const tab of ['', 'plan', 'prototype', 'tests', 'securite', 'analyse', 'publication', 'rendu', 'versions', 'documentation', 'architecture', 'donnees', 'vision', 'references', 'blueprint', 'agents']) {
+      await page.goto(`/#/projet/${id}/${tab}`);
+      await expect(page.locator('.project-head h1')).toContainText(name);
+      await expect(page.locator('.content .card').first()).toBeVisible();
+      // L'onglet Blueprint montre le fichier complet, tel qu'il est gardé.
+      if (tab !== 'blueprint') await expect(page.locator('.content')).not.toContainText(gone);
+    }
+    if (kept) await expect(page.getByTestId('project-kept')).toContainText(kept);
+    else await expect(page.getByTestId('project-kept')).toHaveCount(0);
+    // Il s'exporte, et l'archive garde son plan complet.
+    await page.goto(`/#/projet/${id}/publication`);
+    await expect(page.getByRole('navigation', { name: 'Espaces du projet' }).locator('[aria-current]')).toContainText('Publier');
+    const download = page.waitForEvent('download');
+    await click(page, 'Télécharger l’archive');
+    expect(readFileSync((await (await download).path())!, 'utf8')).toContain('tool.publisher');
+  }
+
+  // Rien n'a été réécrit : les projets gardés sont exactement ceux d'avant.
+  const kept = await page.evaluate(() => (JSON.parse(localStorage.getItem('eco:forge:mod:forge.core:projects')!) as { d: Record<string, unknown> }).d);
+  expect(kept).toEqual(Object.fromEntries(BEFORE.map((p) => [p.id, p])));
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#/projet/prj_avantappli');
+  await expect(page.getByTestId('project-kept')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(errors).toEqual([]);
+});
+
+test('projet de jeu sur téléphone : chaque prochaine étape mène quelque part, rien ne bloque', async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
-  await page.getByLabel('Ton idée').fill('Créer un moteur de jeu 3D sur des jeux en version mobiles sur cellulaire Android');
-  await page.keyboard.press('Enter');
-  while (await page.getByText(/Question \d sur 3 au plus/).isVisible()) {
-    const question = page.locator('.question');
-    const go = question.getByRole('button', { name: /Continuer/ });
-    if (await go.count()) {
-      if (await go.isDisabled()) await question.locator('.choice').first().click();
-      await go.click();
-    } else await question.locator('.choice').first().click();
-  }
-  await page.getByRole('button', { name: /^Forger/ }).click();
-  await page.getByRole('link', { name: /Ouvrir mon projet/ }).click();
-  await expect(page.locator('.project-head .eyebrow')).toContainText('Moteur graphique');
+  const { name } = await createGameProject(page);
 
   // 1. Valider le plan et la vision : tout est là, préparé sur l'appareil, sans IA externe.
   const card = page.locator('.next-step');
@@ -427,32 +498,36 @@ test('projet Moteur graphique sur téléphone : chaque prochaine étape mène qu
   await expect(card).not.toContainText('Avec Forge AI');
   await card.getByText('Voir le plan et la vision').click();
   const review = card.getByTestId('next-review');
-  await expect(review.locator('blockquote')).toContainText('moteur de jeu 3D');
+  await expect(review.locator('blockquote')).toContainText('jeu 3D');
   await expect(review.locator('ol li')).toHaveText([/^Préparation/, /^Création/, /^Assemblage/, /^Vérification/, /^Livraison/]);
-  await card.getByRole('button', { name: /C’est fait/ }).click();
 
-  // 2. BoréalFX : un titre court, et un bouton qui l'ouvre.
-  await expect(title).toHaveText('BoréalFX');
-  await expect(card.getByRole('link', { name: /Ouvrir BoréalFX/ })).toHaveAttribute('href', '#/moteur');
-  // Plus aucune étape n'attend un outil : l'Empaqueteur mobile est arrivé en 14h, le graphe de nœuds en 14k-3b.
-  await expect(card.getByTestId('next-waiting')).toHaveCount(0);
-  await card.getByRole('button', { name: /C’est fait/ }).click();
-  await expect(title).toHaveText('Graphe de shaders');
-  await expect(card.getByRole('link', { name: /Ouvrir la scène \(🧪 matière d’un objet\)/ })).toHaveAttribute('href', /^#\/moteur\/editeur\/[^/]+$/);
-  await card.getByRole('button', { name: /C’est fait/ }).click();
+  // 2. Chaque étape suivante a un titre court et un bouton qui ouvre l'outil, jusqu'à la dernière.
+  const seen: string[] = [];
+  const doneButton = card.getByRole('button', { name: /C’est fait/ });
+  for (let i = 0; i < 20 && (await doneButton.count()); i++) {
+    const step = await title.innerText();
+    if (i > 0 && step !== 'Relier les éléments du projet') {
+      seen.push(step);
+      await expect(card.getByRole('link', { name: /^Ouvrir/ }), step).toHaveAttribute('href', /^#\/(moteur|conception|projet)/);
+    }
+    if (step === 'Éditeur de scène') {
+      // L'éditeur s'ouvre directement sur la scène du projet (14g : une scène par projet).
+      await card.getByRole('link', { name: 'Ouvrir la scène du projet' }).click();
+      await expect(page).toHaveURL(/#\/moteur\/editeur\/[^/]+$/);
+      await expect(page.getByTestId('engine-project').locator('h1')).toHaveText(/^Scène du projet « .+ »$/);
+      await expect(page.getByTestId('engine-scene')).toHaveValue('editeur');
+      await page.goBack();
+      await expect(title).toHaveText(step);
+    }
+    await doneButton.click();
+    await expect(title.filter({ hasText: step })).toHaveCount(0);
+  }
+  expect(seen).toEqual(expect.arrayContaining(['Éditeur de scène', 'Logique visuelle', 'Application Android']));
+  await expect(page.getByText('Toutes les étapes sont faites 🎉')).toBeVisible();
 
-  // 3. L'éditeur s'ouvre directement sur la scène du projet (14g : une scène par projet).
-  await expect(title).toHaveText('Éditeur de scène');
-  await card.getByRole('link', { name: /Ouvrir la scène du projet/ }).click();
-  await expect(page).toHaveURL(/#\/moteur\/editeur\/[^/]+$/);
-  await expect(page.getByTestId('engine-project').locator('h1')).toHaveText(/^Scène du projet « .+ »$/);
-  await expect(page.getByTestId('engine-scene')).toHaveValue('editeur');
-  await page.goBack();
-
-  // « Reprendre » donne le titre court.
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.goto('/');
-  await expect(page.locator('a.project small').first()).toHaveText(/Prochaine étape : Éditeur de scène$/);
+  await expect(page.locator('a.project', { hasText: name }).locator('small').first()).toContainText('Plan terminé');
   expect(errors).toEqual([]);
 });
 
@@ -558,7 +633,7 @@ test('Contrôle : un refus n’installe rien, et tout est journalisé', async ({
   await expect(journal).toContainText('Règle modifiée');
   await page.goto('/#/mises-a-jour');
   await click(page, 'Tout mettre à jour');
-  await expect(page.locator('[role=status]')).toContainText('2 mise(s) à jour appliquée(s)');
+  await expect(page.locator('[role=status]')).toContainText('1 mise(s) à jour appliquée(s)');
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
