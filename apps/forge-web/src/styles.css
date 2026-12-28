@@ -878,6 +878,10 @@ input[aria-invalid='true'] { border-color: var(--danger); }
 /* Un jeu web (15-1) dessine lui-même tout son écran. */
 .player-view.web { background: #000; }
 .player-view.web .player-wait { z-index: 1; pointer-events: none; }
+.game-characters { display: grid; gap: 0.5rem; margin: 0.8rem 0 0; padding: 0; list-style: none; }
+.game-characters li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; }
+.game-characters label { flex: 1 1 11rem; }
+.game-characters select { flex: 1 1 9rem; min-width: 0; }
 .web-notes { display: grid; gap: 0.5rem; margin: 0.8rem 0; padding: 0; list-style: none; font-size: 0.92rem; }
 .bring .card { max-width: 46rem; }
 .project-play { margin-top: 10px; }

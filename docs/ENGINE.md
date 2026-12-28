@@ -1,4 +1,4 @@
-# Le moteur graphique de Forge
+# BoréalFX, le moteur graphique de Forge et de Boreal
 
 _Statut : **phases 14a à 14j terminées** (fondations, ECS et boucle de jeu, rendu 3D/2D, ressources, éditeur de scène, Conception 3D, lecteur universel, publication en APK, logique de jeu, physique et sons), **14k terminée** (styles graphiques dans Conception 3D et le Laboratoire, puis dans les jeux ; matières vivantes, prêtes à l'emploi ou faites soi-même), **14m terminée** (moteur plus sobre), **14n terminée** (jeux à plusieurs niveaux, progression et records, manette et pause), **14l terminée** (page web, Windows, Linux, Google Play et fiche), **14o et 14p terminées** (écran rempli, jeux prêts à modifier, personnages animés), **14q commencée** (squelette et visage faits ; création de personnages à approuver) · Zone : **Builder** (sauf les fichiers de construction, la publication et les lecteurs Android, Windows et Linux, en Core) · Décisions : ADR-111 à ADR-160_
 
@@ -12,7 +12,7 @@ _Statut : **phases 14a à 14j terminées** (fondations, ECS et boucle de jeu, re
   - **Plan 2D** : un paysage en sprites (rectangles, ellipses, un toit tourné, des nuages transparents, des calques) et du texte accentué (« Forge 2D : été ! »).
   - **Ressources** : un sol et une lampe, prêts à recevoir un **modèle 3D** (glTF) ou une **image** importés. « Exemple : maison » charge une petite maison en briques fournie avec le moteur (murs texturés, toit, porte, fenêtre).
   - **Éditeur** : un sol en damier de 20 × 20 m où l'on **construit sa scène** : ajouter des formes (cube, sphère, cylindre, dalle) ou un modèle importé, choisir, déplacer, monter, tourner, agrandir, recolorer, dupliquer, supprimer, annuler, à la souris **comme au doigt** (§4 quater).
-- La page **« Laboratoire moteur »** de Forge (dans le menu, ou Ctrl K puis « webgpu » ; adresse `#/moteur`) :
+- La page **« BoréalFX »** de Forge (dans le menu, ou Ctrl K puis « webgpu » ; adresse `#/moteur`) :
   - démarrer, mettre en pause, reprendre, arrêter le moteur ;
   - « Scène » : Cubes, Objets 3D, Plan 2D, Ressources ou Éditeur, même pendant que le moteur tourne ;
   - « Éditeur » : les outils (Déplacer, Hauteur, Tourner, Taille), Annuler et Rétablir, Dupliquer, Supprimer, l'**aimantation** (10 cm et 15°), « Ajouter » (formes, modèle importé, maison d'exemple), la liste des objets, les **propriétés** en centimètres et en degrés (une feuille qui glisse du bas sur téléphone), et les fichiers (Enregistrer, Ouvrir, Nouvelle scène) ;
@@ -83,7 +83,7 @@ packages/engine/                     @eco/engine — Builder
 ├─ src/screen-kit.ts                 Boutons et panneaux communs des écrans posés sur le jeu
 └─ pkg/                              Résultat de la construction (non versionné)
 apps/forge-web/src/engine.ts         Chargement à la demande du moteur
-apps/forge-web/src/views/EngineLab.tsx   Page « Laboratoire moteur »
+apps/forge-web/src/views/EngineLab.tsx   Page « BoréalFX »
 ```
 
 - **Une seule direction** : la page parle à `@eco/engine`, qui parle au WebAssembly. Le moteur ne connaît ni React, ni Forge Core, ni le stockage.
@@ -812,7 +812,7 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 
 | Sous-phase | Contenu | Critère de sortie |
 |---|---|---|
-| **14a · Fondations** ✅ | Espace Rust, wgpu, WebAssembly, scène d'essai, Laboratoire moteur, profils de qualité, CI | Le cube s'affiche sur le web, l'ordinateur et Android ; rendu vérifié au pixel (carte logicielle) |
+| **14a · Fondations** ✅ | Espace Rust, wgpu, WebAssembly, scène d'essai, BoréalFX, profils de qualité, CI | Le cube s'affiche sur le web, l'ordinateur et Android ; rendu vérifié au pixel (carte logicielle) |
 | **14b · ECS et boucle de jeu** ✅ | `bevy_ecs` derrière une façade, entités/composants, pas de temps fixe, dessin par instances | 10 000 entités mises à jour dans le budget d'une image (0,25 ms mesurées en CI ; téléphone à vérifier) |
 | **14c · Rendu 3D/2D** ✅ | Caméras (orbite), formes de base, matériaux, lumières, sprites, texte, passe d'effets | Scène 3D et scène 2D de référence comparées au pixel (Vulkan et OpenGL logiciels, 0 point hors tolérance) |
 | **14d · Ressources en Rust** ✅ | Images, modèles glTF, sons ; cache ; budgets | Chargement sans blocage (au plus 3 ms par image), limites de taille respectées (testé, y compris sur des fichiers abîmés) |

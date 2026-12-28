@@ -85,7 +85,7 @@ describe('jeux jouables (.forgejeu, 14g)', () => {
     const lib = new BorealLibrary(root, () => new Date('2026-12-20T10:00:00Z'), files);
     const r = await lib.importGameFile(gameFile());
     expect(r.status).toBe('added');
-    expect(r.game).toMatchObject({ id: 'game_aurore', name: 'Aurore', version: '0.1.0', type: 'game', technologies: ['Moteur Forge'], play: { version: '0.1.0', objects: 2, models: 1, cover: true } });
+    expect(r.game).toMatchObject({ id: 'game_aurore', name: 'Aurore', version: '0.1.0', type: 'game', technologies: ['BoréalFX'], play: { version: '0.1.0', objects: 2, models: 1, cover: true } });
     expect(r.game.summary).toContain('2 objets, 1 modèle 3D');
     expect(await lib.cover('game_aurore')).toEqual(PNG);
     const game = await lib.loadGame('game_aurore');

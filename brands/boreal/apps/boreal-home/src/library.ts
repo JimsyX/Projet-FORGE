@@ -254,7 +254,7 @@ export class BorealLibrary {
       const current = s.games.find((g) => g.id === id);
       const summary = current?.summary || describeGame(file, play.objects, play.models);
       if (!current) {
-        const game: LibraryGame = { id, name: file.name, version: file.version, type: 'game', summary, technologies: ['Moteur Forge'], addedAt: at, updatedAt: at, previousVersions: [], favorite: false, play };
+        const game: LibraryGame = { id, name: file.name, version: file.version, type: 'game', summary, technologies: ['BoréalFX'], addedAt: at, updatedAt: at, previousVersions: [], favorite: false, play };
         result = { game, status: 'added' };
         return { games: [...s.games, game] };
       }

@@ -373,6 +373,43 @@ test.describe('Forge joue un jeu web (15-1)', () => {
     expect(asked).toEqual([]);
   });
 
+  test('un APK, et un de « Mes personnages » à la place d’un des siens (16-1)', async ({ page }) => {
+    test.setTimeout(90_000);
+    const game = (more: Record<string, string> = {}) =>
+      zipFile(
+        packZip({
+          'AndroidManifest.xml': 'x',
+          'assets/public/index.html': '<title>Escouade</title><p></p><script type="module" src="/a.js"></script>',
+          'assets/public/a.js': `const { slots } = await (await fetch('/personnages.json')).json(); const model = slots[0].file ? new Uint8Array(await (await fetch('/' + slots[0].file)).arrayBuffer()) : []; document.querySelector('p').textContent = (slots[0].character?.name ?? 'celui du jeu') + ' ' + String.fromCharCode(...model.slice(0, 4));`,
+          'assets/public/personnages.json': JSON.stringify({ format: 'forge-personnages', version: 1, slots: [{ id: 'eva', name: 'Eva' }] }),
+          ...more,
+        }),
+        'jeu.apk',
+      );
+    const said = page.frameLocator('[data-testid="web-player"] iframe').locator('p');
+    await page.goto('/#/personnages');
+    await page.getByTestId('start-Inès').click();
+    await expect(page).toHaveURL(/personnages\/.+/);
+    await page.goto('/#/creer');
+    await page.getByTestId('web-game-file').setInputFiles(game());
+    await page.getByRole('button', { name: 'Créer le projet' }).click();
+
+    await page.getByLabel('Eva', { exact: true }).selectOption({ label: 'Inès' });
+    await expect(page.getByTestId('web-game-note')).toContainText('Eva devient Inès. Le jeu passe en version 0.2.0', { timeout: 20_000 });
+    await page.getByTestId('project-play').click();
+    await expect(said).toHaveText('Inès glTF', { timeout: 15_000 });
+
+    // Une nouvelle version du jeu la garde ; « Celui du jeu » la retire.
+    await page.getByRole('link', { name: '← Retour au projet' }).click();
+    await page.getByTestId('web-game-file').setInputFiles(game({ 'assets/public/plus.txt': 'x' }));
+    await expect(page.getByTestId('web-game-note')).toContainText('version 0.3.0');
+    await expect(page.getByLabel('Eva', { exact: true })).not.toHaveValue('');
+    await page.getByLabel('Eva', { exact: true }).selectOption({ label: 'Celui du jeu' });
+    await expect(page.getByTestId('web-game-note')).toContainText('Eva redevient celui du jeu');
+    await page.getByTestId('project-play').click();
+    await expect(said).toHaveText('celui du jeu', { timeout: 15_000 });
+  });
+
   test('la fenêtre à part de Forge installé : même jeu, même progression, et rien d’autre (15-1e)', async ({ page, context }) => {
     test.setTimeout(90_000);
     const asked = outside(page);

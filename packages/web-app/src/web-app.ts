@@ -192,6 +192,12 @@ async function printOf(files: readonly WebFile[], contents: Map<string, Uint8Arr
   return [...all].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** Le même projet, avec d'autres fichiers : son poids et son empreinte sont refaits. */
+export async function refreshed(app: WebApp, files: WebFile[]): Promise<WebApp> {
+  const contents = new Map(await Promise.all(files.map(async (f) => [f.path, new Uint8Array(await f.blob.arrayBuffer())] as const)));
+  return { ...app, files, bytes: files.reduce((n, f) => n + f.blob.size, 0), print: await printOf(files, contents) };
+}
+
 export interface ReadOptions {
   /** L'application a les lecteurs Flash, LÖVE et Scratch (voir vite.ts) : elle prend aussi ces jeux-là. */
   players?: boolean;

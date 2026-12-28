@@ -25,9 +25,9 @@ export const TECHNOLOGIES: Technology[] = [
   { id: 'rapier', name: 'Rapier', category: 'physique', tags: ['physics', 'game'], license: 'Apache-2.0', url: 'https://rapier.rs', description: 'Moteur physique 2D/3D (WebAssembly).' },
   { id: 'pixijs', name: 'PixiJS', category: 'rendu', tags: ['2d', 'render', 'game'], license: 'MIT', url: 'https://pixijs.com', description: 'Rendu 2D très rapide.' },
   { id: 'lottie', name: 'Lottie', category: 'format', tags: ['2d', 'animation'], license: 'MIT', url: 'https://airbnb.io/lottie/', description: 'Animations vectorielles légères pour web et mobile.' },
-  { id: 'wgpu', name: 'wgpu', category: 'rendu', tags: ['render', 'gpu', 'engine'], license: 'MIT / Apache-2.0', url: 'https://wgpu.rs', description: 'Le rendu du moteur de Forge : WebGPU, WebGL2, Vulkan, Direct3D 12 ou Metal avec un seul code.' },
-  { id: 'bevy-ecs', name: 'bevy_ecs', category: '3d', tags: ['engine', 'game', 'ecs'], license: 'MIT / Apache-2.0', url: 'https://bevy.org', description: 'Entités, composants et systèmes du moteur de Forge (utilisé seul, derrière une façade).' },
-  { id: 'rust', name: 'Rust', category: 'plateforme', tags: ['performance', 'engine'], license: 'MIT / Apache-2.0', url: 'https://www.rust-lang.org', description: 'Langage du moteur de Forge, compilé en WebAssembly ou en natif.' },
+  { id: 'wgpu', name: 'wgpu', category: 'rendu', tags: ['render', 'gpu', 'engine'], license: 'MIT / Apache-2.0', url: 'https://wgpu.rs', description: 'Le rendu de BoréalFX : WebGPU, WebGL2, Vulkan, Direct3D 12 ou Metal avec un seul code.' },
+  { id: 'bevy-ecs', name: 'bevy_ecs', category: '3d', tags: ['engine', 'game', 'ecs'], license: 'MIT / Apache-2.0', url: 'https://bevy.org', description: 'Entités, composants et systèmes de BoréalFX (utilisé seul, derrière une façade).' },
+  { id: 'rust', name: 'Rust', category: 'plateforme', tags: ['performance', 'engine'], license: 'MIT / Apache-2.0', url: 'https://www.rust-lang.org', description: 'Langage de BoréalFX, compilé en WebAssembly ou en natif.' },
   { id: 'wasm', name: 'WebAssembly', category: 'plateforme', tags: ['performance'], license: 'Standard W3C', url: 'https://webassembly.org', description: 'Code natif rapide dans le navigateur.' },
   // Interface & plateformes
   { id: 'react', name: 'React', category: 'interface', tags: ['ui', 'app', 'web'], license: 'MIT', url: 'https://react.dev', description: 'Interfaces générées par le constructeur visuel.' },

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { decodePng, encodePng } from './png.ts';
 
-// Laboratoire moteur (phases 14a à 14d) : le moteur Rust + wgpu, compilé en WebAssembly, dessine
+// BoréalFX (phases 14a à 14d) : le moteur Rust + wgpu, compilé en WebAssembly, dessine
 // vraiment ; sa scène (ECS) met à jour jusqu'à 10 000 objets dans le budget d'une image ; les
 // scènes « Objets 3D » (caméra en orbite) et « Plan 2D » (sprites, texte) s'affichent, la passe
 // d'effets applique son effet avec l'intensité choisie, et les fichiers importés (modèle, image,
@@ -32,7 +32,7 @@ async function open(page: Page, init?: () => void) {
   await page.addInitScript(() => Object.freeze(Object.prototype));
   if (init) await page.addInitScript(init);
   await page.goto('/#/moteur');
-  await expect(page.getByRole('heading', { name: 'Laboratoire moteur' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'BoréalFX' })).toBeVisible();
 }
 
 /** Vérifie qu'une image montre le fond dans un coin et le cube au centre. */
@@ -227,7 +227,8 @@ test('Plan 2D : sprites, calques et texte ; l’effet noir et blanc suit son int
   expect(close(at(0.5, 0.95), [70, 160, 90], 12), `sol : ${at(0.5, 0.95)}`).toBe(true);
   expect(close(at(0.8125, 0.45), [250, 210, 80], 12), `soleil : ${at(0.8125, 0.45)}`).toBe(true);
   expect(countWhere(image, (p) => close(p, [255, 255, 255], 30), [0.02, 0.02, 0.5, 0.08])).toBeGreaterThan(30);
-  expect(close(at(0.6, 0.15), BACKGROUND, 8)).toBe(true);
+  // Le fond, loin du texte : à (0,6 ; 0,15), un demi-pixel de décalage de la page suffisait à tomber sur une lettre.
+  expect(close(at(0.6, 0.3), BACKGROUND, 8), `fond : ${at(0.6, 0.3)}`).toBe(true);
 
   // Noir et blanc à 100 % : plus aucune couleur. À 0 % : les couleurs reviennent.
   const colourful = (p: number[]) => Math.max(...p) - Math.min(...p) > 30;
@@ -319,15 +320,15 @@ test('Ressources : import d’une grande image sans figer l’image, refus clair
   expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
 });
 
-test('le Laboratoire moteur se trouve dans la navigation et la palette d’actions', async ({ page }) => {
+test('BoréalFX se trouve dans la navigation et la palette d’actions', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: /Que veux-tu forger/ })).toBeVisible();
   await page.keyboard.press('Control+k');
   const palette = page.getByRole('dialog', { name: 'Palette d’actions' });
   await expect(palette).toBeVisible();
   await page.keyboard.type('webgpu');
-  await expect(palette.getByRole('option').first()).toContainText('Laboratoire moteur');
+  await expect(palette.getByRole('option').first()).toContainText('BoréalFX');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Laboratoire moteur' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'BoréalFX' })).toBeVisible();
   await expect(page).toHaveURL(/#\/moteur$/);
 });
