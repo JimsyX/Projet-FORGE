@@ -104,6 +104,7 @@ fn game(mut rules: Vec<Rule>) -> PlaySetup {
         seed: None,
         angle: Angle::Side,
         lively: false,
+        gait: None,
     }
 }
 

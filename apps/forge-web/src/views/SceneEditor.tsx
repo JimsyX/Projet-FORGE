@@ -75,7 +75,7 @@ import { modelShelf } from './engine/models.ts';
 import { motionChoices, motionHint, withAlive, withMood, withMotion } from './engine/motion.ts';
 import { loadWithSource, sourceOf } from './engine/sources.ts';
 import RulesEditor from './engine/RulesEditor.tsx';
-import { NEW_PLAY, sceneGroups, withLife, type SoundChoice } from './engine/rules.ts';
+import { EMPTY_PLAY, movesLike, NEW_PLAY, sceneGroups, type SoundChoice } from './engine/rules.ts';
 import { EDITOR_VIEWS, editorAim, fillsView } from './engine/view.ts';
 import { setMode, useMode } from './project/mode.ts';
 
@@ -85,7 +85,7 @@ type Note = { ok: boolean; text: string };
 /** Un modèle à placer dès qu'il sera prêt ; `plan` : un objet de la Conception 3D, posé à sa vraie taille. */
 type Placing = { id: number; plan?: Plan };
 
-const KIND_ICONS: Record<string, string> = { cube: '🟦', sphere: '⚪', cylinder: '🛢️', plane: '⬜', asset: '🏠' };
+const KIND_ICONS: Record<string, string> = { cube: '🟦', sphere: '⚪', cylinder: '🛢️', plane: '⬜', ramp: '📐', stairs: '🪜', asset: '🏠' };
 /** Un modèle qui bouge est un personnage (14q). */
 const iconOf = (o: EditorObject) => (o.motion ? '🧍' : KIND_ICONS[o.kind]);
 
@@ -114,8 +114,8 @@ const LAB_SCENE: SceneKeeper = {
 export interface SceneLevels {
   /** Le projet a plusieurs niveaux. */
   several: boolean;
-  /** Les personnages des autres niveaux glissent (14p-4) : un niveau neuf fera comme eux. */
-  gliding: boolean;
+  /** Comment on bouge et marche dans les autres niveaux (14p-4, 14q-4) : un niveau neuf fera comme eux. */
+  others: Pick<PlaySetup, 'lively' | 'gait'> | undefined;
   /** « ▶ Jouer ce niveau ». */
   playHref: string;
   /** Les octets du jeu entier, tous niveaux compris. */
@@ -719,11 +719,12 @@ export default function SceneEditor({
     [engine, editor, keepScene, lookFrom],
   );
 
-  /** Une scène sans jeu en reçoit un neuf (14p-4) : ses personnages bougent, sauf si ceux du projet glissent. */
-  const newPlay = withLife(NEW_PLAY, !levels?.gliding);
+  /** Une scène sans jeu en reçoit un neuf (14p-4) : on y bouge et on y marche comme dans les autres niveaux du projet. */
+  const { lively, gait } = levels?.others ?? NEW_PLAY;
+  const newPlay = useMemo(() => movesLike(EMPTY_PLAY, { lively, gait }), [lively, gait]);
   useEffect(() => {
-    if (!hasPlay(playRef.current)) setPlay(withLife(playRef.current, !levels?.gliding), false);
-  }, [levels?.gliding, setPlay]);
+    if (!hasPlay(playRef.current)) setPlay(movesLike(playRef.current, newPlay), false);
+  }, [newPlay, setPlay]);
 
   /** Change le style graphique du jeu (14k-2) : le moteur le montre aussitôt. */
   const setLook = useCallback(

@@ -9,7 +9,9 @@ import {
   EMPTY_PLAY,
   faceless,
   FEELINGS,
+  movesLike,
   NEW_PLAY,
+  withGait,
   withLife,
   moveAt,
   moveParts,
@@ -392,10 +394,17 @@ describe('les personnages bougent dans les règles (14p-4)', () => {
   });
 
   it('dans un jeu neuf ils bougent ; un jeu d’avant garde son choix, et s’écrit comme avant', () => {
-    expect(NEW_PLAY).toEqual({ counters: [], rules: [], lively: true });
+    expect(NEW_PLAY).toEqual({ counters: [], rules: [], lively: true, gait: 'smooth' });
     expect(withLife(COINS, false)).toEqual(COINS);
     expect(withLife(withLife(COINS, true), false)).toEqual(COINS);
     expect(withLife(COINS, true)).toEqual({ ...COINS, lively: true });
+  });
+
+  it('dans un jeu neuf on marche juste (14q-4) ; un jeu d’avant garde sa marche, et s’écrit comme avant', () => {
+    expect(withGait(COINS, 'quick')).toEqual({ ...COINS, gait: 'quick' });
+    expect(withGait(withGait(COINS, 'smooth'), undefined)).toEqual(COINS);
+    expect(movesLike(EMPTY_PLAY, NEW_PLAY)).toEqual(NEW_PLAY);
+    expect(movesLike(NEW_PLAY, COINS)).toEqual(EMPTY_PLAY);
   });
 });
 

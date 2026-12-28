@@ -45,7 +45,11 @@ impl Footprint {
                 center,
                 radius: size.x.min(size.z) * 0.5,
             },
-            ObjectKind::Cube | ObjectKind::Plane | ObjectKind::Asset { .. } => {
+            ObjectKind::Cube
+            | ObjectKind::Plane
+            | ObjectKind::Ramp
+            | ObjectKind::Stairs
+            | ObjectKind::Asset { .. } => {
                 let (sin, cos) = super::yaw_radians(body.yaw).sin_cos();
                 Flat::Rect {
                     center,

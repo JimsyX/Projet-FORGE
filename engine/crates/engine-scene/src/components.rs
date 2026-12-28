@@ -90,6 +90,8 @@ pub enum Shape {
     Cylinder,
     /// Un carré couché (un sol, une table).
     Plane,
+    /// Une pente : le bas devant (vers +Z), le haut derrière.
+    Ramp,
     /// Une forme chargée d'un fichier (modèle glTF), déjà envoyée au rendu.
     Loaded(MeshId),
 }
@@ -102,6 +104,7 @@ impl Shape {
             Shape::Sphere => MeshKind::Sphere,
             Shape::Cylinder => MeshKind::Cylinder,
             Shape::Plane => MeshKind::Plane,
+            Shape::Ramp => MeshKind::Ramp,
             Shape::Loaded(id) => MeshKind::Loaded(id),
         }
     }

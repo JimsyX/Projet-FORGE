@@ -17,12 +17,12 @@ mod view;
 pub use doc::{
     BodyKind, DocError, Life, MAX_ASSET_KEY, MAX_BOUNCE, MAX_CLIP_CHARS, MAX_GROUP_CHARS,
     MAX_NAME_CHARS, MAX_OBJECTS, MAX_POSITION_MM, MAX_SIZE_MM, MIN_SIZE_MM, Object, ObjectId,
-    ObjectKind, SceneDoc, srgb_to_linear,
+    ObjectKind, STAIR_MM, SceneDoc, srgb_to_linear, stairs,
 };
 pub use pick::{hit, hit_placed, pick};
 pub(crate) use view::unit_fit;
 pub use view::{AssetRig, AssetShape, AssetSource, EditorView, NoAssets};
-pub(crate) use view::{Look, Paint, Placed, despawn, object_entities, pieces_of};
+pub(crate) use view::{Look, Paint, Placed, despawn, object_entities, pieces_of, treads};
 
 use engine_core::camera::Ray;
 use glam::{IVec3, Vec3};
@@ -256,6 +256,9 @@ impl Editor {
         match kind {
             ObjectKind::Plane => IVec3::new(2000, MIN_SIZE_MM, 2000),
             ObjectKind::Cylinder => IVec3::new(800, 1000, 800),
+            ObjectKind::Ramp => IVec3::new(1500, 900, 2700),
+            // Six marches de 18 cm, profondes de 30 cm.
+            ObjectKind::Stairs => IVec3::new(1500, 1080, 1800),
             _ => IVec3::splat(1000),
         }
     }

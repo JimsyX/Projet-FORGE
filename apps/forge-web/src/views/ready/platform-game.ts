@@ -216,6 +216,8 @@ export function platformGame(): Game {
       around: 10_000,
       // Le héros court et saute de joie, les monstres se dandinent (14p-4).
       lively: true,
+      // Il répond au doigt près, et ses pieds se posent vraiment (14q-4).
+      gait: 'quick',
     };
   };
 

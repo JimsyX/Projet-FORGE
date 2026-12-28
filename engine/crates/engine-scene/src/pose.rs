@@ -34,6 +34,10 @@ const FASTEST: f64 = 3.4 / 60.0;
 /// À partir de tant de tailles par seconde (un peu plus de 2 m/s), un vrai corps se met à courir.
 const RUNS: f64 = 1.2;
 
+/// Là où commence une foulée quand on marche juste (14q-4) : le pied gauche porte, sous le corps ; le droit
+/// part devant.
+const SETS_OFF: u16 = 20_316;
+
 /// Un geste qu'une règle peut demander (« faire un geste »).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gesture {
@@ -87,6 +91,8 @@ pub struct Motion {
     pub real: bool,
     /// Il joue en boucle un mouvement de son fichier.
     pub looping: bool,
+    /// Il marche juste (14q-4), sur un sol qui monte de tant ([`ONE`] : autant qu'il avance).
+    pub strides: Option<i16>,
 }
 
 /// Où en est un objet de sa foulée, de son saut, de son geste. La pose de départ : immobile.
@@ -104,6 +110,9 @@ pub struct Pose {
     land: i16,
     /// S'il court plutôt que de marcher (14q), de 0 à [`ONE`].
     run: i16,
+    /// En marchant juste (14q-4) : combien sa foulée avance à ce pas, et combien le sol monte.
+    pace: u16,
+    grade: i16,
     /// Pas passés en l'air.
     aloft: u8,
     /// Depuis combien de pas il joue son mouvement.
@@ -179,6 +188,13 @@ impl Pose {
         }
         let air = m.aloft && (m.rising || self.aloft >= AIR);
 
+        if let Some(grade) = m.strides {
+            near(&mut self.grade, grade, 100);
+        }
+        let slope = f64::from(self.grade) / f64::from(ONE);
+        if self.walk == 0 && m.strides.is_some() {
+            self.stride = SETS_OFF;
+        }
         let mut walk = 0;
         let mut run = 0.0;
         if moving {
@@ -192,6 +208,8 @@ impl Pose {
             let (size, stride) = if m.real {
                 // Un vrai corps allonge la foulée en accélérant : sa longueur, en tailles de personnage.
                 let stride = (0.45 + 0.46 * pace).min(2.2);
+                // En montant, il fait de plus petits pas.
+                let stride = stride * (1.0 - 0.65 * slope.abs());
                 run = ((pace - RUNS) / 0.4).clamp(0.0, 1.0);
                 let walks = (stride / 0.82).min(1.25);
                 let runs = (stride / 1.35).clamp(0.8, 1.3);
@@ -202,6 +220,9 @@ impl Pose {
             };
             let turn = (pace / 60.0 / stride).min(FASTEST);
             let turn = (turn * 65536.0).round() as u16;
+            if m.strides.is_some() {
+                self.pace = turn;
+            }
             self.stride = if backward {
                 self.stride.wrapping_sub(turn)
             } else {
@@ -233,6 +254,24 @@ impl Pose {
         near(&mut self.up, part(air && m.rising), 358);
         near(&mut self.down, part(air && !m.rising), 184);
         near(&mut self.land, 0, 164);
+    }
+
+    /// La même, à cet instant de la foulée (de 0 à 1).
+    pub(crate) fn at_phase(&self, phase: f32) -> Self {
+        Self {
+            stride: (phase * 65536.0) as u16,
+            ..*self
+        }
+    }
+
+    /// La part de foulée qu'il fait à chaque pas de la partie (14q-4).
+    pub(crate) fn pace(&self) -> f32 {
+        f32::from(self.pace) / 65536.0
+    }
+
+    /// Combien le sol monte sous lui (14q-4) : 1, autant qu'il avance.
+    pub(crate) fn grade(&self) -> f32 {
+        share(self.grade)
     }
 
     /// Rien ne bouge dans son squelette.
@@ -747,6 +786,7 @@ impl Rehearsal {
                 rising: hop.is_some_and(|t| t < HOP_STEPS / 2),
                 real,
                 looping: matches!(self.life, Some(Life::Clip(_))),
+                strides: None,
             }),
             false,
         );
@@ -805,6 +845,6 @@ impl Rehearsal {
         });
         let at = Vec3::Y * 0.35 * up * size.y;
         let place = (at, Quat::IDENTITY, size);
-        pieces_of(shape, place, self.life.as_ref(), &self.pose, 0)
+        pieces_of(shape, place, self.life.as_ref(), &self.pose, 0, None)
     }
 }

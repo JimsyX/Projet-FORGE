@@ -87,7 +87,13 @@ describe('les jeux prêts à modifier (14p)', () => {
         ]);
       }
     // Rien n'a de jambes dans la pluie de fruits : elle s'ouvre encore dans un Boreal plus ancien.
-    expect(fruitRain().scenes[0]!.play!.lively).toBeUndefined();
+    expect(fruitRain().scenes[0]!.play).not.toHaveProperty('lively');
+    expect(fruitRain().scenes[0]!.play).not.toHaveProperty('gait');
+  });
+
+  it('on marche juste : avec de l’élan au jardin, au doigt près dans le jeu de plateforme (14q-4)', () => {
+    expect(treasureHunt().scenes.map((s) => s.play!.gait)).toEqual(['smooth', 'smooth', 'smooth']);
+    expect(new Set(platformGame().scenes.map((s) => s.play!.gait))).toEqual(new Set(['quick']));
   });
 
   it('la chasse au trésor : tout se ramasse, on ne sort pas du jardin, et l’on a trois vies', () => {

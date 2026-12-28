@@ -14,20 +14,21 @@
 
 use std::collections::BTreeSet;
 
-use glam::{DVec3, I64Vec3, Quat};
+use glam::{DVec3, I64Vec3, Quat, Vec3};
 use rapier3d::control::{
     CharacterAutostep, CharacterCollision, CharacterLength, KinematicCharacterController,
 };
 use rapier3d::math::{Pose, Rotation, Vector};
-use rapier3d::parry::query::ShapeCastOptions;
+use rapier3d::parry::query::{Ray, ShapeCastOptions};
+use rapier3d::parry::shape::Shape;
 use rapier3d::prelude::{
     ActiveCollisionTypes, CoefficientCombineRule, Collider, ColliderBuilder, ColliderHandle,
-    LockedAxes, PhysicsWorld, QueryFilter, RigidBodyBuilder, RigidBodyHandle, ShapeType,
-    SharedShape,
+    LockedAxes, PhysicsWorld, QueryFilter, QueryPipeline, RigidBodyBuilder, RigidBodyHandle,
+    ShapeType, SharedShape,
 };
 
 use super::{Body, FINE, LIMIT};
-use crate::editor::{BodyKind, ObjectKind};
+use crate::editor::{BodyKind, ObjectKind, stairs, treads};
 
 /// La durée d'un pas, en secondes (60 pas par seconde, comme le reste du moteur).
 const DT: f32 = 1.0 / 60.0;
@@ -41,6 +42,10 @@ const WALK_GAP: f32 = 0.005;
 const WALK_STEP: f32 = 0.2;
 /// Posé, il suit un sol qui descend d'au plus 5 cm par pas.
 const WALK_SNAP: f32 = 0.05;
+/// En marchant juste (14q-4), il pose le pied une marche plus bas (en mètres) au lieu de tomber.
+const STRIDE_DOWN: f32 = 0.21;
+/// Il monte et tient sur les pentes de 50 degrés au plus (le cosinus de cet angle).
+const STEEPEST: f32 = 0.642;
 /// Vu de côté (14p-3), ce qui marche peut dévier de tant (en mètres) avant que l'obstacle ne l'arrête :
 /// bien moins que l'écart qu'il garde.
 const LANE_SLIP: f32 = 0.001;
@@ -166,6 +171,26 @@ fn shape_of(body: &Body, round: bool) -> SharedShape {
         ObjectKind::Cube | ObjectKind::Plane | ObjectKind::Asset { .. } => {
             SharedShape::cuboid(h.x, h.y, h.z)
         }
+        ObjectKind::Ramp => hull(
+            [-h.x, h.x]
+                .into_iter()
+                .flat_map(|x| {
+                    [(-h.y, h.z), (-h.y, -h.z), (h.y, -h.z)].map(|(y, z)| Vector::new(x, y, z))
+                })
+                .collect(),
+        ),
+        ObjectKind::Stairs => SharedShape::compound(
+            treads(stairs(size.y))
+                .map(|(middle, size)| {
+                    let (at, half) = (middle.to_array(), size.to_array());
+                    let whole = h * 2.0;
+                    (
+                        Pose::from_translation(Vector::from_array(at) * whole),
+                        SharedShape::cuboid(half[0] * h.x, half[1] * h.y, half[2] * h.z),
+                    )
+                })
+                .collect(),
+        ),
         ObjectKind::Sphere if size.x == size.y && size.y == size.z => SharedShape::ball(h.x),
         ObjectKind::Sphere => {
             // Une boule écrasée : des cercles empilés, plus les deux pôles.
@@ -221,6 +246,8 @@ pub(crate) struct Cast<'a> {
     pub gravity: i32,
     /// Vu de côté (14p-3) : chacun garde sa profondeur (Z).
     pub side: bool,
+    /// Marcher juste (14q-4) : les escaliers et les pentes se montent et se descendent à tout coup.
+    pub strides: bool,
 }
 
 /// Ce qui s'est passé pour un corps qui marche pendant un pas.
@@ -247,7 +274,10 @@ pub(crate) struct World {
     controller: KinematicCharacterController,
     /// Sur quoi ce qui marche était posé à la fin du pas d'avant.
     ground: Vec<Option<ColliderHandle>>,
+    /// Le dessus de ces corps n'est pas plat : on s'y heurte en avançant (une pente, un escalier).
+    uneven: Vec<bool>,
     side: bool,
+    strides: bool,
 }
 
 impl std::fmt::Debug for World {
@@ -270,6 +300,7 @@ impl World {
             spun,
             gravity,
             side,
+            strides,
         } = *cast;
         let mut world = PhysicsWorld {
             gravity: Vector::new(0.0, -(gravity as f32) / 1000.0, 0.0),
@@ -345,7 +376,8 @@ impl World {
         world.integration_parameters.dt = DT;
         let controller = KinematicCharacterController {
             offset: CharacterLength::Absolute(WALK_GAP),
-            autostep: Some(CharacterAutostep {
+            // Celui de Rapier reste parfois coincé devant une marche : voir `climb`.
+            autostep: (!strides).then_some(CharacterAutostep {
                 max_height: CharacterLength::Absolute(WALK_STEP),
                 min_width: CharacterLength::Absolute(0.05),
                 include_dynamic_bodies: false,
@@ -360,7 +392,11 @@ impl World {
             roles,
             controller,
             ground: vec![None; bodies.len()],
+            uneven: (bodies.iter())
+                .map(|b| matches!(b.object.kind, ObjectKind::Ramp | ObjectKind::Stairs))
+                .collect(),
             side,
+            strides,
         }
     }
 
@@ -425,11 +461,20 @@ impl World {
                 }
                 walk.translation.z = 0.0;
             }
-            let after = Pose::from_translation(walk.translation) * pose;
             let dy = desired.y;
-            // Posé au pas d'avant, il suit le sol qui descend doucement (jusqu'à 5 cm par pas).
-            let reach = if dy < 0.0 && self.ground[i].is_some() {
-                (-dy).max(WALK_SNAP)
+            let rests = dy < 0.0 && self.ground[i].is_some();
+            if self.strides
+                && rests
+                && let Some(up) = self.climb(&queries, &*shape, &pose, flat, walk.translation)
+            {
+                walk.translation = up;
+                collisions.clear();
+            }
+            let after = Pose::from_translation(walk.translation) * pose;
+            // Posé au pas d'avant, il suit le sol qui descend doucement (jusqu'à 5 cm par pas), ou
+            // d'une marche.
+            let reach = if rests {
+                (-dy).max(if self.strides { STRIDE_DOWN } else { WALK_SNAP })
             } else {
                 dy.abs()
             };
@@ -512,10 +557,66 @@ impl World {
         }
     }
 
+    /// Arrêté par une marche ou une pente (`walked` : jusqu'où il est allé), il lève le pied, avance et
+    /// le repose plus haut. `None` : cela ne le mène pas plus loin, c'est un mur.
+    fn climb(
+        &self,
+        queries: &QueryPipeline,
+        shape: &dyn Shape,
+        at: &Pose,
+        flat: Vector,
+        walked: Vector,
+    ) -> Option<Vector> {
+        let ahead = |t: Vector| t.x * flat.x + t.z * flat.z;
+        let whole = flat.length_squared();
+        if whole == 0.0 || ahead(walked) >= 0.99 * whole {
+            return None;
+        }
+        let cast = |from: Vector, dir: Vector, reach: f32| {
+            let options = ShapeCastOptions {
+                target_distance: 0.0,
+                max_time_of_impact: reach + WALK_GAP,
+                stop_at_penetration: true,
+                compute_impact_geometry_on_penetration: false,
+            };
+            queries.cast_shape(&(Pose::from_translation(from) * *at), dir, shape, options)
+        };
+        // Un cheveu plus haut que la marche, pour ne pas s'y accrocher.
+        let lift = WALK_STEP + 0.002;
+        let lift = match cast(Vector::ZERO, Vector::Y, lift) {
+            Some((_, hit)) => (hit.time_of_impact - WALK_GAP).clamp(0.0, lift),
+            None => lift,
+        };
+        let up = Vector::Y * lift;
+        let over = Pose::from_translation(up) * *at;
+        let mut over = self
+            .controller
+            .move_shape(DT, queries, shape, &over, flat, |_| {})
+            .translation;
+        if self.side && flat.z == 0.0 {
+            if over.z.abs() > LANE_SLIP {
+                return None;
+            }
+            over.z = 0.0;
+        }
+        if ahead(over) < ahead(walked) + 0.1 * whole {
+            return None;
+        }
+        let (ground, hit) = cast(up + over, Vector::NEG_Y, lift + over.y.max(0.0))?;
+        // Il ne monte ni sur ce qui se fait pousser, ni sur ce qui est trop raide.
+        let role = self.roles[self.world.colliders[ground].user_data as usize];
+        if role == Role::Mobile || hit.normal1.y < STEEPEST {
+            return None;
+        }
+        let to = up + over - Vector::Y * (hit.time_of_impact - WALK_GAP);
+        (to.y > 0.0).then_some(to)
+    }
+
     /// Est-ce une plateforme : un objet qu'une règle fait avancer, au dessus plat ?
     fn carries(&self, ground: ColliderHandle) -> bool {
         self.world.colliders.get(ground).is_some_and(|c| {
             self.roles[c.user_data as usize] == Role::Moving
+                && !self.uneven[c.user_data as usize]
                 && c.shape().shape_type() != ShapeType::Ball
         })
     }
@@ -525,7 +626,7 @@ impl World {
     fn ride(
         &self,
         rider: RigidBodyHandle,
-        shape: &dyn rapier3d::parry::shape::Shape,
+        shape: &dyn Shape,
         at: Pose,
         ground: ColliderHandle,
         rides: &[I64Vec3],
@@ -572,6 +673,20 @@ impl World {
             }
             _ => ride,
         }
+    }
+
+    /// La hauteur de ce qui porterait un pied sous ce point (14q-4), en mètres. `None` : rien, ou le point est
+    /// déjà dans quelque chose.
+    pub(crate) fn floor_under(&self, from: Vec3, reach: f32) -> Option<f32> {
+        let roles = &self.roles;
+        let solid = |_: ColliderHandle, c: &Collider| roles[c.user_data as usize] != Role::Walker;
+        let filter = QueryFilter::default().exclude_sensors().predicate(&solid);
+        let ray = Ray::new(Vector::from_array(from.to_array()), Vector::NEG_Y);
+        let (_, far) = self
+            .world
+            .query_pipeline_with_filter(filter)
+            .cast_ray(&ray, reach, true)?;
+        (far > 0.0).then_some(from.y - far)
     }
 
     /// Un corps qui ne tombe pas (le héros, une plateforme) sera à cette place à la fin du pas.

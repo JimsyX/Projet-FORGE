@@ -13,6 +13,7 @@ use glam::{Mat4, Quat, Vec3};
 use super::Editor;
 use super::doc::{Life, Object, ObjectId, ObjectKind};
 use crate::components::{Bones, Material, Shape, Transform};
+use crate::footing::Footing;
 use crate::model::piece_place;
 use crate::pose::Pose;
 use crate::walk::alive;
@@ -173,6 +174,7 @@ fn spawn(scene: &mut Scene, object: &Object, assets: &dyn AssetSource) -> Shown 
             },
             life: object.life.as_ref(),
             who: u64::from(object.id.0),
+            footing: None,
         },
         assets,
         &Pose::feeling(object.mood),
@@ -201,6 +203,8 @@ pub(crate) struct Look<'a> {
     pub life: Option<&'a Life>,
     /// Son numéro : chacun garde son visage.
     pub who: u64,
+    /// Comment ses pieds tiennent au sol (14q-4), pendant une partie.
+    pub footing: Option<&'a Footing>,
 }
 
 /// Un morceau d'un modèle à cet instant : sa place, ses os si c'est une peau qui se plie, son expression
@@ -228,10 +232,11 @@ pub(crate) fn pieces_of(
     life: Option<&Life>,
     pose: &Pose,
     who: u64,
+    footing: Option<&Footing>,
 ) -> Vec<Option<Placed>> {
     let placement = Mat4::from_scale_rotation_translation(size, rotation, position);
     if let (Some(rig), Some(life)) = (&shape.rig, life) {
-        let alive = alive(rig, life, pose, size);
+        let alive = alive(rig, life, pose, size, footing);
         let fit = Mat4::from_rotation_translation(rotation, position)
             * alive.body
             * Mat4::from_scale(size)
@@ -269,6 +274,17 @@ pub(crate) fn pieces_of(
         .collect()
 }
 
+/// Les blocs d'un escalier de `steps` marches, dans une boîte de 1 × 1 × 1 : le milieu de chacun (depuis
+/// celui de la boîte) et ses mesures. La première marche est devant (vers +Z).
+pub(crate) fn treads(steps: i32) -> impl Iterator<Item = (Vec3, Vec3)> {
+    let part = 1.0 / steps as f32;
+    (0..steps).map(move |k| {
+        let height = (k + 1) as f32 * part;
+        let middle = Vec3::new(0.0, (height - 1.0) * 0.5, 0.5 - (k as f32 + 0.5) * part);
+        (middle, Vec3::new(1.0, height, part))
+    })
+}
+
 /// Ce qu'il faut ajouter à la scène pour montrer un objet de cette forme. Le booléen dit si c'est la boîte grise d'un modèle encore absent. Sert à l'éditeur et
 /// au mode jeu, où il peut bouger (`pose`, 14p-4).
 pub(crate) fn object_entities(
@@ -280,6 +296,7 @@ pub(crate) fn object_entities(
         paint,
         life,
         who,
+        footing,
     }: &Look,
     assets: &dyn AssetSource,
     pose: &Pose,
@@ -294,9 +311,13 @@ pub(crate) fn object_entities(
         ObjectKind::Cylinder => Some(Shape::Cylinder),
         // Une dalle est une boîte fine (au moins 1 cm) : elle a un dessous, des bords et un contour.
         ObjectKind::Plane => Some(Shape::Cube),
+        ObjectKind::Ramp => Some(Shape::Ramp),
+        // Un escalier : des blocs de plus en plus hauts, l'un derrière l'autre.
+        ObjectKind::Stairs => Some(Shape::Cube),
         ObjectKind::Asset { key } => match assets.shape(key) {
             Some(shape) => {
-                let places = pieces_of(&shape, (position, rotation, size_m), life, pose, who);
+                let place = (position, rotation, size_m);
+                let places = pieces_of(&shape, place, life, pose, who, footing);
                 for (piece, place) in shape.pieces.iter().zip(places) {
                     let Some(place) = place else {
                         continue;
@@ -333,7 +354,7 @@ pub(crate) fn object_entities(
     };
     if let Some(shape) = builtin {
         // Les formes de base sont centrées sur leur milieu : on les remonte d'une demi-hauteur.
-        let transform = match pose.stance(&[], position, rotation, size_m) {
+        let whole = match pose.stance(&[], position, rotation, size_m) {
             None => Transform {
                 translation: placement.transform_point3(Vec3::new(0.0, 0.5, 0.0)),
                 rotation,
@@ -357,7 +378,19 @@ pub(crate) fn object_entities(
         if !placeholder {
             material.0.matter = paint.matter;
         }
-        descs.push(EntityDesc::shape(shape, transform, material));
+        if let ObjectKind::Stairs = kind {
+            let steps = super::doc::stairs((size_m.y * 1000.0).round() as i32);
+            descs.extend(treads(steps).map(|(middle, size)| {
+                let place = Transform {
+                    translation: whole.translation + whole.rotation * (middle * whole.scale),
+                    rotation: whole.rotation,
+                    scale: size * whole.scale,
+                };
+                EntityDesc::shape(shape, place, material)
+            }));
+        } else {
+            descs.push(EntityDesc::shape(shape, whole, material));
+        }
     }
     (descs, placeholder)
 }

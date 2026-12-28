@@ -42,6 +42,8 @@ mod appear_tests;
 mod face_tests;
 mod follow;
 #[cfg(test)]
+mod gait_tests;
+#[cfg(test)]
 mod human_tests;
 #[cfg(test)]
 mod lively_tests;
@@ -61,12 +63,12 @@ mod view;
 
 pub use follow::Follow;
 pub use rules::{
-    Action, Compare, Condition, CountOp, Counter, EARTH_GRAVITY, Hero, MAX_ACTIONS, MAX_ALIVE,
-    MAX_CONDITIONS, MAX_COPIES, MAX_COUNT, MAX_COUNTER_NAME_CHARS, MAX_COUNTERS, MAX_GRAVITY,
-    MAX_HERO_SPEED, MAX_JUMP_MM, MAX_MOBILE, MAX_ODDS, MAX_PACE, MAX_RANGE_MM, MAX_RULES, MAX_SPIN,
-    MAX_TEXT_CHARS, MAX_TIMER_MS, MAX_VELOCITY, MAX_WALKERS, MIN_HERO_SPEED, MIN_JUMP_MM, MIN_PACE,
-    MIN_RANGE_MM, MIN_TIMER_MS, Physics, PlaySetup, Rule, RuleError, RuleProblem, Target, When,
-    sound_key_ok,
+    Action, Compare, Condition, CountOp, Counter, EARTH_GRAVITY, Gait, Hero, MAX_ACTIONS,
+    MAX_ALIVE, MAX_CONDITIONS, MAX_COPIES, MAX_COUNT, MAX_COUNTER_NAME_CHARS, MAX_COUNTERS,
+    MAX_GRAVITY, MAX_HERO_SPEED, MAX_JUMP_MM, MAX_MOBILE, MAX_ODDS, MAX_PACE, MAX_RANGE_MM,
+    MAX_RULES, MAX_SPIN, MAX_TEXT_CHARS, MAX_TIMER_MS, MAX_VELOCITY, MAX_WALKERS, MIN_HERO_SPEED,
+    MIN_JUMP_MM, MIN_PACE, MIN_RANGE_MM, MIN_TIMER_MS, Physics, PlaySetup, Rule, RuleError,
+    RuleProblem, Target, When, sound_key_ok,
 };
 pub use view::PlayView;
 
@@ -151,6 +153,45 @@ pub struct Body {
     esprit: Esprit,
     /// D'où il est parti à ce pas, déplacé par la plateforme qui le porte.
     from: I64Vec3,
+    /// En marchant juste (14q-4) : son élan, par pas, et la pente du sol sous lui.
+    pace: I64Vec3,
+    climb: Climb,
+}
+
+/// La pente du sol sous un corps qui marche (14q-4), sur ses derniers pas : combien il est monté, et combien
+/// il a avancé (en 1/60 de mm, 24 fois).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct Climb {
+    up: i64,
+    along: i64,
+}
+
+impl Climb {
+    /// Retient un pas de plus.
+    fn step(&mut self, moved: I64Vec3, grounded: bool) {
+        let (x, z) = (moved.x as f64, moved.z as f64);
+        let along = (x * x + z * z).sqrt().round() as i64;
+        let up = if grounded { moved.y } else { 0 };
+        self.up += up - self.up / 24;
+        self.along += along - self.along / 24;
+    }
+
+    /// La pente : [`crate::pose::ONE`], il monte d'autant qu'il avance.
+    fn grade(&self) -> i16 {
+        let one = i64::from(crate::pose::ONE);
+        // Moins d'un centimètre parcouru : on n'en sait rien.
+        if self.along < 600 {
+            return 0;
+        }
+        (self.up * one / self.along).clamp(-one, one) as i16
+    }
+
+    /// En douceur, on va moins vite dans une montée, et un peu moins dans une descente.
+    fn slows(&self, way: I64Vec3) -> I64Vec3 {
+        let g = i64::from(self.grade());
+        let part = 1024 + if g > 0 { g * 7 / 10 } else { -g * 4 / 10 };
+        way * 1024 / part
+    }
 }
 
 impl Body {
@@ -175,13 +216,15 @@ impl Body {
             pose: Pose::feeling(object.mood),
             esprit: Esprit::new(object.mood),
             from: position,
+            pace: I64Vec3::ZERO,
+            climb: Climb::default(),
         }
     }
 
     /// Se tourne vers où il va, d'un cran (vu de côté : en passant de face). Renvoie `true` si son
     /// angle a changé.
-    fn face(&mut self, way: I64Vec3, side: bool) -> bool {
-        let yaw = turned(self.yaw, way, side);
+    fn face(&mut self, way: I64Vec3, t: &Tables) -> bool {
+        let yaw = turned(self.yaw, way, t.side, t.smooth());
         std::mem::replace(&mut self.yaw, yaw) != yaw
     }
 
@@ -199,6 +242,11 @@ impl Body {
         let up = (2.0 * g * f64::from(height)).sqrt() + g / (2.0 * STEPS_PER_SECOND as f64);
         self.rise = (up * 1000.0).round() as i64;
         self.grounded = false;
+    }
+
+    /// Le chemin qu'il a fait de lui-même à ce pas, sans la plateforme qui le porte.
+    pub(crate) fn went(&self) -> I64Vec3 {
+        self.position - self.from
     }
 
     /// Position (le milieu du dessous) en mètres.
@@ -342,8 +390,9 @@ struct Tables {
     hero: Option<usize>,
     /// Le héros se tourne-t-il vers où il va (14p) ?
     hero_turns: bool,
-    /// Le déplacement du héros par pas, pour chaque position de la manette.
+    /// Le déplacement du héros par pas, pour chaque position de la manette, et sa vitesse.
     moves: [I64Vec3; 9],
+    hero_speed: i64,
     /// Les corps qu'une règle « touche » peut concerner.
     watched: Vec<bool>,
     /// La gravité (mm/s²), si la physique est allumée (14j).
@@ -382,6 +431,8 @@ struct Tables {
     carries: bool,
     /// Les personnages bougent (14p-4).
     lively: bool,
+    /// Comment on marche (14q-4).
+    gait: Option<Gait>,
 }
 
 impl Tables {
@@ -401,6 +452,11 @@ impl Tables {
             Sel::Family(f) => &self.families[f],
             Sel::It => it.map_or(&[], |i| &self.indices[i..=i]),
         }
+    }
+
+    /// Part-on et s'arrête-t-on en douceur (14q-4) ?
+    fn smooth(&self) -> bool {
+        self.gait == Some(Gait::Smooth)
     }
 
     /// Cet objet est-il un modèle (14p-2) ?
@@ -827,6 +883,7 @@ impl Play {
             hero,
             hero_turns: setup.hero.is_some_and(|h| h.turn),
             moves: hero_moves(speed, camera_yaw_deg, side, floats),
+            hero_speed: i64::from(speed),
             rules,
             gravity: setup.physics.map(|p| p.gravity),
             movable: Vec::new(),
@@ -835,8 +892,9 @@ impl Play {
             round: Vec::new(),
             spun: Vec::new(),
             side,
-            carries: setup.angle != Angle::Slant,
+            carries: setup.angle != Angle::Slant || setup.gait.is_some(),
             lively: setup.lively,
+            gait: setup.gait,
             sounds,
             first_copy,
             floor: 0,
@@ -975,6 +1033,7 @@ impl Play {
                 spun: &t.spun,
                 gravity,
                 side: t.side,
+                strides: t.gait.is_some(),
             })
         })
     }
@@ -1509,6 +1568,39 @@ impl Play {
         self.tables.gravity.is_none_or(|g| g == 0) || self.hero().is_some_and(|h| h.grounded)
     }
 
+    /// Comment on marche dans ce jeu (14q-4). `None` : comme avant.
+    pub fn gait(&self) -> Option<Gait> {
+        self.tables.gait
+    }
+
+    /// Le corps n° `i` marche-t-il juste (14q-4) : le héros, ce qui se conduit tout seul, ce qui a des jambes ?
+    pub(crate) fn strides(&self, i: usize) -> bool {
+        let (t, b) = (&self.tables, &self.state.bodies[i]);
+        let goes = t.hero == Some(i) || t.walkers[i] || b.object.life.is_some();
+        // Avec la physique mais sans gravité, il vole : il ne pose pas ses pieds.
+        goes && b.visible && !b.idle && b.tilt.is_none() && t.gravity != Some(0)
+    }
+
+    /// Y a-t-il une physique, donc un sol à chercher ?
+    pub(crate) fn falls(&self) -> bool {
+        self.world.is_some()
+    }
+
+    pub(crate) fn aloft(&self, i: usize) -> bool {
+        aloft(&self.tables, i, &self.state.bodies[i])
+    }
+
+    /// La hauteur du sol sous ce point (en mètres), en cherchant vers le bas sur cette distance. Sans
+    /// physique, il n'y a pas de sol à connaître.
+    pub(crate) fn floor_under(&self, from: Vec3, reach: f32) -> Option<f32> {
+        self.world.as_ref()?.floor_under(from, reach)
+    }
+
+    /// Le numéro du héros parmi les corps.
+    pub fn hero_index(&self) -> Option<usize> {
+        self.tables.hero
+    }
+
     /// Les compteurs et leur valeur actuelle.
     pub fn counters(&self) -> impl Iterator<Item = (&Counter, i64)> {
         self.tables
@@ -1677,6 +1769,11 @@ fn toward(b: &Body, (_, other): Eyes) -> Option<([i32; 2], i32)> {
     Some(([aside, degrees((-d.y).atan2(flat))], away))
 }
 
+/// Est-il en l'air ? Seulement s'il marche, et si quelque chose le fait retomber.
+fn aloft(t: &Tables, i: usize, b: &Body) -> bool {
+    t.walkers[i] && !b.grounded && t.gravity.is_some_and(|g| g > 0)
+}
+
 /// Fait avancer la pose d'un corps (14p-4) et son visage (14q-2). `other` : celui qu'il peut regarder. `over` : la partie est finie, plus personne n'avance. Renvoie si
 /// elle a changé.
 fn live(t: &Tables, i: usize, b: &mut Body, other: Option<Eyes>, over: bool) -> bool {
@@ -1686,17 +1783,14 @@ fn live(t: &Tables, i: usize, b: &mut Body, other: Option<Eyes>, over: bool) -> 
     // Un personnage à squelette a son propre réglage (14q) : il bouge même dans une partie d'avant.
     let life = b.object.life.as_ref();
     let motion = (t.lively || life.is_some()).then(|| Motion {
-        went: if over {
-            I64Vec3::ZERO
-        } else {
-            b.position - b.from
-        },
+        went: if over { I64Vec3::ZERO } else { b.went() },
         yaw: b.yaw,
         height: i64::from(b.object.size.y) * FINE,
-        aloft: t.walkers[i] && !b.grounded && t.gravity.is_some_and(|g| g > 0),
+        aloft: aloft(t, i, b),
         rising: b.rise > 0,
         real: life.is_some(),
         looping: matches!(life, Some(Life::Clip(_))) && !over,
+        strides: t.gait.is_some().then(|| b.climb.grade()),
     });
     let before = b.pose;
     b.pose.advance(motion.as_ref(), over);
@@ -1723,7 +1817,13 @@ fn glide(t: &Tables, s: &mut State, i: usize, hero_move: I64Vec3, way: Way) -> b
     let hero = t.hero == Some(i);
     let pace = steer::pace(&s.bodies, i, way);
     let b = &mut s.bodies[i];
-    let own = if hero { hero_move } else { pace.step };
+    let aim = if hero { hero_move } else { pace.step };
+    let own = if t.smooth() && (hero || pace.speed > 0) {
+        let top = if hero { t.hero_speed } else { pace.speed };
+        steer::ease(&mut b.pace, pace.brake(aim), top)
+    } else {
+        aim
+    };
     let d = b.velocity.as_i64vec3() + own;
     let mut changed = false;
     if d != I64Vec3::ZERO {
@@ -1734,7 +1834,7 @@ fn glide(t: &Tables, s: &mut State, i: usize, hero_move: I64Vec3, way: Way) -> b
         steer::turn_back(b);
     }
     if if hero { t.hero_turns } else { pace.turn } {
-        changed |= b.face(own, t.side);
+        changed |= b.face(aim, t);
     } else {
         changed |= b.whirl();
     }
@@ -1809,7 +1909,14 @@ fn walk(
         return false;
     }
     let pace = steer::pace(&s.bodies, i, Way::Ground);
-    let own = if hero { hero_move } else { pace.step };
+    let aim = if hero { hero_move } else { pace.step };
+    let own = if t.smooth() {
+        let top = if hero { t.hero_speed } else { pace.speed };
+        let way = s.bodies[i].climb.slows(pace.brake(aim));
+        steer::ease(&mut s.bodies[i].pace, way, top)
+    } else {
+        aim
+    };
     // Un poursuivant qui avance s'écarte des autres, d'au plus un pas.
     let aside = if hero || own == I64Vec3::ZERO {
         I64Vec3::ZERO
@@ -1850,13 +1957,20 @@ fn walk(
     if pace.arrived || blocked {
         steer::turn_back(b);
     }
+    if blocked {
+        // Un mur coupe son élan.
+        b.pace = step.moved.with_y(0);
+    }
     if if hero { t.hero_turns } else { pace.turn } {
         // Coincé entre deux murs, un aller-retour ne tournoie pas sur place.
         if !(blocked && matches!(b.steer, Some(Steer::Patrol { .. }))) {
-            changed |= b.face(own, t.side);
+            changed |= b.face(aim, t);
         }
     } else {
         changed |= b.whirl();
+    }
+    if t.gait.is_some() {
+        b.climb.step(step.moved, b.grounded && step.grounded);
     }
     b.grounded = step.grounded;
     let stopped = if t.carries {

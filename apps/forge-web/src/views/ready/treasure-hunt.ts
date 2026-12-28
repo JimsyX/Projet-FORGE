@@ -92,6 +92,8 @@ export function treasureHunt(): Game {
       rules: list,
       // Il marche, saute de joie, et les fantômes ondulent (14p-4).
       lively: true,
+      // Il prend son élan et s'arrête en douceur (14q-4).
+      gait: 'smooth',
     };
   };
   /** Le héros en premier (il est le numéro 1), puis le jardin, puis les pièces, qui tournent en l'air. */

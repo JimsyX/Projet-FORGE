@@ -969,6 +969,7 @@ impl Engine {
                 self.scene.fixed_update();
                 if let Some(p) = &mut self.playing {
                     p.play.step();
+                    p.view.tread(&p.play, &self.models);
                 }
             }
             self.rehearse(steps);

@@ -8,19 +8,35 @@
  * « musique ». 14p : « faire poursuivre », « faire fuir » et « faire aller et venir ». 14p-2 : « faire
  * apparaître », « seulement si… » et un temps au hasard. 14p-3 : la vue du jeu (de biais, de côté, de
  * dessus), « le héros tombe sur… » et « reprendre d'ici ». 14p-4 : les personnages bougent, « faire un geste ».
- * 14q-2 : « exprimer une émotion », et quelqu'un qui dit le texte, avec sa voix.
+ * 14q-2 : « exprimer une émotion », et quelqu'un qui dit le texte, avec sa voix. 14q-4 : comment on marche.
  */
-import { GRAVITIES, isModel, itFrom, PLAY_GESTURES, PLAY_LIMITS, PLAY_MOODS, type EditorObject, type PlayAction, type PlayAngle, type PlayCompare, type PlayCondition, type PlayCounter, type PlayFeeling, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
+import { GRAVITIES, isModel, itFrom, PLAY_GESTURES, PLAY_LIMITS, PLAY_MOODS, type EditorObject, type PlayAction, type PlayAngle, type PlayCompare, type PlayCondition, type PlayCounter, type PlayFeeling, type PlayGait, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
 
 export const EMPTY_PLAY: PlaySetup = { counters: [], rules: [] };
-/** Un jeu neuf (14p-4) : ses personnages bougent. Un jeu fait avant garde son choix, ils glissent. */
-export const NEW_PLAY: PlaySetup = { ...EMPTY_PLAY, lively: true };
+/** Un jeu neuf : ses personnages bougent (14p-4) et marchent juste (14q-4). Un jeu fait avant garde ses choix. */
+export const NEW_PLAY: PlaySetup = { ...EMPTY_PLAY, lively: true, gait: 'smooth' };
 
 /** Le jeu où les personnages bougent, ou glissent (il s'écrit alors comme avant 14p-4). */
 export function withLife(setup: PlaySetup, lively: boolean): PlaySetup {
   const { lively: _before, ...rest } = setup;
   return lively ? { ...rest, lively: true } : rest;
 }
+
+/** Comment on marche dans ce jeu (14q-4) ; sans choix, il s'écrit comme avant 14q-4. */
+export function withGait(setup: PlaySetup, gait: PlayGait | undefined): PlaySetup {
+  const { gait: _before, ...rest } = setup;
+  return gait ? { ...rest, gait } : rest;
+}
+
+/** On y bouge et on y marche comme dans ce jeu-là. */
+export const movesLike = (setup: PlaySetup, { lively, gait }: Pick<PlaySetup, 'lively' | 'gait'>): PlaySetup => withGait(withLife(setup, lively === true), gait);
+
+/** Ce que l'on choisit pour la marche ; « comme avant » n'est montré qu'aux jeux qui marchaient ainsi. */
+export const GAITS: readonly { id: PlayGait | 'before'; label: string }[] = [
+  { id: 'smooth', label: 'naturelle : élan et arrêts doux' },
+  { id: 'quick', label: 'immédiate : pour un jeu de plateforme' },
+  { id: 'before', label: 'comme avant' },
+];
 
 /** La vitesse du héros proposée, en mm/s (2 m/s : un pas tranquille). */
 export const DEFAULT_HERO_SPEED = 2000;

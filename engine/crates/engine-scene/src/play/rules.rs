@@ -84,6 +84,28 @@ pub struct PlaySetup {
     pub angle: Angle,
     /// Les personnages bougent (14p-4) : leurs jambes, leurs bras, leurs roues suivent ce qu'ils font.
     pub lively: bool,
+    /// Comment on marche (14q-4). `None` : comme dans les jeux d'avant.
+    pub gait: Option<Gait>,
+}
+
+/// Marcher juste (14q-4) : les escaliers et les pentes se montent et se descendent, les pieds se posent
+/// sans glisser, une plateforme porte toujours. Reste à choisir comment le héros part et s'arrête.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gait {
+    /// Il prend son élan et s'arrête en douceur, comme quelqu'un de vrai.
+    Smooth,
+    /// Il part et s'arrête d'un coup, au doigt près : pour les jeux de plateforme.
+    Quick,
+}
+
+impl Gait {
+    pub fn parse(id: &str) -> Option<Self> {
+        Some(match id {
+            "smooth" => Self::Smooth,
+            "quick" => Self::Quick,
+            _ => return None,
+        })
+    }
 }
 
 /// La physique du jeu (14j) : allumée, chaque objet suit son corps (fixe, mobile, fantôme).

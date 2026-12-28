@@ -1,7 +1,7 @@
-import { GAME_LIMITS, memoryStore, projectSceneKey, readGame, SCENE_STORAGE_KEY, writeSceneFile, type EditorObject, type Game, type PlaySetup } from '@eco/engine';
+import { GAME_LIMITS, memoryStore, projectSceneKey, readGame, SCENE_STORAGE_KEY, writeSceneFile, type EditorObject, type Game, type PlayGait, type PlaySetup } from '@eco/engine';
 import { describe, expect, it } from 'vitest';
 import { exportGame, exportLevels, importGame, levelProblem } from '../src/views/engine/game-export.ts';
-import { addLevel, joinLevels, levelFacts, othersGlide, LevelShelf, LEVELS_NOTE, MAIN_SCENE, MAX_LEVELS, moveLevel, newLevelId, readBook, recordHint, removeLevel, renameLevel, type LevelBook, type LevelFacts } from '../src/views/engine/levels.ts';
+import { addLevel, joinLevels, levelFacts, othersMove, LevelShelf, LEVELS_NOTE, MAIN_SCENE, MAX_LEVELS, moveLevel, newLevelId, readBook, recordHint, removeLevel, renameLevel, type LevelBook, type LevelFacts } from '../src/views/engine/levels.ts';
 import { ModelShelf, type KeptModel } from '../src/views/engine/models.ts';
 
 /** Un localStorage en mémoire ; `limit` : au-delà, il refuse d'écrire, comme un appareil plein. */
@@ -91,13 +91,14 @@ describe('ranger les niveaux d’un jeu (14n-1)', () => {
     expect(levelFacts({ objects: [], play: play(true) }).ends).toBe('win');
   });
 
-  it('un niveau neuf fait comme les autres : ses personnages bougent, ou glissent (14p-4)', () => {
-    const facts = (lively?: boolean) => levelFacts({ objects: [], ...(lively === undefined ? {} : { play: { ...play(true), ...(lively ? { lively } : {}) } }) });
+  it('un niveau neuf fait comme les autres : on y bouge et on y marche pareil (14p-4, 14q-4)', () => {
+    const facts = (lively?: boolean, gait?: PlayGait) => levelFacts({ objects: [], ...(lively === undefined ? {} : { play: { ...play(true), ...(lively ? { lively } : {}), ...(gait ? { gait } : {}) } }) });
     const book = { levels: ['a', 'b', 'neuf'].map((id) => ({ id, name: id })) };
-    expect(othersGlide(book, 'neuf', { a: facts(false), b: facts(), neuf: facts() })).toBe(true);
-    expect(othersGlide(book, 'neuf', { a: facts(false), b: facts(true) })).toBe(false);
-    // Aucun autre jeu : il est vraiment neuf, ses personnages bougent.
-    expect(othersGlide(book, 'neuf', { a: facts(), neuf: facts(false) })).toBe(false);
+    expect(othersMove(book, 'neuf', { a: facts(false), b: facts(), neuf: facts() })).toEqual({ lively: false });
+    expect(othersMove(book, 'neuf', { a: facts(false), b: facts(true) })).toEqual({ lively: true });
+    expect(othersMove(book, 'neuf', { a: facts(true, 'quick'), b: facts() })).toEqual({ lively: true, gait: 'quick' });
+    // Aucun autre jeu : il est vraiment neuf.
+    expect(othersMove(book, 'neuf', { a: facts(), neuf: facts(false) })).toBeUndefined();
   });
 });
 

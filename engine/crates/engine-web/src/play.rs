@@ -5,10 +5,10 @@
 //! la page l'a déjà fait (ce sont des données, jamais du code).
 
 use engine_core::face::Mood;
-use engine_core::glam::IVec3;
+use engine_core::glam::{IVec3, Vec3};
 use engine_scene::editor::ObjectId;
 use engine_scene::play::{
-    Action, Compare, Condition, CountOp, Counter, Follow, Hero, MAX_ACTIONS, MAX_CONDITIONS,
+    Action, Compare, Condition, CountOp, Counter, Follow, Gait, Hero, MAX_ACTIONS, MAX_CONDITIONS,
     MAX_COUNTERS, MAX_RULES, Physics, Play, PlaySetup, PlayView, Rule, RuleError, RuleProblem,
     Target, When,
 };
@@ -341,6 +341,15 @@ pub fn setup_from_js(js: &JsValue) -> Result<PlaySetup, JsError> {
                 .ok_or_else(|| bad("angle"))?,
         },
         lively: option(js, "lively")?,
+        // Comment on marche (14q-4) ; absent, comme avant.
+        gait: match get(js, "gait") {
+            v if v.is_undefined() => None,
+            v => Some(
+                (v.as_string().as_deref())
+                    .and_then(Gait::parse)
+                    .ok_or_else(|| bad("gait"))?,
+            ),
+        },
     })
 }
 
@@ -360,7 +369,7 @@ impl Engine {
                 let height = shown_width(&orbit) * 9.0 / 16.0;
                 (p.follow).aim(hero, p.play.hero_rests(), p.play.steps(), height)
             } else {
-                hero.center_m()
+                hero.center_m() + Vec3::Y * p.play.hero_index().map_or(0.0, |i| p.view.rise(i))
             };
             self.scene.set_camera(SceneCamera::Orbit(orbit));
         }
@@ -378,7 +387,7 @@ impl Engine {
 #[wasm_bindgen]
 impl Engine {
     /// Lance une partie de la scène de l'éditeur avec ces règles (`{ hero?, counters, rules, view?,
-    /// angle?, lively? }`).
+    /// angle?, lively?, gait? }`).
     /// Tout est vérifié : une seule valeur fausse, et la partie ne démarre pas (l'erreur dit
     /// quelle règle et pourquoi). `luck` : le nombre d'où part le hasard (14p-2) ; le même donne la
     /// même partie.

@@ -29,6 +29,8 @@ pub fn hit_placed(kind: &ObjectKind, placement: Mat4, ray: &Ray) -> Option<f32> 
         ObjectKind::Cube | ObjectKind::Plane | ObjectKind::Asset { .. } => {
             slab(o, d, Vec3::new(-0.5, 0.0, -0.5), Vec3::new(0.5, 1.0, 0.5))
         }
+        // De près comme de loin, le doigt vise la pente, pas le nez de chaque marche.
+        ObjectKind::Ramp | ObjectKind::Stairs => ramp(o, d),
     }
 }
 
@@ -43,6 +45,12 @@ pub fn pick(doc: &SceneDoc, ray: &Ray) -> Option<ObjectId> {
 
 /// Rayon contre une boîte alignée sur les axes (méthode des « tranches »).
 fn slab(o: Vec3, d: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
+    let (near, far) = span(o, d, min, max)?;
+    first(near, far)
+}
+
+/// Où le rayon entre dans la boîte, et où il en sort.
+fn span(o: Vec3, d: Vec3, min: Vec3, max: Vec3) -> Option<(f32, f32)> {
     let mut near = f32::NEG_INFINITY;
     let mut far = f32::INFINITY;
     for axis in 0..3 {
@@ -57,7 +65,24 @@ fn slab(o: Vec3, d: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
         near = near.max(a.min(b));
         far = far.min(a.max(b));
     }
-    first(near, far)
+    Some((near, far))
+}
+
+/// Rayon contre la pente unité : la moitié de la boîte sous le plan qui va du bas de devant (z = 0,5) au
+/// haut de derrière.
+fn ramp(o: Vec3, d: Vec3) -> Option<f32> {
+    let (near, far) = span(o, d, Vec3::new(-0.5, 0.0, -0.5), Vec3::new(0.5, 1.0, 0.5))?;
+    // Au-dessus du plan quand y + z > 0,5.
+    let (above, slope) = (o.y + o.z - 0.5, d.y + d.z);
+    if slope.abs() < 1e-12 {
+        return if above > 0.0 { None } else { first(near, far) };
+    }
+    let t = -above / slope;
+    if slope > 0.0 {
+        first(near, far.min(t))
+    } else {
+        first(near.max(t), far)
+    }
 }
 
 /// Rayon contre une sphère centrée en l'origine (`o` est déjà relatif au centre).
@@ -171,6 +196,8 @@ mod tests {
             (ObjectKind::Cube, true),
             (ObjectKind::Sphere, false),
             (ObjectKind::Cylinder, true),
+            (ObjectKind::Ramp, true),
+            (ObjectKind::Stairs, true),
         ] {
             assert_eq!(
                 hit(&object(0, kind.clone(), 0, 0), &corner).is_some(),
@@ -186,6 +213,29 @@ mod tests {
         assert!((t - 9.0).abs() < 1e-4, "le dessus est à 1 m : {t}");
         let t = hit(&object(0, ObjectKind::Sphere, 0, 0), &center).unwrap();
         assert!((t - 9.0).abs() < 1e-4, "{t}");
+    }
+
+    #[test]
+    fn a_ramp_is_aimed_at_on_its_slope() {
+        let ramp = object(0, ObjectKind::Ramp, 0, 0);
+        for (z, height) in [(0.4, 0.1), (0.0, 0.5), (-0.4, 0.9)] {
+            let down = ray(Vec3::new(0.0, 10.0, z), Vec3::new(0.0, 0.0, z));
+            let t = hit(&ramp, &down).unwrap();
+            assert!((t - (10.0 - height)).abs() < 1e-4, "à {z} : {t}");
+        }
+        // Devant, au-dessus de la pente, il n'y a rien ; derrière, son grand côté.
+        let aside = ray(Vec3::new(10.0, 0.8, 0.2), Vec3::new(0.0, 0.8, 0.2));
+        assert!(hit(&ramp, &aside).is_none());
+        let back = ray(Vec3::new(0.0, 0.8, -10.0), Vec3::new(0.0, 0.8, 0.0));
+        assert!((hit(&ramp, &back).unwrap() - 9.5).abs() < 1e-4);
+        // Le long de la pente, juste au-dessus : à côté ; juste en dessous : touchée.
+        for (lift, touched) in [(0.01, false), (-0.01, true)] {
+            let along = Ray {
+                origin: Vec3::new(0.0, -4.5 + lift, 5.0),
+                direction: Vec3::new(0.0, 1.0, -1.0).normalize(),
+            };
+            assert_eq!(hit(&ramp, &along).is_some(), touched, "{lift}");
+        }
     }
 
     #[test]

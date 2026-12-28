@@ -5,7 +5,7 @@ import { Ideas } from '../ready/Ideas.tsx';
 import { readyGame } from '../ready/list.ts';
 import SceneEditor, { type SceneGame, type SceneKeeper, type SceneLevels } from '../SceneEditor.tsx';
 import { exportLevels } from './game-export.ts';
-import { addLevel, joinLevels, levelFacts, levelShelf, MAX_LEVEL_NAME, MAX_LEVELS, moveLevel, othersGlide, recordHint, removeLevel, renameLevel, type LevelBook, type LevelFacts, type LevelScene } from './levels.ts';
+import { addLevel, joinLevels, levelFacts, levelShelf, MAX_LEVEL_NAME, MAX_LEVELS, moveLevel, othersMove, recordHint, removeLevel, renameLevel, type LevelBook, type LevelFacts, type LevelScene } from './levels.ts';
 
 type Note = { ok: boolean; text: string; undo?: () => void };
 /** Le niveau montré dans l'éditeur ; `turn` change à chaque ouverture : l'éditeur repart de sa scène gardée. */
@@ -145,7 +145,7 @@ export default function ProjectScene({ engine, canvas, assets, game, level, onAd
   const several = (book?.levels.length ?? 0) > 1;
   const levels: SceneLevels = {
     several,
-    gliding: book !== undefined && othersGlide(book, book.open, facts),
+    others: book && othersMove(book, book.open, facts),
     playHref: href({ name: 'jouer', project, ...(book ? { level: book.open } : {}) }),
     makeGame: async (version, cover) => {
       const { levels: all, flow, record } = await shelf.levels(project);

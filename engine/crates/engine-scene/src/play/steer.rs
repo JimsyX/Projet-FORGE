@@ -14,6 +14,11 @@ use super::{Body, FULL_TURN};
 
 /// Au plus tant d'angle par pas, en 1/60 de degré : un demi-tour prend un quart de seconde.
 const TURN_PER_STEP: i64 = 12 * super::FINE;
+/// Il faut tant de pas (un septième de seconde) pour partir ou s'arrêter en douceur (14q-4)…
+const EASE_STEPS: f64 = 9.0;
+/// … et un de plus tous les tant de mm/s au-delà de la marche : on ne lance pas une course d'un coup.
+const EASE_WALK: f64 = 1500.0;
+const EASE_MORE: f64 = 500.0;
 
 /// Comment un corps se conduit, jusqu'à nouvel ordre.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +54,35 @@ pub(super) struct Pace {
     pub turn: bool,
     /// Après ce pas, il est au bout de son aller-retour.
     pub arrived: bool,
+    /// Le chemin qui lui reste avant le demi-tour, en 1/60 de mm (0 : il ne fait pas d'aller-retour).
+    left: i64,
+}
+
+impl Pace {
+    /// En douceur, un aller-retour ralentit avant son demi-tour.
+    pub fn brake(&self, way: I64Vec3) -> I64Vec3 {
+        let slow = (self.left as f64 / (6.0 * self.speed.max(1) as f64)).max(0.2);
+        if self.left > 0 && slow < 1.0 {
+            (way.as_dvec3() * slow).round().as_i64vec3()
+        } else {
+            way
+        }
+    }
+}
+
+/// Partir et s'arrêter en douceur (14q-4) : l'élan `now` s'approche de ce qu'il veut faire (`to`), d'autant
+/// qu'un vrai corps le peut en un pas. `top` : sa vitesse ordinaire.
+pub(super) fn ease(now: &mut I64Vec3, to: I64Vec3, top: i64) -> I64Vec3 {
+    let d = to - *now;
+    let len = length(d);
+    let top = (top as f64).max(1.0);
+    let most = top / (EASE_STEPS + (top - EASE_WALK).clamp(0.0, 6.0 * EASE_MORE) / EASE_MORE);
+    *now = if len <= most {
+        to
+    } else {
+        *now + (d.as_dvec3() * (most / len)).round().as_i64vec3()
+    };
+    *now
 }
 
 /// La moitié de la largeur d'un corps, vu de dessus (en 1/60 de mm) : la plus petite, ou la moyenne.
@@ -126,6 +160,7 @@ pub(super) fn pace(bodies: &[Body], i: usize, way: Way) -> Pace {
                 speed,
                 turn,
                 arrived: false,
+                left: 0,
             }
         }
         Some(Steer::Patrol {
@@ -143,6 +178,7 @@ pub(super) fn pace(bodies: &[Body], i: usize, way: Way) -> Pace {
                 speed,
                 turn,
                 arrived,
+                left: len.ceil() as i64,
             }
         }
     }
@@ -232,8 +268,9 @@ pub(super) fn heading(way: I64Vec3) -> i64 {
 /// L'angle après un pas, en se tournant vers `way` par le plus court côté. Sans direction (vu de
 /// dessus), l'angle ne change pas.
 ///
-/// `side` : vu de côté (14p-3), il se retourne toujours en passant de face, jamais de dos.
-pub(super) fn turned(yaw: i64, way: I64Vec3, side: bool) -> i64 {
+/// `side` : vu de côté (14p-3), il se retourne toujours en passant de face, jamais de dos. `soft` : il
+/// finit son tour en douceur (14q-4).
+pub(super) fn turned(yaw: i64, way: I64Vec3, side: bool, soft: bool) -> i64 {
     if way.x == 0 && way.z == 0 {
         return yaw;
     }
@@ -244,5 +281,10 @@ pub(super) fn turned(yaw: i64, way: I64Vec3, side: bool) -> i64 {
     } else {
         signed(heading(way) - yaw)
     };
-    (yaw + left.clamp(-TURN_PER_STEP, TURN_PER_STEP)).rem_euclid(FULL_TURN)
+    let most = if soft {
+        TURN_PER_STEP.min(left.abs() / 4 + super::FINE)
+    } else {
+        TURN_PER_STEP
+    };
+    (yaw + left.clamp(-most, most)).rem_euclid(FULL_TURN)
 }

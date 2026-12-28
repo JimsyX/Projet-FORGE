@@ -22,6 +22,7 @@ use engine_core::rig::{BoneRows, Clip, Place, Rig, Role, about, rows};
 use glam::{Affine3A, Mat4, Quat, Vec3};
 
 use crate::editor::{AssetRig, Life};
+use crate::footing::Footing;
 use crate::pose::{Act, Gesture, Pose};
 use crate::visage::Air;
 
@@ -382,8 +383,39 @@ fn hop(t: f32) -> f32 {
     (t * PI * 2.2).sin().abs()
 }
 
-/// La démarche de Forge : où est chaque articulation.
-fn forge(human: &Human, pose: &Pose, act: &Act, tall: f32) -> Vec<Affine3A> {
+/// De combien il se penche (14q-4), en degrés : vers l'avant, et vers sa droite.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct Leaning {
+    pub ahead: f32,
+    pub aside: f32,
+}
+
+/// La démarche de Forge : où est chaque articulation. `footing` : comment ses pieds tiennent au sol (14q-4).
+fn forge(
+    human: &Human,
+    pose: &Pose,
+    act: &Act,
+    tall: f32,
+    footing: Option<&Footing>,
+) -> Vec<Affine3A> {
+    let lean = footing.map_or(Leaning::default(), Footing::lean);
+    let mut moved = stand(human, pose, act, tall, lean);
+    if let Some(footing) = footing {
+        footing.bend(human, &mut moved);
+    }
+    (human.standing.iter().zip(&human.follows))
+        .map(|(at, &p)| moved[usize::from(p)] * *at)
+        .collect()
+}
+
+/// Où va chaque partie de son corps, sur un sol plat.
+pub(crate) fn stand(
+    human: &Human,
+    pose: &Pose,
+    act: &Act,
+    tall: f32,
+    lean: Leaning,
+) -> [Affine3A; PARTS] {
     let seen = pose.seen();
     let mut p = Posture::default();
     let f = seen.stride;
@@ -405,11 +437,23 @@ fn forge(human: &Human, pose: &Pose, act: &Act, tall: f32) -> Vec<Affine3A> {
         0.75 * seen.land * (seen.land * PI).sin().max(0.0),
     );
     p.gesture(act);
+    // Tout le corps se penche, un peu à chaque étage ; la tête reste droite.
+    for (part, k) in [(HIPS, 0.4), (SPINE, 0.35), (CHEST, 0.25), (HEAD, -0.6)] {
+        p.trunk[part][0] += k * lean.ahead;
+        p.trunk[part][2] += k * lean.aside;
+    }
     let ground = (1.0 - seen.air()) * (1.0 - act.fall);
-    let moved = p.moved(human, tall, ground);
-    (human.standing.iter().zip(&human.follows))
-        .map(|(at, &p)| moved[usize::from(p)] * *at)
-        .collect()
+    p.moved(human, tall, ground)
+}
+
+/// Est-ce la démarche de Forge qui bouge ses jambes ?
+pub(crate) fn walks_by_forge(rig: &Rig, life: &Life) -> bool {
+    rig.human.is_some()
+        && match life {
+            Life::Forge => true,
+            Life::Auto => rig.gait().is_none(),
+            Life::Clip(name) => rig.clip(name).is_none(),
+        }
 }
 
 /// Un mouvement du fichier, à cet instant : la place de chaque articulation.
@@ -529,7 +573,13 @@ fn look(rig: &Rig, human: &Human, air: &Air, head: bool, worlds: &mut [Affine3A]
 }
 
 /// Le personnage à cet instant. `size` : ses dimensions dans la scène, en mètres.
-pub(crate) fn alive(asset: &AssetRig, life: &Life, pose: &Pose, size: Vec3) -> Alive {
+pub(crate) fn alive(
+    asset: &AssetRig,
+    life: &Life,
+    pose: &Pose,
+    size: Vec3,
+    footing: Option<&Footing>,
+) -> Alive {
     let rig = asset.rig;
     let act = Act::of(pose);
     let tall = (asset.max.y - asset.min.y).max(1e-6);
@@ -557,7 +607,7 @@ pub(crate) fn alive(asset: &AssetRig, life: &Life, pose: &Pose, size: Vec3) -> A
     }
 
     let air = pose.visage.air();
-    let still = pose.is_still() && pose.visage.rests();
+    let still = pose.is_still() && pose.visage.rests() && footing.is_none();
     if still && !file && named.is_none() {
         return Alive {
             body,
@@ -565,7 +615,7 @@ pub(crate) fn alive(asset: &AssetRig, life: &Life, pose: &Pose, size: Vec3) -> A
         };
     }
     let by_forge = |act: &Act| match human {
-        Some(human) => forge(human, pose, act, tall),
+        Some(human) => forge(human, pose, act, tall, footing),
         None => rig.standing(),
     };
     let none = Act::default();

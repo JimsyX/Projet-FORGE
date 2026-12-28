@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { APPEAR_OBJECTS, APPEAR_PLAY } from './appear.ts';
 import { FACE_OBJECTS, FACE_PLAY } from './faces.ts';
 import { HUMAN_OBJECTS, HUMAN_PLAY } from './human.ts';
+import { GAIT_OBJECTS, GAIT_PLAY } from './gait.ts';
 import { LIVELY_OBJECTS, LIVELY_PLAY } from './lively.ts';
 import { SIDE_OBJECTS, SIDE_PLAY } from './side.ts';
 import { COIN_OBJECTS, COIN_PLAY, SOUND_PLAY } from './coins.ts';
@@ -136,7 +137,7 @@ describe('jeu .forgejeu (format v2)', () => {
     expect(() => readGame(rezip(entries.filter((e) => e.path !== 'cover.png')))).toThrow(/introuvable/);
     // Un champ inconnu dans la fiche, une autre version, un autre format.
     expect(() => readGame(editManifest((m) => (m.run = 'code')))).toThrow(/champ inconnu/);
-    expect(() => readGame(editManifest((m) => (m.version = 16)))).toThrow(/format 16/);
+    expect(() => readGame(editManifest((m) => (m.version = 17)))).toThrow(/format 17/);
     expect(() => readGame(editManifest((m) => (m.format = 'autre')))).toThrow(/format inconnu/);
     // Un objet de la scène désigne un modèle qui n'est pas dans le jeu.
     const scene = JSON.parse(dec.decode(entries.find((e) => e.path === 'scenes/main.forge-scene.json')!.bytes));
@@ -239,8 +240,8 @@ describe('jeu .forgejeu v5 (14k-2) : le style graphique voyage avec le jeu', () 
     const m = JSON.parse(dec.decode(entries[0]!.bytes));
     m.version = 4;
     expect(() => readGame(writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], zipLimits))).toThrow(/trop récente/);
-    m.version = 16;
-    expect(() => readGame(writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], zipLimits))).toThrow(/attendu de 2 à 15/);
+    m.version = 17;
+    expect(() => readGame(writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], zipLimits))).toThrow(/attendu de 2 à 16/);
     const wrong = { style: 'neon', intensity: 70 } as never;
     expect(() => writeGame({ ...STYLED, scenes: STYLED.scenes.map((s) => ({ ...s, look: wrong })) })).toThrow(/style de la scène/);
   });
@@ -343,7 +344,7 @@ describe('jeux à plusieurs niveaux (14n-1, version 8)', () => {
     }
     expect(() => readGame(withVersion(7))).toThrow(/fichier inattendu : flow\.json/);
     // Un format à venir le dit clairement, même avec des champs encore inconnus.
-    expect(() => readGame(withVersion(16, { nouveau: 1 }))).toThrow(/attendu de 2 à 15\) : il vient d’une version plus récente, mets l’application à jour/);
+    expect(() => readGame(withVersion(17, { nouveau: 1 }))).toThrow(/attendu de 2 à 16\) : il vient d’une version plus récente, mets l’application à jour/);
   });
 });
 
@@ -551,5 +552,34 @@ describe('jeu .forgejeu v15 (14q-2) : les visages', () => {
       expect(() => readGame(writeZip(entries, zipLimits))).toThrow(/trop récente/);
     }
     expect(() => writeGame({ ...ONE, assets: ONE.assets.slice(0, 2) })).toThrow(/un son des règles est introuvable/);
+  });
+});
+
+describe('jeu .forgejeu v16 (14q-4) : marcher juste', () => {
+  const zipLimits = { maxEntries: 600, maxTotalBytes: 64 * 1024 * 1024, maxPathChars: 180 };
+  const manifestOf = (bytes: Uint8Array) => JSON.parse(dec.decode(readZip(bytes, zipLimits)[0]!.bytes));
+  const file = (key: string) => ({ key, kind: 'model' as const, files: [{ name: `${key}.glb`, bytes: new Uint8Array([1, 2, 3]) }] });
+  const CLIMB = { id: 'montee', name: 'La montée', objects: GAIT_OBJECTS, play: GAIT_PLAY };
+  const STROLL = { id: 'balade', name: 'La balade', objects: HUMAN_OBJECTS, play: HUMAN_PLAY };
+  const ONE: Game = { name: 'Montée', version: '1.0.0', entry: 'montee', scenes: [CLIMB], assets: [file('lea'), file('mannequin')] };
+  const MIXED: Game = { ...ONE, scenes: [CLIMB, STROLL], flow: { order: 'win', carry: [] } };
+  const RECORD = { counter: 'Sauts', best: 'high' as const };
+
+  it('se relit à l’identique, avec ou sans record, avec un ou plusieurs niveaux', () => {
+    for (const game of [ONE, { ...ONE, record: RECORD }, MIXED, { ...MIXED, record: RECORD }]) {
+      const bytes = writeGame(game);
+      expect(manifestOf(bytes).version).toBe(16);
+      expect(readGame(bytes)).toEqual(game);
+      expect(writeGame(readGame(bytes))).toEqual(bytes);
+    }
+    // Sans cela, un jeu garde la version d'avant : une application plus ancienne le lit encore.
+    expect(manifestOf(writeGame({ ...MIXED, entry: 'balade', scenes: [STROLL] })).version).toBe(14);
+  });
+
+  it('un jeu v15 qui en aurait est refusé', () => {
+    for (const game of [ONE, MIXED]) {
+      const entries = readZip(writeGame(game), zipLimits).map((e) => (e.path === 'game.json' ? { path: e.path, bytes: enc.encode(JSON.stringify({ ...manifestOf(writeGame(game)), version: 15 })) } : e));
+      expect(() => readGame(writeZip(entries, zipLimits))).toThrow(/trop récente/);
+    }
   });
 });

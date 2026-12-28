@@ -167,7 +167,16 @@ export interface PlaySetup {
   around?: number;
   /** Les personnages bougent (14p-4) : jambes, bras, ailes, roues… suivent ce qu'ils font ; absent : ils glissent. */
   lively?: boolean;
+  /** Marcher juste (14q-4) : voir {@link PlayGait} ; absent : comme dans les jeux d'avant. */
+  gait?: PlayGait;
 }
+
+/**
+ * Comment on marche (14q-4). Dans les deux cas, on monte et on descend les escaliers et les pentes, les pieds se
+ * posent sans glisser et une plateforme porte toujours. `smooth` : le héros prend son élan et s'arrête en douceur,
+ * comme quelqu'un de vrai ; `quick` : il part et s'arrête d'un coup, au doigt près, pour les jeux de plateforme.
+ */
+export type PlayGait = 'smooth' | 'quick';
 
 export type PlayViewpoint = 'scene';
 export type PlayAngle = 'side' | 'top';
@@ -393,6 +402,9 @@ export const usesViews = (setup: PlaySetup | undefined) =>
 /** Ce qui est venu avec 14p-4 (les personnages bougent, « faire un geste ») : une scène qui en a s'écrit en version 10. */
 export const usesLife = (setup: PlaySetup | undefined) => setup?.lively === true || (setup?.rules ?? []).some((r) => r.actions.some((a) => a.kind === 'gesture'));
 
+/** Ce qui est venu avec 14q-4 (marcher juste) : une scène qui en a s'écrit en version 13. */
+export const usesGait = (setup: PlaySetup | undefined) => setup?.gait !== undefined;
+
 /** Ce qui est venu avec 14q-2 (exprimer, quelqu'un qui parle, une voix) : une scène qui en a s'écrit en version 12. */
 export const usesFaces = (setup: PlaySetup | undefined) =>
   (setup?.rules ?? []).some((r) => r.actions.some((a) => a.kind === 'feel' || (a.kind === 'say' && (a.who !== undefined || a.voice !== undefined))));
@@ -490,12 +502,13 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
     for (const k of Object.keys(o)) if (!keys.includes(k)) throw unreadable(`${what} : « ${k} » inconnu`);
   };
   if (!isRecord(value)) throw unreadable('pas un objet');
-  only(value, ['hero', 'physics', 'counters', 'rules', 'seed', 'view', 'angle', 'around', 'lively'], 'les règles');
+  only(value, ['hero', 'physics', 'counters', 'rules', 'seed', 'view', 'angle', 'around', 'lively', 'gait'], 'les règles');
   if (value.seed !== undefined && !isInt(value.seed, 0, L.maxSeed)) throw unreadable('le tirage');
   if (value.view !== undefined && value.view !== 'scene') throw unreadable('la caméra');
   if (value.angle !== undefined && value.angle !== 'side' && value.angle !== 'top') throw unreadable('la vue');
   if (value.around !== undefined && !isInt(value.around, L.minAroundMm, L.maxAroundMm)) throw unreadable('ce qu’on voit autour du héros');
   if (value.lively !== undefined && typeof value.lively !== 'boolean') throw unreadable('les personnages bougent');
+  if (value.gait !== undefined && value.gait !== 'smooth' && value.gait !== 'quick') throw unreadable('la marche');
   const ids = new Set(objects.map((o) => o.id));
   const groups = new Set(objects.flatMap((o) => (o.group ? [o.group] : [])));
 
@@ -773,7 +786,7 @@ export function checkPlay(value: unknown, objects: readonly EditorObject[], { st
     });
     return { when, ...(conditions.length > 0 ? { if: conditions } : {}), actions };
   });
-  const setup: PlaySetup = { ...(hero ? { hero } : {}), ...(physics ? { physics } : {}), counters, rules, ...(value.seed !== undefined ? { seed: value.seed } : {}), ...(value.view !== undefined ? { view: value.view } : {}), ...(value.angle !== undefined ? { angle: value.angle } : {}), ...(value.around !== undefined ? { around: value.around } : {}), ...(value.lively ? { lively: true } : {}) };
+  const setup: PlaySetup = { ...(hero ? { hero } : {}), ...(physics ? { physics } : {}), counters, rules, ...(value.seed !== undefined ? { seed: value.seed } : {}), ...(value.view !== undefined ? { view: value.view } : {}), ...(value.angle !== undefined ? { angle: value.angle } : {}), ...(value.around !== undefined ? { around: value.around } : {}), ...(value.lively ? { lively: true } : {}), ...(value.gait !== undefined ? { gait: value.gait } : {}) };
   if (strict) for (const error of wholeGame(setup, objects)) throw error;
   return setup;
 }

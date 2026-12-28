@@ -33,18 +33,21 @@ pub enum MeshKind {
     Sphere,
     Cylinder,
     Plane,
+    /// Une pente de 1 × 1 × 1 : le bas devant (vers +Z), le haut derrière.
+    Ramp,
     /// Une forme chargée d'un fichier, envoyée au rendu au préalable.
     Loaded(MeshId),
 }
 
 impl MeshKind {
     /// Les formes de base.
-    pub const ALL: [MeshKind; 5] = [
+    pub const ALL: [MeshKind; 6] = [
         MeshKind::ColorCube,
         MeshKind::Cube,
         MeshKind::Sphere,
         MeshKind::Cylinder,
         MeshKind::Plane,
+        MeshKind::Ramp,
     ];
 
     /// La place d'une forme de base dans [`MeshKind::ALL`] ; rien pour une forme chargée.

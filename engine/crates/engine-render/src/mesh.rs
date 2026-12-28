@@ -47,6 +47,7 @@ pub fn build(kind: MeshKind) -> MeshData {
         MeshKind::Sphere => sphere(32, 16),
         MeshKind::Cylinder => cylinder(32),
         MeshKind::Plane => plane(),
+        MeshKind::Ramp => ramp(),
         // Une forme chargée arrive par `Renderer::upload_mesh`, pas d'ici.
         MeshKind::Loaded(_) => (Vec::new(), Vec::new()),
     }
@@ -234,6 +235,71 @@ pub fn plane() -> MeshData {
     (vertices, vec![0, 1, 2, 0, 2, 3])
 }
 
+/// Une pente de 1 × 1 × 1, centrée : le bas devant (vers +Z), le haut derrière.
+pub fn ramp() -> MeshData {
+    let mut vertices = Vec::with_capacity(18);
+    let mut indices = Vec::with_capacity(24);
+    // Chaque coin : à gauche ou à droite, en bas ou en haut, derrière ou devant.
+    let mut face = |normal: [f32; 3], corners: &[([f32; 3], [f32; 2])]| {
+        let base = vertices.len() as u16;
+        vertices.extend(corners.iter().map(|&(position, uv)| Vertex {
+            position,
+            normal,
+            color: WHITE,
+            uv,
+        }));
+        for k in 1..corners.len() as u16 - 1 {
+            indices.extend_from_slice(&[base, base + k, base + k + 1]);
+        }
+    };
+    const H: f32 = 0.5;
+    let slope = std::f32::consts::FRAC_1_SQRT_2;
+    face(
+        [0.0, slope, slope],
+        &[
+            ([-H, -H, H], [0.0, 1.0]),
+            ([H, -H, H], [1.0, 1.0]),
+            ([H, H, -H], [1.0, 0.0]),
+            ([-H, H, -H], [0.0, 0.0]),
+        ],
+    );
+    face(
+        [0.0, 0.0, -1.0],
+        &[
+            ([H, -H, -H], [0.0, 1.0]),
+            ([-H, -H, -H], [1.0, 1.0]),
+            ([-H, H, -H], [1.0, 0.0]),
+            ([H, H, -H], [0.0, 0.0]),
+        ],
+    );
+    face(
+        [0.0, -1.0, 0.0],
+        &[
+            ([-H, -H, -H], [0.0, 1.0]),
+            ([H, -H, -H], [1.0, 1.0]),
+            ([H, -H, H], [1.0, 0.0]),
+            ([-H, -H, H], [0.0, 0.0]),
+        ],
+    );
+    face(
+        [1.0, 0.0, 0.0],
+        &[
+            ([H, -H, H], [0.0, 1.0]),
+            ([H, -H, -H], [1.0, 1.0]),
+            ([H, H, -H], [1.0, 0.0]),
+        ],
+    );
+    face(
+        [-1.0, 0.0, 0.0],
+        &[
+            ([-H, -H, -H], [0.0, 1.0]),
+            ([-H, -H, H], [1.0, 1.0]),
+            ([-H, H, -H], [0.0, 0.0]),
+        ],
+    );
+    (vertices, indices)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,7 +344,14 @@ mod tests {
                     "{kind:?} : triangle à l'envers {t:?}"
                 );
                 if kind != MeshKind::Plane {
-                    assert!(dot(centre, face) > 0.0, "{kind:?} : face vers l'intérieur");
+                    // La pente passe par le milieu de sa boîte : on part de l'intérieur du bloc.
+                    let inside = if kind == MeshKind::Ramp {
+                        [0.0, -0.2, -0.2]
+                    } else {
+                        [0.0; 3]
+                    };
+                    let out = sub(centre, inside);
+                    assert!(dot(out, face) > 0.0, "{kind:?} : face vers l'intérieur");
                 }
             }
         }

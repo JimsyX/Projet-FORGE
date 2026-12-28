@@ -103,10 +103,10 @@ test('14j : dans Forge, sans code, une balle qui rebondit, un saut qui fait « b
   ]);
   await expect(page.getByTestId('rules')).toHaveAttribute('data-problems', '0');
 
-  // Gardé sur l'appareil : les corps, le rebond et la gravité (et la scène v10 d'un jeu neuf, 14p-4).
+  // Gardé sur l'appareil : les corps, le rebond et la gravité (et la scène v13 d'un jeu neuf, 14q-4).
   const scene = JSON.parse((await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY))!);
-  expect(scene.version).toBe(10);
-  expect(scene.play.lively).toBe(true);
+  expect(scene.version).toBe(13);
+  expect(scene.play).toMatchObject({ lively: true, gait: 'smooth' });
   expect(scene.play.physics).toEqual({ gravity: 9810 });
   expect(scene.objects.find((o: { name: string }) => o.name === 'Balle')).toMatchObject({ body: 'mobile', bounce: 70 });
   expect(scene.objects.find((o: { name: string }) => o.name === 'Sol').body).toBeUndefined();

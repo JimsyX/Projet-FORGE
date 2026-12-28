@@ -76,6 +76,11 @@ pub enum ObjectKind {
     Cylinder,
     /// Un carré couché (un tapis, une dalle) : sa hauteur ne compte pas.
     Plane,
+    /// Une pente (14q-4) : le bas devant, le haut derrière.
+    Ramp,
+    /// Un escalier (14q-4), tourné comme la pente. Ses marches font toutes la même hauteur : voir
+    /// [`stairs`].
+    Stairs,
     /// Un modèle importé (14d), désigné par l'empreinte de son contenu.
     Asset {
         key: String,
@@ -90,6 +95,8 @@ impl ObjectKind {
             ObjectKind::Sphere => "sphere",
             ObjectKind::Cylinder => "cylinder",
             ObjectKind::Plane => "plane",
+            ObjectKind::Ramp => "ramp",
+            ObjectKind::Stairs => "stairs",
             ObjectKind::Asset { .. } => "asset",
         }
     }
@@ -101,6 +108,8 @@ impl ObjectKind {
             "sphere" => ObjectKind::Sphere,
             "cylinder" => ObjectKind::Cylinder,
             "plane" => ObjectKind::Plane,
+            "ramp" => ObjectKind::Ramp,
+            "stairs" => ObjectKind::Stairs,
             _ => return None,
         })
     }
@@ -112,9 +121,19 @@ impl ObjectKind {
             ObjectKind::Sphere => "Sphère",
             ObjectKind::Cylinder => "Cylindre",
             ObjectKind::Plane => "Dalle",
+            ObjectKind::Ramp => "Pente",
+            ObjectKind::Stairs => "Escalier",
             ObjectKind::Asset { .. } => "Modèle",
         }
     }
+}
+
+/// Au plus haut, une marche d'escalier (en millimètres) : on la monte sans sauter.
+pub const STAIR_MM: i32 = 180;
+
+/// Combien de marches a un escalier de cette hauteur (en millimètres).
+pub fn stairs(height: i32) -> i32 {
+    ((height + STAIR_MM - 1) / STAIR_MM).max(1)
 }
 
 /// La longueur maximale du nom d'un mouvement, en caractères.

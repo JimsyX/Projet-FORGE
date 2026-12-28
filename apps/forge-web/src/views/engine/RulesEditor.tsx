@@ -1,4 +1,4 @@
-import { cleanName, PLAY_GESTURES, PLAY_LIMITS, usesLuck, type EditorObject, type PlayAction, type PlayCondition, type PlayCounter, type PlayError, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
+import { cleanName, hasPlay, PLAY_GESTURES, PLAY_LIMITS, usesLuck, type EditorObject, type PlayAction, type PlayCondition, type PlayCounter, type PlayError, type PlayRule, type PlaySetup, type PlayTarget, type PlayWhen } from '@eco/engine';
 import { useRef, useState } from 'react';
 import {
   ACTION_KINDS,
@@ -10,6 +10,7 @@ import {
   DEFAULT_RHYTHM,
   faceless,
   FEELINGS,
+  GAITS,
   GRAVITY_CHOICES,
   gravityChoice,
   HOLDS,
@@ -45,6 +46,7 @@ import {
   withAngle,
   withAround,
   withConditions,
+  withGait,
   withGravity,
   withLife,
   type Faces,
@@ -764,6 +766,9 @@ export default function RulesEditor({
   onListen?: (key: string) => void;
 }) {
   const hero = setup.hero;
+  // Un jeu d'avant 14q-4 peut revenir à sa marche ; un jeu neuf ne la voit pas.
+  const walkedBefore = useRef(false);
+  if (setup.gait === undefined && hasPlay(setup)) walkedBefore.current = true;
   const heroLost = hero !== undefined && !objects.some((o) => o.id === hero.object);
   const general = problems.filter((p) => p.rule === undefined);
   const models = sceneModels(objects, setup);
@@ -823,6 +828,13 @@ export default function RulesEditor({
           <input type="checkbox" checked={setup.lively === true} onChange={(e) => onChange(withLife(setup, e.target.checked))} data-testid="rules-lively" />
           <span>les personnages bougent (jambes, bras, ailes, roues…)</span>
         </label>
+        <Choose
+          label="La marche"
+          value={setup.gait ?? 'before'}
+          options={walkedBefore.current ? GAITS : GAITS.filter((g) => g.id !== 'before')}
+          onChange={(choice) => onChange(withGait(setup, choice === 'before' ? undefined : choice))}
+          testId="rules-gait"
+        />
       </div>
       {setup.angle === 'side' && hero && (
         <p className="muted" data-testid="rules-side-hint">
@@ -831,6 +843,11 @@ export default function RulesEditor({
               ? 'Vu de côté, le héros va à droite et à gauche, et reste toujours à la même profondeur : place ce qu’il doit toucher sur son chemin. Pour qu’il saute : « Quand on appuie sur le bouton A → faire sauter le héros » (la flèche du haut marche aussi).'
               : 'Vu de côté sans gravité, le héros vole : à droite, à gauche, en haut et en bas. Allume la gravité pour qu’il marche et qu’il saute.'}
           </small>
+        </p>
+      )}
+      {!setup.gait && objects.some((o) => o.kind === 'ramp' || o.kind === 'stairs') && (
+        <p className="muted" data-testid="rules-gait-hint">
+          <small>Pour bien monter la pente ou l’escalier de cette scène, choisis une marche « naturelle » ou « immédiate ».</small>
         </p>
       )}
       {setup.physics && (
