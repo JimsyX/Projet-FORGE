@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::control::{redact, Actor, Control, Refusal, Request};
 use crate::secrets::{parse_ref, Vault};
@@ -152,15 +152,34 @@ pub trait Http: Send + Sync {
             text: String::new(),
         })
     }
+
+    /// Reçoit un fichier d'Internet, à partir de l'octet `from`, morceau par morceau.
+    fn download(
+        &self,
+        _url: &str,
+        _from: u64,
+        _stop: &Stop,
+        _on_chunk: &mut dyn FnMut(Chunk) -> Result<(), String>,
+    ) -> Result<(), String> {
+        Err("téléchargement indisponible".into())
+    }
+}
+
+/// Ce qui arrive d'un téléchargement.
+pub enum Chunk<'a> {
+    /// Le site renvoie tout le fichier au lieu de la suite : on recommence.
+    FromStart,
+    Bytes(&'a [u8]),
 }
 
 pub const STOPPED: &str = "arrêté à ta demande";
 
-/// Demande d'arrêt d'une réponse en cours. Couper la connexion fait cesser le calcul du moteur.
+/// Demande d'arrêt d'un travail en cours (réponse, téléchargement, mesure).
 #[derive(Default)]
 pub struct Stop {
     asked: AtomicBool,
-    agent: Mutex<Option<ureq::Agent>>,
+    /// Ce qu'il faut couper pour que le calcul cesse vraiment : la connexion, ou le moteur du téléphone.
+    cut: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
 
 impl Stop {
@@ -168,21 +187,41 @@ impl Stop {
         self.asked.load(Ordering::SeqCst)
     }
 
+    /// Peut être appelé plusieurs fois : la page répète sa demande tant que le travail continue.
     pub fn now(&self) {
         self.asked.store(true, Ordering::SeqCst);
-        if let Some(agent) = self.agent.lock().ok().and_then(|mut a| a.take()) {
-            agent.shutdown();
+        if let Ok(cut) = self.cut.lock() {
+            if let Some(cut) = cut.as_ref() {
+                cut();
+            }
         }
     }
 
-    /// Confie la connexion à couper ; coupée tout de suite si l'arrêt est déjà demandé.
-    fn hold(&self, agent: ureq::Agent) {
-        if let Ok(mut held) = self.agent.lock() {
-            *held = Some(agent);
+    /// Confie ce qu'il faudra couper ; coupé tout de suite si l'arrêt est déjà demandé.
+    pub(crate) fn hold(&self, cut: impl Fn() + Send + 'static) {
+        if let Ok(mut held) = self.cut.lock() {
+            *held = Some(Box::new(cut));
         }
         if self.requested() {
             self.now();
         }
+    }
+
+    fn hold_agent(&self, agent: ureq::Agent) {
+        self.hold(move || agent.clone().shutdown());
+    }
+
+    /// Attend. Faux si l'arrêt est demandé entre-temps.
+    pub(crate) fn wait(&self, time: Duration) -> bool {
+        let until = Instant::now() + time;
+        while !self.requested() {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return true;
+            }
+            std::thread::sleep(left.min(Duration::from_millis(100)));
+        }
+        false
     }
 }
 
@@ -213,6 +252,18 @@ impl Streams {
         if let Ok(mut running) = self.lock() {
             running.remove(id);
         }
+    }
+
+    /// Fait ce travail sous ce numéro : il s'arrête avec `stop`.
+    pub(crate) fn during<T>(
+        &self,
+        id: &str,
+        work: impl FnOnce(&Stop) -> Result<T, Refusal>,
+    ) -> Result<T, Refusal> {
+        let stop = self.begin(id)?;
+        let result = work(&stop);
+        self.end(id);
+        result
     }
 
     /// Arrête une réponse, ou toutes (la page vient de redémarrer : plus personne ne les lit).
@@ -324,7 +375,7 @@ impl Http for UreqHttp {
             .timeout_connect(Some(Duration::from_secs(5)))
             .build()
             .into();
-        stop.hold(agent.clone());
+        stop.hold_agent(agent.clone());
         let failed = |e: String| {
             if stop.requested() {
                 STOPPED.to_string()
@@ -374,6 +425,58 @@ impl Http for UreqHttp {
             if !text.is_empty() {
                 on_line(text);
             }
+        }
+    }
+
+    fn download(
+        &self,
+        url: &str,
+        from: u64,
+        stop: &Stop,
+        on_chunk: &mut dyn FnMut(Chunk) -> Result<(), String>,
+    ) -> Result<(), String> {
+        // Pas de durée totale : plusieurs gigaoctets prennent le temps qu'il faut, tant qu'ils avancent.
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .proxy(if is_loopback(url) {
+                None
+            } else {
+                ureq::Proxy::try_from_env()
+            })
+            .http_status_as_error(false)
+            .https_only(!is_loopback(url))
+            .timeout_connect(Some(Duration::from_secs(20)))
+            .timeout_recv_response(Some(Duration::from_secs(30)))
+            .timeout_per_read(Some(Duration::from_secs(30)))
+            .build()
+            .into();
+        stop.hold_agent(agent.clone());
+        let mut request = agent.get(url).header("Accept-Encoding", "identity");
+        if from > 0 {
+            request = request.header("Range", format!("bytes={from}-"));
+        }
+        let mut resp = request.call().map_err(|e| e.to_string())?;
+        match resp.status().as_u16() {
+            200 => on_chunk(Chunk::FromStart)?,
+            206 => {
+                let range = resp.headers().get("Content-Range");
+                let range = range.and_then(|r| r.to_str().ok()).unwrap_or("");
+                if !range.starts_with(&format!("bytes {from}-")) {
+                    return Err("le site a renvoyé une autre partie du fichier".into());
+                }
+            }
+            status => return Err(format!("le site a répondu {status}")),
+        }
+        let mut reader = resp.body_mut().as_reader();
+        let mut buffer = vec![0; 256 * 1024];
+        loop {
+            let n = reader.read(&mut buffer).map_err(|e| e.to_string())?;
+            if stop.requested() {
+                return Err(STOPPED.into());
+            }
+            if n == 0 {
+                return Ok(());
+            }
+            on_chunk(Chunk::Bytes(&buffer[..n]))?;
         }
     }
 }
@@ -509,23 +612,20 @@ fn run_stream(
     body: &str,
     on_line: &mut dyn FnMut(&str),
 ) -> Result<StreamReply, Refusal> {
-    let stop = streams.begin(id)?;
     let mut lines = 0;
-    let reply = http.stream(url, body, &stop, &mut |line| {
-        lines += 1;
-        on_line(line);
-    });
-    streams.end(id);
-    let reply = reply.map(|r| StreamReply {
-        status: r.status,
-        text: r.text,
-        lines,
-    });
-    reply.map_err(|e| {
-        if e == STOPPED {
-            Refusal::Rejected(e)
-        } else {
-            Refusal::Internal(format!("moteur local injoignable : {e}"))
+    streams.during(id, |stop| {
+        let reply = http.stream(url, body, stop, &mut |line| {
+            lines += 1;
+            on_line(line);
+        });
+        match reply {
+            Ok(r) => Ok(StreamReply {
+                status: r.status,
+                text: r.text,
+                lines,
+            }),
+            Err(e) if e == STOPPED => Err(Refusal::Rejected(e)),
+            Err(e) => Err(Refusal::Internal(format!("moteur local injoignable : {e}"))),
         }
     })
 }
@@ -578,6 +678,35 @@ pub struct ModelInstall {
     pub grant: Option<String>,
 }
 
+/// L'accord pour télécharger ce modèle : celui que la page a déjà obtenu, ou une fenêtre du système.
+pub(crate) fn allow_model(
+    control: &Control,
+    actor: &Actor,
+    input: &ModelInstall,
+    reason: &str,
+) -> Result<String, Refusal> {
+    let target = format!("modele:{}", input.model);
+    match &input.grant {
+        Some(token) => {
+            if control.consume_kind(actor, token, "net.download")? != target {
+                return Err(Refusal::Denied(
+                    "Cette autorisation concerne un autre téléchargement.".into(),
+                ));
+            }
+        }
+        None => control.run(
+            actor,
+            &Request {
+                kind: "net.download".into(),
+                target: target.clone(),
+                reason: reason.into(),
+                details: None,
+            },
+        )?,
+    }
+    Ok(target)
+}
+
 /// Demande à Ollama de télécharger un modèle de la liste, après ton accord. Les octets viennent
 /// d'Ollama : Forge n'envoie rien d'autre que le nom du modèle.
 pub fn model_install(
@@ -594,30 +723,17 @@ pub fn model_install(
         .find(|m| m.name == input.model)
         .ok_or_else(|| Refusal::Denied("Forge ne propose pas ce modèle.".into()))?;
     let base = local_base(engines, "ollama")?;
-    let target = format!("modele:{}", model.name);
-    match &input.grant {
-        Some(token) => {
-            if control.consume_kind(actor, token, "net.download")? != target {
-                return Err(Refusal::Denied(
-                    "Cette autorisation concerne un autre téléchargement.".into(),
-                ));
-            }
-        }
-        None => control.run(
-            actor,
-            &Request {
-                kind: "net.download".into(),
-                target: target.clone(),
-                reason: format!(
-                    "Télécharger le modèle d’IA « {} » avec Ollama ({} Go, licence {})",
-                    model.name,
-                    model.size_gb.to_string().replace('.', ","),
-                    model.licence
-                ),
-                details: None,
-            },
-        )?,
-    }
+    let target = allow_model(
+        control,
+        actor,
+        input,
+        &format!(
+            "Télécharger le modèle d’IA « {} » avec Ollama ({} Go, licence {})",
+            model.name,
+            model.size_gb.to_string().replace('.', ","),
+            model.licence
+        ),
+    )?;
     let body = json!({ "model": model.name, "stream": true }).to_string();
     let url = format!("{base}/api/pull");
     let mut done = false;

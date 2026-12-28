@@ -478,6 +478,7 @@ mod tests {
                 engines: crate::ai::LocalEngines::from_env(),
                 streams: crate::ai::Streams::default(),
                 downloads: crate::forge_source::Downloads::default(),
+                phone: None,
             },
             approver,
         )

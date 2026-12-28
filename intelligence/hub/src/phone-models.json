@@ -1,0 +1,17 @@
+[
+  {
+    "name": "gemma-4-e2b",
+    "label": "Gemma 4 · E2B",
+    "sizeGb": 2.5,
+    "memoryGb": 1.7,
+    "licence": "Apache 2.0",
+    "hint": "Le modèle libre de Google fait pour les téléphones. Il se trompe encore : vérifie ce qu’il affirme.",
+    "parameters": "2B",
+    "contextTokens": 4096,
+    "minMemoryMb": 6500,
+    "cacheMb": 1000,
+    "bytes": 2481831936,
+    "sha256": "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415",
+    "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/ee5aff3ceb300961612fa38b314dd4ff8dfabea0/gemma-4-E2B-it.litertlm"
+  }
+]

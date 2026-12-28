@@ -48,7 +48,7 @@ export function Bubble({ message, actions }: { message: Message; actions?: Excha
   );
 }
 
-function Copy({ text }: { text: string }) {
+export function Copy({ text }: { text: string }) {
   const [done, setDone] = useState(false);
   const copy = () => void navigator.clipboard?.writeText(text).then(() => (setDone(true), setTimeout(() => setDone(false), 1500)), () => undefined);
   return <button className="link" onClick={copy}>{done ? 'Copié' : 'Copier'}</button>;

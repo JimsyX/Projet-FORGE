@@ -27,7 +27,7 @@ pnpm test:desktop  # tests du backend Rust
 
 IA locale (facultative, hors ligne) : installe [Ollama](https://ollama.com/download) et ouvre-le. La page Forge AI le
 détecte et propose un modèle, avec sa taille et sa licence ; rien n'est téléchargé sans accord. L'IA distante est
-éteinte au départ. Sans moteur, tout fonctionne quand même : règles et connaissances d'abord, l'IA n'est qu'un
+éteinte au départ. Sur Android, l'IA est dans l'application : seul son modèle se télécharge (2,5 Go). Sans moteur, tout fonctionne quand même : règles et connaissances d'abord, l'IA n'est qu'un
 dernier recours.
 
 Hope : `pnpm dev:hope`. La clé `GEMINI_API_KEY` se place dans `brands/hope/apps/hope-home/.env.local` ; elle reste côté serveur (relais) et n'est jamais envoyée au navigateur.

@@ -1,4 +1,4 @@
-import { describeModel, Hub, PolicyStore, type HubLogEntry, type ProviderAdapter } from '@eco/ai-hub';
+import { describeModel, Hub, PHONE_MODELS, PolicyStore, type HubLogEntry, type ProviderAdapter } from '@eco/ai-hub';
 import { llamaCpp, ollama, openAICompatible } from '@eco/ai-providers';
 import type { ModelInfo } from '@eco/contracts';
 import { namespaced } from '@eco/core';
@@ -6,7 +6,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { localUserGate } from './control.ts';
 import { whileStill } from './motion.ts';
 import { SPACES } from './project-spaces.ts';
-import { appStorage, isDesktop, loadDesktop } from './platform.ts';
+import { appStorage, isAndroidApp, isDesktop, loadDesktop } from './platform.ts';
 
 /**
  * L'Intelligence Hub côté interface (chargé à la demande, avec la conversation ou les agents).
@@ -15,6 +15,7 @@ import { appStorage, isDesktop, loadDesktop } from './platform.ts';
  * - Ordinateur : tout passe par le backend Rust (adresses locales imposées, clés des IA
  *   distantes dans le trousseau, revérification de la confidentialité). L'interrupteur de l'IA
  *   distante est tenu par ce backend : la page ne peut pas l'allumer toute seule.
+ * - Android : le modèle tourne dans Forge, sur le téléphone. Aucune IA distante.
  */
 export interface Intelligence {
   hub: Hub;
@@ -38,6 +39,7 @@ const onDevice = (p: ProviderAdapter): ProviderAdapter => ({ ...p, complete: (..
 async function providers(): Promise<ProviderAdapter[]> {
   if (!isDesktop) return [ollama({ baseUrl: 'http://127.0.0.1:11434' }), llamaCpp({ baseUrl: 'http://127.0.0.1:8080' })].map(onDevice);
   const d = await loadDesktop();
+  if (isAndroidApp) return [onDevice(ollama({ id: 'telephone', label: 'LiteRT-LM', transport: d.desktopLocalTransport('telephone') }))];
   const list: ProviderAdapter[] = [ollama({ transport: d.desktopLocalTransport('ollama') }), llamaCpp({ transport: d.desktopLocalTransport('llamacpp') })].map(onDevice);
   for (const c of await d.listCloudProviders().catch(() => [])) {
     if (!c.hasKey) continue;
@@ -63,6 +65,7 @@ async function build(): Promise<Intelligence> {
     providers: await providers(),
     policy,
     gate: localUserGate,
+    ...(isAndroidApp && { proposed: PHONE_MODELS }),
     log: (entry) => {
       log.unshift(entry);
       log.length = Math.min(log.length, 50);

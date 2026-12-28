@@ -34,7 +34,7 @@ export const UPCOMING: readonly Upcoming[] = [
     name: 'Forge AI',
     icon: 'ai',
     hint: 'Un assistant qui fonctionne sur ton appareil. Rien n’en sort sans ton accord.',
-    items: ['La mémoire de tes projets et de tes préférences', 'Des choix guidés, à toucher plutôt qu’à écrire', 'L’IA sur le téléphone, sans ordinateur'],
+    items: ['La mémoire de tes projets et de tes préférences', 'Des choix guidés, à toucher plutôt qu’à écrire'],
   },
   {
     id: 'application',

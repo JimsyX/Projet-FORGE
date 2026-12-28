@@ -53,12 +53,14 @@ export default function Updates() {
         return (
           <Card key={kind} title={`${title} (${targets.length})`} icon={icon}>
             {!targets.length ? <Empty>Rien à suivre pour l’instant.</Empty> : (
-              <table className="updates">
-                <thead><tr><th>Nom</th><th>Version</th><th>Canal</th><th>Disponible</th><th /></tr></thead>
-                <tbody>
-                  {targets.map((t) => <Row key={t.id} target={t} available={byId.get(t.id)} busy={busy} run={run} />)}
-                </tbody>
-              </table>
+              <div className="table-scroll">
+                <table className="updates">
+                  <thead><tr><th>Nom</th><th>Version</th><th>Canal</th><th>Disponible</th><th /></tr></thead>
+                  <tbody>
+                    {targets.map((t) => <Row key={t.id} target={t} available={byId.get(t.id)} busy={busy} run={run} />)}
+                  </tbody>
+                </table>
+              </div>
             )}
           </Card>
         );

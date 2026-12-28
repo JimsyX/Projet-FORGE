@@ -1,12 +1,13 @@
-import { PROPOSED_MODELS } from '@eco/ai-hub';
+import { PROPOSED_MODELS, type ProposedModel } from '@eco/ai-hub';
 import { GateRefusedError } from '@eco/core';
 import { useState } from 'react';
 import { installModel, useChat } from '../../chat.ts';
-import { isDesktop } from '../../platform.ts';
+import { isAndroidApp, isDesktop } from '../../platform.ts';
+import { PhoneGuide } from './Phone.tsx';
 
 const go = (n: number) => `${n.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Go`;
 
-/** Téléphone ou tablette : pas encore d'IA sur l'appareil, et rien à installer. */
+/** Téléphone ou tablette. L'IA y fonctionne dans Forge pour Android ; pas dans un navigateur, ni sur iPhone. */
 export const isPhone = typeof navigator !== 'undefined' && /Android|iPhone|iPad/i.test(navigator.userAgent);
 
 /** Une page ouverte depuis Internet ne peut pas joindre un moteur de cet appareil : Ollama le refuse. */
@@ -14,11 +15,12 @@ const fromInternet = !isDesktop && typeof location !== 'undefined' && !['localho
 
 /** Comment avoir une IA ici : dit ce qui manque, ce que ça pèse, et ne télécharge rien sans accord. */
 export function ModelGuide({ engine, onCheck }: { engine: boolean; onCheck: () => void }) {
+  if (isAndroidApp) return <PhoneGuide />;
   if (isPhone) {
     return (
       <p>
-        Sur un téléphone, l’IA n’est pas encore possible : elle est en préparation. Forge répond déjà, sans IA, aux questions proposées
-        ci-dessous.
+        Sur un téléphone, l’IA fonctionne dans l’application Forge pour Android, pas dans un navigateur. Ici, Forge répond sans IA aux
+        questions proposées ci-dessous.
       </p>
     );
   }
@@ -45,11 +47,19 @@ export function ModelGuide({ engine, onCheck }: { engine: boolean; onCheck: () =
   );
 }
 
+interface ProposedModelsProps {
+  installed: readonly string[];
+  /** Défaut : ceux d'Ollama. */
+  models?: readonly ProposedModel[];
+  /** Octets déjà reçus : un téléchargement coupé reprend où il en était. */
+  received?: Readonly<Record<string, number>>;
+}
+
 /** Les modèles que Forge propose et qui ne sont pas encore là. */
-export function ProposedModels({ installed }: { installed: readonly string[] }) {
+export function ProposedModels({ installed, models = PROPOSED_MODELS, received = {} }: ProposedModelsProps) {
   const { download } = useChat();
   const [error, setError] = useState<string>();
-  const missing = PROPOSED_MODELS.filter((m) => !installed.includes(m.name));
+  const missing = models.filter((m) => !installed.includes(m.name));
   if (!missing.length) return null;
 
   const install = async (name: string) => {
@@ -80,7 +90,9 @@ export function ProposedModels({ installed }: { installed: readonly string[] }) 
                 <button className="btn btn-small" onClick={download.stop}>Annuler</button>
               </div>
             ) : (
-              <button className="btn" disabled={!!download} onClick={() => void install(m.name)}>Télécharger ({go(m.sizeGb)})</button>
+              <button className="btn" disabled={!!download} onClick={() => void install(m.name)}>
+                {received[m.name] ? `Reprendre (${go(received[m.name]! / 1e9)} sur ${go(m.sizeGb)})` : `Télécharger (${go(m.sizeGb)})`}
+              </button>
             )}
           </li>
         ))}

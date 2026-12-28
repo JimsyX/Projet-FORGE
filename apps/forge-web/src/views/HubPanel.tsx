@@ -5,8 +5,9 @@ import { useEffect, useState } from 'react';
 import { Badge, Card } from '../components/ui.tsx';
 import { MODE_LABELS, reloadIntelligence, type Intelligence } from '../intelligence.ts';
 import { useChat } from '../chat.ts';
-import { isDesktop, isMobileApp, loadDesktop } from '../platform.ts';
+import { isAndroidApp, isDesktop, isMobileApp, loadDesktop } from '../platform.ts';
 import { ProposedModels } from './assistant/ModelGuide.tsx';
+import { PhoneCard } from './assistant/Phone.tsx';
 
 const explain = (e: unknown) => (e instanceof GateRefusedError ? 'Refusé : rien n’a été modifié.' : e instanceof Error ? e.message : String(e));
 const LEVELS: Record<string, string> = { public: 'publiques', internal: 'internes', confidential: 'confidentielles', secret: 'secrètes' };
@@ -97,8 +98,9 @@ export default function HubPanel({ intel }: { intel: Intelligence }) {
           </>
         )}
         {status?.providers.some((p) => p.id === 'ollama' && p.available) && talkers.length > 0 && <ProposedModels installed={talkers.map((m) => m.name)} />}
-        {status && !engine && <p className="muted">Aucun moteur local n’est lancé sur cet appareil.</p>}
+        {status && !engine && !isAndroidApp && <p className="muted">Aucun moteur local n’est lancé sur cet appareil.</p>}
       </Card>
+      {isAndroidApp && <PhoneCard />}
 
       {canGoRemote && (
         <Card title="Confidentialité" icon="🔒">

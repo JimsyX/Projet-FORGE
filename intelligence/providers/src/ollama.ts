@@ -44,7 +44,7 @@ function parseLine<T>(schema: z.ZodType<T>, line: string): T {
     data = undefined;
   }
   const parsed = schema.safeParse(data);
-  if (!parsed.success) throw new ProviderError('réponse inattendue d’Ollama');
+  if (!parsed.success) throw new ProviderError('réponse inattendue du moteur');
   return parsed.data;
 }
 
@@ -57,7 +57,10 @@ export interface OllamaOptions {
   transport?: HttpTransport;
 }
 
-/** Ollama : IA locale, installation simple, gère le téléchargement des modèles. */
+/**
+ * Ollama : IA locale, installation simple, gère le téléchargement des modèles. L'IA du téléphone (ADR-170)
+ * parle comme lui, par le backend de Forge : même fournisseur, autre transport.
+ */
 export function ollama(options: OllamaOptions = {}): ProviderAdapter {
   const id = options.id ?? 'ollama';
   const transport = options.transport ?? fetchTransport(options.baseUrl ?? 'http://127.0.0.1:11434', { local: true });
@@ -68,7 +71,7 @@ export function ollama(options: OllamaOptions = {}): ProviderAdapter {
     available: (signal) => probe(transport, '/api/version', signal),
     async listModels(signal) {
       const parsed = Tags.safeParse(await callJson(transport, { method: 'GET', path: '/api/tags', signal }));
-      if (!parsed.success) throw new ProviderError('réponse inattendue d’Ollama (liste des modèles)');
+      if (!parsed.success) throw new ProviderError('réponse inattendue du moteur (liste des modèles)');
       // Un modèle qui calcule ailleurs n'est pas « sur ton appareil » : il n'est jamais proposé.
       const here = parsed.data.models.filter((m) => !m.remote_model && !m.remote_host && !/[:-]cloud$/i.test(m.name));
       return here.map((m) =>
@@ -105,11 +108,11 @@ export function ollama(options: OllamaOptions = {}): ProviderAdapter {
           onText(delta);
           if (part.done) last = part;
         });
-        if (!last) throw new ProviderError('la réponse d’Ollama s’est interrompue');
+        if (!last) throw new ProviderError('la réponse du moteur s’est interrompue');
         return { text, inputTokens: last.prompt_eval_count, outputTokens: last.eval_count, finish: last.done_reason === 'length' ? 'length' : 'stop' };
       }
       const parsed = Chat.safeParse(await callJson(transport, call));
-      if (!parsed.success) throw new ProviderError('réponse inattendue d’Ollama');
+      if (!parsed.success) throw new ProviderError('réponse inattendue du moteur');
       return { text: parsed.data.message.content, inputTokens: parsed.data.prompt_eval_count, outputTokens: parsed.data.eval_count };
     },
     async install(model, { onProgress, signal, grant }) {
