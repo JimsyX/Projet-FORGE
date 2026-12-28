@@ -1,6 +1,7 @@
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { GateRefusedError, type Gate, type GateRequest, type StorageAdapter } from '@eco/core';
 import type { Actor, AuditEntry, Decision, PermissionKind } from '@eco/contracts';
+import type { RemoteSwitch } from '@eco/ai-hub';
 import type { HttpResponse, HttpTransport } from '@eco/ai-providers';
 import type { LabGitHubStatus, PushRequest, PushResult } from '@eco/lab';
 import type { WebScreen } from '@eco/web-app';
@@ -100,8 +101,84 @@ export const deleteSecret = (reference: string, actor: Actor = LOCAL_USER) => ca
  * Moteur local (Ollama, llama.cpp) joint par le backend : adresse de cette machine et chemins
  * fixés côté Rust. La page ne choisit ni l'adresse, ni d'autres chemins.
  */
-export function desktopLocalTransport(engine: 'ollama' | 'llamacpp'): HttpTransport {
-  return ({ method, path, body }) => call<HttpResponse>('ai_local', { engine, method, path, body: body ?? null });
+export function desktopLocalTransport(engine: 'ollama' | 'llamacpp', actor: Actor = LOCAL_USER): HttpTransport {
+  return async ({ method, path, body, signal, onLine, grant }) => {
+    if (!onLine) return call<HttpResponse>('ai_local', { engine, method, path, body: body ?? null });
+    return stream(signal, onLine, (id, lines) =>
+      path === '/api/pull'
+        ? invoke<StreamReply>('ai_model_install', { actor, request: { id, model: (body as { model: string }).model, grant: grant ?? null }, onLine: lines })
+        : invoke<StreamReply>('ai_local_stream', { request: { id, engine, path, body }, onLine: lines }),
+    );
+  };
+}
+
+type StreamReply = HttpResponse & { lines: number };
+
+/**
+ * Une réponse au fil de l'eau. Les lignes et la fin arrivent par deux chemins différents : on attend d'avoir
+ * reçu toutes les lignes annoncées. Interrompre `signal` fait couper la connexion par le backend.
+ */
+async function stream(signal: AbortSignal | undefined, onLine: (line: string) => void, start: (id: string, lines: Channel<string>) => Promise<StreamReply>): Promise<HttpResponse> {
+  signal?.throwIfAborted();
+  const id = crypto.randomUUID();
+  let received = 0;
+  let problem: { error: unknown } | undefined;
+  let changed = () => {};
+  let again: ReturnType<typeof setInterval> | undefined;
+  const stop = () => {
+    // Répété : la demande peut arriver au backend un instant avant la réponse qu'elle doit arrêter.
+    const ask = () => void call('ai_local_stop', { id }).catch(() => undefined);
+    again ??= setInterval(ask, 300);
+    ask();
+    changed();
+  };
+  const lines = new Channel<string>((line) => {
+    received++;
+    if (!problem && !signal?.aborted) {
+      try {
+        onLine(line);
+      } catch (error) {
+        problem = { error };
+        stop();
+      }
+    }
+    changed();
+  });
+  signal?.addEventListener('abort', stop, { once: true });
+  try {
+    const reply = await start(id, lines);
+    while (received < reply.lines && !problem && !signal?.aborted) await new Promise<void>((next) => (changed = next));
+    if (problem) throw problem.error;
+    signal?.throwIfAborted();
+    return { status: reply.status, text: reply.text };
+  } catch (e) {
+    if (problem) throw problem.error;
+    signal?.throwIfAborted();
+    throw e instanceof Error ? e : new Error(errorText(e));
+  } finally {
+    clearInterval(again);
+    signal?.removeEventListener('abort', stop);
+  }
+}
+
+/** Au démarrage de la page : arrête les réponses que l'ancienne page attendait encore. */
+export const stopLocalAnswers = () => call<void>('ai_local_stop', { id: null });
+
+/** L'interrupteur de l'IA distante, tenu par le backend : l'allumer ouvre une fenêtre du système. */
+export function desktopRemoteSwitch(actor: Actor = LOCAL_USER): RemoteSwitch {
+  return {
+    enabled: () => call<boolean>('ai_cloud_enabled'),
+    async set(on) {
+      try {
+        await invoke<void>('ai_cloud_enable', { actor, on });
+      } catch (e) {
+        if (isBackendError(e) && (e.code === 'denied' || e.code === 'rejected' || e.code === 'expired')) {
+          throw new GateRefusedError(e.message, { kind: 'ai.cloud.sensitive', target: 'ia:distante', reason: e.message }, e.code);
+        }
+        throw new Error(errorText(e));
+      }
+    },
+  };
 }
 
 /**

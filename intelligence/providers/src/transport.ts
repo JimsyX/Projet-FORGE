@@ -9,6 +9,11 @@ export interface HttpRequest {
   /** Pour un backend qui revérifie (desktop) : autorisation à usage unique et sensibilité déclarée. */
   grant?: string;
   sensitivity?: Sensitivity;
+  /**
+   * Réponse au fil de l'eau : une ligne à la fois, dès qu'elle arrive (Ollama : JSON par ligne ; compatibles
+   * OpenAI : « data: … »). Appelé seulement si le moteur accepte la demande ; sinon, `text` porte l'erreur.
+   */
+  onLine?: (line: string) => void;
 }
 
 export interface HttpResponse {
@@ -46,7 +51,7 @@ export function assertLoopback(baseUrl: string): URL {
 export function fetchTransport(baseUrl: string, options: { local: boolean; fetch?: typeof fetch } = { local: true }): HttpTransport {
   const base = options.local ? assertLoopback(baseUrl) : new URL(baseUrl);
   const doFetch = options.fetch ?? globalThis.fetch.bind(globalThis);
-  return async ({ method, path, body, signal }) => {
+  return async ({ method, path, body, signal, onLine }) => {
     const url = new URL(path.replace(/^\//, ''), base.href.endsWith('/') ? base.href : `${base.href}/`);
     const res = await doFetch(url, {
       method,
@@ -54,19 +59,62 @@ export function fetchTransport(baseUrl: string, options: { local: boolean; fetch
       headers: body === undefined ? undefined : { 'content-type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+    if (onLine && res.ok && res.body) {
+      await readLines(res.body, onLine);
+      return { status: res.status, text: '' };
+    }
     return { status: res.status, text: await res.text() };
   };
 }
 
-/** Appelle et lit une réponse JSON ; une erreur du moteur devient un message lisible. */
-export async function callJson(transport: HttpTransport, request: HttpRequest): Promise<unknown> {
-  let res: HttpResponse;
+/** Découpe un flux en lignes ; un caractère accentué coupé entre deux morceaux est recollé. */
+async function readLines(body: ReadableStream<Uint8Array>, onLine: (line: string) => void): Promise<void> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let rest = '';
   try {
-    res = await transport(request);
+    for (;;) {
+      const { done, value } = await reader.read();
+      rest += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      const lines = rest.split('\n');
+      rest = lines.pop()!;
+      for (const line of lines) if (line.trim()) onLine(line);
+      if (done) break;
+    }
+    if (rest.trim()) onLine(rest);
   } catch (e) {
-    if (request.signal?.aborted) throw e;
+    // Couper la connexion : le moteur arrête de calculer.
+    await reader.cancel().catch(() => undefined);
+    throw e;
+  }
+}
+
+async function send(transport: HttpTransport, request: HttpRequest): Promise<HttpResponse> {
+  try {
+    return await transport(request);
+  } catch (e) {
+    // Une ligne illisible ou un arrêt gardent leur message ; le reste veut dire « injoignable ».
+    if (request.signal?.aborted || e instanceof ProviderError) throw e;
     throw new ProviderError(`moteur injoignable (${e instanceof Error ? e.message : String(e)})`);
   }
+}
+
+/**
+ * Appelle et lit une réponse ligne par ligne. Un transport qui ne sait pas envoyer au fil de l'eau rend tout
+ * dans `text` : les mêmes lignes sont alors lues à la fin.
+ */
+export async function callLines(transport: HttpTransport, request: HttpRequest, onLine: (line: string) => void): Promise<void> {
+  const res = await send(transport, { ...request, onLine });
+  if (res.status < 200 || res.status >= 300) readJson(res);
+  for (const line of res.text.split('\n')) if (line.trim()) onLine(line);
+}
+
+/** Appelle et lit une réponse JSON ; une erreur du moteur devient un message lisible. */
+export async function callJson(transport: HttpTransport, request: HttpRequest): Promise<unknown> {
+  return readJson(await send(transport, request));
+}
+
+function readJson(res: HttpResponse): unknown {
   let data: unknown = null;
   try {
     data = res.text ? JSON.parse(res.text) : null;

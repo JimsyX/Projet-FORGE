@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentRoleSchema } from './common.ts';
+import { AGENT_ROLES } from './common.ts';
 
 /**
  * Contrats de l'Intelligence Hub (docs/AI_ARCHITECTURE.md §4).
@@ -45,24 +45,31 @@ export const AI_MODES = ['local-only', 'auto', 'cloud-only'] as const;
 export const AIModeSchema = z.enum(AI_MODES);
 export type AIMode = z.infer<typeof AIModeSchema>;
 
-/** Politique d'IA d'une marque, surchargeable par projet. */
+/** Politique d'IA d'une marque, surchargeable par projet (un projet ne peut que restreindre le mode). */
 export const AIPolicySchema = z.strictObject({
   mode: AIModeSchema,
-  /** Sensibilités qui peuvent aller vers un moteur distant sans demande. Jamais « secret ». */
+  /**
+   * Une fois l'IA distante allumée : sensibilités qui partent sans nouvelle demande. Les autres attendent
+   * ton accord à chaque envoi. Jamais « secret ».
+   */
   allowCloudFor: z
     .array(SensitivitySchema)
     .refine((l) => !l.includes('secret'), 'un secret ne peut jamais être envoyé à une IA distante'),
   allowPreview: z.boolean(),
   maxCostPerTaskUsd: z.number().nonnegative().optional(),
-  preferredModels: z.partialRecord(AgentRoleSchema, z.string().min(1)).optional(),
+  preferredModels: z.partialRecord(z.enum([...AGENT_ROLES, 'assistant']), z.string().min(1)).optional(),
   /** Sensibilité des données du projet (défaut : « internal »). */
   dataSensitivity: SensitivitySchema.optional(),
 });
 export type AIPolicy = z.infer<typeof AIPolicySchema>;
 
+/**
+ * Au départ, l'IA distante est éteinte (ADR-169). L'allumer demande un accord, et ce qui vient d'un projet
+ * (« internal » ou plus) en demande un à chaque envoi.
+ */
 export const DEFAULT_AI_POLICY: AIPolicy = {
-  mode: 'auto',
-  allowCloudFor: ['public', 'internal'],
+  mode: 'local-only',
+  allowCloudFor: ['public'],
   allowPreview: false,
 };
 

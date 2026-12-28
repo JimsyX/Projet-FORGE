@@ -1,14 +1,16 @@
-import { AI_MODES, type AIMode, type Sensitivity } from '@eco/contracts';
-import type { HubStatus } from '@eco/ai-hub';
+import { AI_MODES, type AIMode, type AIPolicyPatch } from '@eco/contracts';
+import { nonCommercial, type HubStatus } from '@eco/ai-hub';
 import { GateRefusedError } from '@eco/core';
 import { useEffect, useState } from 'react';
 import { Badge, Card } from '../components/ui.tsx';
 import { MODE_LABELS, reloadIntelligence, type Intelligence } from '../intelligence.ts';
+import { useChat } from '../chat.ts';
 import { isDesktop, isMobileApp, loadDesktop } from '../platform.ts';
+import { ProposedModels } from './assistant/ModelGuide.tsx';
 
 const explain = (e: unknown) => (e instanceof GateRefusedError ? 'Refusé : rien n’a été modifié.' : e instanceof Error ? e.message : String(e));
 const LEVELS: Record<string, string> = { public: 'publiques', internal: 'internes', confidential: 'confidentielles', secret: 'secrètes' };
-const AGENT_LABELS: Record<string, string> = { assistant: 'Assistant', architect: 'Architecte', analyst: 'Analyste' };
+const AGENT_LABELS: Record<string, string> = { assistant: 'Conversation', architect: 'Architecte', analyst: 'Analyste' };
 const OUTCOME: Record<string, [string, 'ok' | 'warn' | 'danger' | 'neutral']> = {
   ok: ['Réponse', 'ok'],
   cached: ['Cache', 'neutral'],
@@ -16,22 +18,27 @@ const OUTCOME: Record<string, [string, 'ok' | 'warn' | 'danger' | 'neutral']> = 
   failed: ['Échec', 'danger'],
 };
 
+/** Une IA distante demande le coffre et la vérification du backend : application d'ordinateur seulement. */
+const canGoRemote = isDesktop && !isMobileApp;
+
 /** Réglages et état de l'Intelligence Hub : mode, moteurs, modèles, journal (sans contenu). */
-export default function HubPanel({ intel }: { intel: Intelligence; projectId?: string }) {
+export default function HubPanel({ intel }: { intel: Intelligence }) {
   const policy = intel.policy.get();
+  const { download } = useChat();
   const [status, setStatus] = useState<HubStatus>();
   const [error, setError] = useState<string>();
   const [rev, setRev] = useState(0);
+  const installing = download !== null;
 
   useEffect(() => {
     let alive = true;
-    void intel.hub.status(rev > 0).then((s) => alive && setStatus(s));
+    void intel.hub.status(true).then((s) => alive && setStatus(s));
     return () => {
       alive = false;
     };
-  }, [intel, rev]);
+  }, [intel, rev, installing]);
 
-  const change = async (patch: { mode?: AIMode; allowCloudFor?: Sensitivity[] }) => {
+  const change = async (patch: AIPolicyPatch) => {
     setError(undefined);
     try {
       await intel.policy.set(patch);
@@ -39,32 +46,18 @@ export default function HubPanel({ intel }: { intel: Intelligence; projectId?: s
       setError(explain(e));
     }
   };
-  const toggleCloud = (level: 'public' | 'internal', on: boolean) =>
-    change({ allowCloudFor: on ? [...new Set([...policy.allowCloudFor, level])] : policy.allowCloudFor.filter((l) => l !== level) });
+  const prefer = (id: string) => {
+    const { assistant: _before, ...others } = policy.preferredModels ?? {};
+    return change({ preferredModels: id ? { ...others, assistant: id } : others });
+  };
 
-  const anyLocal = status?.providers.some((p) => p.location === 'local' && p.available);
+  const engine = status?.providers.some((p) => p.location === 'local' && p.available);
+  const talkers = status?.models.filter((m) => m.capabilities.includes('chat')) ?? [];
+  const preferred = policy.preferredModels?.assistant ?? '';
 
   return (
     <>
-      <Card title="Intelligence Hub" icon="🧠" actions={<button className="btn btn-small" onClick={() => setRev((r) => r + 1)}>Actualiser</button>}>
-        <label className="field">
-          <span>Où l’IA peut-elle fonctionner ?</span>
-          <select aria-label="Mode de l’IA" value={policy.mode} onChange={(e) => void change({ mode: e.target.value as AIMode })}>
-            {AI_MODES.map((m) => <option key={m} value={m}>{MODE_LABELS[m]}</option>)}
-          </select>
-        </label>
-        <p className="muted">Données qui peuvent partir vers une IA distante, si tu en configures une :</p>
-        <div className="row">
-          <label className="toggle"><input type="checkbox" checked={policy.allowCloudFor.includes('public')} onChange={(e) => void toggleCloud('public', e.target.checked)} /><span>publiques</span></label>
-          <label className="toggle"><input type="checkbox" checked={policy.allowCloudFor.includes('internal')} onChange={(e) => void toggleCloud('internal', e.target.checked)} /><span>internes</span></label>
-        </div>
-        <p className="muted">
-          Les données <strong>confidentielles</strong> (e-mail, téléphone, IBAN…) restent sur ta machine, sauf si tu l’acceptes au cas par cas dans Forge Control.
-          Un <strong>secret</strong> (clé, mot de passe) n’est jamais envoyé.
-        </p>
-        {error && <p className="error" role="alert">{error}</p>}
-
-        <h3>Moteurs</h3>
+      <Card title="Modèles" icon="🧠" actions={<button className="btn btn-small" onClick={() => setRev((r) => r + 1)}>Actualiser</button>}>
         {!status ? (
           <p className="muted">Recherche des moteurs…</p>
         ) : (
@@ -76,59 +69,82 @@ export default function HubPanel({ intel }: { intel: Intelligence; projectId?: s
             ))}
           </ul>
         )}
-        {status && status.models.length > 0 && (
-          <table aria-label="Modèles disponibles">
-            <thead><tr><th>Modèle</th><th>Où</th><th>Niveau</th><th>Contexte</th></tr></thead>
-            <tbody>
-              {status.models.map((m) => (
-                <tr key={`${m.provider}/${m.name}`}>
-                  <td>{m.name}{m.stability === 'preview' && <> <Badge tone="warn">aperçu</Badge></>}</td>
-                  <td>{m.location === 'local' ? 'Cette machine' : 'Distant'}</td>
-                  <td>{'★'.repeat(m.quality)}</td>
-                  <td>{Math.round(m.contextTokens / 1000)} k</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {talkers.length > 0 && (
+          <>
+            <label className="field">
+              <span>Modèle pour la conversation</span>
+              <select aria-label="Modèle pour la conversation" value={talkers.some((m) => m.id === preferred) ? preferred : ''} onChange={(e) => void prefer(e.target.value)}>
+                <option value="">Forge choisit le meilleur</option>
+                {talkers.map((m) => <option key={m.id} value={m.id}>{m.location === 'cloud' ? '☁️ ' : ''}{m.name}</option>)}
+              </select>
+            </label>
+            <table aria-label="Modèles disponibles">
+              <thead><tr><th>Modèle</th><th>Où</th><th>Niveau</th></tr></thead>
+              <tbody>
+                {talkers.map((m) => (
+                  <tr key={m.id}>
+                    <td>
+                      {m.name}
+                      {m.stability === 'preview' && <> <Badge tone="warn">aperçu</Badge></>}
+                      {nonCommercial(m.name) && <> <Badge tone="warn">pas pour un projet à vendre</Badge></>}
+                    </td>
+                    <td>{m.location === 'local' ? 'Cet appareil' : 'Distant'}</td>
+                    <td><span role="img" aria-label={`${m.quality} sur 5`}>{'★'.repeat(m.quality)}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
         )}
-        {status && !anyLocal && (
-          <p className="muted">
-            Aucun moteur local n’est lancé. Pour une IA qui fonctionne hors ligne : installe <strong>Ollama</strong>, puis télécharge un modèle
-            (par exemple <code>ollama pull qwen2.5:3b</code> ; 3 milliards de paramètres ou plus pour l’Architecte).
-          </p>
-        )}
+        {status?.providers.some((p) => p.id === 'ollama' && p.available) && talkers.length > 0 && <ProposedModels installed={talkers.map((m) => m.name)} />}
+        {status && !engine && <p className="muted">Aucun moteur local n’est lancé sur cet appareil.</p>}
       </Card>
 
-      {isDesktop && !isMobileApp && <CloudProviders onChange={() => void reloadIntelligence().then(() => setRev((r) => r + 1))} />}
-      {isMobileApp && (
-        <Card title="IA distantes" icon="☁️">
+      {canGoRemote && (
+        <Card title="Confidentialité" icon="🔒">
+          <label className="field">
+            <span>Où l’IA peut-elle fonctionner ?</span>
+            <select aria-label="Mode de l’IA" value={policy.mode} onChange={(e) => void change({ mode: e.target.value as AIMode })}>
+              {AI_MODES.map((m) => <option key={m} value={m}>{MODE_LABELS[m]}</option>)}
+            </select>
+          </label>
+          {policy.mode !== 'local-only' && (
+            <label className="toggle">
+              <input type="checkbox" checked={policy.allowCloudFor.includes('public')} onChange={(e) => void change({ allowCloudFor: e.target.checked ? ['public'] : [] })} />
+              <span>Envoyer sans me redemander ce que j’écris hors d’un projet</span>
+            </label>
+          )}
           <p className="muted">
-            Sur téléphone, les IA distantes se configurent pour l’instant sur l’ordinateur. Le coffre-fort du téléphone (Keystore Android)
-            garde déjà ta clé de publication ; aucune clé n’est jamais enregistrée en clair.
+            Tout ce qui touche un <strong>projet</strong>, et les données <strong>personnelles</strong> (e-mail, téléphone, IBAN…), demande ton accord à chaque
+            envoi. Un <strong>secret</strong> (clé, mot de passe) n’est jamais envoyé.
           </p>
         </Card>
       )}
+      {error && <p className="error" role="alert">{error}</p>}
 
+      {canGoRemote && <CloudProviders onChange={() => void reloadIntelligence().then(() => setRev((r) => r + 1))} />}
       <Card title="Journal de l’IA" icon="🧾">
         <p className="muted">Ce que Forge retient de chaque demande : qui, quel modèle, où, combien de temps. Jamais le contenu.</p>
         {intel.log.length === 0 ? (
           <p className="muted">Aucune demande pour l’instant.</p>
         ) : (
-          <table aria-label="Journal de l’IA">
-            <thead><tr><th>Heure</th><th>Qui</th><th>Résultat</th><th>Modèle</th><th>Données</th><th>Détail</th></tr></thead>
-            <tbody>
-              {intel.log.slice(0, 15).map((e, i) => (
-                <tr key={i}>
-                  <td>{new Date(e.at).toLocaleTimeString('fr-FR')}</td>
-                  <td>{AGENT_LABELS[e.agent] ?? e.agent}</td>
-                  <td><Badge tone={OUTCOME[e.outcome]![1]}>{OUTCOME[e.outcome]![0]}</Badge></td>
-                  <td>{e.model ? `${e.location === 'cloud' ? '☁️' : '💻'} ${e.model}` : '—'}</td>
-                  <td>{LEVELS[e.sensitivity] ?? e.sensitivity}</td>
-                  <td className="muted">{e.durationMs !== undefined ? `${(e.durationMs / 1000).toFixed(1)} s · ` : ''}{e.reason}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-scroll">
+            <table className="ai-log" aria-label="Journal de l’IA">
+              <thead><tr><th>Heure</th><th>Qui</th><th>Résultat</th><th>Modèle</th><th>Données</th><th>Détail</th></tr></thead>
+              <tbody>
+                {intel.log.slice(0, 15).map((e, i) => (
+                  <tr key={i}>
+                    <td>{new Date(e.at).toLocaleTimeString('fr-FR')}</td>
+                    <td>{AGENT_LABELS[e.agent] ?? e.agent}</td>
+                    <td><Badge tone={OUTCOME[e.outcome]![1]}>{OUTCOME[e.outcome]![0]}</Badge></td>
+                    <td>{e.model ? `${e.location === 'cloud' ? '☁️' : '💻'} ${e.model}` : '—'}</td>
+                    <td>{LEVELS[e.sensitivity] ?? e.sensitivity}</td>
+                    <td className="muted">{e.durationMs !== undefined ? `${(e.durationMs / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} s · ` : ''}{e.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </Card>
     </>
@@ -180,7 +196,7 @@ function CloudProviders({ onChange }: { onChange: () => void }) {
   return (
     <Card title="IA distantes" icon="☁️">
       <p className="muted">
-        Facultatif. Tout service compatible avec l’API « chat/completions ». La clé est rangée dans le trousseau de ton système ;
+        Facultatif, et inutilisé tant que le réglage ci-dessus dit « Sur cet appareil seulement ». Tout service compatible avec l’API « chat/completions ». La clé est rangée dans le trousseau de ton système ;
         le backend l’ajoute lui-même à chaque envoi et revérifie que rien de confidentiel ne part sans ton accord.
       </p>
       {list && list.length > 0 && (

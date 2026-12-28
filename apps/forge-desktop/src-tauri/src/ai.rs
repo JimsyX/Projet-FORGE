@@ -2,17 +2,23 @@
 //!
 //! - **IA locale** (Ollama, llama.cpp) : adresses de cette machine uniquement, et seulement
 //!   les chemins utiles (liste des modèles, conversation). La page ne peut pas s'en servir
-//!   pour joindre autre chose.
-//! - **IA distante** : la clé reste dans le trousseau du système ; elle est ajoutée ici, jamais
-//!   dans la page. Le backend **revérifie** le contenu : un secret n'est jamais envoyé, et des
-//!   données confidentielles ne partent qu'avec une autorisation de Forge Control (jeton à usage
-//!   unique, ou demande dans une fenêtre du système). La page ne peut pas tricher en déclarant
-//!   ses données « internes ».
+//!   pour joindre autre chose, ni pour utiliser un modèle « cloud » d'Ollama : il passe par cette
+//!   machine, mais calcule sur Internet.
+//! - **Télécharger un modèle** : seulement ceux que Forge propose, et après ton accord.
+//! - **IA distante** : éteinte au départ. L'interrupteur est gardé ici ; l'allumer se confirme dans
+//!   une fenêtre du système. La clé reste dans le trousseau du système ; elle est ajoutée ici, jamais
+//!   dans la page. Le backend **revérifie** le contenu : un secret n'est jamais envoyé, et ce qui
+//!   vient d'un projet ne part qu'avec une autorisation de Forge Control pour cet envoi (jeton à
+//!   usage unique, ou demande dans une fenêtre du système). La page ne peut pas tricher en
+//!   déclarant « public » un texte qui contient une donnée personnelle.
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use crate::control::{redact, Actor, Control, Refusal, Request};
@@ -21,6 +27,9 @@ use crate::storage::Store;
 
 pub const SENSITIVITIES: [&str; 4] = ["public", "internal", "confidential", "secret"];
 const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
+/// Au fil de l'eau : une ligne porte quelques mots, enveloppés dans du JSON.
+const MAX_LINE_BYTES: u64 = 1024 * 1024;
+const MAX_STREAM_BYTES: usize = 32 * 1024 * 1024;
 
 fn rank(level: &str) -> usize {
     SENSITIVITIES.iter().position(|s| *s == level).unwrap_or(1)
@@ -118,6 +127,109 @@ pub trait Http: Send + Sync {
         body: Option<&str>,
         bearer: Option<&str>,
     ) -> Result<HttpReply, String>;
+
+    /// Envoie (POST) à un moteur local et remet chaque ligne de la réponse dès qu'elle arrive.
+    /// Une erreur du moteur revient dans `text`, comme avec `send`.
+    fn stream(
+        &self,
+        url: &str,
+        body: &str,
+        stop: &Stop,
+        on_line: &mut dyn FnMut(&str),
+    ) -> Result<HttpReply, String> {
+        let reply = self.send("POST", url, Some(body), None)?;
+        if !(200..300).contains(&reply.status) {
+            return Ok(reply);
+        }
+        for line in reply.text.lines().filter(|l| !l.trim().is_empty()) {
+            if stop.requested() {
+                return Err(STOPPED.into());
+            }
+            on_line(line);
+        }
+        Ok(HttpReply {
+            status: reply.status,
+            text: String::new(),
+        })
+    }
+}
+
+pub const STOPPED: &str = "arrêté à ta demande";
+
+/// Demande d'arrêt d'une réponse en cours. Couper la connexion fait cesser le calcul du moteur.
+#[derive(Default)]
+pub struct Stop {
+    asked: AtomicBool,
+    agent: Mutex<Option<ureq::Agent>>,
+}
+
+impl Stop {
+    pub fn requested(&self) -> bool {
+        self.asked.load(Ordering::SeqCst)
+    }
+
+    pub fn now(&self) {
+        self.asked.store(true, Ordering::SeqCst);
+        if let Some(agent) = self.agent.lock().ok().and_then(|mut a| a.take()) {
+            agent.shutdown();
+        }
+    }
+
+    /// Confie la connexion à couper ; coupée tout de suite si l'arrêt est déjà demandé.
+    fn hold(&self, agent: ureq::Agent) {
+        if let Ok(mut held) = self.agent.lock() {
+            *held = Some(agent);
+        }
+        if self.requested() {
+            self.now();
+        }
+    }
+}
+
+/// Réponses en cours, par numéro donné par la page.
+#[derive(Default)]
+pub struct Streams(Mutex<HashMap<String, Arc<Stop>>>);
+
+impl Streams {
+    const MAX: usize = 4;
+
+    fn begin(&self, id: &str) -> Result<Arc<Stop>, Refusal> {
+        if id.is_empty() || id.len() > 64 {
+            return Err(Refusal::Invalid("numéro de réponse non valable".into()));
+        }
+        let mut running = self.lock()?;
+        if running.contains_key(id) {
+            return Err(Refusal::Invalid("réponse déjà en cours".into()));
+        }
+        if running.len() >= Self::MAX {
+            return Err(Refusal::Denied("trop de réponses en même temps".into()));
+        }
+        let stop = Arc::new(Stop::default());
+        running.insert(id.into(), stop.clone());
+        Ok(stop)
+    }
+
+    fn end(&self, id: &str) {
+        if let Ok(mut running) = self.lock() {
+            running.remove(id);
+        }
+    }
+
+    /// Arrête une réponse, ou toutes (la page vient de redémarrer : plus personne ne les lit).
+    pub fn stop(&self, id: Option<&str>) -> Result<(), Refusal> {
+        for (key, stop) in self.lock()?.iter() {
+            if id.is_none_or(|wanted| wanted == key) {
+                stop.now();
+            }
+        }
+        Ok(())
+    }
+
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, HashMap<String, Arc<Stop>>>, Refusal> {
+        self.0
+            .lock()
+            .map_err(|_| Refusal::Internal("réponses indisponibles".into()))
+    }
 }
 
 /// Client HTTP : sans intermédiaire pour la machine locale, proxy du système pour l'extérieur.
@@ -193,6 +305,77 @@ impl Http for UreqHttp {
             .map_err(|e| e.to_string())?;
         Ok(HttpReply { status, text })
     }
+
+    fn stream(
+        &self,
+        url: &str,
+        body: &str,
+        stop: &Stop,
+        on_line: &mut dyn FnMut(&str),
+    ) -> Result<HttpReply, String> {
+        if !is_loopback(url) {
+            return Err("seul un moteur de cette machine répond au fil de l’eau".into());
+        }
+        // Un client par réponse : l'arrêter ne touche pas aux autres. Pas de durée totale (un modèle
+        // peut écrire longtemps) : la page coupe un moteur muet, et l'arrêt est toujours possible.
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .proxy(None)
+            .http_status_as_error(false)
+            .timeout_connect(Some(Duration::from_secs(5)))
+            .build()
+            .into();
+        stop.hold(agent.clone());
+        let failed = |e: String| {
+            if stop.requested() {
+                STOPPED.to_string()
+            } else {
+                e
+            }
+        };
+        let mut resp = agent
+            .post(url)
+            .header("Content-Type", "application/json")
+            .send(body)
+            .map_err(|e| failed(e.to_string()))?;
+        let status = resp.status().as_u16();
+        if !(200..300).contains(&status) {
+            let text = resp
+                .body_mut()
+                .with_config()
+                .limit(MAX_BODY_BYTES as u64)
+                .read_to_string()
+                .map_err(|e| failed(e.to_string()))?;
+            return Ok(HttpReply { status, text });
+        }
+        let mut reader = BufReader::new(resp.body_mut().as_reader());
+        let mut line = Vec::new();
+        let mut total = 0;
+        loop {
+            line.clear();
+            let n = (&mut reader)
+                .take(MAX_LINE_BYTES)
+                .read_until(b'\n', &mut line)
+                .map_err(|e| failed(e.to_string()))?;
+            if stop.requested() {
+                return Err(STOPPED.into());
+            }
+            total += n;
+            if n == 0 {
+                return Ok(HttpReply {
+                    status,
+                    text: String::new(),
+                });
+            }
+            if total > MAX_STREAM_BYTES || n as u64 == MAX_LINE_BYTES {
+                return Err("réponse trop volumineuse".into());
+            }
+            let text = String::from_utf8_lossy(&line);
+            let text = text.trim_end();
+            if !text.is_empty() {
+                on_line(text);
+            }
+        }
+    }
 }
 
 /// Vrai si l'adresse désigne cette machine (localhost, 127.0.0.1, [::1]).
@@ -239,6 +422,43 @@ pub const LOCAL_ROUTES: [(&str, &str); 5] = [
     ("POST", "/v1/chat/completions"),
 ];
 
+/// Adresse d'un moteur de cette machine.
+fn local_base<'a>(engines: &'a LocalEngines, engine: &str) -> Result<&'a str, Refusal> {
+    let base = match engine {
+        "ollama" => &engines.ollama,
+        "llamacpp" => &engines.llamacpp,
+        other => return Err(Refusal::Invalid(format!("moteur local inconnu : {other}"))),
+    };
+    if !is_loopback(base) {
+        return Err(Refusal::Denied(
+            "un moteur local doit être sur cette machine".into(),
+        ));
+    }
+    Ok(base)
+}
+
+/// Un modèle « cloud » d'Ollama (« nom:cloud », « nom:120b-cloud ») calcule sur Internet : ce n'est pas
+/// de l'IA locale, même s'il passe par le moteur de cette machine.
+fn is_ollama_cloud(model: &str) -> bool {
+    let model = model.trim().to_ascii_lowercase();
+    model.ends_with(":cloud") || model.ends_with("-cloud")
+}
+
+fn checked_body(body: Option<&Value>) -> Result<Option<String>, Refusal> {
+    let model = body.and_then(|b| b.get("model")).and_then(Value::as_str);
+    if model.is_some_and(is_ollama_cloud) {
+        return Err(Refusal::Denied(
+            "Ce modèle calcule sur Internet, pas sur cette machine : Forge ne l’utilise pas."
+                .into(),
+        ));
+    }
+    let body = body.map(Value::to_string);
+    if body.as_ref().is_some_and(|b| b.len() > MAX_BODY_BYTES) {
+        return Err(Refusal::Invalid("demande trop volumineuse".into()));
+    }
+    Ok(body)
+}
+
 pub fn local_request(
     engines: &LocalEngines,
     http: &dyn Http,
@@ -247,27 +467,177 @@ pub fn local_request(
     path: &str,
     body: Option<&Value>,
 ) -> Result<HttpReply, Refusal> {
-    let base = match engine {
-        "ollama" => &engines.ollama,
-        "llamacpp" => &engines.llamacpp,
-        other => return Err(Refusal::Invalid(format!("moteur local inconnu : {other}"))),
-    };
+    let base = local_base(engines, engine)?;
     if !LOCAL_ROUTES.contains(&(method, path)) {
         return Err(Refusal::Denied(format!(
             "chemin non permis : {method} {path}"
         )));
     }
-    if !is_loopback(base) {
-        return Err(Refusal::Denied(
-            "un moteur local doit être sur cette machine".into(),
-        ));
-    }
-    let body = body.map(Value::to_string);
-    if body.as_ref().is_some_and(|b| b.len() > MAX_BODY_BYTES) {
-        return Err(Refusal::Invalid("demande trop volumineuse".into()));
-    }
+    let body = checked_body(body)?;
     http.send(method, &format!("{base}{path}"), body.as_deref(), None)
         .map_err(|e| Refusal::Internal(format!("moteur local injoignable : {e}")))
+}
+
+/// Une conversation au fil de l'eau avec un moteur local.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocalStream {
+    /// Numéro choisi par la page, pour pouvoir arrêter cette réponse.
+    pub id: String,
+    pub engine: String,
+    pub path: String,
+    pub body: Value,
+}
+
+/// Fin d'une réponse au fil de l'eau. `lines` : nombre de lignes remises, pour que la page sache
+/// attendre les dernières (elles arrivent par un autre chemin que cette fin). `text` : l'erreur du moteur.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct StreamReply {
+    pub status: u16,
+    pub text: String,
+    pub lines: usize,
+}
+
+/// Chemins qui répondent au fil de l'eau.
+const STREAM_ROUTES: [&str; 2] = ["/api/chat", "/v1/chat/completions"];
+
+fn run_stream(
+    http: &dyn Http,
+    streams: &Streams,
+    id: &str,
+    url: &str,
+    body: &str,
+    on_line: &mut dyn FnMut(&str),
+) -> Result<StreamReply, Refusal> {
+    let stop = streams.begin(id)?;
+    let mut lines = 0;
+    let reply = http.stream(url, body, &stop, &mut |line| {
+        lines += 1;
+        on_line(line);
+    });
+    streams.end(id);
+    let reply = reply.map(|r| StreamReply {
+        status: r.status,
+        text: r.text,
+        lines,
+    });
+    reply.map_err(|e| {
+        if e == STOPPED {
+            Refusal::Rejected(e)
+        } else {
+            Refusal::Internal(format!("moteur local injoignable : {e}"))
+        }
+    })
+}
+
+pub fn local_stream(
+    engines: &LocalEngines,
+    http: &dyn Http,
+    streams: &Streams,
+    input: &LocalStream,
+    on_line: &mut dyn FnMut(&str),
+) -> Result<StreamReply, Refusal> {
+    let base = local_base(engines, &input.engine)?;
+    if !STREAM_ROUTES.contains(&input.path.as_str()) {
+        return Err(Refusal::Denied(format!(
+            "chemin non permis : {}",
+            input.path
+        )));
+    }
+    let body = checked_body(Some(&input.body))?.unwrap_or_default();
+    let url = format!("{base}{}", input.path);
+    run_stream(http, streams, &input.id, &url, &body, on_line)
+}
+
+// ---------------------------------------------------------------- Télécharger un modèle
+
+/// Un modèle proposé par Forge : la même liste que la page (`intelligence/hub/src/models.json`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct ProposedModel {
+    pub name: String,
+    #[serde(rename = "sizeGb")]
+    pub size_gb: f64,
+    pub licence: String,
+}
+
+pub fn proposed_models() -> &'static [ProposedModel] {
+    static M: OnceLock<Vec<ProposedModel>> = OnceLock::new();
+    M.get_or_init(|| {
+        serde_json::from_str(include_str!("../../../../intelligence/hub/src/models.json"))
+            .expect("liste de modèles valide")
+    })
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelInstall {
+    pub id: String,
+    pub model: String,
+    /// Autorisation « net.download » déjà donnée pour ce modèle.
+    #[serde(default)]
+    pub grant: Option<String>,
+}
+
+/// Demande à Ollama de télécharger un modèle de la liste, après ton accord. Les octets viennent
+/// d'Ollama : Forge n'envoie rien d'autre que le nom du modèle.
+pub fn model_install(
+    engines: &LocalEngines,
+    http: &dyn Http,
+    streams: &Streams,
+    control: &Control,
+    actor: &Actor,
+    input: &ModelInstall,
+    on_line: &mut dyn FnMut(&str),
+) -> Result<StreamReply, Refusal> {
+    let model = proposed_models()
+        .iter()
+        .find(|m| m.name == input.model)
+        .ok_or_else(|| Refusal::Denied("Forge ne propose pas ce modèle.".into()))?;
+    let base = local_base(engines, "ollama")?;
+    let target = format!("modele:{}", model.name);
+    match &input.grant {
+        Some(token) => {
+            if control.consume_kind(actor, token, "net.download")? != target {
+                return Err(Refusal::Denied(
+                    "Cette autorisation concerne un autre téléchargement.".into(),
+                ));
+            }
+        }
+        None => control.run(
+            actor,
+            &Request {
+                kind: "net.download".into(),
+                target: target.clone(),
+                reason: format!(
+                    "Télécharger le modèle d’IA « {} » avec Ollama ({} Go, licence {})",
+                    model.name,
+                    model.size_gb.to_string().replace('.', ","),
+                    model.licence
+                ),
+                details: None,
+            },
+        )?,
+    }
+    let body = json!({ "model": model.name, "stream": true }).to_string();
+    let url = format!("{base}/api/pull");
+    let mut done = false;
+    let reply = run_stream(http, streams, &input.id, &url, &body, &mut |line| {
+        done = done || line.contains(r#""status":"success""#);
+        on_line(line);
+    });
+    let outcome = match &reply {
+        Ok(_) if done => "installé",
+        Err(Refusal::Rejected(_)) => "arrêté",
+        _ => "échec",
+    };
+    control.append(
+        "ai.model.installed",
+        &actor.label(),
+        None,
+        Some(&target),
+        Some(outcome),
+    )?;
+    reply
 }
 
 // ---------------------------------------------------------------- IA distante
@@ -451,6 +821,58 @@ pub fn cloud_remove(
     Ok(())
 }
 
+/// L'interrupteur de l'IA distante. Il n'est pas rangé avec les données de la page (table `kv`) :
+/// elle peut le lire et demander à l'allumer, jamais le changer seule.
+pub fn cloud_enabled(store: &Store) -> Result<bool, Refusal> {
+    use rusqlite::OptionalExtension;
+    let value: Option<String> = store
+        .with(|c| {
+            c.query_row(
+                "SELECT value FROM switches WHERE name = 'ai.cloud'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+        })
+        .map_err(Refusal::Internal)?;
+    Ok(value.as_deref() == Some("on"))
+}
+
+/// Allumer demande toujours ton accord ; éteindre, jamais.
+pub fn cloud_enable(
+    store: &Store,
+    control: &Control,
+    actor: &Actor,
+    on: bool,
+) -> Result<(), Refusal> {
+    if cloud_enabled(store)? == on {
+        return Ok(());
+    }
+    if on {
+        control.run(
+            actor,
+            &Request {
+                kind: "ai.cloud.sensitive".into(),
+                target: "ia:distante".into(),
+                reason: "Allumer l’IA distante : tes messages pourront être envoyés sur Internet. Ce qui vient d’un projet te sera demandé à chaque envoi.".into(),
+                details: None,
+            },
+        )?;
+    }
+    let value = if on { "on" } else { "off" };
+    store
+        .with(|c| {
+            c.execute(
+                "INSERT INTO switches (name, value) VALUES ('ai.cloud', ?1) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+                [value],
+            )
+        })
+        .map_err(Refusal::Internal)?;
+    let event = if on { "ai.cloud.on" } else { "ai.cloud.off" };
+    control.append(event, &actor.label(), None, Some("ia:distante"), None)?;
+    Ok(())
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CloudChat {
@@ -494,6 +916,11 @@ pub fn cloud_chat(
     actor: &Actor,
     input: &CloudChat,
 ) -> Result<HttpReply, Refusal> {
+    if !cloud_enabled(store)? {
+        return Err(Refusal::Denied(
+            "L’IA distante est éteinte : rien n’est envoyé.".into(),
+        ));
+    }
     let p = cloud_get(store, &input.provider)?;
     let model = input
         .body
@@ -520,6 +947,11 @@ pub fn cloud_chat(
     let (detected, reasons) = detect(&text);
     let level = max_level(declared, detected);
     let note = |status: &str| format!("modèle {model} · données {level} · {status}");
+    let what = if level == "confidential" {
+        "des données confidentielles"
+    } else {
+        "du contenu de ton projet"
+    };
 
     if level == "secret" {
         control.append(
@@ -533,7 +965,7 @@ pub fn cloud_chat(
             "La demande contient un secret (clé, mot de passe…) : elle n’est pas envoyée.".into(),
         ));
     }
-    if level == "confidential" {
+    if level != "public" {
         match &input.grant {
             // Autorisation déjà donnée par toi pour cet envoi (jeton à usage unique).
             Some(token) => {
@@ -545,10 +977,7 @@ pub fn cloud_chat(
                 &Request {
                     kind: "ai.cloud.sensitive".into(),
                     target: format!("ia:{}", p.id),
-                    reason: format!(
-                        "Envoyer des données confidentielles à « {} » ({model}) ?",
-                        p.label
-                    ),
+                    reason: format!("Envoyer {what} à « {} » ({model}) ?", p.label),
                     details: Some(json!({ "raisons": reasons.join(", ") })),
                 },
             )?,
@@ -598,8 +1027,6 @@ mod tests {
     use super::*;
     use crate::control::tests::{human, setup};
     use crate::secrets::MemoryVault;
-    use std::sync::Mutex;
-
     type Call = (String, String, Option<String>, Option<String>);
 
     /// Serveur simulé : retient ce qu'il reçoit.
@@ -642,6 +1069,297 @@ mod tests {
                 cost: None,
             }],
         }
+    }
+
+    /// IA distante allumée par toi : consomme la première réponse prévue (`true`).
+    fn switch_on(store: &Store, control: &Control) {
+        cloud_enable(store, control, &human(), true).unwrap();
+    }
+
+    /// Petit moteur local : écrit ses morceaux un par un et dit quand la page raccroche.
+    fn engine(
+        chunks: Vec<(u64, &'static str)>,
+    ) -> (LocalEngines, std::thread::JoinHandle<(String, bool)>) {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let mut buf = vec![0u8; 8192];
+            let mut request = String::new();
+            // En-têtes puis corps : selon la machine, en un ou deux paquets.
+            while !request.contains("}") {
+                let n = sock.read(&mut buf).unwrap();
+                request.push_str(&String::from_utf8_lossy(&buf[..n]));
+            }
+            write!(sock, "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nTransfer-Encoding: chunked\r\n\r\n").unwrap();
+            for (wait, text) in chunks {
+                sock.set_read_timeout(Some(Duration::from_millis(wait.max(1))))
+                    .unwrap();
+                // Lire pendant l'attente : zéro octet veut dire que la page a raccroché.
+                if matches!(sock.read(&mut buf), Ok(0)) {
+                    return (request, true);
+                }
+                if write!(sock, "{:x}\r\n{}\r\n", text.len(), text).is_err() {
+                    return (request, true);
+                }
+            }
+            let _ = write!(sock, "0\r\n\r\n");
+            (request, false)
+        });
+        let engines = LocalEngines {
+            ollama: format!("http://127.0.0.1:{port}"),
+            llamacpp: "http://127.0.0.1:1".into(),
+        };
+        (engines, server)
+    }
+
+    fn ask(id: &str) -> LocalStream {
+        LocalStream {
+            id: id.into(),
+            engine: "ollama".into(),
+            path: "/api/chat".into(),
+            body: json!({ "model": "qwen3:1.7b", "stream": true, "messages": [] }),
+        }
+    }
+
+    #[test]
+    fn reponse_au_fil_de_l_eau_ligne_par_ligne() {
+        // La deuxième ligne arrive coupée en deux, au milieu d'un « é ».
+        let (engines, server) = engine(vec![
+            (0, "{\"a\":1}\n{\"b\":\""),
+            (30, "été\"}\n\n{\"c\":3}"),
+        ]);
+        let streams = Streams::default();
+        let mut lines = vec![];
+        let reply = local_stream(&engines, &UreqHttp::new(), &streams, &ask("r1"), &mut |l| {
+            lines.push(l.to_string())
+        })
+        .unwrap();
+        assert_eq!((reply.status, reply.lines), (200, 3));
+        assert_eq!(lines, ["{\"a\":1}", "{\"b\":\"été\"}", "{\"c\":3}"]);
+        let (request, _) = server.join().unwrap();
+        assert!(request.starts_with("POST /api/chat HTTP/1.1"));
+        assert!(streams.0.lock().unwrap().is_empty(), "plus rien en cours");
+    }
+
+    #[test]
+    fn arreter_coupe_tout_de_suite_meme_avant_le_premier_mot() {
+        for early in [true, false] {
+            // Un moteur qui met très longtemps : sans arrêt, ce test durerait une minute.
+            let first = if early { 60_000 } else { 0 };
+            let (engines, server) = engine(vec![(first, "{\"a\":1}\n"), (60_000, "{}\n")]);
+            let streams = Arc::new(Streams::default());
+            let (seen, started) = (Arc::new(Mutex::new(0)), std::time::Instant::now());
+            let run = {
+                let (streams, seen) = (streams.clone(), seen.clone());
+                std::thread::spawn(move || {
+                    local_stream(
+                        &engines,
+                        &UreqHttp::new(),
+                        &streams,
+                        &ask("r1"),
+                        &mut |_| *seen.lock().unwrap() += 1,
+                    )
+                })
+            };
+            std::thread::sleep(Duration::from_millis(300));
+            assert_eq!(*seen.lock().unwrap(), if early { 0 } else { 1 });
+            // Un autre numéro ne touche pas à cette réponse ; « tout arrêter », si.
+            streams.stop(Some("autre")).unwrap();
+            assert!(!run.is_finished());
+            streams.stop(if early { Some("r1") } else { None }).unwrap();
+            let refused = run.join().unwrap().unwrap_err();
+            assert!(
+                matches!(&refused, Refusal::Rejected(m) if m == STOPPED),
+                "{refused:?}"
+            );
+            assert!(started.elapsed() < Duration::from_secs(5));
+            assert!(
+                server.join().unwrap().1,
+                "le moteur voit la connexion coupée"
+            );
+        }
+    }
+
+    #[test]
+    fn au_fil_de_l_eau_seulement_les_conversations_de_cette_machine() {
+        let http = FakeHttp::default();
+        let engines = LocalEngines {
+            ollama: "http://127.0.0.1:11434".into(),
+            llamacpp: "http://127.0.0.1:8080".into(),
+        };
+        let streams = Streams::default();
+        let run = |input: LocalStream| local_stream(&engines, &http, &streams, &input, &mut |_| {});
+        for path in ["/api/pull", "/api/tags", "/api/delete"] {
+            let input = LocalStream {
+                path: path.into(),
+                ..ask("r")
+            };
+            assert!(matches!(run(input), Err(Refusal::Denied(_))), "{path}");
+        }
+        // Un modèle « cloud » d'Ollama passe par cette machine mais calcule sur Internet : refusé partout.
+        for model in [
+            "gpt-oss:120b-cloud",
+            "deepseek-v4.1-flash:cloud",
+            " X:CLOUD ",
+        ] {
+            let body = json!({ "model": model, "messages": [] });
+            let input = LocalStream {
+                body: body.clone(),
+                ..ask("r")
+            };
+            assert!(matches!(run(input), Err(Refusal::Denied(_))), "{model}");
+            let whole = local_request(&engines, &http, "ollama", "POST", "/api/chat", Some(&body));
+            assert!(matches!(whole, Err(Refusal::Denied(_))), "{model}");
+        }
+        assert!(http.calls.lock().unwrap().is_empty());
+        assert!(
+            run(ask("")).is_err(),
+            "un numéro est nécessaire pour pouvoir arrêter"
+        );
+        assert!(run(ask("r")).is_ok());
+        assert!(UreqHttp::new()
+            .stream("https://exemple.org/", "{}", &Stop::default(), &mut |_| {})
+            .is_err());
+    }
+
+    #[test]
+    fn telecharger_un_modele_propose_et_seulement_avec_ton_accord() {
+        let models = proposed_models();
+        assert!(models
+            .iter()
+            .all(|m| m.licence == "Apache 2.0" && m.size_gb > 0.0));
+        let install = |model: &str, grant: Option<String>| ModelInstall {
+            id: "m1".into(),
+            model: model.into(),
+            grant,
+        };
+        let http = FakeHttp::default();
+        let streams = Streams::default();
+        let engines = LocalEngines {
+            ollama: "http://127.0.0.1:11434".into(),
+            llamacpp: "http://127.0.0.1:8080".into(),
+        };
+        let (control, approver, ..) = setup(&[false, true, true]);
+        let run = |input: ModelInstall| {
+            model_install(
+                &engines,
+                &http,
+                &streams,
+                &control,
+                &human(),
+                &input,
+                &mut |_| {},
+            )
+        };
+        // Un modèle hors de la liste : refusé sans même demander.
+        assert!(matches!(
+            run(install("llama3:70b", None)),
+            Err(Refusal::Denied(_))
+        ));
+        assert!(approver.asked.lock().unwrap().is_empty());
+        // Tu refuses : rien ne part.
+        let name = &models[0].name;
+        assert!(matches!(
+            run(install(name, None)),
+            Err(Refusal::Rejected(_))
+        ));
+        assert!(http.calls.lock().unwrap().is_empty());
+        {
+            let asked = approver.asked.lock().unwrap();
+            assert!(
+                asked[0].contains(name.as_str()) && asked[0].contains(" Go"),
+                "{}",
+                asked[0]
+            );
+        }
+        // Tu acceptes : seul le nom du modèle part, vers Ollama.
+        run(install(name, None)).unwrap();
+        {
+            let calls = http.calls.lock().unwrap();
+            assert_eq!(calls[0].1, "http://127.0.0.1:11434/api/pull");
+            let body: Value = serde_json::from_str(calls[0].2.as_ref().unwrap()).unwrap();
+            assert_eq!(body, json!({ "model": name, "stream": true }));
+        }
+        // Une autorisation donnée pour un autre téléchargement ne sert pas ici.
+        let grant = control
+            .authorize(
+                &human(),
+                &Request {
+                    kind: "net.download".into(),
+                    target: "autre".into(),
+                    reason: "x".into(),
+                    details: None,
+                },
+            )
+            .unwrap();
+        assert!(matches!(
+            run(install(name, Some(grant.token))),
+            Err(Refusal::Denied(_))
+        ));
+        assert_eq!(http.calls.lock().unwrap().len(), 1);
+        let journal = serde_json::to_string(&control.audit(100).unwrap()).unwrap();
+        assert!(journal.contains("ai.model.installed"));
+    }
+
+    #[test]
+    fn ia_distante_eteinte_au_depart_et_allumee_seulement_par_toi() {
+        let (control, approver, ..) = setup(&[false, true]);
+        let store = Store::memory().unwrap();
+        let vault = MemoryVault::default();
+        let http = FakeHttp::default();
+        cloud_save(&store, &control, &human(), "forge", &provider()).unwrap();
+        vault
+            .set("secret://forge/ia/nuage", "sk-x-0000000000000000")
+            .unwrap();
+        let send = || {
+            let input = chat("bonjour", Some("public"), None);
+            cloud_chat(&store, &control, &vault, &http, &human(), &input)
+        };
+        // Éteinte : même un texte public ne part pas, et rien n'est demandé.
+        assert!(!cloud_enabled(&store).unwrap());
+        assert!(matches!(send(), Err(Refusal::Denied(_))));
+        assert!(approver.asked.lock().unwrap().is_empty());
+        // Écrire dans les données de la page n'allume rien.
+        store.set("ai.cloud", "on").unwrap();
+        assert!(!cloud_enabled(&store).unwrap());
+        // Refusée, elle reste éteinte ; acceptée, elle s'allume ; l'éteindre ne demande rien.
+        assert!(cloud_enable(&store, &control, &human(), true).is_err());
+        assert!(!cloud_enabled(&store).unwrap());
+        cloud_enable(&store, &control, &human(), true).unwrap();
+        assert!(send().is_ok());
+        cloud_enable(&store, &control, &human(), false).unwrap();
+        assert!(matches!(send(), Err(Refusal::Denied(_))));
+        assert_eq!(approver.asked.lock().unwrap().len(), 2);
+        assert_eq!(http.calls.lock().unwrap().len(), 1);
+        let journal = serde_json::to_string(&control.audit(100).unwrap()).unwrap();
+        assert!(journal.contains("ai.cloud.on") && journal.contains("ai.cloud.off"));
+    }
+
+    #[test]
+    fn ce_qui_vient_d_un_projet_attend_ton_accord_a_chaque_envoi() {
+        let (control, approver, ..) = setup(&[true, true, false, false]);
+        let store = Store::memory().unwrap();
+        let vault = MemoryVault::default();
+        let http = FakeHttp::default();
+        switch_on(&store, &control);
+        cloud_save(&store, &control, &human(), "forge", &provider()).unwrap();
+        vault
+            .set("secret://forge/ia/nuage", "sk-x-0000000000000000")
+            .unwrap();
+        // Sans niveau déclaré, le texte est traité comme venant d'un projet.
+        for (level, passes) in [
+            (Some("internal"), true),
+            (Some("internal"), false),
+            (None, false),
+        ] {
+            let input = chat("export const vies = 3;", level, None);
+            let sent = cloud_chat(&store, &control, &vault, &http, &human(), &input);
+            assert_eq!(sent.is_ok(), passes);
+        }
+        assert_eq!(http.calls.lock().unwrap().len(), 1);
+        assert!(approver.asked.lock().unwrap()[1].contains("contenu de ton projet"));
     }
 
     fn chat(text: &str, sensitivity: Option<&str>, grant: Option<String>) -> CloudChat {
@@ -711,6 +1429,23 @@ mod tests {
             .as_str()
             .unwrap_or_default()
             .is_empty());
+
+        // Au fil de l'eau, puis arrêtée au troisième morceau d'une très longue réponse.
+        let streams = Streams::default();
+        let input = LocalStream {
+            body: json!({ "model": model, "stream": true, "think": false, "messages": [{ "role": "user", "content": "Raconte une très longue histoire." }] }),
+            ..ask("reel")
+        };
+        let mut lines = 0;
+        let stopped = local_stream(&engines, &http, &streams, &input, &mut |l| {
+            assert!(serde_json::from_str::<Value>(l).is_ok());
+            lines += 1;
+            if lines == 3 {
+                streams.stop(Some("reel")).unwrap();
+            }
+        });
+        assert!(matches!(stopped, Err(Refusal::Rejected(_))));
+        assert_eq!(lines, 3);
     }
 
     #[test]
@@ -784,10 +1519,11 @@ mod tests {
 
     #[test]
     fn envoi_distant_la_cle_reste_dans_le_backend() {
-        let (control, ..) = setup(&[]);
+        let (control, ..) = setup(&[true]);
         let store = Store::memory().unwrap();
         let vault = MemoryVault::default();
         let http = FakeHttp::default();
+        switch_on(&store, &control);
         cloud_save(&store, &control, &human(), "forge", &provider()).unwrap();
         // Sans clé : rien ne part.
         assert!(cloud_chat(
@@ -796,7 +1532,7 @@ mod tests {
             &vault,
             &http,
             &human(),
-            &chat("idée", None, None)
+            &chat("idée", Some("public"), None)
         )
         .is_err());
         vault
@@ -828,10 +1564,11 @@ mod tests {
     #[test]
     fn la_page_ne_peut_pas_tricher_sur_la_sensibilite() {
         // La page déclare « public », mais le texte contient un e-mail : on te demande ; refusé → rien ne part.
-        let (control, approver, ..) = setup(&[false]);
+        let (control, approver, ..) = setup(&[true, false]);
         let store = Store::memory().unwrap();
         let vault = MemoryVault::default();
         let http = FakeHttp::default();
+        switch_on(&store, &control);
         cloud_save(&store, &control, &human(), "forge", &provider()).unwrap();
         vault
             .set("secret://forge/ia/nuage", "sk-x-0000000000000000")
@@ -846,7 +1583,7 @@ mod tests {
         );
         assert!(matches!(r, Err(Refusal::Rejected(_))));
         assert!(http.calls.lock().unwrap().is_empty());
-        assert!(approver.asked.lock().unwrap()[0].contains("confidentielles"));
+        assert!(approver.asked.lock().unwrap()[1].contains("confidentielles"));
         // Un secret ne part jamais, même déclaré « public ».
         let r = cloud_chat(
             &store,
@@ -862,10 +1599,11 @@ mod tests {
 
     #[test]
     fn jeton_d_autorisation_consomme_une_seule_fois() {
-        let (control, approver, ..) = setup(&[true]);
+        let (control, approver, ..) = setup(&[true, true]);
         let store = Store::memory().unwrap();
         let vault = MemoryVault::default();
         let http = FakeHttp::default();
+        switch_on(&store, &control);
         cloud_save(&store, &control, &human(), "forge", &provider()).unwrap();
         vault
             .set("secret://forge/ia/nuage", "sk-x-0000000000000000")
@@ -896,8 +1634,8 @@ mod tests {
         .unwrap();
         assert_eq!(
             approver.asked.lock().unwrap().len(),
-            1,
-            "pas de seconde fenêtre"
+            2,
+            "allumer, puis cet envoi : pas de seconde fenêtre"
         );
         let again = cloud_chat(
             &store,

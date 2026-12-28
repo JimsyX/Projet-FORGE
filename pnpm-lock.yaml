@@ -70,6 +70,9 @@ importers:
       '@eco/ai-agents':
         specifier: workspace:^
         version: link:../../intelligence/agents
+      '@eco/ai-chat':
+        specifier: workspace:^
+        version: link:../../intelligence/chat
       '@eco/ai-hub':
         specifier: workspace:^
         version: link:../../intelligence/hub
@@ -280,6 +283,18 @@ importers:
       '@eco/control':
         specifier: workspace:^
         version: link:../../packages/control
+
+  intelligence/chat:
+    dependencies:
+      '@eco/ai-hub':
+        specifier: workspace:^
+        version: link:../hub
+      '@eco/core':
+        specifier: workspace:^
+        version: link:../../core
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   intelligence/hub:
     dependencies:
@@ -530,6 +545,9 @@ importers:
       '@eco/ai-agents':
         specifier: workspace:^
         version: link:../../intelligence/agents
+      '@eco/ai-chat':
+        specifier: workspace:^
+        version: link:../../intelligence/chat
       '@eco/ai-hub':
         specifier: workspace:^
         version: link:../../intelligence/hub

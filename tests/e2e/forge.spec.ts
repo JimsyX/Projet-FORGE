@@ -1,12 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
+import { fakeOllama, LOCAL_AI } from './ollama.ts';
 import { createGameProject } from './project.ts';
 
 // Parcours complet de Forge : il garantit qu'aucune fonctionnalité n'est perdue
 // lors des évolutions (réorganisation, mises à jour de dépendances…).
-
-// Moteurs d'IA locaux que Forge cherche sur la machine (absents pendant les tests, sauf simulation).
-const LOCAL_AI = /^http:\/\/127\.0\.0\.1:(11434|8080)\//;
 
 function watchErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -232,18 +230,6 @@ test('mises à jour appliquées et conservées après rechargement', async ({ pa
   await page.reload();
   const row = page.locator('tr', { hasText: 'forge.ai.references' });
   await expect(row.locator('.badge').first()).toHaveText('v1.1.0');
-  expect(errors).toEqual([]);
-});
-
-test('l’assistant répond sans erreur', async ({ page }) => {
-  const errors = watchErrors(page);
-  await page.goto('/#/assistant');
-  await page.getByRole('button', { name: 'Quels outils utiliser ?' }).click();
-  await page.getByRole('button', { name: 'WebGPU' }).click();
-  await page.getByLabel('Question').fill('Comment trouver un nom accrocheur ?');
-  await click(page, 'Demander');
-  await page.goto('/#/documentation');
-  await page.getByPlaceholder('Rechercher…').fill('mises à jour');
   expect(errors).toEqual([]);
 });
 
@@ -638,28 +624,6 @@ test('Contrôle : un refus n’installe rien, et tout est journalisé', async ({
   expect(errors).toEqual([]);
 });
 
-/** Ollama simulé sur la machine locale (aucun vrai modèle pendant les tests). */
-async function fakeOllama(page: Page, answer: (body: { format?: string; messages: { content: string }[] }) => string) {
-  const seen: { messages: { content: string }[] }[] = [];
-  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'GET, POST' };
-  await page.route('http://127.0.0.1:8080/**', (route) => route.abort('connectionrefused'));
-  await page.route('http://127.0.0.1:11434/**', async (route) => {
-    const req = route.request();
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-    const path = new URL(req.url()).pathname;
-    const json = (body: unknown) => route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    if (path === '/api/version') return json({ version: '0.40.0' });
-    if (path === '/api/tags') return json({ models: [{ name: 'qwen2.5:7b', details: { parameter_size: '7.6B' } }] });
-    if (path === '/api/chat') {
-      const body = req.postDataJSON() as { format?: string; messages: { content: string }[] };
-      seen.push(body);
-      return json({ message: { role: 'assistant', content: answer(body) }, done: true, prompt_eval_count: 20, eval_count: 10 });
-    }
-    return route.fulfill({ status: 404, headers: cors, body: '{}' });
-  });
-  return seen;
-}
-
 test('Agents : l’Analyste lit, l’Architecte propose, tu décides', async ({ page }) => {
   const errors = watchErrors(page);
   // Aucun moteur d'IA sur la machine.
@@ -683,33 +647,15 @@ test('Agents : l’Analyste lit, l’Architecte propose, tu décides', async ({ 
   expect(errors).toEqual([]);
 });
 
-test('Intelligence Hub : un modèle local répond, et l’Architecte propose à partir d’un objectif', async ({ page }) => {
+test('Avec un modèle local, l’Architecte et le Développeur proposent à partir d’un objectif', async ({ page }) => {
   const errors = watchErrors(page);
-  const seen = await fakeOllama(page, (body) =>
+  const { seen } = await fakeOllama(page, (body) =>
     body.format === 'json' && body.messages.some((m) => m.content.includes('Modification demandée'))
       ? JSON.stringify({ summary: 'Une fonction pour vider la liste, dans un nouveau fichier.', files: [{ path: 'src/vider.ts', content: 'export const vider = (liste: string[]) => liste.splice(0);\n' }] })
       : body.format === 'json'
       ? JSON.stringify({ title: 'Lucioles cachées', explanation: 'Donner envie d’explorer.', features: [{ name: 'Lucioles à collectionner', description: 'Des lucioles cachées dans chaque niveau' }] })
-      : 'Une luciole veille, la forêt s’éclaire doucement.',
+      : 'Bonjour',
   );
-  await page.goto('/#/assistant');
-  await expect(page.getByRole('table', { name: 'Modèles disponibles' })).toContainText('qwen2.5:7b');
-  await page.getByLabel('Autoriser l’IA en dernier recours').check();
-  await page.getByLabel('Question').fill('Écris un court poème sur une luciole');
-  await click(page, 'Demander');
-  await expect(page.getByText('Une luciole veille')).toBeVisible();
-  await expect(page.locator('.route')).toContainText('💻 Local');
-  await expect(page.locator('.route')).toContainText('qwen2.5:7b');
-  await expect(page.getByRole('table', { name: 'Journal de l’IA' })).toContainText('Réponse');
-  // Le journal ne garde jamais le contenu.
-  await expect(page.getByRole('table', { name: 'Journal de l’IA' })).not.toContainText('poème');
-
-  // Mode « local uniquement » : quitter ce mode demanderait ton accord.
-  await page.getByLabel('Mode de l’IA').selectOption('local-only');
-  await page.getByLabel('Mode de l’IA').selectOption('auto');
-  await decide(page, 'Refuser', /IA distante/);
-  await expect(page.getByLabel('Mode de l’IA')).toHaveValue('local-only');
-
   await createProject(page);
   await openSection(page, 'Agents');
   await page.getByLabel('Objectif pour l’Architecte').fill('Donner envie d’explorer chaque niveau');

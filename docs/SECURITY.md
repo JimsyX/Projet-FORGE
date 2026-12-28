@@ -36,7 +36,7 @@ _Statut : **approuvée** · Voir aussi : [AUDIT](AUDIT.md) §4 pour les risques 
 | `data.migrate` | migrer des données ou un Blueprint | **approbation** + sauvegarde automatique |
 | `system.exec` | lancer un processus, accéder au réseau | **approbation**, uniquement dans le Runtime isolé |
 | `deploy` | publier, déployer | **approbation**, jamais automatique |
-| `ai.cloud.sensitive` | envoyer des données confidentielles à une IA distante | **approbation** explicite, au cas par cas |
+| `ai.cloud.sensitive` | allumer l'IA distante ; lui envoyer des données non publiques | **approbation** explicite, au cas par cas |
 | `app.publish` | publier un jeu en application Android ou en fichier Google Play, créer ou reprendre les clés de l'auteur (14h, 14l-3) | **approbation** à chaque fois, **humain seulement** |
 
 Décisions possibles : `allow` · `ask` (approbation) · `deny`. L'utilisateur peut assouplir `ask` en `allow` pour un projet et une permission précis. Ce choix est lui-même journalisé et révocable. `deploy` et `ai.cloud.sensitive` ne peuvent **pas** passer en `allow` permanent.
@@ -67,6 +67,8 @@ Les secrets sont référencés par `secret://marque/projet/nom` dans les configu
 
 **IA (phase 6).** Clés des IA distantes : `secret://forge/ia/<fournisseur>`, dans le trousseau. Pour chaque envoi, le backend Rust relit le contenu : un secret détecté bloque l'envoi ; des données personnelles (e-mail, téléphone, IBAN, n° de sécurité sociale, carte bancaire) le rendent confidentiel, et il faut alors un jeton d'autorisation à usage unique délivré par Forge Control (`ai.cloud.sensitive`, toujours demandé à un humain) ou l'accord donné dans une fenêtre du système. Le journal de l'IA ne garde que des métadonnées (modèle, durée, sensibilité), jamais le contenu ni la clé. La sensibilité réglée pour un projet s'applique à **toutes** ses données envoyées à l'IA, quel que soit le niveau qu'un agent leur déclare (correction du 16/12/2026, ADR-073 : avant, le Blueprint d'un projet confidentiel résumé par l'Analyste était envoyé comme « interne », donc sans demande d'accord).
 
+**Conversation et IA distante (ADR-169).** L'IA distante est **éteinte au départ**, et une ancienne politique repart éteinte. Dans l'application, l'interrupteur est gardé par le backend Rust (`ai_cloud_enable`, table `switches`) : l'allumer demande l'accord d'un humain et s'inscrit au journal (`ai.cloud.on`, `ai.cloud.off`) ; éteint, tout envoi est refusé, quoi que dise la page. Allumée, seul ce qui est public part sans être redemandé ; les données d'un projet, internes ou confidentielles, demandent un jeton à usage unique **à chaque envoi**. Les modèles « cloud » d'Ollama sont écartés deux fois (page et backend). Un modèle ne se télécharge que s'il est dans la liste de Forge, avec un jeton `net.download` pour ce modèle. Un message qui contient un secret n'est ni gardé, ni envoyé, même à l'IA de l'appareil. Les réponses de l'IA sont affichées comme du texte : ni lien à toucher, ni image, ni HTML.
+
 ## 7. Runtime
 
 Le code généré ou importé s'exécute **hors** du processus principal, avec des limites explicites : temps, mémoire, réseau (aucun ou liste autorisée) et fichiers (dossier du projet, en lecture seule par défaut). Arrêt forcé garanti. Voir [ARCHITECTURE](ARCHITECTURE.md) §4.5.
@@ -88,7 +90,7 @@ Règle : **ne pas synchroniser automatiquement les secrets ou données sensibles
 
 **En place (phase 10).**
 - **Rien d'automatique** : la synchronisation se fait par paquet, créé et ouvert par l'humain. Aucun serveur, aucun envoi réseau.
-- **Jamais transmis** : réglages et journal de Forge Control, politique de l'IA, journaux d'exécution, clés et secrets (le coffre-fort reste sur l'appareil). Tout élément dont le contenu ressemble à un secret est exclu à l'envoi, et un paquet modifié à la main qui en contiendrait est **refusé** à la réception.
+- **Jamais transmis** : réglages et journal de Forge Control, politique de l'IA, conversations avec Forge AI, journaux d'exécution, clés et secrets (le coffre-fort reste sur l'appareil). Tout élément dont le contenu ressemble à un secret est exclu à l'envoi, et un paquet modifié à la main qui en contiendrait est **refusé** à la réception.
 - **Confidentiel** : exclu par défaut ; inclus seulement après une approbation `data.migrate` (Forge Control) ; sensibilité `secret` : jamais. Si la politique de l'IA est illisible, tout est traité comme confidentiel.
 - **Pas d'écrasement silencieux** : un élément modifié des deux côtés est un conflit, tranché par l'humain ; l'application est refusée si l'appareil a changé depuis le plan ; tout ce qui est remplacé est sauvegardé d'abord (annulation possible) ; chaque réception demande `data.migrate`.
 - **Paquet** : chiffré par défaut (AES-256-GCM, PBKDF2-SHA-256 600 000 itérations, sel et vecteur aléatoires) ; un mauvais mot de passe ne révèle rien. Chaque élément est vérifié (empreinte, marque, forme) avant d'être proposé ; un projet reçu est validé comme un projet créé dans Forge.
