@@ -74,7 +74,7 @@ const pictureOf = async (app: WebApp, opaque: boolean) => {
 /** Le jeu du projet, tel qu'il est gardé sur cet appareil. */
 async function appOf({ projectId, print }: WebGameSource): Promise<WebApp> {
   const app = await webGames().get(projectId);
-  if (app?.print !== print) throw new WebAppError('Les fichiers de ce jeu ne sont pas sur cet appareil. Va dans « Créer », et redonne son .zip.');
+  if (app?.print !== print) throw new WebAppError('Les fichiers de ce jeu ne sont pas sur cet appareil. Va dans « Créer », et redonne son fichier.');
   return app;
 }
 

@@ -103,7 +103,7 @@ const ENGINE = {
   id: 'prj_moteur',
   blueprint: {
     tools: [
-      { item: { id: 'tool.engine-lab', name: 'Laboratoire moteur', description: LAB, maturity: 'prototype' } },
+      { item: { id: 'tool.engine-lab', name: 'BoréalFX', description: LAB, maturity: 'prototype' } },
       { item: { id: 'tool.site-builder', name: 'Constructeur de site', description: 'Une page sans coder.', maturity: 'prototype' } },
       { item: { id: 'tool.ui-builder', name: 'Constructeur d’interface', description: 'Construire des écrans.', maturity: 'prévu' } },
       { item: { id: 'tool.packager-desktop', name: 'Empaqueteur bureau', description: 'Applications Windows et Linux.', maturity: 'prototype' } },
@@ -114,7 +114,7 @@ const ENGINE = {
 } as unknown as Project;
 const ENGINE_PLAN = [
   { id: 'prepare', title: 'Préparation', tasks: [{ title: 'Répondre au questionnaire' }, { title: 'Valider le plan et la vision', tool: 'Forge AI' }] },
-  { id: 'create', title: 'Création', tasks: [{ title: LAB, tool: 'Laboratoire moteur' }, { title: 'Construire des écrans.', tool: 'Constructeur d’interface' }, { title: 'Placer objets, lumières et caméras.', tool: 'Éditeur de scène' }] },
+  { id: 'create', title: 'Création', tasks: [{ title: LAB, tool: 'BoréalFX' }, { title: 'Construire des écrans.', tool: 'Constructeur d’interface' }, { title: 'Placer objets, lumières et caméras.', tool: 'Éditeur de scène' }] },
   { id: 'verify', title: 'Vérification', tasks: [{ title: 'Dérouler le plan de tests', tool: 'Forge AI · Tests' }, { title: 'Écrire le mode d’emploi' }] },
   { id: 'deliver', title: 'Livraison', tasks: [{ title: 'Paquets Android / iOS', tool: 'Empaqueteur mobile' }] },
 ];
@@ -127,10 +127,10 @@ describe('prochaine étape utile : on ne reste plus bloqué', () => {
   });
 
   it('une étape qui n’est que la description d’un outil prend son nom court, et ouvre l’outil', () => {
-    const v = stepView(item('create', LAB, 'Laboratoire moteur'), ENGINE);
-    expect(v.title).toBe('Laboratoire moteur');
+    const v = stepView(item('create', LAB, 'BoréalFX'), ENGINE);
+    expect(v.title).toBe('BoréalFX');
     expect(v.detail).toBe(LAB);
-    expect(v.action).toEqual({ kind: 'open', href: '#/moteur', label: 'Ouvrir le Laboratoire moteur' });
+    expect(v.action).toEqual({ kind: 'open', href: '#/moteur', label: 'Ouvrir BoréalFX' });
     // L'éditeur de scène existe dans le Laboratoire depuis 14e : il s'ouvre directement.
     expect(stepView(item('create', 'Placer objets, lumières et caméras.', 'Éditeur de scène'), ENGINE).action).toMatchObject({ kind: 'open', href: '#/moteur/editeur/prj_moteur', label: 'Ouvrir la scène du projet' });
     // Les étapes générales mènent à la section du projet où elles se font.

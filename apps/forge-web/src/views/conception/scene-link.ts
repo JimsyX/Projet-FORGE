@@ -3,7 +3,7 @@ import { build, checkPlan, toGlb, type Library, type Plan } from '@eco/architect
 /**
  * Le lien entre la Conception 3D et l'éditeur de scène (14e), sur cet appareil.
  *
- * - « Placer dans ma scène » laisse le plan en attente, puis ouvre le Laboratoire moteur : l'éditeur
+ * - « Placer dans ma scène » laisse le plan en attente, puis ouvre BoréalFX : l'éditeur
  *   le reconstruit et le pose **à sa vraie taille**.
  * - L'éditeur désigne un modèle par l'empreinte de son contenu. Le fichier .glb d'un plan étant
  *   toujours le même, on retient « empreinte → plan » : à la réouverture de la scène, l'objet est

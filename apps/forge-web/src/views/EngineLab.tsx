@@ -75,7 +75,7 @@ function SeeItsFace({ engine }: { engine: EngineHandle }) {
 }
 
 /**
- * Laboratoire moteur (phases 14a à 14e) : le moteur graphique de Forge (Rust + wgpu, en
+ * BoréalFX (phases 14a à 14e) : le moteur graphique de Forge (Rust + wgpu, en
  * WebAssembly) dessine cinq scènes d'essai : 1 à 10 000 cubes (chacun est un objet de l'ECS mis
  * à jour 60 fois par seconde), des objets 3D éclairés (caméra en orbite : glisser pour tourner,
  * molette ou pincement pour zoomer), un plan 2D (sprites et texte), les ressources importées
@@ -358,9 +358,9 @@ export default function EngineLab({ scene, project, level }: { scene?: string; p
       ) : (
       <header className="page-head">
         <div>
-          <h1>Laboratoire moteur</h1>
+          <h1>BoréalFX</h1>
           <p className="lead">
-            Le moteur graphique de Forge, écrit en Rust et compilé pour fonctionner partout : ordinateur, téléphone et navigateur. Il dessine avec
+            BoréalFX est le moteur graphique de Forge et de Boreal, écrit en Rust et compilé pour fonctionner partout : ordinateur, téléphone et navigateur. Il dessine avec
             <strong> WebGPU</strong> quand l’appareil le permet, et avec <strong>WebGL2</strong> sinon. Cette scène d’essai est la première pierre des
             futurs jeux et applications créés avec Forge : chaque cube est un <strong>objet</strong> du jeu, mis à jour 60 fois par seconde.
           </p>

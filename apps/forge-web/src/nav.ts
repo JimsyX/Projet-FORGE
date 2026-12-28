@@ -38,7 +38,7 @@ export const SECONDARY: readonly Destination[] = [
   { route: { name: 'personnages' }, label: 'Mes personnages', icon: 'person', hint: 'Créer un personnage réaliste et le mettre dans tes jeux', keywords: ['personnage', 'héros', 'humain', 'avatar', 'visage', 'corps', 'cheveux', 'habits', 'squelette'] },
   { route: { name: 'mises-a-jour' }, label: 'Mises à jour', icon: 'updates', hint: 'Installer ou annuler des mises à jour', keywords: ['update', 'version', 'retour arrière'] },
   { route: { name: 'synchronisation' }, label: 'Synchronisation', icon: 'sync', hint: 'Passer tes projets d’un appareil à l’autre', keywords: ['téléphone', 'ordinateur', 'sauvegarde', 'appareil'] },
-  { route: { name: 'moteur' }, label: 'Laboratoire moteur', icon: 'engine', hint: 'Le moteur graphique de Forge : une scène 3D d’essai', keywords: ['3d', 'jeu', 'graphique', 'webgpu', 'webgl', 'gpu', 'rendu'] },
+  { route: { name: 'moteur' }, label: 'BoréalFX', icon: 'engine', hint: 'Le moteur graphique de Forge : une scène 3D d’essai', keywords: ['moteur', 'laboratoire', '3d', 'jeu', 'graphique', 'webgpu', 'webgl', 'gpu', 'rendu'] },
   { route: { name: 'forge' }, label: 'Améliorer Forge', icon: 'lab', hint: 'Proposer une amélioration de Forge lui-même', keywords: ['lab', 'dogfooding', 'patch'] },
   { route: { name: 'controle' }, label: 'Contrôle', icon: 'control', hint: 'Autorisations et journal de sécurité', keywords: ['sécurité', 'permissions', 'journal', 'approbation'] },
   { route: { name: 'documentation' }, label: 'Documentation', icon: 'docs', hint: 'Comprendre chaque module et chaque outil', keywords: ['aide', 'guide', 'manuel'] },

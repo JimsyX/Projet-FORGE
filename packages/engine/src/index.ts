@@ -4,7 +4,7 @@
  * Le moteur est écrit en Rust (engine/) et compilé en WebAssembly. Ce paquet ne dessine rien
  * lui-même : il charge le module, démarre le moteur dans un `<canvas>`, fait tourner la boucle
  * d'images (requestAnimationFrame), suit la taille du canvas et met en pause quand la page est
- * cachée. Il est utilisé par le Laboratoire moteur de Forge et, plus tard, par le lecteur Boreal.
+ * cachée. Il est utilisé par BoréalFX et, plus tard, par le lecteur Boreal.
  *
  * Il ne dépend pas de Vite : l'application fournit `load` (voir apps/forge-web/src/engine.ts).
  */

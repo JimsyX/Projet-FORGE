@@ -110,7 +110,7 @@ async function openEditor(page: Page) {
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto('/#/moteur');
-  await expect(page.getByRole('heading', { name: 'Laboratoire moteur' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'BoréalFX' })).toBeVisible();
   // WebGL2 : Chromium sans écran montre ses canvas dans les captures (voir engine.spec.ts).
   await page.getByLabel(/Forcer WebGL2/).check();
   await page.getByTestId('engine-scene').selectOption('editeur');

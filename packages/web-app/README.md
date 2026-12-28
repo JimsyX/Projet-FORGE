@@ -1,7 +1,7 @@
 # @eco/web-app — les projets web, dans leur boîte (depuis la phase 15-1)
 
 > **En clair** : un jeu fait avec Google AI Studio, ou exporté « pour le web » par Unity, Godot ou Construct, est un
-> petit site. Cette brique le prend dans un `.zip` (ou une seule page `.html`), dit ce qui marchera, et le lance dans une **boîte fermée** : il a son écran, ses
+> petit site. Cette brique le prend dans un `.zip` (ou l'APK qui le contient, ou une seule page `.html`), dit ce qui marchera, et le lance dans une **boîte fermée** : il a son écran, ses
 > sons, le clavier, la souris, les doigts et la manette, mais ni Internet, ni les données de Forge ou de
 > Boreal, ni les autres jeux. Forge et Boreal se servent de la même brique : un jeu qui marche dans l'un
 > marche dans l'autre. Aucune IA, aucun serveur.
@@ -21,6 +21,20 @@ Une application **installée** (Tauri), dont le pont atteint tous les cadres, ou
 qui n'a droit à rien : `webAppBox({ window: … })` fabrique alors aussi `jeu.html`, une page qui ne contient que
 `playInWindow(armoire)` et prend le numéro du projet dans son adresse (`?projet=…`). Voir ADR-146 et
 `apps/forge-desktop/src-tauri/src/web_game.rs`.
+
+## Ses personnages (16-1)
+
+Un jeu peut laisser Forge remplacer ses personnages par ceux de « Mes personnages ». Il a pour cela, à sa racine,
+une fiche `personnages.json` :
+
+```json
+{ "format": "forge-personnages", "version": 1, "slots": [{ "id": "eva", "name": "Eva" }] }
+```
+
+`withCharacter` range le modèle choisi dans `personnages/eva.glb` et ajoute à sa place `file` (son adresse) et
+`character` (son nom, l'empreinte de ses réglages). **Le jeu lit la fiche** à son démarrage : une place sans `file`
+garde son personnage. Le modèle a le squelette de Forge (68 os, sans rotation au repos), en mètres ; au jeu de le
+faire bouger. `keepCharacters` reporte les choix sur une nouvelle version du jeu. Voir ADR-166.
 
 ## Publier (15-2)
 

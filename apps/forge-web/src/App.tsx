@@ -34,7 +34,7 @@ const TABS = PRIMARY.slice(0, 4);
 const SHEET = [...PRIMARY.slice(4), ...SECONDARY];
 
 /** Clé d'une page : change quand on change de page (pas d'onglet), pour rejouer l'entrée en douceur. */
-// Chaque projet a sa page, et sa scène dans le Laboratoire moteur (14g) : changer de projet relance la page.
+// Chaque projet a sa page, et sa scène dans BoréalFX (14g) : changer de projet relance la page.
 const pageKey = (r: Route) => (r.name === 'projet' ? `projet:${r.id}` : r.name === 'moteur' && r.project ? `moteur:${r.project}` : r.name === 'jouer' && r.project ? `jouer:${r.project}:${r.level ?? ''}` : r.name === 'site' ? `site:${r.project}` : r.name);
 
 export default function App() {
