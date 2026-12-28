@@ -155,7 +155,7 @@ export function GamePlayer({ game, save, load = loadEngine, onClose }: { game: G
       const png = await toPng(await engine.capture(PHOTO.width, PHOTO.height));
       if (!png) throw new Error('image impossible à faire ici');
       const name = `${game.name} - photo.png`.replace(/[\\/:*?"<>|]+/g, ' ');
-      // Dans l'application Android, la photo va dans les images de l'appareil (Images/Boreal).
+      // Dans l'application Android, la photo va dans les images de l'appareil (Images/BoréalFX).
       if (android) return setNote(android.saveImage(await toBase64(png), name, window.forgeBridgeKey ?? ''));
       const url = URL.createObjectURL(png);
       const a = document.createElement('a');

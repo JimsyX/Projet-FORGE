@@ -141,7 +141,7 @@ export default function App() {
         <ul className="eco" aria-label="Écosystème">
           <li className="eco-forge" aria-current="true" title="Forge : créer sans coder">Forge</li>
           <li className="eco-hope" title="Hope : bien-être (application à part)">Hope</li>
-          <li className="eco-boreal" title="Boreal : divertissement et jeux (application à part)">Boreal</li>
+          <li className="eco-boreal" title="BoréalFX : le moteur graphique, et sa ludothèque de jeux (application à part)">BoréalFX</li>
         </ul>
       </aside>
 
@@ -206,7 +206,7 @@ export default function App() {
             <ul className="eco eco-row" aria-label="Écosystème">
               <li className="eco-forge" aria-current="true">Forge</li>
               <li className="eco-hope">Hope</li>
-              <li className="eco-boreal">Boreal</li>
+              <li className="eco-boreal">BoréalFX</li>
             </ul>
           </nav>
         </div>

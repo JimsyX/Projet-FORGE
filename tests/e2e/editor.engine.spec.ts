@@ -637,7 +637,7 @@ test('14h : un jeu rangé dans l’application Android se lance tout de suite, e
 
   // La photo passe par le pont : rangée dans les images de l'appareil, pas téléchargée.
   await page.getByRole('button', { name: 'Prendre une photo du jeu' }).tap();
-  await expect(page.getByRole('status')).toHaveText('Photo rangée dans Images/Boreal.');
+  await expect(page.getByRole('status')).toHaveText('Photo rangée dans Images/BoréalFX.');
   const saved = await page.evaluate(() => (window as unknown as { __savedPhoto: { base64: string; name: string } }).__savedPhoto);
   expect(saved.name).toBe('Aurore boréale - photo.png');
   const shot = decodePng(Buffer.from(saved.base64, 'base64'));
@@ -686,7 +686,7 @@ test('📷 : une carte graphique qui refuse la photo : elle est refaite, et jama
   // Refusée une fois : la deuxième est la bonne.
   await refuse(1);
   await photo.click();
-  await expect(page.getByRole('status')).toHaveText('Photo rangée dans Images/Boreal.');
+  await expect(page.getByRole('status')).toHaveText('Photo rangée dans Images/BoréalFX.');
   expect(bricks(decodePng(Buffer.from((await saved())!, 'base64')))).toBeGreaterThan(400);
 
   // Refusée à chaque fois : c'est dit, et rien n'est enregistré.
@@ -698,7 +698,7 @@ test('📷 : une carte graphique qui refuse la photo : elle est refaite, et jama
   // La carte graphique remise, la photo aussi.
   await refuse(0);
   await photo.click();
-  await expect(page.getByRole('status')).toHaveText('Photo rangée dans Images/Boreal.');
+  await expect(page.getByRole('status')).toHaveText('Photo rangée dans Images/BoréalFX.');
   expect(bricks(decodePng(Buffer.from((await saved())!, 'base64')))).toBeGreaterThan(400);
 });
 

@@ -83,7 +83,7 @@ function SeeItsFace({ engine }: { engine: EngineHandle }) {
  * l'image, et l'éditeur de scène (voir SceneEditor). Un effet d'image, avec son
  * intensité, montre la passe d'effets où viendront les styles graphiques. On voit si l'appareil
  * utilise WebGPU ou WebGL2, la qualité choisie, les images par seconde et le temps de mise à
- * jour. C'est la base des futurs éditeurs de scène et du lecteur Boreal.
+ * jour. C'est la base des futurs éditeurs de scène et du lecteur de la ludothèque.
  */
 /**
  * `scene` : la scène ouverte au départ (adresse #/moteur/<scène>). `project` : la scène d'un projet
@@ -350,7 +350,7 @@ export default function EngineLab({ scene, project, level }: { scene?: string; p
             </a>
             <h1>Scène du projet{projectInfo ? ` « ${projectInfo.name} »` : ''}</h1>
             <p className="lead">
-              Place, déplace et règle les objets de ton jeu. La scène est gardée sur cet appareil, avec ses modèles ; « 🎮 Exporter le jeu » en fait un fichier que Boreal sait lancer.
+              Place, déplace et règle les objets de ton jeu. La scène est gardée sur cet appareil, avec ses modèles ; « 🎮 Exporter le jeu » en fait un fichier que la ludothèque BoréalFX sait lancer.
             </p>
           </div>
           {projectInfo && <Badge tone="accent">v{projectInfo.version}</Badge>}
@@ -360,7 +360,7 @@ export default function EngineLab({ scene, project, level }: { scene?: string; p
         <div>
           <h1>BoréalFX</h1>
           <p className="lead">
-            BoréalFX est le moteur graphique de Forge et de Boreal, écrit en Rust et compilé pour fonctionner partout : ordinateur, téléphone et navigateur. Il dessine avec
+            BoréalFX est le moteur graphique de Forge et de la ludothèque où l’on joue, écrit en Rust et compilé pour fonctionner partout : ordinateur, téléphone et navigateur. Il dessine avec
             <strong> WebGPU</strong> quand l’appareil le permet, et avec <strong>WebGL2</strong> sinon. Cette scène d’essai est la première pierre des
             futurs jeux et applications créés avec Forge : chaque cube est un <strong>objet</strong> du jeu, mis à jour 60 fois par seconde.
           </p>

@@ -153,7 +153,7 @@ jobs:
           VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
           version="$(node -p "require('../../brands/boreal/apps/boreal-home/package.json').version")"
-          ./gradlew --no-daemon assembleRelease -Plecteur.id=app.ecosysteme.boreal -Plecteur.nom=Boreal \
+          ./gradlew --no-daemon assembleRelease -Plecteur.id=app.ecosysteme.boreal -Plecteur.nom=BoréalFX \
             -Plecteur.versionCode="$VERSION_CODE" -Plecteur.versionName="$version"
           cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/lecteur/boreal-non-signe.apk"
           unzip -l "$RUNNER_TEMP/lecteur/boreal-non-signe.apk" | grep 'assets/web/lecteurs/'
@@ -312,7 +312,7 @@ jobs:
           boreal="$("$ANDROID_BUILD_TOOLS/aapt2" dump badging dist/boreal-android.apk)"
           echo "$boreal" | head -5
           echo "$boreal" | grep -E "^package: name='app.ecosysteme.boreal' versionCode='${VERSION_CODE}'"
-          echo "$boreal" | grep -E "^application-label:'Boreal'$"
+          echo "$boreal" | grep -E "^application-label:'BoréalFX'$"
           if echo "$boreal" | grep -E '^(uses-permission|native-code):'; then echo "Boreal ne doit rien demander."; exit 1; fi
           # 14h : Forge emporte le lecteur modèle (publier sans Internet) et le coffre-fort du téléphone
           # (greffon VaultPlugin, gardé sous son vrai nom par R8 : Tauri le cherche par ce nom).
@@ -357,7 +357,7 @@ jobs:
             echo "- Empreinte SHA-256 : \`$(cut -d' ' -f1 dist/forge-android.apk.sha256)\`"
             echo "- Téléphones : processeurs ARM 64 bits et 32 bits, Android 7 ou plus récent."
             echo "- Numéro de version Android : ${VERSION_CODE}."
-            echo "- **Boreal pour Android** : boreal-android.apk ($(du -h dist/boreal-android.apk | cut -f1)), aucune permission demandée."
+            echo "- **BoréalFX · Ludothèque pour Android** : boreal-android.apk ($(du -h dist/boreal-android.apk | cut -f1)), aucune permission demandée."
             echo "- Lecteur modèle rangé dans Forge : $(du -h "$RUNNER_TEMP/lecteur/lecteur-modele.apk" | cut -f1) ; un jeu d'essai publié par Forge est vérifié par apksigner et aapt2."
             echo "- Google Play : le même jeu, en fichier AAB ($(du -h "$RUNNER_TEMP/lecteur/jeu-essai.aab" | cut -f1)), est accepté par bundletool (Google) et jarsigner (Java)."
             if [ "$MODE" = "permanente" ]; then
@@ -660,7 +660,7 @@ jobs:
           - Téléphones ARM 64 et 32 bits, Android 7 ou plus récent
           - Empreinte SHA-256 : \`${sha}\`
 
-          **Boreal pour Android** (\`boreal-android.apk\`) : la ludothèque des jeux créés avec Forge.
+          **BoréalFX · Ludothèque pour Android** (\`boreal-android.apk\`) : la ludothèque des jeux créés avec Forge.
           Aucune permission demandée. Empreinte SHA-256 : \`$(cut -d' ' -f1 dist/boreal-android.apk.sha256)\`
           NOTES
           if [ "$GITHUB_REF" = refs/heads/main ]; then exit 0; fi

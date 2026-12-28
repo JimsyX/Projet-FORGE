@@ -1,11 +1,11 @@
-# Boreal — ludothèque
+# BoréalFX · Ludothèque
 
-Premier pas de Boreal : une **ludothèque** qui accueille les jeux créés avec Forge, et les jeux web.
+L'application où l'on joue (appelée « Boreal » avant l'ADR-172) : une **ludothèque** qui accueille les jeux créés avec Forge, et les jeux web.
 
 > **En clair** : dans Forge, vous construisez la scène d'un jeu puis « 🎮 Exporter le jeu » donne un
-> fichier `.forgejeu`. Dans Boreal, « ＋ Ajouter un jeu » le range dans votre ludothèque,
+> fichier `.forgejeu`. Dans la ludothèque, « ＋ Ajouter un jeu » le range dans votre ludothèque,
 > avec son image, et **▶ Jouer** le lance avec le même lecteur que Forge (la même image, au pixel près).
-> Boreal ne lit jamais les données de Forge ni de Hope : un jeu n'y entre que si vous lui donnez le fichier.
+> La ludothèque ne lit jamais les données de Forge ni de Hope : un jeu n'y entre que si vous lui donnez le fichier.
 
 ## Lancer
 
@@ -24,13 +24,13 @@ pnpm dev:boreal    # http://localhost:3100
   `eco-boreal-games`), avec sa couverture sur la carte du jeu. Même version : rien ne change ; plus
   récente : mise à jour ; plus ancienne : refusée.
 - **Ajouter un jeu web** `.zip` (phase 15-1), par exemple fait avec Google AI Studio et construit par « npm
-  run build » : Boreal dit ce qui marchera, retire une clé d'accès oubliée dans le code, et le joue dans une
+  run build » : la ludothèque dit ce qui marchera, retire une clé d'accès oubliée dans le code, et le joue dans une
   **boîte fermée**, sans Internet et sans rien voir de la ludothèque ([@eco/web-app](../../../../packages/web-app/README.md)).
   Sa progression est gardée à part (base `eco-boreal-web-saves`), d'une version à l'autre ; ses fichiers sont
   dans `eco-boreal-web`. Pas de Gemini, de comptes ni de jeu en ligne : ils demandent Internet.
 - **Plus de sortes de jeux** (B1) : une page `.html` seule (Twine, PICO-8…), un `.zip` exporté pour le web par Unity,
   Godot, Construct ou LÖVE, même rangé dans un autre `.zip`, avec leurs parties. On peut choisir **n'importe quel
-  fichier** : s'il ne s'ouvre pas (`.exe`, `.apk`, jeu d'iPhone, `.rar`…), Boreal dit ce que c'est et quoi demander.
+  fichier** : s'il ne s'ouvre pas (`.exe`, `.apk`, jeu d'iPhone, `.rar`…), la ludothèque dit ce que c'est et quoi demander.
 - **▶ Jouer** : le jeu est relu, revérifié, puis lancé par le **lecteur universel** du moteur de Forge
   (`@eco/engine`, chargé seulement au premier lancement) : tourner autour, s'approcher, 📷 Photo,
   plein écran, « Réessayer en WebGL2 », « ← Ludothèque » pour revenir. Un jeu sans règles se **visite** ; un jeu
@@ -51,9 +51,9 @@ pnpm dev:boreal    # http://localhost:3100
 - Données dans l'espace `eco:boreal:library:*` (format versionné du cerveau commun).
 - Identité visuelle propre (nuit polaire et aurores), aucune ressource externe, CSP stricte : seul le
   WebAssembly du moteur est permis (`'wasm-unsafe-eval'`).
-- **Boreal pour Android** (phase 14h, `boreal-android.apk`) : cette page dans le lecteur Android
+- **La ludothèque pour Android** (phase 14h, `boreal-android.apk`) : cette page dans le lecteur Android
   (`apps/player-android`), sans aucune permission ; « retour » ferme d'abord le jeu en cours, 📷 Photo
-  range l'image dans « Images/Boreal ». Le **même lecteur**, avec un jeu rangé dedans, devient l'APK d'un
+  range l'image dans « Images/BoréalFX ». Le **même lecteur**, avec un jeu rangé dedans, devient l'APK d'un
   jeu publié par Forge : la page lance alors ce jeu tout de suite, en plein écran, sans ludothèque
   (`src/android.ts`).
 - **Jeu publié en page web** (phase 14l-1) : le même lecteur encore, dans un seul fichier `.html` avec le

@@ -525,7 +525,7 @@ tap_text "$play_button"
 wait_log "ouverture n° 2"
 # Il n'a rien pu ranger dans les images du téléphone. (« fini » : le dossier, souvent, n'existe pas, et le
 # téléphone doit avoir répondu.)
-[ "$(adb shell "ls /sdcard/Pictures/Boreal 2> /dev/null; echo fini" | tr -d '\r')" = fini ]
+[ "$(adb shell "ls -d /sdcard/Pictures/Bor* 2> /dev/null; echo fini" | tr -d '\r')" = fini ]
 adb shell am force-stop app.ecosysteme.boreal
 
 echo "== 5 bis (suite). B2, B3 : un jeu Flash, un jeu LÖVE et un projet Scratch se jouent dans Boreal, au doigt, au clavier et avec les touches à l'écran (B4), et gardent leur partie"

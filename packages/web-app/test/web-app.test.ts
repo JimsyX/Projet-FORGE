@@ -93,12 +93,12 @@ describe('reconnaître un fichier de jeu', () => {
       ['jeu.apk', zip({ 'AndroidManifest.xml': 'x', 'classes.dex': 'x' }), 'application Android'],
       ['jeu.ipa', zip({ 'Payload/Jeu.app/Info.plist': 'x' }), 'iPhone'],
       // Une application sans leurs lecteurs (Forge) renvoie vers Boreal.
-      ['jeu.swf', blob(flashGame()), 'jeu Flash (.swf), pas un projet web : ajoute-le à Boreal'],
-      ['jeu.love', blob(loveGame()), 'jeu LÖVE (.love), pas un projet web : ajoute-le à Boreal'],
-      ['jeu.sb3', blob(scratchGame()), 'jeu Scratch (.sb3), pas un projet web : ajoute-le à Boreal'],
-      ['jeu.sb', blob('ScratchV01'), 'jeu Scratch (.sb3), pas un projet web : ajoute-le à Boreal'],
+      ['jeu.swf', blob(flashGame()), 'jeu Flash (.swf), pas un projet web : ajoute-le à la ludothèque BoréalFX'],
+      ['jeu.love', blob(loveGame()), 'jeu LÖVE (.love), pas un projet web : ajoute-le à la ludothèque BoréalFX'],
+      ['jeu.sb3', blob(scratchGame()), 'jeu Scratch (.sb3), pas un projet web : ajoute-le à la ludothèque BoréalFX'],
+      ['jeu.sb', blob('ScratchV01'), 'jeu Scratch (.sb3), pas un projet web : ajoute-le à la ludothèque BoréalFX'],
       ['jeu.7z', signed(0x37, 0x7a, 0xbc, 0xaf), 'refais un .zip'],
-      ['jeu.forgejeu', zip({ 'game.json': '{}' }), 'ajoute-le à Boreal'],
+      ['jeu.forgejeu', zip({ 'game.json': '{}' }), 'ajoute-le à la ludothèque BoréalFX'],
       ['photo.png', signed(0x89, 0x50, 0x4e, 0x47), 'ni un .zip, ni une page .html'],
     ];
     for (const [name, file, why] of refused) await expect(readWebApp(file, name), name).rejects.toThrow(why);

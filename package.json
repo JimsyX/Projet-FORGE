@@ -2,7 +2,7 @@
   "name": "ecosysteme",
   "private": true,
   "version": "0.1.0",
-  "description": "Écosystème Forge (création) · Hope (bien-être) · Boreal (divertissement) — partageant un même cerveau : @eco/core",
+  "description": "Écosystème Forge (création) · Hope (bien-être) · BoréalFX (moteur graphique et ludothèque) — partageant un même cerveau : @eco/core",
   "type": "module",
   "scripts": {
     "dev:forge": "pnpm --filter @eco/forge-app dev",

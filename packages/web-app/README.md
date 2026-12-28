@@ -1,5 +1,8 @@
 # @eco/web-app — les projets web, dans leur boîte (depuis la phase 15-1)
 
+> **Un seul nom** (ADR-172, 28/12/2026) : **BoréalFX** est le moteur graphique, et « BoréalFX · Ludothèque » l'application
+> où l'on joue. Plus ancien, « Boreal » désigne ici cette ludothèque. Dans le code, `boreal` reste son identifiant.
+
 > **En clair** : un jeu fait avec Google AI Studio, ou exporté « pour le web » par Unity, Godot ou Construct, est un
 > petit site. Cette brique le prend dans un `.zip` (ou l'APK qui le contient, ou une seule page `.html`), dit ce qui marchera, et le lance dans une **boîte fermée** : il a son écran, ses
 > sons, le clavier, la souris, les doigts et la manette, mais ni Internet, ni les données de Forge ou de

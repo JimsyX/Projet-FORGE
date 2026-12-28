@@ -440,7 +440,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** Le dossier des photos : le nom de l'application (« Boreal », ou le nom du jeu publié). */
+    /** Le dossier des photos : le nom de l'application (« BoréalFX », ou le nom du jeu publié). */
     private String folder() {
         String label = String.valueOf(getApplicationInfo().loadLabel(getPackageManager()));
         String clean = label.replaceAll("[^\\p{L}\\p{N} _-]", "").trim();

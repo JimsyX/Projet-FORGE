@@ -170,8 +170,8 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
         <div className="brand">
           <span className="logo" aria-hidden="true">✦</span>
           <div>
-            <h1>Boreal</h1>
-            <p>Divertissement et jeux</p>
+            <h1>BoréalFX</h1>
+            <p>Ludothèque</p>
           </div>
         </div>
         <button className="btn primary" onClick={() => fileInput.current?.click()} disabled={busy}>
@@ -295,7 +295,7 @@ function Library({ lib: library }: { lib: BorealLibrary }) {
       </main>
 
       <footer className="foot">
-        Vos jeux, vos parties et vos préférences restent dans l’espace de Boreal, sur cet appareil : Forge et Hope n’y ont pas accès.
+        Vos jeux, vos parties et vos préférences restent dans l’espace de la ludothèque, sur cet appareil : Forge et Hope n’y ont pas accès.
       </footer>
     </div>
   );

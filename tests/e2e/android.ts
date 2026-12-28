@@ -16,7 +16,7 @@ export async function androidBridge(page: Page, embedded: boolean, edges = '0.0 
       saveImage: (base64: string, name: string, key: string) => {
         if (key !== 'clé de la page') return 'La photo est refusée.';
         w.__savedPhoto = { base64, name };
-        return 'Photo rangée dans Images/Boreal.';
+        return 'Photo rangée dans Images/BoréalFX.';
       },
     };
   }, { hasGame: embedded, first: edges });

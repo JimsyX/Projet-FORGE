@@ -551,7 +551,7 @@ function LookPanel({ look, onChange }: { look: SceneLook | undefined; onChange: 
         </label>
       )}
       <small className="muted" data-testid="editor-style-hint">
-        {EFFECTS.find((f) => f.id === style)?.hint} {look ? 'Gardé avec la scène : le même dans ▶ Jouer, dans Boreal et dans l’application Android.' : 'Choisis un style : il suivra ton jeu partout.'}
+        {EFFECTS.find((f) => f.id === style)?.hint} {look ? 'Gardé avec la scène : le même dans ▶ Jouer, dans la ludothèque BoréalFX et dans l’application Android.' : 'Choisis un style : il suivra ton jeu partout.'}
       </small>
     </section>
   );
@@ -593,7 +593,7 @@ const isEditable = (el: EventTarget | null) => el instanceof HTMLElement && (el.
  * d'un projet, ou la scène du Laboratoire), et peut être enregistrée dans un fichier ou rouverte.
  *
  * 14g : chaque modèle placé est gardé sur l'appareil (il revient à la réouverture), et la scène
- * peut devenir un jeu `.forgejeu`, que Boreal sait lancer.
+ * peut devenir un jeu `.forgejeu`, que la ludothèque sait lancer.
  *
  * 14i : les règles du jeu (héros, compteurs, « Quand … alors … ») sont gardées avec la scène. Elles
  * ne sont pas dans l'historique des objets : supprimer un objet visé par une règle ne la supprime
@@ -1171,7 +1171,7 @@ export default function SceneEditor({
     try {
       const bytes = await gameBytes();
       const name = gameFileName(game.name);
-      if (await saveBytes(name, bytes, 'application/zip')) setNote({ ok: true, text: `Jeu enregistré dans ${name} (${mb(bytes.length)}). Ajoute ce fichier dans Boreal pour y jouer ; sa couverture est la vue actuelle de la scène.` });
+      if (await saveBytes(name, bytes, 'application/zip')) setNote({ ok: true, text: `Jeu enregistré dans ${name} (${mb(bytes.length)}). Ajoute ce fichier dans la ludothèque BoréalFX pour y jouer ; sa couverture est la vue actuelle de la scène.` });
     } catch (e) {
       setNote({ ok: false, text: e instanceof GameFileError ? e.message : `Le jeu n’a pas pu être fait : ${e instanceof Error ? e.message : String(e)}` });
     } finally {
@@ -1504,7 +1504,7 @@ export default function SceneEditor({
       <p className="muted">
         <small>
           La scène est gardée sur cet appareil à chaque étape, avec ses modèles, sans jamais être envoyée ailleurs. « Enregistrer » en fait un fichier pour la garder ou la passer à un autre appareil ; « Exporter le jeu » en fait un jeu
-          {` ${GAME_EXTENSION}`} qui se lance dans Boreal.
+          {` ${GAME_EXTENSION}`} qui se lance dans la ludothèque BoréalFX.
         </small>
       </p>
       <p className="muted editor-shelf" data-testid="editor-shelf" data-shelf-count={shelfUsage.count}>
