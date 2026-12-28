@@ -118,6 +118,7 @@ Règle : **ne pas synchroniser automatiquement les secrets ou données sensibles
 - Modules téléchargés : signature vérifiée avant installation.
 - Ressources tierces (polices, icônes, scripts) intégrées localement plutôt que chargées depuis un CDN.
 - Desktop : politique de sécurité du contenu (CSP) stricte et permissions Tauri minimales (« capabilities »).
+- **Forge pour Ubuntu** (ADR-173) : construit par GitHub Actions depuis `main`, avec son empreinte SHA-256. Le paquet n'exécute **aucun script** à l'installation et ne demande que des bibliothèques d'Ubuntu, qu'Ubuntu met à jour. Il n'est pas signé : c'est GitHub, en HTTPS, qui garantit d'où il vient. Le désinstaller ne touche pas aux créations.
 
 ## 11. Actions immédiates issues de l'audit
 

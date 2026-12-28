@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name={{name}}
+GenericName=Création de jeux et de sites
+Comment={{comment}}
+Keywords=jeu;jeux;site;3D;moteur;personnage;BoréalFX;
+Exec={{exec}}
+Icon={{icon}}
+StartupWMClass={{exec}}
+Categories={{categories}}
+Terminal=false
+StartupNotify=true
+Actions=simple;
+
+[Desktop Action simple]
+Name=Ouvrir en affichage simple (si la fenêtre reste blanche)
+Exec=env WEBKIT_DISABLE_DMABUF_RENDERER=1 {{exec}}

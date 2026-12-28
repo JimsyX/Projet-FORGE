@@ -1,6 +1,7 @@
 # Construit l'application Android de Forge (APK à installer sur un téléphone), et depuis 14h
 # Boreal pour Android et le lecteur modèle (apps/player-android) que Forge range en lui-même pour
-# publier les jeux en APK, sans Internet.
+# publier les jeux en APK, sans Internet. Puis, avec les mêmes lecteurs, Forge pour Ubuntu (ADR-173) :
+# un paquet .deb, installé et essayé sur trois Ubuntu neufs (tests/linux/essai.ts).
 #
 # Se lance tout seul à chaque envoi sur la branche principale ou sur une branche « claude/… »
 # (sauf si seule la documentation change), et à la main depuis l'onglet « Actions »
@@ -10,6 +11,8 @@
 # (à ouvrir depuis le téléphone, sans compte) :
 #   https://github.com/JimsyX/Projet-FORGE/releases/download/android-latest/forge-android.apk
 #   https://github.com/JimsyX/Projet-FORGE/releases/download/android-latest/boreal-android.apk
+# Et pour un ordinateur sous Ubuntu :
+#   https://github.com/JimsyX/Projet-FORGE/releases/download/ubuntu-latest/forge-ubuntu.deb
 # Le numéro de version Android augmente à chaque construction : le téléphone propose la mise à jour.
 #
 # Signature : avec les secrets ANDROID_KEYSTORE_BASE64 et ANDROID_KEYSTORE_PASSWORD
@@ -620,6 +623,158 @@ jobs:
           path: ${{ runner.temp }}/emulateur
           retention-days: 7
           if-no-files-found: warn
+
+  # ADR-173 : Forge pour Ubuntu, avec le moteur BoréalFX et les mêmes lecteurs que Forge pour Android : elle
+  # publie donc aussi des APK. Construite sur l'Ubuntu le plus ancien pris en charge : un programme construit
+  # sur un système plus récent refuserait de s'ouvrir sur celui-là.
+  ubuntu:
+    name: Forge pour Ubuntu (paquet .deb)
+    needs: apk
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/forge-desktop/src-tauri
+          key: ubuntu
+      - uses: ./.github/actions/paquets-ubuntu
+        with:
+          nom: forge-ordinateur
+      - name: Bibliothèques système
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libdbus-1-dev
+      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/engine
+      - uses: actions/download-artifact@v4
+        with:
+          name: lecteur-android
+          path: ${{ runner.temp }}/lecteur
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bureau-*
+          merge-multiple: true
+          path: apps/forge-web/public/lecteur
+      # Le numéro augmente à chaque construction, comme pour Android : Ubuntu reconnaît une mise à jour.
+      - name: Construction (interface web + Rust + paquet)
+        env:
+          VERSION_CODE: ${{ needs.apk.outputs.version-code }}
+        run: |
+          [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] || { echo "Numéro de version absent."; exit 1; }
+          cp "$RUNNER_TEMP/lecteur/lecteur-modele.apk" "$RUNNER_TEMP/lecteur/lecteur-google.bin" apps/forge-web/public/lecteur/
+          pnpm --filter @eco/forge-desktop tauri build --config "{\"version\":\"0.0.$VERSION_CODE\"}"
+          mkdir -p dist
+          cp apps/forge-desktop/src-tauri/target/release/bundle/deb/*.deb dist/forge-ubuntu.deb
+          cd dist && sha256sum forge-ubuntu.deb > forge-ubuntu.deb.sha256
+      - name: Vérification du contenu du paquet
+        env:
+          VERSION_CODE: ${{ needs.apk.outputs.version-code }}
+        run: |
+          dpkg-deb -I dist/forge-ubuntu.deb
+          test "$(dpkg-deb -f dist/forge-ubuntu.deb Package Version | xargs)" = "Package: forge Version: 0.0.$VERSION_CODE"
+          dpkg-deb --fsys-tarfile dist/forge-ubuntu.deb | tar xO usr/bin/forge-desktop > "$RUNNER_TEMP/forge"
+          for reader in modele.apk google.bin windows.bin linux.bin; do
+            grep -a -q -F "lecteur/lecteur-$reader" "$RUNNER_TEMP/forge" || { echo "Forge n'emporte pas lecteur-$reader"; exit 1; }
+          done
+          {
+            echo "## Forge pour Ubuntu"
+            echo
+            echo "- Fichier : **forge-ubuntu.deb** ($(du -h dist/forge-ubuntu.deb | cut -f1)), version 0.0.$VERSION_CODE."
+            echo "- Empreinte SHA-256 : \`$(cut -d' ' -f1 dist/forge-ubuntu.deb.sha256)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forge-ubuntu
+          path: dist
+          retention-days: 30
+          if-no-files-found: error
+
+  # Le paquet distribué, sur des Ubuntu neufs : installer, créer un jeu, y jouer au clavier, entendre un son,
+  # mettre à jour sans rien perdre, désinstaller. Les trois versions suivies cinq ans par Ubuntu.
+  ubuntu-essai:
+    name: Ubuntu ${{ matrix.version }} neuf (installer, jouer, mettre à jour)
+    needs: ubuntu
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['22.04', '24.04', '26.04']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: forge-ubuntu
+          path: dist
+      - run: node --experimental-transform-types tests/linux/essai.ts dist/forge-ubuntu.deb captures ${{ matrix.version }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ubuntu-${{ matrix.version }}
+          path: captures
+          retention-days: 7
+          if-no-files-found: warn
+
+  # Le lien de téléchargement pour Ubuntu, comme celui d'Android plus bas : vérifié ici, publié après la fusion.
+  # Seulement si les trois Ubuntu ont réussi, et sans exécuter aucun code du projet.
+  publish-ubuntu:
+    name: ${{ github.ref == 'refs/heads/main' && 'Publier le lien pour Ubuntu' || 'Lien pour Ubuntu prêt (publié après la fusion)' }}
+    needs: [apk, ubuntu-essai]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: forge-ubuntu
+          path: dist
+      - name: Vérification de ce qui sera publié
+        env:
+          VERSION_CODE: ${{ needs.apk.outputs.version-code }}
+        run: |
+          (cd dist && sha256sum --check --strict forge-ubuntu.deb.sha256)
+          cat > notes.md <<NOTES
+          Dernière version de **Forge pour Ubuntu**, avec le moteur graphique BoréalFX, construite automatiquement
+          depuis \`main\` (${GITHUB_SHA::7}).
+
+          **Installer** : télécharge \`forge-ubuntu.deb\`, ouvre un terminal, puis :
+
+          \`\`\`
+          cd ~/Téléchargements
+          sudo apt install ./forge-ubuntu.deb
+          \`\`\`
+
+          « Forge » apparaît dans tes applications. Une version plus récente s'installe de la même façon,
+          par-dessus, sans rien perdre. Pour l'enlever : \`sudo apt remove forge\` (tes créations restent).
+
+          - Version 0.0.${VERSION_CODE}, essayée sur Ubuntu 22.04, 24.04 et 26.04 (ordinateurs 64 bits, Intel ou AMD)
+          - Fenêtre blanche ? Clic droit sur l'icône, « Ouvrir en affichage simple »
+          - Ubuntu 26.04 : son navigateur interne ne connaît pas les manettes ; le clavier et la souris marchent
+          - Empreinte SHA-256 : \`$(cut -d' ' -f1 dist/forge-ubuntu.deb.sha256)\`
+          NOTES
+          if [ "$GITHUB_REF" = refs/heads/main ]; then exit 0; fi
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Publication « ubuntu-latest »
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ubuntu-latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create ubuntu-latest dist/forge-ubuntu.deb dist/forge-ubuntu.deb.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "Forge pour Ubuntu (dernière version)" --notes-file notes.md
 
   # Lien de téléchargement direct. Tâche séparée : c'est la seule qui peut écrire dans le dépôt,
   # et elle n'exécute aucun code du projet. Jamais un APK signé avec une clé temporaire (il ne

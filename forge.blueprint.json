@@ -10,7 +10,7 @@
     "description": "Plateforme modulaire de création (Forge), de bien-être (Hope) et de divertissement (BoréalFX : moteur graphique et ludothèque), sur un cerveau commun.",
     "license": "UNLICENSED"
   },
-  "version": "0.71.0",
+  "version": "0.72.0",
   "goals": [
     { "id": "g.create", "text": "Créer tout type de projet sans avoir besoin de coder" },
     { "id": "g.safe", "text": "Aucune action sensible sans approbation humaine, tout est journalisé" },
@@ -23,7 +23,7 @@
     { "id": "f.control", "name": "Permissions, approbations, journal d'audit", "status": "done", "goals": ["g.safe"] },
     { "id": "f.blueprint", "name": "Blueprint v1 validé et cohérent avec le code", "status": "done", "goals": ["g.create", "g.evolve"] },
     { "id": "f.evolution", "name": "Évolution sûre : préparer, vérifier, intégrer avec approbation, revenir en arrière", "status": "done", "goals": ["g.evolve", "g.safe"] },
-    { "id": "f.desktop", "name": "Forge pour ordinateur : base locale, coffre-fort du système, approbations dans des fenêtres du système", "status": "done", "goals": ["g.create", "g.safe"] },
+    { "id": "f.desktop", "name": "Forge pour ordinateur (Windows, et Ubuntu en paquet .deb) : base locale, coffre-fort du système, approbations dans des fenêtres du système", "status": "done", "goals": ["g.create", "g.safe"] },
     { "id": "f.ai-hub", "name": "Forge AI : une conversation avec l'IA de l'appareil (au fil de l'eau, arrêt, gardée et effaçable), IA distante éteinte au départ, modèles libres téléchargés seulement avec accord, moteur rangé dans Forge pour Android (LiteRT-LM), réponses sans IA d'abord ; aucune clé dans l'interface", "status": "done", "goals": ["g.create", "g.safe"] },
     { "id": "f.agents", "name": "Agents Analyste, Architecte et Développeur : lisent et proposent, n'intègrent jamais", "status": "done", "goals": ["g.create", "g.evolve", "g.safe"] },
     { "id": "f.code-studio", "name": "Code Studio : ouvrir, modifier, comparer, vérifier et proposer du code, sans toucher directement la version stable", "status": "done", "goals": ["g.create", "g.evolve", "g.safe"] },
@@ -222,6 +222,7 @@
       { "id": "t.brands", "kind": "integration", "paths": ["tests/brands/**/*.test.ts"], "covers": ["f.brands"] },
       { "id": "t.integration", "kind": "integration", "paths": ["tests/integration/**/*.test.ts"], "covers": ["f.questionnaire", "f.updates", "f.control", "f.blueprint", "f.evolution", "f.ai-hub", "f.agents", "f.code-studio", "f.visual-studio", "f.runtime", "f.sync", "f.zones", "f.builder"] },
       { "id": "t.zones", "kind": "integration", "paths": ["tests/zones/**/*.test.ts", ".github/workflows/core-guard.yml", ".github/scripts/core-guard.ts"], "covers": ["f.zones"] },
+      { "id": "t.ubuntu", "kind": "integration", "paths": ["tests/linux/essai.ts"], "covers": ["f.desktop", "f.engine"] },
       { "id": "t.android", "kind": "integration", "paths": [".github/workflows/android.yml", "apps/forge-desktop/scripts/sign-android.sh", "tests/android/phone-ai.ts"], "covers": ["f.mobile", "f.ai-hub"] },
       { "id": "t.e2e", "kind": "e2e", "paths": ["tests/e2e/**/*.spec.ts"], "covers": ["f.questionnaire", "f.updates", "f.control", "f.blueprint", "f.evolution", "f.ai-hub", "f.agents", "f.code-studio", "f.visual-studio", "f.runtime", "f.sync", "f.brands", "f.hope-local", "f.boreal-library", "f.web-projects", "f.site", "f.zones", "f.builder", "f.ui", "f.engine"] }
     ]
