@@ -21,6 +21,8 @@ export interface Piece {
   triangles: number;
   /** Une tenue : les triangles d'avant sont le haut, ceux d'après le bas. */
   split: number;
+  /** Où commencent, dans les triangles d'une tenue, ceux de son équipement (ceinturon, guêtres). */
+  gear: number;
   /** Ce qui l'agrandit avec le corps : pour chaque axe, deux points de la peau et leur écart de référence.
    * Vide : son épaisseur ne change pas. */
   scale: [number, number, number][];
@@ -85,7 +87,7 @@ interface Sheet {
   mouth: number;
   count: number;
   bones: { n: string; p: number; v: number[] }[];
-  pieces: { k: PieceKind; id: string; r: number; tri: number; split: number; sc: [number, number, number][] }[];
+  pieces: { k: PieceKind; id: string; r: number; tri: number; split: number; gear?: number; sc: [number, number, number][] }[];
   arrays: Record<string, [keyof typeof KINDS, number, number]>;
 }
 
@@ -124,6 +126,7 @@ export function readLibrary(raw: ArrayBuffer): Library {
       rough: p.r,
       triangles: p.tri,
       split: p.split,
+      gear: p.gear ?? p.tri,
       scale: p.sc,
       vertices: take(`${name}.v`),
       uvs: take(`${name}.uv`),

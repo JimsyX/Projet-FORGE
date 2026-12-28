@@ -34,7 +34,7 @@ une fiche `personnages.json` :
 `withCharacter` range le modèle choisi dans `personnages/eva.glb` et ajoute à sa place `file` (son adresse) et
 `character` (son nom, l'empreinte de ses réglages). **Le jeu lit la fiche** à son démarrage : une place sans `file`
 garde son personnage. Le modèle a le squelette de Forge (68 os, sans rotation au repos), en mètres ; au jeu de le
-faire bouger. `keepCharacters` reporte les choix sur une nouvelle version du jeu. Voir ADR-165.
+faire bouger. `keepCharacters` reporte les choix sur une nouvelle version du jeu. Voir ADR-166.
 
 ## Publier (15-2)
 

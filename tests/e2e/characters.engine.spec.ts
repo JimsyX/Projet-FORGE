@@ -28,9 +28,9 @@ test('14q-3b : on modèle son visage du doigt, on voit son corps en direct, tout
   await withoutWebgpu(page);
   const errors = watch(page);
   await page.goto('/#/personnages');
-  // Les six départs ont leur photo.
+  // Les sept départs ont leur photo.
   const photos = page.locator('.character-start img');
-  await expect(photos).toHaveCount(6);
+  await expect(photos).toHaveCount(7);
   await expect.poll(() => photos.evaluateAll((all) => all.every((i) => (i as HTMLImageElement).naturalWidth === 256))).toBe(true);
   await page.getByTestId('start-Inès').click();
   await ready(page);
@@ -187,6 +187,42 @@ test('14q-3c : sa peau se règle de près, sans jamais le recharger, et tout est
   await page.reload();
   await ready(page);
   expect((await kept(page))[0]!.recipe).toEqual(last.recipe);
+  expect(errors).toEqual([]);
+});
+
+test('14q-3c-3 : un seul toucher met la tenue de 1944 entière, un autre la retire', async ({ page }) => {
+  test.setTimeout(120_000);
+  await withoutWebgpu(page);
+  const errors = watch(page);
+  await page.goto('/#/personnages');
+  await page.getByTestId('start-Ken').click();
+  await ready(page);
+  await page.getByTestId('tab-tenue').click();
+  const worn = async () => (({ outfit, hat, shoes }) => [outfit, hat, shoes])((await kept(page))[0]!.recipe as Record<string, string>);
+  const own = await worn();
+  const before = await view(page).screenshot();
+  await page.getByTestId('outfit-soldat1944').click();
+  await expect.poll(worn).toEqual(['soldat1944', 'casque1944', 'brodequins1944']);
+  await expect.poll(async () => (await view(page).screenshot()).equals(before)).toBe(false);
+  await ready(page);
+
+  await page.getByTestId('tab-jeu').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('character-export').click()]);
+  const bytes = await readFile(await download.path());
+  const about = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)));
+  const gear = about.materials.find((m: { name: string }) => m.name === 'Équipement');
+  // Son équipement a sa propre image, jamais teintée par la couleur du haut ou du bas.
+  expect(gear.pbrMetallicRoughness.baseColorTexture).toBeTruthy();
+  expect(gear.pbrMetallicRoughness.baseColorFactor ?? [1, 1, 1, 1]).toEqual([1, 1, 1, 1]);
+  expect(bytes.length).toBeLessThan(2.5 * 1024 * 1024);
+  test.info().annotations.push({ type: 'fichier', description: `${(bytes.length / 1e6).toFixed(2)} Mo` });
+
+  // Une autre tenue retire le casque ; « Annuler » le remet d'un coup.
+  await page.getByTestId('tab-tenue').click();
+  await page.getByTestId(`outfit-${own[0]}`).click();
+  await expect.poll(worn).toEqual([own[0], '', 'brodequins1944']);
+  await page.getByTestId('character-undo').click();
+  await expect.poll(worn).toEqual(['soldat1944', 'casque1944', 'brodequins1944']);
   expect(errors).toEqual([]);
 });
 
