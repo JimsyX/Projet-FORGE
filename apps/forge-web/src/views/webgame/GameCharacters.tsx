@@ -52,7 +52,11 @@ export default function GameCharacters({ project, print, onChange }: { project: 
   return (
     <Card title="Ses personnages" icon="🧍">
       <p>
-        {mine.length > 0 ? 'Choisis qui prend la place de chacun. Le jeu garde ses mouvements et ses armes.' : 'Ce jeu accepte tes personnages. Crées-en un, puis reviens ici le mettre à la place de l’un des siens.'}{' '}
+        {slots.some((s) => s.recipe)
+          ? 'Modifie ceux du jeu, ou mets un des tiens à leur place. Le jeu garde ses mouvements et ses armes.'
+          : mine.length > 0
+            ? 'Choisis qui prend la place de chacun. Le jeu garde ses mouvements et ses armes.'
+            : 'Ce jeu accepte tes personnages. Crées-en un, puis reviens ici le mettre à la place de l’un des siens.'}{' '}
         <a href={href({ name: 'personnages' })}>Mes personnages</a>
       </p>
       {(mine.length > 0 || slots.some((s) => s.character ?? s.recipe)) && (
