@@ -159,6 +159,10 @@ function open(message: OpenMessage, port: MessagePort): void {
     };
   }
 
+  // Le navigateur d'Ubuntu 26.04 ne connaît pas les manettes (ADR-174). « Aucune manette » : un jeu qui le demande sans
+  // précaution, comme le lecteur LÖVE, s'arrêtait.
+  if (!('getGamepads' in navigator)) give(navigator, 'getGamepads', () => []);
+
   // TurboWarp (notre lecteur Scratch, et les jeux Scratch qu'il change en page web) pose chaque dessin dans un cadre caché
   // pour le mesurer (ADR-152). La boîte ferme les cadres : un coin caché de la page fait le même travail.
   const frames = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentDocument')!;

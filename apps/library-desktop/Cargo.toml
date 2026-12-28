@@ -1,0 +1,21 @@
+[package]
+name = "borealfx-ludotheque"
+version = "1.0.0"
+description = "BoréalFX · Ludothèque pour Ubuntu : une fenêtre qui montre la ludothèque"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+# Seul dans son espace, comme le lecteur pour ordinateur (apps/player-desktop), et avec les mêmes briques.
+[workspace]
+
+[dependencies]
+tao = "0.38"
+wry = "0.58"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

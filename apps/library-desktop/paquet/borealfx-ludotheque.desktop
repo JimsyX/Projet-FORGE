@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=BoréalFX · Ludothèque
+GenericName=Ludothèque de jeux
+Comment=Joue aux jeux créés avec Forge, et à tes jeux web, Flash, LÖVE et Scratch
+Keywords=jeu;jeux;ludothèque;Forge;BoréalFX;Boreal;
+Exec=borealfx-ludotheque
+Icon=borealfx-ludotheque
+StartupWMClass=borealfx-ludotheque
+Categories=Game;
+Terminal=false
+StartupNotify=true
+Actions=simple;
+
+[Desktop Action simple]
+Name=Ouvrir en affichage simple (si la fenêtre reste blanche)
+Exec=env WEBKIT_DISABLE_DMABUF_RENDERER=1 borealfx-ludotheque

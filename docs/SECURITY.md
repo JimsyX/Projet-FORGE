@@ -119,6 +119,7 @@ Règle : **ne pas synchroniser automatiquement les secrets ou données sensibles
 - Ressources tierces (polices, icônes, scripts) intégrées localement plutôt que chargées depuis un CDN.
 - Desktop : politique de sécurité du contenu (CSP) stricte et permissions Tauri minimales (« capabilities »).
 - **Forge pour Ubuntu** (ADR-173) : construit par GitHub Actions depuis `main`, avec son empreinte SHA-256. Le paquet n'exécute **aucun script** à l'installation et ne demande que des bibliothèques d'Ubuntu, qu'Ubuntu met à jour. Il n'est pas signé : c'est GitHub, en HTTPS, qui garantit d'où il vient. Le désinstaller ne touche pas aux créations.
+- **BoréalFX · Ludothèque pour Ubuntu** (ADR-174) : la fenêtre n'ouvre que sa page et la boîte fermée des jeux web ; toute autre adresse est refusée, Internet compris. Le programme ne donne à la page que les fichiers installés avec lui (ni `..`, ni lien qui en sort), et **aucun pont** : un jeu n'entre que choisi par la personne, dans la fenêtre du système. Seule sortie : la photo d'un jeu, dans « Téléchargements ». Même construction et même empreinte que Forge pour Ubuntu, aucun script à l'installation.
 
 ## 11. Actions immédiates issues de l'audit
 
