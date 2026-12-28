@@ -246,6 +246,20 @@ tap_text() {
   return 1
 }
 
+# Attend ce texte, sans le toucher ($2 essais) : le doigt, posé sur un message proche du menu du bas, changeait de page.
+wait_text() {
+  local wanted=$1 at
+  for _ in $(seq 1 "$2"); do
+    if at="$(find_text "$wanted")"; then
+      echo "« $wanted » à l'écran en $at"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "« $wanted » n'est pas à l'écran."
+  return 1
+}
+
 # Touche ce texte dans une page longue : on fait défiler avec le doigt jusqu'à le voir, loin des bords (le menu
 # de Forge est en bas). Au bout de la page, il ne monte plus : on le touche là où il est, s'il est au-dessus du
 # menu (15 % du bas). Un bouton posé tout en bas passait à 2 points près, puis plus du tout (14p-1).
@@ -623,11 +637,11 @@ tap_text "Projets" 60
 scroll_and_tap "Essai &amp; compagnie"
 # D'abord sans l'application : Forge le dit.
 scroll_and_tap "Envoyer mes réglages au jeu installé"
-tap_text "pas installé sur ce téléphone" 60
+wait_text "pas installé sur ce téléphone" 60
 adb install -r "$receiver/aligne.apk" > /dev/null
-tap_text "Envoyer mes réglages au jeu installé"
+scroll_and_tap "Envoyer mes réglages au jeu installé"
 wait_log "mise à jour reçue de app.ecosysteme.forge, avec sa page"
-tap_text "Le jeu installé sur ce téléphone est à jour" 60
+wait_text "Le jeu installé sur ce téléphone est à jour" 60
 adb exec-out screencap -p > "$OUT/forge-envoi.png"
 adb uninstall app.ecosysteme.essai > /dev/null
 adb shell am force-stop app.ecosysteme.forge
