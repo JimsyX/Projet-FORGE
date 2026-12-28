@@ -32,7 +32,7 @@ Côté interface, `apps/forge-web/src/platform.ts` détecte le desktop. Il charg
 
 ```bash
 pnpm dev:desktop          # développement (interface rechargée à chaud)
-pnpm build:desktop        # installateurs (.deb/.AppImage, .msi/.exe, .dmg selon le système)
+pnpm build:desktop        # installateurs (.deb, .msi/.exe, .dmg selon le système)
 pnpm test:desktop         # tests Rust : stockage, Control, coffre-fort, IA (cargo test)
 FORGE_OLLAMA_TEST=1 pnpm test:desktop   # en plus : une vraie réponse d'Ollama, s'il est lancé
 pnpm --filter @eco/forge-desktop build:check   # construction rapide, sans installateur
@@ -40,6 +40,28 @@ xvfb-run -a pnpm --filter @eco/forge-desktop smoke   # test de fumée (Linux san
 ```
 
 **Vérifier le Code Studio dans la vraie fenêtre** (Linux) : installer `webkit2gtk-driver` et `cargo install tauri-driver --locked`, lancer `tauri-driver`, puis piloter `src-tauri/target/debug/forge-desktop` en WebDriver (capacité `tauri:options.application`). Monaco, sa coloration, son analyse de syntaxe et les contrôles y ont été vérifiés (phase 7), ainsi que le graphe du Visual Studio et le glisser-déposer entre couches (phase 8), puis le Runtime (phase 9) : approbation dans la fenêtre native, moteur WebAssembly fonctionnel, aucune API réseau dans le moteur, boucle infinie arrêtée à 5 s, fenêtre toujours réactive. Phase 10 : un paquet chiffré créé dans le navigateur a été reçu dans la fenêtre (mot de passe, plan, approbation native, projet ajouté) ; un paquet chiffré a été créé et enregistré par la fenêtre « Enregistrer » du système, puis relu avec son mot de passe.
+
+## Ubuntu
+
+> **En clair** : télécharger un fichier, l'installer, et Forge est dans le menu des applications.
+
+```bash
+cd ~/Téléchargements
+sudo apt install ./forge-ubuntu.deb   # une version plus récente s'installe de la même façon, par-dessus
+sudo apt remove forge                 # enlève le programme ; les créations restent
+```
+
+Le fichier : `https://github.com/JimsyX/Projet-FORGE/releases/download/ubuntu-latest/forge-ubuntu.deb`
+(publié depuis `main` par `.github/workflows/android.yml`, avec les mêmes lecteurs que Forge pour Android).
+Ubuntu 22.04, 24.04 ou 26.04, 64 bits, Intel ou AMD.
+
+- **Fenêtre blanche** : clic droit sur l'icône, « Ouvrir en affichage simple ».
+- **Manette** : elle marche sur 22.04 et 24.04. Le navigateur interne d'Ubuntu 26.04 est construit sans.
+- **IA** : Forge AI utilise Ollama, à installer à part (`ollama.com`). Sans lui, Forge répond sans IA.
+- **Réglages du paquet** : `src-tauri/tauri.linux.conf.json` et `src-tauri/linux/forge.desktop`. Le construire sur
+  l'Ubuntu le plus ancien pris en charge : construit sur 24.04, il refuse de s'ouvrir sur 22.04.
+- **L'essayer sur un Ubuntu neuf**, dans Docker :
+  `node --experimental-transform-types tests/linux/essai.ts forge.deb captures 24.04`
 
 ## Android
 

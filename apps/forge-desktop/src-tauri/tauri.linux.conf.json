@@ -1,0 +1,16 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["deb"],
+    "publisher": "Forge",
+    "homepage": "https://github.com/JimsyX/Projet-FORGE",
+    "longDescription": "Forge sert à créer des jeux 2D et 3D, des personnages et des sites, sans compétences techniques. Le moteur graphique BoréalFX est dedans. Tout reste sur l'ordinateur et marche sans Internet.",
+    "linux": {
+      "deb": {
+        "section": "devel",
+        "recommends": ["fonts-noto-color-emoji", "gnome-keyring", "gstreamer1.0-libav"],
+        "desktopTemplate": "linux/forge.desktop"
+      }
+    }
+  }
+}
