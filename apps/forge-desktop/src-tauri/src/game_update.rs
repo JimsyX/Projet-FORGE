@@ -1,4 +1,4 @@
-//! « Mettre à jour le jeu » (16-2, ADR-169) : prendre la dernière version construite d'un jeu web, et l'envoyer au jeu
+//! « Mettre à jour le jeu » (16-2, ADR-170) : prendre la dernière version construite d'un jeu web, et l'envoyer au jeu
 //! installé sur ce téléphone.
 //!
 //! La page n'a pas accès à Internet. Ce module ne lui ouvre qu'une porte, en lecture :

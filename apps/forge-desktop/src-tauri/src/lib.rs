@@ -20,6 +20,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 use storage::Store;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
@@ -34,6 +35,7 @@ pub struct Backend {
     pub vault: Arc<dyn Vault>,
     pub http: Arc<dyn ai::Http>,
     pub engines: ai::LocalEngines,
+    pub streams: ai::Streams,
     pub downloads: forge_source::Downloads,
     pub updates: game_update::Updates,
     /// Le fichier que la page est en train de donner (voir `parcel_add`).
@@ -625,6 +627,71 @@ async fn ai_local(
     .await
 }
 
+/// La même chose au fil de l'eau : chaque ligne du moteur est remise à la page dès qu'elle arrive.
+#[tauri::command]
+async fn ai_local_stream(
+    state: State<'_, Shared>,
+    request: ai::LocalStream,
+    on_line: Channel<String>,
+) -> CmdResult<ai::StreamReply> {
+    let b = state.inner().clone();
+    blocking(move || {
+        ai::local_stream(
+            &b.engines,
+            b.http.as_ref(),
+            &b.streams,
+            &request,
+            &mut |line| {
+                let _ = on_line.send(line.to_string());
+            },
+        )
+    })
+    .await
+}
+
+/// Arrête une réponse (ou toutes, sans numéro) : la connexion est coupée, le moteur cesse de calculer.
+#[tauri::command]
+fn ai_local_stop(state: State<'_, Shared>, id: Option<String>) -> CmdResult<()> {
+    state.streams.stop(id.as_deref())
+}
+
+/// Télécharge un modèle proposé par Forge, après ton accord.
+#[tauri::command]
+async fn ai_model_install(
+    state: State<'_, Shared>,
+    actor: Actor,
+    request: ai::ModelInstall,
+    on_line: Channel<String>,
+) -> CmdResult<ai::StreamReply> {
+    let b = state.inner().clone();
+    blocking(move || {
+        ai::model_install(
+            &b.engines,
+            b.http.as_ref(),
+            &b.streams,
+            &b.control,
+            &actor,
+            &request,
+            &mut |line| {
+                let _ = on_line.send(line.to_string());
+            },
+        )
+    })
+    .await
+}
+
+/// L'interrupteur de l'IA distante : lu par la page, changé seulement par ici.
+#[tauri::command]
+fn ai_cloud_enabled(state: State<'_, Shared>) -> CmdResult<bool> {
+    ai::cloud_enabled(&state.store)
+}
+
+#[tauri::command]
+async fn ai_cloud_enable(state: State<'_, Shared>, actor: Actor, on: bool) -> CmdResult<()> {
+    let b = state.inner().clone();
+    blocking(move || ai::cloud_enable(&b.store, &b.control, &actor, on)).await
+}
+
 #[tauri::command]
 async fn ai_cloud_list(state: State<'_, Shared>) -> CmdResult<Vec<ai::CloudProviderView>> {
     let b = state.inner().clone();
@@ -1021,6 +1088,7 @@ pub fn run() {
                 vault: system_vault(app),
                 http: Arc::new(ai::UreqHttp::new()),
                 engines: ai::LocalEngines::from_env(),
+                streams: ai::Streams::default(),
                 downloads: forge_source::Downloads::default(),
                 updates: game_update::Updates::default(),
                 parcel: Mutex::default(),
@@ -1052,6 +1120,11 @@ pub fn run() {
             publish_google_key_create,
             publish_google,
             ai_local,
+            ai_local_stream,
+            ai_local_stop,
+            ai_model_install,
+            ai_cloud_enabled,
+            ai_cloud_enable,
             ai_cloud_list,
             ai_cloud_save,
             ai_cloud_remove,
@@ -1088,6 +1161,7 @@ mod tests {
                 vault: Arc::new(MemoryVault::default()),
                 http: Arc::new(ai::UreqHttp::new()),
                 engines: ai::LocalEngines::from_env(),
+                streams: ai::Streams::default(),
                 downloads: forge_source::Downloads::default(),
                 updates: game_update::Updates::default(),
                 parcel: Mutex::default(),

@@ -104,6 +104,9 @@ describe('agents et IA sur un vrai projet', () => {
     const d = await device('Ordinateur');
     const project = await newGame(d, 'Dossier médical');
     await d.policy.set({ dataSensitivity: 'confidential' }, project.id);
+    // L'IA distante est éteinte au départ : l'allumer demande déjà un premier accord.
+    d.human.answer = () => 'approve';
+    await d.policy.set({ mode: 'auto' });
     const local = engine('ollama', 'local');
     const cloud = engine('distant', 'cloud', 'Résumé venu du distant.');
     const { deps } = await agentsFor(d, project, [local, cloud]);
@@ -130,6 +133,30 @@ describe('agents et IA sur un vrai projet', () => {
     expect(accepted.summary?.location).toBe('cloud');
     expect(cloud.received).toHaveLength(1);
     expect(cloud.received[0]).toMatchObject({ sensitivity: 'confidential' });
+  });
+
+  it('même un projet ordinaire : son contenu ne part vers le distant qu’avec votre accord, à chaque fois', async () => {
+    const d = await device('Ordinateur');
+    const project = await newGame(d);
+    const cloud = engine('distant', 'cloud', 'Résumé venu du distant.');
+    const { deps } = await agentsFor(d, project, [cloud]);
+    const analyse = () => runAnalyst(toolbox('analyst', deps), { summarize: true });
+
+    // Éteinte au départ : rien ne part, et Control n'a même pas à demander.
+    expect((await analyse()).summary).toBeUndefined();
+    expect(d.human.asked).toEqual([]);
+
+    d.human.answer = () => 'approve';
+    await d.policy.set({ mode: 'auto' });
+    for (const n of [1, 2]) {
+      expect((await analyse()).summary?.location).toBe('cloud');
+      expect(cloud.received).toHaveLength(n);
+      expect(d.human.asked).toHaveLength(1 + n);
+    }
+    expect(d.human.asked.at(-1)).toMatchObject({ kind: 'ai.cloud.sensitive', scope: { target: project.id } });
+    d.human.answer = () => 'reject';
+    expect((await analyse()).summary).toBeUndefined();
+    expect(cloud.received).toHaveLength(2);
   });
 
   it('un secret n’est envoyé à aucune IA, même locale, même avec votre accord', async () => {

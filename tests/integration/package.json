@@ -6,6 +6,7 @@
   "description": "Tests d'intégration : les modules des différentes phases branchés ensemble, comme dans l'application.",
   "devDependencies": {
     "@eco/ai-agents": "workspace:^",
+    "@eco/ai-chat": "workspace:^",
     "@eco/ai-hub": "workspace:^",
     "@eco/blueprint": "workspace:^",
     "@eco/code-studio": "workspace:^",

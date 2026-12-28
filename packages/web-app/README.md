@@ -67,7 +67,7 @@ dans Forge, puis le remet à l'application installée : l'action `app.ecosysteme
 `application/zip`, et une adresse `content://` à lire. À l'application de vérifier que l'envoi vient de
 `app.ecosysteme.forge` (`getCallingPackage()`), de demander, de ranger les fichiers à côté des anciens, et de répondre
 `RESULT_OK`. Strain Chronicles (`android-app/`) sert d'exemple : une version qui ne démarre pas y laisse la place à la
-précédente. Voir ADR-169.
+précédente. Voir ADR-170.
 
 ## Publier (15-2)
 
