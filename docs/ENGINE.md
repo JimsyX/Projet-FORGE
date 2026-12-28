@@ -42,7 +42,7 @@ _Statut : **phases 14a à 14j terminées** (fondations, ECS et boucle de jeu, re
 - **Des personnages qui bougent** (14p-4) : ils marchent, courent, sautent, retombent ; les ailes battent, les roues tournent ; une règle leur fait **faire un geste** ; dans la Conception 3D, **« ▶ Voir bouger »** (§6 quindecies).
 - **De vrais corps** (14q-1) : un personnage à **squelette**, avec une peau qui se plie aux genoux, aux coudes, aux poignets, au dos et au cou ; **Léa**, une femme réaliste prête à placer ; les personnages animés faits dans Blender, avec leurs propres mouvements (§6 sexdecies).
 - **Des visages qui vivent** (14q-2) : un personnage **sourit, rit, se fâche ou s'étonne** quand une règle le demande, **dit une phrase** dans sa bulle avec la bouche qui suit, cligne des yeux, respire et regarde le héros tout proche ; **Léa** a maintenant un visage, et **Malik** arrive (§6 septdecies).
-- **« Mes personnages »** (14q-3b) : on **crée un personnage réaliste au doigt**, au téléphone comme sur ordinateur, puis on le met dans le jeu de son choix, où il garde sa version (§6 octodecies). Sa **peau se règle de près** (14q-3c-1) : rides, veines, taches, poils, ongles, barbes ; barbes fournies, cheveux crépus et bouclés ont leurs **mèches en volume** (14q-3c-2).
+- **« Mes personnages »** (14q-3b) : on **crée un personnage réaliste au doigt**, au téléphone comme sur ordinateur, puis on le met dans le jeu de son choix, où il garde sa version (§6 octodecies). Sa **peau se règle de près** (14q-3c-1) : rides, veines, taches, poils, ongles, barbes ; barbes fournies, cheveux crépus et bouclés ont leurs **mèches en volume** (14q-3c-2). Un seul toucher l'habille en **soldat américain de 1944** (14q-3c-3).
 - **Plusieurs niveaux** (scène d'un projet, 14n-1) : ajouter, copier, renommer, ranger, supprimer (et annuler) ; choisir **comment on avance** (gagner, à la suite, ou au choix du joueur) et les compteurs qui continuent (§6 quater).
 - **Progression et records** (14n-2) : un jeu fermé se reprend où l'on en était (« Continuer » ou « Recommencer ») ; le record du jeu, choisi dans Forge parmi ses compteurs, se montre à la fin et dans la ludothèque de Boreal ; tout reste sur l'appareil et s'efface (§6 quinquies).
 - **Manette et pause** (14n-3) : chaque jeu se joue à la manette, sans rien régler dans Forge, et se met en pause au clavier, au doigt, à la manette, ou tout seul quand la page passe derrière (§6 sexies).
@@ -618,14 +618,14 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 
 ## 6 octodecies. « Mes personnages » (14q-3b)
 
-> **En clair** : tu pars d'un des six personnages (ou « Au hasard »), tu tires sur son visage avec le doigt, tu glisses quelques curseurs, tu l'habilles. Tu le vois changer tout de suite. Il se garde tout seul, et tu le mets dans autant de jeux que tu veux. Aucune IA, aucune connexion.
+> **En clair** : tu pars d'un des sept personnages (ou « Au hasard »), tu tires sur son visage avec le doigt, tu glisses quelques curseurs, tu l'habilles. Tu le vois changer tout de suite. Il se garde tout seul, et tu le mets dans autant de jeux que tu veux. Aucune IA, aucune connexion.
 
 | Onglet | Ce qu'on y fait |
 |---|---|
 | **Visage** | Tirer sur le nez, les joues, le menton… ; à côté du visage, le doigt tourne autour ; deux doigts zooment. Un ou deux curseurs par partie, les autres sous « Réglages fins » |
 | **Corps** | Silhouette, taille, corpulence, muscles, âge adulte ; il porte alors une tenue de sport ajustée (ou un short), pour voir sa silhouette. Sa vraie tenue ne change pas |
 | **Peau** (14q-3c-1) | La vue s'approche du visage, de la main ou du pied, et ne montre que les réglages qui s'y voient : teint, rides et relief, taches de rousseur, rougeurs, veines, poils, ongles naturels ou vernis |
-| **Cheveux**, **Tenue** | Onze coiffures, dont les cheveux crépus et bouclés ; sept barbes, dont la pleine et la longue ; douze tenues, la tenue de sport, le short seul (silhouette masculine), six paires de chaussures, un chapeau, toutes les couleurs |
+| **Cheveux**, **Tenue** | Onze coiffures, dont les cheveux crépus et bouclés ; sept barbes, dont la pleine et la longue ; treize tenues, dont celle du soldat de 1944, la tenue de sport, le short seul (silhouette masculine), sept paires de chaussures, un chapeau, un casque, toutes les couleurs |
 | **Jeu** | Son nom, « Le placer » dans le projet choisi, les jeux où il est déjà, « Exporter en fichier .glb » |
 
 - **Annuler, refaire, au hasard** : un glissement entier s'annule d'un coup. « Sourire » et « ▶ Marcher » le montrent vivant.
@@ -634,12 +634,12 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 - **Ce qui est gardé** : sa **recette**, quelques centaines d'octets sur l'appareil (200 personnages au plus), et une petite photo. La liste est rangée deux fois : Android n'écrit localStorage sur le disque que quelques secondes plus tard, et Forge fermé d'un coup perdait les derniers gestes ; la base de l'appareil les enregistre aussitôt, et l'exemplaire le plus récent l'emporte. Le fichier 3D est refait à partir d'elle, à l'identique : 15 000 à 25 000 triangles, 69 os, 25 mouvements du visage, 1,1 à 1,4 Mo. Tout ce que font Léa et Malik (marcher, saluer, exprimer, parler), il le fait.
 - **La limite** : des **adultes seulement, toujours habillés**. Une recette abîmée ou écrite à la main donne la tenue de sport, jamais « rien ». Un jeu peut être pour adultes par son histoire ; le créateur, lui, ne montre ni nudité ni contenu sexuel.
 - **Comment c'est rapide** : un curseur ne recharge rien. `@eco/characters` refait le corps en quelques millisecondes, et le moteur donne au modèle montré ses nouvelles mesures sans relire une image (`reshape_model`, `reshapeAsset`) ; il ne le recharge que si un morceau s'ajoute ou s'en va (un chapeau). Quand l'image ne change plus, plus rien n'est dessiné.
-- **La bibliothèque** : moins de 9 Mo rangés dans l'application, la même sur toutes les versions, lue seulement quand on ouvre cet écran. Tout vient de MakeHuman, **libre de droits** (CC0) : origine, changements et façon de la refaire dans `packages/characters/data/README.md`.
+- **La bibliothèque** : un peu plus de 9 Mo rangés dans l'application, la même sur toutes les versions, lue seulement quand on ouvre cet écran. Tout vient de MakeHuman, **libre de droits** (CC0) : origine, changements et façon de la refaire dans `packages/characters/data/README.md`.
 - **Vérifié** (critère de sortie) :
   - **au téléphone** : dans Forge installé, l'émulateur Android de la CI crée un personnage, modèle son visage d'un vrai doigt, le fait grandir sans rechargement, rouvre Forge et le retrouve (étape 5 ter bis) ;
   - **dans le navigateur**, au format téléphone : le même parcours avec annuler, refaire, tenue, nom et export ; puis Tom placé dans un projet, joué dans Forge et dans Boreal, grandi, mis à jour dans ce jeu, supprimé et remis ;
   - **toujours habillé** : tous les choix, 60 personnages au hasard et des recettes forcées ; la peau sous la tenue ajustée n'est jamais dessinée.
-- **Pas encore** : tenue de soldat américain de 1944 (14q-3c-3) ; des cheveux et des vêtements qui bougent.
+- **Pas encore** : des cheveux et des vêtements qui bougent.
 
 ### La peau de près (14q-3c-1)
 
@@ -666,6 +666,19 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 - **Des cheveux noirs qui restent noirs** : le moteur ajoutait à tout un petit reflet blanc, et le noir devenait gris. Il lit maintenant un réglage standard de glTF, `KHR_materials_specular`, qui dit **combien une surface brille** ; ce qui reste du reflet suit les mèches (`sheen`, dans `relief.wgsl`). Cela vaut pour tout modèle importé. Un modèle qui n'en parle pas donne exactement la même image qu'avant.
 - **Vérifié** : cinq têtes très différentes, sans mèche qui s'éloigne de la peau, ni devant les yeux ou la bouche ; la barbe qui s'ouvre avec la mâchoire (`characters.test.ts`) ; la force des reflets lue dans un fichier (`tests/models.rs`) et toutes les images de référence du moteur identiques ; le parcours au format téléphone.
 - **Pas encore** : les mèches ne bougent pas au vent ni quand on court ; cela vient avec les animations (14q-4).
+
+### Soldat américain de 1944 (14q-3c-3)
+
+> **En clair** : tu touches « Soldat américain, 1944 », et le personnage est équipé de la tête aux pieds : casque, veste de campagne, pantalon rentré dans les guêtres, ceinturon à dix poches, bretelles, trousse de secours, gourde, brodequins. « Jack », le septième départ, le porte déjà.
+
+- **Une tenue complète d'un seul toucher** (`SETS`, `dressed` dans `recipe.ts`) : la choisir met aussi le casque, les brodequins et les couleurs d'époque. Chaque morceau se change ensuite, et « Annuler » reprend tout d'un coup. Quitter la tenue retire son casque, mais garde un chapeau choisi entre-temps. D'autres tenues complètes n'auront qu'une ligne à ajouter.
+- **Comment c'est fait** (`packages/characters/tools/soldier.py`) : la veste et le pantalon viennent de MakeHuman (CC0). L'outil ferme la veste, l'allonge, la serre à la taille et resserre le bas du pantalon. Le casque, le ceinturon et le reste sont construits par calcul, et leurs images dessinées. Aucune photo, aucune IA, **aucun insigne d'une vraie unité**.
+- **Le tissu prend ta couleur, pas l'équipement** : cuir, métal et toile gardent la leur, dans une image à part. La tenue entière fait environ 5 000 triangles, le casque 830.
+- **Posé sur le corps que tu fais** (`settle.ts`) : une poche, un dos musclé ou un ventre rond gonflent la veste, qui avalait les bretelles. Forge pose maintenant l'équipement sur la veste **du corps réel**, à chaque changement : les bretelles suivent la forme point par point, le ceinturon s'écarte tout autour, et ce qui est dur (poches, boucle, gourde) se déplace d'un bloc, sans se déformer.
+- **Les cheveux aussi** : sous le casque, ils sont repliés à l'intérieur en suivant son bord. Les cheveux longs et la barbe longue tombent **sur** le vêtement ; ils rentraient dans les vestes épaisses, un défaut plus ancien, corrigé pour toutes les tenues.
+- **Mesuré** sur la machine d'essai : refaire Jack avec tout son équipement prend 18 ms, les autres départs 6 à 8 ms.
+- **Vérifié** : sur des corps très différents (musclé, rond, mince, grand, petit), aucune bretelle ni poche avalée par la veste, aucune mèche dans le tissu (`characters.test.ts`) ; au format téléphone, la tenue mise d'un toucher, retirée, remise par « Annuler », puis exportée ; en marchant, rien ne traverse.
+- **Pas encore** : les armes et le sac à dos, d'autres grades ou d'autres armées ; le ceinturon et la gourde ne ballottent pas (14q-4).
 
 ## 6 quater. Plusieurs niveaux (14n-1)
 
