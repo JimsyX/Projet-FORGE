@@ -1,7 +1,8 @@
 # Construit l'application Android de Forge (APK à installer sur un téléphone), et depuis 14h
 # Boreal pour Android et le lecteur modèle (apps/player-android) que Forge range en lui-même pour
 # publier les jeux en APK, sans Internet. Puis, avec les mêmes lecteurs, Forge pour Ubuntu (ADR-173) :
-# un paquet .deb, installé et essayé sur trois Ubuntu neufs (tests/linux/essai.ts).
+# un paquet .deb, installé et essayé sur trois Ubuntu neufs (tests/linux/essai.ts) ; et de même la
+# ludothèque BoréalFX (ADR-174, tests/linux/ludotheque.ts).
 #
 # Se lance tout seul à chaque envoi sur la branche principale ou sur une branche « claude/… »
 # (sauf si seule la documentation change), et à la main depuis l'onglet « Actions »
@@ -13,6 +14,7 @@
 #   https://github.com/JimsyX/Projet-FORGE/releases/download/android-latest/boreal-android.apk
 # Et pour un ordinateur sous Ubuntu :
 #   https://github.com/JimsyX/Projet-FORGE/releases/download/ubuntu-latest/forge-ubuntu.deb
+#   https://github.com/JimsyX/Projet-FORGE/releases/download/ubuntu-latest/borealfx-ludotheque-ubuntu.deb
 # Le numéro de version Android augmente à chaque construction : le téléphone propose la mise à jour.
 #
 # Signature : avec les secrets ANDROID_KEYSTORE_BASE64 et ANDROID_KEYSTORE_PASSWORD
@@ -628,7 +630,7 @@ jobs:
   # publie donc aussi des APK. Construite sur l'Ubuntu le plus ancien pris en charge : un programme construit
   # sur un système plus récent refuserait de s'ouvrir sur celui-là.
   ubuntu:
-    name: Forge pour Ubuntu (paquet .deb)
+    name: Forge et la ludothèque pour Ubuntu (paquets .deb)
     needs: apk
     runs-on: ubuntu-22.04
     timeout-minutes: 45
@@ -644,7 +646,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: apps/forge-desktop/src-tauri
+          workspaces: |
+            apps/forge-desktop/src-tauri
+            apps/library-desktop
           key: ubuntu
       - uses: ./.github/actions/paquets-ubuntu
         with:
@@ -691,11 +695,38 @@ jobs:
             echo "- Fichier : **forge-ubuntu.deb** ($(du -h dist/forge-ubuntu.deb | cut -f1)), version 0.0.$VERSION_CODE."
             echo "- Empreinte SHA-256 : \`$(cut -d' ' -f1 dist/forge-ubuntu.deb.sha256)\`"
           } >> "$GITHUB_STEP_SUMMARY"
+      # ADR-174 : la ludothèque, dans un petit programme à elle.
+      - name: Ludothèque (contrôles et programme)
+        working-directory: apps/library-desktop
+        run: |
+          cargo fmt --check
+          cargo clippy --release --locked -- -D warnings
+          cargo test --release --locked
+          cargo build --release --locked
+      - name: Ludothèque (page, paquet et jeux d'essai)
+        env:
+          VERSION_CODE: ${{ needs.apk.outputs.version-code }}
+        run: |
+          pnpm --filter @eco/boreal build
+          bash apps/library-desktop/paquet/faire.sh "0.0.$VERSION_CODE" dist/borealfx-ludotheque-ubuntu.deb
+          (cd dist && sha256sum borealfx-ludotheque-ubuntu.deb > borealfx-ludotheque-ubuntu.deb.sha256)
+          dpkg-deb -I dist/borealfx-ludotheque-ubuntu.deb
+          node --experimental-transform-types tests/linux/make-games.ts "$RUNNER_TEMP/jeux"
+          {
+            echo "- La ludothèque : **borealfx-ludotheque-ubuntu.deb** ($(du -h dist/borealfx-ludotheque-ubuntu.deb | cut -f1))."
+            echo "- Empreinte SHA-256 : \`$(cut -d' ' -f1 dist/borealfx-ludotheque-ubuntu.deb.sha256)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: forge-ubuntu
           path: dist
           retention-days: 30
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jeux-ubuntu
+          path: ${{ runner.temp }}/jeux
+          retention-days: 7
           if-no-files-found: error
 
   # Le paquet distribué, sur des Ubuntu neufs : installer, créer un jeu, y jouer au clavier, entendre un son,
@@ -718,7 +749,13 @@ jobs:
         with:
           name: forge-ubuntu
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: jeux-ubuntu
+          path: jeux
       - run: node --experimental-transform-types tests/linux/essai.ts dist/forge-ubuntu.deb captures ${{ matrix.version }}
+      - run: node --experimental-transform-types tests/linux/ludotheque.ts dist/borealfx-ludotheque-ubuntu.deb jeux captures/ludotheque ${{ matrix.version }}
+        if: success() || failure()
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -744,7 +781,7 @@ jobs:
         env:
           VERSION_CODE: ${{ needs.apk.outputs.version-code }}
         run: |
-          (cd dist && sha256sum --check --strict forge-ubuntu.deb.sha256)
+          (cd dist && sha256sum --check --strict forge-ubuntu.deb.sha256 borealfx-ludotheque-ubuntu.deb.sha256)
           cat > notes.md <<NOTES
           Dernière version de **Forge pour Ubuntu**, avec le moteur graphique BoréalFX, construite automatiquement
           depuis \`main\` (${GITHUB_SHA::7}).
@@ -763,6 +800,12 @@ jobs:
           - Fenêtre blanche ? Clic droit sur l'icône, « Ouvrir en affichage simple »
           - Ubuntu 26.04 : son navigateur interne ne connaît pas les manettes ; le clavier et la souris marchent
           - Empreinte SHA-256 : \`$(cut -d' ' -f1 dist/forge-ubuntu.deb.sha256)\`
+
+          **BoréalFX · Ludothèque pour Ubuntu** (\`borealfx-ludotheque-ubuntu.deb\`) : pour jouer à tes jeux créés avec
+          Forge, et à tes jeux web, Flash, LÖVE et Scratch. Même façon de l'installer ; pour l'enlever :
+          \`sudo apt remove borealfx-ludotheque\` (tes jeux et tes parties restent).
+
+          - Empreinte SHA-256 : \`$(cut -d' ' -f1 dist/borealfx-ludotheque-ubuntu.deb.sha256)\`
           NOTES
           if [ "$GITHUB_REF" = refs/heads/main ]; then exit 0; fi
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
@@ -773,8 +816,9 @@ jobs:
         run: |
           gh release delete ubuntu-latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create ubuntu-latest dist/forge-ubuntu.deb dist/forge-ubuntu.deb.sha256 \
+            dist/borealfx-ludotheque-ubuntu.deb dist/borealfx-ludotheque-ubuntu.deb.sha256 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
-            --title "Forge pour Ubuntu (dernière version)" --notes-file notes.md
+            --title "Forge et la ludothèque pour Ubuntu (dernière version)" --notes-file notes.md
 
   # Lien de téléchargement direct. Tâche séparée : c'est la seule qui peut écrire dans le dépôt,
   # et elle n'exécute aucun code du projet. Jamais un APK signé avec une clé temporaire (il ne
