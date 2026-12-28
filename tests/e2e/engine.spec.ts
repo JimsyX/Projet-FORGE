@@ -227,7 +227,8 @@ test('Plan 2D : sprites, calques et texte ; l’effet noir et blanc suit son int
   expect(close(at(0.5, 0.95), [70, 160, 90], 12), `sol : ${at(0.5, 0.95)}`).toBe(true);
   expect(close(at(0.8125, 0.45), [250, 210, 80], 12), `soleil : ${at(0.8125, 0.45)}`).toBe(true);
   expect(countWhere(image, (p) => close(p, [255, 255, 255], 30), [0.02, 0.02, 0.5, 0.08])).toBeGreaterThan(30);
-  expect(close(at(0.6, 0.15), BACKGROUND, 8)).toBe(true);
+  // Le fond, loin du texte : à (0,6 ; 0,15), un demi-pixel de décalage de la page suffisait à tomber sur une lettre.
+  expect(close(at(0.6, 0.3), BACKGROUND, 8), `fond : ${at(0.6, 0.3)}`).toBe(true);
 
   // Noir et blanc à 100 % : plus aucune couleur. À 0 % : les couleurs reviennent.
   const colourful = (p: number[]) => Math.max(...p) - Math.min(...p) > 30;
