@@ -1,5 +1,8 @@
 # Sécurité de Forge
 
+> **Un seul nom** (ADR-172, 28/12/2026) : **BoréalFX** est le moteur graphique, et « BoréalFX · Ludothèque » l'application
+> où l'on joue. Plus ancien, « Boreal » désigne ici cette ludothèque. Dans le code, `boreal` reste son identifiant.
+
 _Statut : **approuvée** · Voir aussi : [AUDIT](AUDIT.md) §4 pour les risques actuels_
 
 > **En clair** : on part du principe que tout peut un jour mal tourner : une IA qui se trompe, un module piégé, une clé qui fuit. Les protections ne reposent donc pas sur la bonne volonté de l'interface ou de l'IA, mais sur un **contrôle central**, au plus bas niveau, que rien ne peut contourner.

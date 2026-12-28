@@ -132,7 +132,7 @@ export function readForgeArchive(text: string): Omit<LibraryGame, 'id' | 'addedA
   if (typeof name !== 'string' || !name.trim() || name.length > 120) throw new ImportRefusedError('Le projet n’a pas de nom valide.');
   if (typeof version !== 'string' || !isVersion(version)) throw new ImportRefusedError('Le projet n’a pas de version valide.');
   if (!PLAYABLE_TYPES.includes(type as (typeof PLAYABLE_TYPES)[number])) {
-    throw new ImportRefusedError(`« ${name} » n’est pas un jeu (type « ${String(type)} ») : Boreal n’accueille que les jeux créés avec Forge.`);
+    throw new ImportRefusedError(`« ${name} » n’est pas un jeu (type « ${String(type)} ») : la ludothèque n’accueille que les jeux créés avec Forge.`);
   }
   const summary = summarize(file('README.md') ?? '');
   // Rien de ce qui ressemble à un secret n'entre dans la ludothèque.

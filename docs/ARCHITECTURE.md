@@ -1,5 +1,8 @@
 # Architecture de Forge
 
+> **Un seul nom** (ADR-172, 28/12/2026) : **BoréalFX** est le moteur graphique, et « BoréalFX · Ludothèque » l'application
+> où l'on joue. Plus ancien, « Boreal » désigne ici cette ludothèque. Dans le code, `boreal` reste son identifiant.
+
 _Statut : **approuvée** (décisions dans [DECISIONS](DECISIONS.md)) · Version du document : 0.3 · Voir aussi : [AUDIT](AUDIT.md), [DECISIONS](DECISIONS.md), [ROADMAP](ROADMAP.md)_
 
 > **En clair** : Forge est construit comme une ville. Le **noyau** est le réseau électrique et routier : il ne sait rien des bâtiments, mais tout le monde s'y branche. Les **modules** sont les bâtiments : on peut en ajouter, en rénover ou en démolir sans refaire les routes. **Forge Control** est la mairie : aucun gros chantier ne commence sans permis.

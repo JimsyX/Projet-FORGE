@@ -1,4 +1,7 @@
-# BoréalFX, le moteur graphique de Forge et de Boreal
+# BoréalFX, le moteur graphique
+
+> **Un seul nom** (ADR-172, 28/12/2026) : **BoréalFX** est le moteur graphique, et « BoréalFX · Ludothèque » l'application
+> où l'on joue. Plus ancien, « Boreal » désigne ici cette ludothèque. Dans le code, `boreal` reste son identifiant.
 
 _Statut : **phases 14a à 14j terminées** (fondations, ECS et boucle de jeu, rendu 3D/2D, ressources, éditeur de scène, Conception 3D, lecteur universel, publication en APK, logique de jeu, physique et sons), **14k terminée** (styles graphiques dans Conception 3D et le Laboratoire, puis dans les jeux ; matières vivantes, prêtes à l'emploi ou faites soi-même), **14m terminée** (moteur plus sobre), **14n terminée** (jeux à plusieurs niveaux, progression et records, manette et pause), **14l terminée** (page web, Windows, Linux, Google Play et fiche), **14o et 14p terminées** (écran rempli, jeux prêts à modifier, personnages animés), **14q commencée** (squelette et visage faits ; création de personnages à approuver) · Zone : **Builder** (sauf les fichiers de construction, la publication et les lecteurs Android, Windows et Linux, en Core) · Décisions : ADR-111 à ADR-160_
 

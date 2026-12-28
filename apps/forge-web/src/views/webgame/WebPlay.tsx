@@ -10,7 +10,7 @@ import { ShapeButtons, SHAPES, shaped, type ScreenShape } from './shapes.tsx';
 import { webGames } from './shelf.ts';
 
 /**
- * ▶ Jouer un jeu web (15-1), dans sa boîte fermée : la même que dans Boreal. Ici, il garde sa progression.
+ * ▶ Jouer un jeu web (15-1), dans sa boîte fermée : la même que dans la ludothèque. Ici, il garde sa progression.
  *
  * Dans Forge installé (ordinateur, Android), le système donnerait au jeu un accès au pont de Forge : la boîte
  * s'ouvre alors dans une fenêtre à part, qui n'a droit à rien (15-1e, window.ts).
@@ -128,7 +128,7 @@ function Box({ project, app, back }: { project: Project; app: WebApp; back: stri
             ← Retour au projet
           </a>
           <h1>▶ {project.name}</h1>
-          <p className="lead">Un jeu web, dans sa boîte fermée. Boreal le lancera exactement comme ici.</p>
+          <p className="lead">Un jeu web, dans sa boîte fermée. La ludothèque BoréalFX le lancera exactement comme ici.</p>
         </div>
         <Badge tone="info">jeu web · v{project.version}</Badge>
       </header>

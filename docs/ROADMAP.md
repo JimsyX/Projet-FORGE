@@ -1,5 +1,8 @@
 # Feuille de route de Forge
 
+> **Un seul nom** (ADR-172, 28/12/2026) : **BoréalFX** est le moteur graphique, et « BoréalFX · Ludothèque » l'application
+> où l'on joue. Plus ancien, « Boreal » désigne ici cette ludothèque. Dans le code, `boreal` reste son identifiant.
+
 _Statut : **approuvée** · Règle : **un seul grand système à la fois**_
 
 ## Où en est-on ?

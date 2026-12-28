@@ -20,7 +20,7 @@ const CONCEPTS: DocPage[] = [
     name: 'L’écosystème',
     section: 'Concepts',
     tags: ['ecosysteme', 'hope', 'boreal', 'cerveau'],
-    body: `Forge (création), Hope (bien-être) et Boreal (divertissement) partagent un même **cerveau** : le paquet \`@eco/core\`.
+    body: `Forge (création), Hope (bien-être) et BoréalFX (divertissement : le moteur graphique et sa ludothèque) partagent un même **cerveau** : le paquet \`@eco/core\`.
 Il fournit les modules versionnés, les mises à jour, les événements, le stockage, les questionnaires, les règles et l’IA de dernier recours.
 Ce qui est construit pour l’un profite aux autres.`,
   },

@@ -61,14 +61,14 @@ export default function Play({ project, level }: { project?: string; level?: str
 
 /**
  * ▶ Jouer (14g) : la scène devient un jeu `.forgejeu`, relu puis lancé par le lecteur universel,
- * exactement comme Boreal le lancera. Sans règle, jouer veut dire visiter la scène (tourner autour,
+ * exactement comme la ludothèque le lancera. Sans règle, jouer veut dire visiter la scène (tourner autour,
  * s'approcher) ; avec des règles (14i), c'est une partie : héros, compteurs, « Gagné ! ».
  * `project` : le jeu de ce projet (la scène du Laboratoire sinon), avec tous ses niveaux (14n-1) ;
  * `level` : commencer à ce niveau. On essaie alors un niveau sans attendre que les autres soient prêts :
  * ceux qui ne le sont pas sont laissés de côté, et la page le dit.
  *
  * 14n-2 : ici, on essaie. Le record se montre comme dans le jeu, mais rien n'est gardé : la page fermée,
- * tout repart du début (Boreal et l'application du jeu, eux, gardent la partie et le record).
+ * tout repart du début (la ludothèque et l'application du jeu, eux, gardent la partie et le record).
  */
 function EnginePlay({ project, level: start }: { project?: string; level?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -130,7 +130,7 @@ function EnginePlay({ project, level: start }: { project?: string; level?: strin
       if (!cancelled) setLeft(faults.length ? faults.map((f) => `« ${f.name} » (${f.why})`).join(', ') : undefined);
       let game;
       try {
-        // Le même chemin que Boreal : le fichier .forgejeu est écrit, puis relu et vérifié.
+        // Le même chemin que la ludothèque : le fichier .forgejeu est écrit, puis relu et vérifié.
         game = readGame(await exportLevels({ name, version, levels: ready, ...(flow ? { flow } : {}), ...(record ? { record } : {}) }, modelShelf()));
       } catch (e) {
         return fixScene(e instanceof GameFileError ? e.message : String(e), wanted);
@@ -240,7 +240,7 @@ function EnginePlay({ project, level: start }: { project?: string; level?: strin
           </a>
           <h1>▶ {title || 'Jeu'}</h1>
           <p className="lead" data-testid="player-help">
-            {playerHelp(rules)} C’est le lecteur de Boreal : ton jeu s’y lancera exactement comme ici.
+            {playerHelp(rules)} C’est le même lecteur que dans la ludothèque BoréalFX : ton jeu s’y lancera exactement comme ici.
           </p>
         </div>
         <Badge tone="info">
@@ -318,7 +318,7 @@ function EnginePlay({ project, level: start }: { project?: string; level?: strin
           )}
           {kept && (
             <p className="muted" data-testid="player-trial">
-              <small>Ici, c’est un essai : rien n’est gardé. Dans Boreal et dans l’application de ton jeu, {kept} sur l’appareil du joueur.</small>
+              <small>Ici, c’est un essai : rien n’est gardé. Dans la ludothèque BoréalFX et dans l’application de ton jeu, {kept} sur l’appareil du joueur.</small>
             </p>
           )}
           <div className="row">

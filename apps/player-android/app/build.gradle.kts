@@ -4,7 +4,7 @@ import javax.inject.Inject
 // moteur en WebAssembly) servie depuis l'APK, sans réseau.
 //
 // Deux usages, choisis par des propriétés Gradle (-Plecteur.…) :
-// - Boreal pour Android : -Plecteur.id=app.ecosysteme.boreal -Plecteur.nom=Boreal …
+// - Boreal pour Android : -Plecteur.id=app.ecosysteme.boreal -Plecteur.nom=BoréalFX …
 // - le lecteur modèle (sans propriétés) : identifiant, nom et version « provisoires », que Forge
 //   remplace en publiant un jeu (forge-apk, publish.rs), avant de le signer.
 plugins {

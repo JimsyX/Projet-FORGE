@@ -1,5 +1,8 @@
 # Lecteur Android (depuis la phase 14h)
 
+> **Un seul nom** (ADR-172, 28/12/2026) : **BoréalFX** est le moteur graphique, et « BoréalFX · Ludothèque » l'application
+> où l'on joue. Plus ancien, « Boreal » désigne ici cette ludothèque. Dans le code, `boreal` reste son identifiant.
+
 Une petite application Android qui ne fait qu'une chose : afficher la page de **Boreal** (et son
 lecteur universel) dans une WebView. Elle sert deux fois :
 
@@ -77,7 +80,7 @@ lecteur : n'en ajoute pas d'autre, sinon `forge-apk` refuse le modèle au lieu d
 pnpm --filter @eco/boreal build              # la page (brands/boreal/apps/boreal-home/dist)
 cd apps/player-android
 ./gradlew assembleRelease bundleRelease       # le lecteur modèle (non signé), en APK et en AAB
-./gradlew assembleRelease -Plecteur.id=app.ecosysteme.boreal -Plecteur.nom=Boreal \
+./gradlew assembleRelease -Plecteur.id=app.ecosysteme.boreal -Plecteur.nom=BoréalFX \
   -Plecteur.versionCode=1 -Plecteur.versionName=0.1.0   # Boreal pour Android
 ```
 
