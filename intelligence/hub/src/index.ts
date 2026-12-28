@@ -9,4 +9,5 @@ export * from './catalog.ts';
 export * from './router.ts';
 export * from './policy.ts';
 export * from './thoughts.ts';
+export * from './signals.ts';
 export * from './hub.ts';

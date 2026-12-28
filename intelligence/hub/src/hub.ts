@@ -2,8 +2,9 @@ import type { ModelInfo, Sensitivity } from '@eco/contracts';
 import { canonicalJson, GateRefusedError, LRUCache, sha256, type AIProvider, type Gate } from '@eco/core';
 import { classify, type Classification } from './classify.ts';
 import type { PolicyStore } from './policy.ts';
-import { PROPOSED_MODELS } from './catalog.ts';
+import { PROPOSED_MODELS, type ProposedModel } from './catalog.ts';
 import { route, type RoutingDecision } from './router.ts';
+import { anySignal } from './signals.ts';
 import { ThoughtFilter, withoutThoughts } from './thoughts.ts';
 import type { AgentOrAssistant, ChatMessage, HubRequest, InstallProgress, OnText, ProviderAdapter, TaskProfile } from './types.ts';
 
@@ -61,6 +62,8 @@ export interface HubOptions {
   policy: PolicyStore;
   /** Forge Control : seule voie vers une autorisation « ai.cloud.sensitive ». */
   gate: Gate;
+  /** Les modèles que Forge propose de télécharger ici (défaut : ceux d'Ollama). */
+  proposed?: readonly ProposedModel[];
   log?: (entry: HubLogEntry) => void;
   /** Mémoire libre pour un modèle local (Go), si la plateforme la connaît. */
   memoryGb?: () => number | undefined;
@@ -153,11 +156,11 @@ export class Hub {
    * tout seul.
    */
   async install(name: string, options: { signal?: AbortSignal; onProgress?: (p: InstallProgress) => void } = {}): Promise<void> {
-    const model = PROPOSED_MODELS.find((m) => m.name === name);
+    const model = (this.options.proposed ?? PROPOSED_MODELS).find((m) => m.name === name);
     if (!model) throw new HubRefusal('Forge ne propose pas ce modèle.', 'no-model');
     const { providers } = await this.status(true);
     const provider = this.options.providers.find((p) => p.install && p.location === 'local' && providers.some((x) => x.id === p.id && x.available));
-    if (!provider) throw new HubRefusal('Le moteur Ollama n’est pas lancé sur cet appareil.', 'no-model');
+    if (!provider) throw new HubRefusal('Le moteur d’IA n’est pas lancé sur cet appareil.', 'no-model');
     const grant = await this.options.gate.authorize({
       kind: 'net.download',
       target: `modele:${name}`,
@@ -225,6 +228,7 @@ export class Hub {
       { role: 'user', content: request.parts.map((p) => p.text).join('\n\n') },
     ];
     const tried: string[] = [];
+    let problem = '';
     let shown = false;
     // Repli : uniquement parmi les modèles déjà permis par les filtres.
     for (const model of decision.candidates) {
@@ -244,7 +248,7 @@ export class Hub {
             sensitivity: profile.sensitivity,
             ...(model.location === 'cloud' && grant ? { grant } : {}),
           },
-          signal ? AbortSignal.any([signal, timeout]) : timeout,
+          anySignal(signal, timeout),
           onText &&
             ((delta) => {
               limit!.heard();
@@ -282,6 +286,7 @@ export class Hub {
       } catch (e) {
         if (signal?.aborted) throw e;
         tried.push(model.id);
+        problem = e instanceof Error ? e.message : String(e);
         // Une réponse déjà commencée ne reprend pas avec un autre modèle : elle serait mélangée.
         if (shown) break;
         // Un grant est à usage unique : il ne sert qu'au premier moteur distant essayé.
@@ -293,7 +298,8 @@ export class Hub {
     const reason = shown ? `La réponse s’est interrompue (${tried.at(-1)}).` : `Aucun moteur n’a pu répondre (${tried.join(', ')}).`;
     this.log({ ...base, outcome: 'failed', reason, fallbackFrom: tried });
     this.statusCache = null;
-    throw new HubRefusal(reason, 'failed', decision);
+    // Dit à l'écran pourquoi ; le journal, lui, ne garde que le nom du modèle.
+    throw new HubRefusal(problem ? `${reason} ${problem[0]!.toUpperCase()}${problem.slice(1)}.` : reason, 'failed', decision);
   }
 
   private log(entry: Omit<HubLogEntry, 'at'>): void {

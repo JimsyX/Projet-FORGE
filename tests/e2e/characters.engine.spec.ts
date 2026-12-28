@@ -129,7 +129,9 @@ test('14q-3c : sa peau se règle de près, sans jamais le recharger, et tout est
   await expect(page.getByTestId('skin-visage')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('skin-lines')).toBeVisible();
   await expect(page.getByTestId('skin-veins')).toHaveCount(0);
-  for (const [key, value] of [['lines', 0.9], ['freckles', 0.8], ['blush', 0.6]] as const) {
+  // Des valeurs que Tom n'a pas déjà : un réglage qui ne change rien n'est pas redessiné.
+  for (const [key, value] of [['lines', 0.9], ['freckles', 0.8], ['blush', 0.2]] as const) {
+    expect((await kept(page))[0]!.recipe[key]).not.toBe(value);
     const before = await light();
     await push(page, `skin-${key}`, value);
     await expect.poll(async () => (await kept(page))[0]!.recipe[key]).toBe(value);

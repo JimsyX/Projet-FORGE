@@ -7,6 +7,7 @@ pub mod control;
 pub mod forge_source;
 pub mod game_update;
 pub mod github;
+pub mod phone;
 pub mod publication;
 pub mod secrets;
 pub mod storage;
@@ -37,9 +38,19 @@ pub struct Backend {
     pub engines: ai::LocalEngines,
     pub streams: ai::Streams,
     pub downloads: forge_source::Downloads,
+    /// L'IA du téléphone (Android seulement).
+    pub phone: Option<phone::PhoneAi>,
     pub updates: game_update::Updates,
     /// Le fichier que la page est en train de donner (voir `parcel_add`).
     pub parcel: Mutex<Vec<u8>>,
+}
+
+impl Backend {
+    fn phone(&self) -> CmdResult<&phone::PhoneAi> {
+        self.phone
+            .as_ref()
+            .ok_or_else(|| Refusal::Denied("Réservé à Forge sur Android.".into()))
+    }
 }
 
 type Shared = Arc<Backend>;
@@ -615,6 +626,9 @@ async fn ai_local(
 ) -> CmdResult<ai::HttpReply> {
     let b = state.inner().clone();
     blocking(move || {
+        if engine == phone::ENGINE {
+            return b.phone()?.request(&method, &path);
+        }
         ai::local_request(
             &b.engines,
             b.http.as_ref(),
@@ -636,23 +650,25 @@ async fn ai_local_stream(
 ) -> CmdResult<ai::StreamReply> {
     let b = state.inner().clone();
     blocking(move || {
-        ai::local_stream(
-            &b.engines,
-            b.http.as_ref(),
-            &b.streams,
-            &request,
-            &mut |line| {
-                let _ = on_line.send(line.to_string());
-            },
-        )
+        let mut say = |line: &str| {
+            let _ = on_line.send(line.to_string());
+        };
+        if request.engine == phone::ENGINE {
+            return b
+                .phone()?
+                .chat(&b.streams, &request.id, &request.body, &mut say);
+        }
+        ai::local_stream(&b.engines, b.http.as_ref(), &b.streams, &request, &mut say)
     })
     .await
 }
 
 /// Arrête une réponse (ou toutes, sans numéro) : la connexion est coupée, le moteur cesse de calculer.
 #[tauri::command]
-fn ai_local_stop(state: State<'_, Shared>, id: Option<String>) -> CmdResult<()> {
-    state.streams.stop(id.as_deref())
+async fn ai_local_stop(state: State<'_, Shared>, id: Option<String>) -> CmdResult<()> {
+    let b = state.inner().clone();
+    // Hors du fil de l'interface : le moteur du téléphone répond depuis ce fil-là.
+    blocking(move || b.streams.stop(id.as_deref())).await
 }
 
 /// Télécharge un modèle proposé par Forge, après ton accord.
@@ -665,19 +681,41 @@ async fn ai_model_install(
 ) -> CmdResult<ai::StreamReply> {
     let b = state.inner().clone();
     blocking(move || {
-        ai::model_install(
-            &b.engines,
-            b.http.as_ref(),
-            &b.streams,
-            &b.control,
-            &actor,
-            &request,
-            &mut |line| {
-                let _ = on_line.send(line.to_string());
-            },
-        )
+        let mut say = |line: &str| {
+            let _ = on_line.send(line.to_string());
+        };
+        let http = b.http.as_ref();
+        match &b.phone {
+            Some(phone) => phone.install(http, &b.streams, &b.control, &actor, &request, &mut say),
+            None => ai::model_install(
+                &b.engines, http, &b.streams, &b.control, &actor, &request, &mut say,
+            ),
+        }
     })
     .await
+}
+
+/// Ce que ce téléphone peut faire, les modèles qu'il a, et la vitesse mesurée.
+#[tauri::command]
+async fn ai_phone_state(state: State<'_, Shared>) -> CmdResult<phone::State> {
+    let b = state.inner().clone();
+    blocking(move || b.phone()?.state()).await
+}
+
+#[tauri::command]
+async fn ai_phone_measure(
+    state: State<'_, Shared>,
+    request: phone::Measure,
+) -> CmdResult<phone::Tuning> {
+    let b = state.inner().clone();
+    blocking(move || b.phone()?.measure(&b.streams, &request)).await
+}
+
+/// Supprime un modèle du téléphone, après ton accord.
+#[tauri::command]
+async fn ai_phone_remove(state: State<'_, Shared>, actor: Actor, model: String) -> CmdResult<()> {
+    let b = state.inner().clone();
+    blocking(move || b.phone()?.remove(&b.control, &actor, &model)).await
 }
 
 /// L'interrupteur de l'IA distante : lu par la page, changé seulement par ici.
@@ -1070,6 +1108,7 @@ pub fn run() {
     #[cfg(target_os = "android")]
     let builder = builder
         .plugin(android_vault_plugin())
+        .plugin(phone::plugin())
         .plugin(web_game::plugin());
     builder
         .setup(|app| {
@@ -1090,6 +1129,7 @@ pub fn run() {
                 engines: ai::LocalEngines::from_env(),
                 streams: ai::Streams::default(),
                 downloads: forge_source::Downloads::default(),
+                phone: phone::of(app),
                 updates: game_update::Updates::default(),
                 parcel: Mutex::default(),
             }));
@@ -1123,6 +1163,9 @@ pub fn run() {
             ai_local_stream,
             ai_local_stop,
             ai_model_install,
+            ai_phone_state,
+            ai_phone_measure,
+            ai_phone_remove,
             ai_cloud_enabled,
             ai_cloud_enable,
             ai_cloud_list,
@@ -1163,6 +1206,7 @@ mod tests {
                 engines: ai::LocalEngines::from_env(),
                 streams: ai::Streams::default(),
                 downloads: forge_source::Downloads::default(),
+                phone: None,
                 updates: game_update::Updates::default(),
                 parcel: Mutex::default(),
             },

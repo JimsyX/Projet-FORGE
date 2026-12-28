@@ -3,6 +3,7 @@ import { DEFAULT_AI_POLICY, type AIPolicy, type ModelInfo } from '@eco/contracts
 import { GateRefusedError, MemoryStorage, type Gate, type GateRequest } from '@eco/core';
 import { Control, LOCAL_USER } from '@eco/control';
 import {
+  anySignal,
   classify,
   describeModel,
   Hub,
@@ -11,7 +12,9 @@ import {
   nonCommercial,
   parameterBillions,
   PolicyStore,
+  PHONE_MODELS,
   PROPOSED_MODELS,
+  type ProposedModel,
   route,
   ThoughtFilter,
   withoutThoughts,
@@ -80,11 +83,11 @@ function scriptedGate(answers: boolean[]): Gate & { asked: GateRequest[] } {
 }
 
 /** Un Hub où l'IA distante est déjà allumée (sauf `patch` contraire). */
-async function makeHub(providers: ProviderAdapter[], gate: Gate = scriptedGate([]), patch: Partial<AIPolicy> = {}) {
+async function makeHub(providers: ProviderAdapter[], gate: Gate = scriptedGate([]), patch: Partial<AIPolicy> = {}, proposed?: readonly ProposedModel[]) {
   const store = await PolicyStore.open(new MemoryStorage(), { authorize: async () => {} });
   await store.set({ mode: 'auto', ...patch });
   const logs: HubLogEntry[] = [];
-  const hub = new Hub({ brand: 'forge', providers, policy: store, gate, log: (e) => logs.push(e) });
+  const hub = new Hub({ brand: 'forge', providers, policy: store, gate, ...(proposed && { proposed }), log: (e) => logs.push(e) });
   return { hub, logs, store };
 }
 
@@ -320,6 +323,10 @@ describe('Hub', () => {
     expect(r.model.id).toBe('cloud:grand-modele');
     expect(r.decision.reason).toContain('repli');
     expect(logs.at(-1)?.fallbackFrom).toEqual(['ollama:qwen2.5:0.5b']);
+    // Quand plus rien ne peut répondre, la raison du moteur est dite ; le journal ne garde que le nom du modèle.
+    const { hub: alone, logs: kept } = await makeHub([broken]);
+    await expect(alone.run({ agent: 'assistant', parts: [{ text: 'idée de jeu' }] })).rejects.toThrow('(ollama:qwen2.5:0.5b). Panne.');
+    expect(JSON.stringify(kept)).not.toContain('anne.');
     // Données d'un projet, ou confidentielles : le distant n'est pas permis → pas de repli vers lui.
     remote.received.length = 0;
     await expect(hub.run({ agent: 'developer', parts: [{ text: 'export const vies = 3;' }] })).rejects.toMatchObject({ code: 'failed' });
@@ -396,6 +403,16 @@ describe('Conversation', () => {
     await expect(stopped).rejects.toMatchObject({ name: 'AbortError' });
     expect(partial).toEqual(['une ', 'deux ']);
     expect(logs.map((l) => l.outcome)).toEqual(['ok']);
+  });
+
+  it('plusieurs raisons de s’arrêter : la première compte, même déjà arrivée', () => {
+    const [mine, late] = [new AbortController(), new AbortController()];
+    const both = anySignal(undefined, mine.signal, late.signal);
+    expect(both.aborted).toBe(false);
+    late.abort('trop long');
+    mine.abort('à ta demande');
+    expect(both.reason).toBe('trop long');
+    expect(anySignal(new AbortController().signal, mine.signal, late.signal).reason).toBe('à ta demande');
   });
 
   it('une réponse commencée ne continue jamais avec un autre modèle', async () => {
@@ -585,6 +602,16 @@ describe('Télécharger un modèle', () => {
     const off = withInstall(false);
     await expect((await makeHub([off.provider], scriptedGate([true]))).hub.install('qwen3:1.7b')).rejects.toThrow('pas lancé');
     expect([...calls, ...off.calls]).toEqual([]);
+  });
+
+  it('sur Android, seuls les modèles pour téléphone se téléchargent', async () => {
+    const { provider, calls } = withInstall();
+    const gate = scriptedGate([true]);
+    const { hub } = await makeHub([provider], gate, {}, PHONE_MODELS);
+    await expect(hub.install('qwen3:1.7b')).rejects.toThrow('ne propose pas');
+    await hub.install(PHONE_MODELS[0]!.name);
+    expect(gate.asked[0]!.reason).toContain('2,5 Go, licence Apache 2.0');
+    expect(calls).toEqual([{ model: PHONE_MODELS[0]!.name, grant: 'jeton-unique' }]);
   });
 
   it('les modèles proposés permettent un usage commercial ; ceux qui l’interdisent sont reconnus', () => {

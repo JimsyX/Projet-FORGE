@@ -99,10 +99,10 @@ export const deleteSecret = (reference: string, actor: Actor = LOCAL_USER) => ca
 // ---------------------------------------------------------------- Intelligence Hub
 
 /**
- * Moteur local (Ollama, llama.cpp) joint par le backend : adresse de cette machine et chemins
+ * Moteur local (Ollama, llama.cpp, ou celui du téléphone) joint par le backend : adresse de cette machine et chemins
  * fixés côté Rust. La page ne choisit ni l'adresse, ni d'autres chemins.
  */
-export function desktopLocalTransport(engine: 'ollama' | 'llamacpp', actor: Actor = LOCAL_USER): HttpTransport {
+export function desktopLocalTransport(engine: 'ollama' | 'llamacpp' | 'telephone', actor: Actor = LOCAL_USER): HttpTransport {
   return async ({ method, path, body, signal, onLine, grant }) => {
     if (!onLine) return call<HttpResponse>('ai_local', { engine, method, path, body: body ?? null });
     return stream(signal, onLine, (id, lines) =>
@@ -121,16 +121,12 @@ type StreamReply = HttpResponse & { lines: number };
  */
 async function stream(signal: AbortSignal | undefined, onLine: (line: string) => void, start: (id: string, lines: Channel<string>) => Promise<StreamReply>): Promise<HttpResponse> {
   signal?.throwIfAborted();
-  const id = crypto.randomUUID();
+  const stopper = stopOf(crypto.randomUUID());
   let received = 0;
   let problem: { error: unknown } | undefined;
   let changed = () => {};
-  let again: ReturnType<typeof setInterval> | undefined;
   const stop = () => {
-    // Répété : la demande peut arriver au backend un instant avant la réponse qu'elle doit arrêter.
-    const ask = () => void call('ai_local_stop', { id }).catch(() => undefined);
-    again ??= setInterval(ask, 300);
-    ask();
+    stopper.ask();
     changed();
   };
   const lines = new Channel<string>((line) => {
@@ -147,7 +143,7 @@ async function stream(signal: AbortSignal | undefined, onLine: (line: string) =>
   });
   signal?.addEventListener('abort', stop, { once: true });
   try {
-    const reply = await start(id, lines);
+    const reply = await start(stopper.id, lines);
     while (received < reply.lines && !problem && !signal?.aborted) await new Promise<void>((next) => (changed = next));
     if (problem) throw problem.error;
     signal?.throwIfAborted();
@@ -157,8 +153,66 @@ async function stream(signal: AbortSignal | undefined, onLine: (line: string) =>
     signal?.throwIfAborted();
     throw e instanceof Error ? e : new Error(errorText(e));
   } finally {
-    clearInterval(again);
+    stopper.done();
     signal?.removeEventListener('abort', stop);
+  }
+}
+
+/** De quoi arrêter un travail du backend. Répété : la demande peut y arriver un instant avant le travail. */
+function stopOf(id: string) {
+  const ask = () => void call('ai_local_stop', { id }).catch(() => undefined);
+  let again: ReturnType<typeof setInterval> | undefined;
+  return {
+    id,
+    ask() {
+      again ??= setInterval(ask, 300);
+      ask();
+    },
+    done: () => clearInterval(again),
+  };
+}
+
+// ---------------------------------------------------------------- L'IA du téléphone (ADR-171)
+
+/** Ce qu'une mesure a donné sur ce téléphone. */
+export interface PhoneSpeed {
+  loadMs: number;
+  firstMs: number;
+  /** En jetons (environ trois quarts de mot). */
+  readPerSecond: number;
+  writePerSecond: number;
+  memoryMb: number;
+  /** De 0 (normal) à 6 ; -1 si le téléphone ne le dit pas. */
+  heat: number;
+  /** Secondes pour une question courte et sa réponse. */
+  shortAnswer: number;
+}
+
+export interface PhoneTuning {
+  gpu: boolean;
+  cpuSpeed?: PhoneSpeed;
+  gpuSpeed?: PhoneSpeed;
+  gpuProblem?: string;
+}
+
+export interface PhoneState {
+  device: string;
+  freeGb: number;
+  models: { name: string; ready: boolean; received: number; problem?: string; tuning: PhoneTuning }[];
+}
+
+export const phoneState = () => call<PhoneState>('ai_phone_state');
+export const removePhoneModel = (model: string, actor: Actor = LOCAL_USER) => call<void>('ai_phone_remove', { actor, model });
+
+/** Mesure la vitesse du modèle, avec les vraies consignes de Forge. `gpu` : essayer la puce graphique. */
+export async function measurePhone(model: string, gpu: boolean, system: string, signal: AbortSignal): Promise<PhoneTuning> {
+  const stopper = stopOf(crypto.randomUUID());
+  signal.addEventListener('abort', stopper.ask, { once: true });
+  try {
+    return await call<PhoneTuning>('ai_phone_measure', { request: { id: stopper.id, model, gpu, system } });
+  } finally {
+    stopper.done();
+    signal.removeEventListener('abort', stopper.ask);
   }
 }
 

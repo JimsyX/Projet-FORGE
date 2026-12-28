@@ -1,8 +1,10 @@
-import { Chat, CONVERSATION, type ConversationStore, systemPrompt, type AnswerOptions, type Conversation, type Known, type SendOptions } from '@eco/ai-chat';
+import { Chat, CONVERSATION, MEMORY_CHARS, type ConversationStore, systemPrompt, type AnswerOptions, type Conversation, type Known, type SendOptions } from '@eco/ai-chat';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { forge } from './forge.ts';
+import type { PhoneState } from './desktop.ts';
 import { loadIntelligence, type Intelligence } from './intelligence.ts';
-import { appStorage } from './platform.ts';
+import { whileStill } from './motion.ts';
+import { appStorage, isAndroidApp, loadDesktop } from './platform.ts';
 import { conversationsIn } from './project-spaces.ts';
 import { APP_FACTS, projectSheet, reminder, sureOf } from './views/assistant/facts.ts';
 
@@ -30,8 +32,14 @@ export interface Download {
 
 let live: LiveAnswer | null = null;
 let download: Download | null = null;
+/** Change quand un modèle arrive ou s'en va. */
+let models = 0;
 let version = 0;
 const listeners = new Set<() => void>();
+const subscribe = (cb: () => void) => {
+  listeners.add(cb);
+  return () => void listeners.delete(cb);
+};
 const notify = () => {
   version++;
   listeners.forEach((l) => l());
@@ -46,6 +54,10 @@ async function known(question: string, projectId?: string): Promise<Known | null
   return { tier: found.tier, text: found.value.text, sure: sureOf(question, found.tier, found.value.text), ...(found.value.sources && { sources: found.value.sources }) };
 }
 
+/** Ce que l'IA relit, en caractères. Un téléphone lit plus lentement et tient une conversation plus courte. */
+export const MEMORY = isAndroidApp ? 5_000 : MEMORY_CHARS;
+const SYSTEM = systemPrompt(APP_FACTS);
+
 let chat: Chat | null = null;
 const engine = () =>
   (chat ??= new Chat({
@@ -56,8 +68,9 @@ const engine = () =>
       const project = await forge.core().projects.get(id);
       return project ? projectSheet(project) : null;
     },
-    system: systemPrompt(APP_FACTS),
+    system: SYSTEM,
     remind: reminder,
+    memory: MEMORY,
   }));
 
 async function track(conversationId: string | undefined, run: (options: Required<Pick<AnswerOptions, 'signal' | 'onText'>>) => Promise<Conversation>): Promise<Conversation> {
@@ -111,8 +124,45 @@ export async function installModel(model: string): Promise<void> {
     if (!controller.signal.aborted) throw e;
   } finally {
     download = null;
+    models++;
     notify();
   }
+}
+
+/** Ce que ce téléphone peut faire (`undefined` pendant la recherche). Android seulement. */
+export function usePhone(): { phone: PhoneState | undefined; error: string | undefined; refresh: () => void } {
+  const [phone, setPhone] = useState<PhoneState>();
+  const [error, setError] = useState<string>();
+  const [rev, setRev] = useState(0);
+  const changed = useSyncExternalStore(subscribe, () => models);
+  useEffect(() => {
+    if (!isAndroidApp) return;
+    let alive = true;
+    void loadDesktop()
+      .then((d) => d.phoneState())
+      .then(
+        (p) => alive && (setPhone(p), setError(undefined)),
+        (e: unknown) => alive && setError(e instanceof Error ? e.message : String(e)),
+      );
+    return () => {
+      alive = false;
+    };
+  }, [rev, changed]);
+  return { phone, error, refresh: () => setRev((r) => r + 1) };
+}
+
+/** Mesure la vitesse de l'IA sur ce téléphone, avec les vraies consignes de Forge. */
+export const measure = async (model: string, gpu: boolean, signal: AbortSignal) => {
+  const d = await loadDesktop();
+  return whileStill(() => d.measurePhone(model, gpu, SYSTEM, signal));
+};
+
+/** Supprime un modèle du téléphone, après ton accord. */
+export async function removeModel(model: string): Promise<void> {
+  await (await loadDesktop()).removePhoneModel(model);
+  await (await loadIntelligence()).hub.status(true);
+  models++;
+  notify();
 }
 
 /** Conversations gardées (undefined pendant le chargement), réponse en cours, téléchargement en cours. */
@@ -129,13 +179,7 @@ export function useChat(): { list: Conversation[] | undefined; live: LiveAnswer 
       off();
     };
   }, []);
-  useSyncExternalStore(
-    (cb) => {
-      listeners.add(cb);
-      return () => listeners.delete(cb);
-    },
-    () => version,
-  );
+  useSyncExternalStore(subscribe, () => version);
   return { list, live, download };
 }
 
@@ -170,7 +214,7 @@ export function useWhere(intel: Intelligence | undefined, projectId: string | un
   const [where, setWhere] = useState<Where>();
   const [rev, setRev] = useState(0);
   const policy = intel?.policy.get(projectId);
-  const busy = download !== null;
+  const changed = useSyncExternalStore(subscribe, () => models);
   useEffect(() => {
     const again = () => setRev((r) => r + 1);
     window.addEventListener('focus', again);
@@ -183,6 +227,6 @@ export function useWhere(intel: Intelligence | undefined, projectId: string | un
     return () => {
       alive = false;
     };
-  }, [intel, projectId, policy?.mode, policy?.preferredModels?.assistant, policy?.dataSensitivity, busy, rev]);
+  }, [intel, projectId, policy?.mode, policy?.preferredModels?.assistant, policy?.dataSensitivity, changed, rev]);
   return { where, check: () => setRev((r) => r + 1) };
 }

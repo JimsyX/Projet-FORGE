@@ -1,6 +1,6 @@
 import { rememberedFrom, type Conversation } from '@eco/ai-chat';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { answerAgain, conversations, send, useChat, useWhere, type Where } from '../chat.ts';
+import { answerAgain, conversations, MEMORY, send, useChat, useWhere, type Where } from '../chat.ts';
 import { Icon } from '../components/Icon.tsx';
 import { Badge, Card } from '../components/ui.tsx';
 import { forge, useAsync, useForgeTick } from '../forge.ts';
@@ -78,7 +78,7 @@ export default function Assistant() {
   };
 
   const last = current?.messages.at(-1);
-  const forgotten = current ? rememberedFrom(current.messages) : 0;
+  const forgotten = current ? rememberedFrom(current.messages, MEMORY) : 0;
   const quick = projectId ? QUICK.project : QUICK.general;
 
   return (

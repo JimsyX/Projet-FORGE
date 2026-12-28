@@ -4,60 +4,12 @@
  * toujours là.
  *
  *   node --experimental-transform-types tests/android/characters.ts creer|retrouver
- *
- * L'Android de l'émulateur laisse interroger ses pages web (jamais celui d'un vrai téléphone, pour une application
- * publiée) : on y lit ce que l'écran montre. PAGE=http://127.0.0.1:<port> essaie la même chose dans un Chromium
- * d'ordinateur ouvert avec --remote-debugging-port.
  */
-import { execFileSync } from 'node:child_process';
 import { setTimeout as wait } from 'node:timers/promises';
+import { ask, check, finish, read, until } from './page.ts';
 
 const step = process.argv[2];
 if (step !== 'creer' && step !== 'retrouver') throw new Error('usage : characters.ts creer|retrouver');
-const adb = (...args: string[]) => execFileSync('adb', args, { encoding: 'utf8' }).trim();
-
-/** L'adresse où interroger la page de Forge. */
-async function address(): Promise<string> {
-  const base = process.env.PAGE ?? `http://127.0.0.1:${adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${adb('shell', 'pidof app.ecosysteme.forge').split(' ')[0]}`)}`;
-  const pages = (await (await fetch(`${base}/json`, { signal: AbortSignal.timeout(10_000) })).json()) as { type: string; webSocketDebuggerUrl: string }[];
-  const page = pages.find((p) => p.type === 'page');
-  if (!page) throw new Error('La page de Forge ne répond pas.');
-  return page.webSocketDebuggerUrl;
-}
-
-const line = new WebSocket(await address());
-await new Promise((done, fail) => ((line.onopen = done), (line.onerror = () => fail(new Error('La page de Forge ne répond pas.')))));
-const answers = new Map<number, (value: any) => void>();
-const errors: string[] = [];
-let last = 0;
-line.onmessage = ({ data }) => {
-  const said = JSON.parse(String(data));
-  if (said.id) answers.get(said.id)?.(said);
-  if (said.method === 'Runtime.exceptionThrown') errors.push(said.params.exceptionDetails.exception?.description ?? said.params.exceptionDetails.text);
-};
-const ask = (method: string, params: object = {}) =>
-  new Promise<any>((done, fail) => {
-    answers.set(++last, (said) => (said.error ? fail(new Error(`${method} : ${said.error.message}`)) : done(said.result)));
-    line.send(JSON.stringify({ id: last, method, params }));
-    setTimeout(() => fail(new Error(`${method} : pas de réponse`)), 30_000).unref();
-  });
-/** La valeur de cette expression dans la page. */
-async function read<T>(expression: string): Promise<T> {
-  const { result, exceptionDetails } = await ask('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-  if (exceptionDetails) throw new Error(`${expression} : ${exceptionDetails.exception?.description ?? exceptionDetails.text}`);
-  return result.value;
-}
-async function until(what: string, expression: string, seconds = 60): Promise<number> {
-  const start = Date.now();
-  while (!(await read<boolean>(`!!(${expression})`))) {
-    if (Date.now() - start > seconds * 1000) {
-      const text = await read<string>('document.querySelector("main, .content, body").innerText.slice(0, 600)');
-      throw new Error(`Pas vu en ${seconds} s : ${what}. L'écran dit :\n${text}`);
-    }
-    await wait(100);
-  }
-  return Date.now() - start;
-}
 const at = (id: string) => `document.querySelector('[data-testid="${id}"]')`;
 const click = async (id: string) => {
   await until(id, at(id));
@@ -67,11 +19,7 @@ const kept = () => read<{ name: string; recipe: { fine: Record<string, number>; 
 /** Pousse un curseur jusqu'à cette valeur. */
 const push = (id: string, value: number) => read(`(() => { const s = ${at(id)}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(s, '${value}'); s.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 const counts = () => read<number[]>(`['full', 'light'].map((k) => Number(${at('character-view')}.dataset[k]))`);
-const check = (right: boolean, what: string) => {
-  if (!right) throw new Error(what);
-};
 
-await ask('Runtime.enable');
 await read(`void (location.hash = '#/personnages')`);
 
 if (step === 'creer') {
@@ -121,6 +69,4 @@ if (step === 'creer') {
   check(character?.name === 'Inès' && character.recipe.height === 0.9 && character.recipe.veins === 0.8 && character.recipe.nails === '#1f8f8f' && Object.keys(character.recipe.fine).length > 0, `Le personnage n'est plus le même : ${JSON.stringify(character)}`);
   console.log('forge: personnage retrouvé, le même');
 }
-check(errors.length === 0, `Erreurs dans la page :\n${errors.join('\n')}`);
-line.close();
-process.exit(0);
+finish();

@@ -26,6 +26,8 @@ export interface ChatDeps {
    * ajouté au message : un petit modèle oublie vite ses consignes, et promettrait n'importe quoi.
    */
   remind?(question: string): string | null;
+  /** Ce que l'IA relit à chaque message, en caractères (défaut : `MEMORY_CHARS`). Moins sur un téléphone, qui lit plus lentement. */
+  memory?: number;
   now?: () => Date;
   id?: () => string;
 }
@@ -170,7 +172,7 @@ export class Chat {
       ...CONVERSATION,
       ...(projectId && { projectId }),
       system: this.deps.system,
-      history: [...about, ...historyOf(messages, level)],
+      history: [...about, ...historyOf(messages, level, this.deps.memory)],
       parts: [{ text: question, ...(level && { sensitivity: level }) }, ...(fact ? [{ text: `(Rappel de l’application : ${fact})`, sensitivity: 'public' as const }] : [])],
     };
   }

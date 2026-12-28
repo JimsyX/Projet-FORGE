@@ -1,5 +1,6 @@
 import type { Capability, EngineLocation, ModelInfo } from '@eco/contracts';
 import proposed from './models.json';
+import phone from './phone-models.json';
 
 /**
  * Registre des modèles : à partir du nom (et de ce que le moteur en dit), estime
@@ -83,6 +84,9 @@ export interface ProposedModel {
  * `models.json`. Le premier donne les meilleures réponses, les suivants sont plus légers.
  */
 export const PROPOSED_MODELS: readonly ProposedModel[] = proposed;
+
+/** Pour Forge sur Android (ADR-171) : `phone-models.json`, lu aussi par le backend, avec l'adresse et l'empreinte. */
+export const PHONE_MODELS: readonly ProposedModel[] = phone;
 
 /**
  * Modèles dont la licence interdit l'usage commercial : utilisables pour essayer, pas pour un projet que

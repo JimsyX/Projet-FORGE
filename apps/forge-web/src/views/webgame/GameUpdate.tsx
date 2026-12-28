@@ -1,6 +1,6 @@
 import { GateRefusedError } from '@eco/core';
 import { gameSheet, readWebApp, zipWebApp, type GameSheet, type WebApp } from '@eco/web-app';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Card } from '../../components/ui.tsx';
 import { localUserGate } from '../../control.ts';
 import { useAsync } from '../../forge.ts';
@@ -37,6 +37,11 @@ export default function GameUpdate({ project, name, print, release, onNew }: Pro
   const [step, setStep] = useState<string>();
   const [notes, setNotes] = useState<{ ok: boolean; text: string }[]>([]);
   const [closed, setClosed] = useState<{ key: boolean }>();
+  // Sur un téléphone, la réponse s'écrirait derrière le menu du bas.
+  const answer = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (step || notes.length > 0 || closed) answer.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [step, notes, closed]);
   const target = isMobileApp ? sheet?.android : undefined;
   if (!sheet || !(sheet.update || target)) return null;
 
@@ -101,18 +106,20 @@ export default function GameUpdate({ project, name, print, release, onNew }: Pro
           </button>
         )}
       </div>
-      {step && (
-        <p className="muted" role="status">
-          {step}
-        </p>
-      )}
-      {notes.map(({ ok, text }) => (
-        <p key={text} className={ok ? 'status-ok' : 'status-warn'} role={ok ? 'status' : 'alert'} data-testid="game-update-note">
-          {ok ? '✔ ' : '⚠ '}
-          {text}
-        </p>
-      ))}
-      {closed && sheet.update && <ReadKey repo={sheet.update.github} wrong={closed.key} onSaved={() => void run(async () => ((await fetchLatest(sheet)) ? send() : undefined))} />}
+      <div className="stack" ref={answer}>
+        {step && (
+          <p className="muted" role="status">
+            {step}
+          </p>
+        )}
+        {notes.map(({ ok, text }) => (
+          <p key={text} className={ok ? 'status-ok' : 'status-warn'} role={ok ? 'status' : 'alert'} data-testid="game-update-note">
+            {ok ? '✔ ' : '⚠ '}
+            {text}
+          </p>
+        ))}
+        {closed && sheet.update && <ReadKey repo={sheet.update.github} wrong={closed.key} onSaved={() => void run(async () => ((await fetchLatest(sheet)) ? send() : undefined))} />}
+      </div>
     </Card>
   );
 }

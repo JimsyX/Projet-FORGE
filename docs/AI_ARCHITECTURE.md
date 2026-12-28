@@ -185,4 +185,23 @@ Hope utilise aujourd'hui Gemini directement depuis le navigateur (faille S1 dans
 
 - Un modèle « cloud » d'Ollama (`:cloud`, `remote_host`) passe par le moteur de l'appareil mais calcule sur Internet : il n'est jamais montré ni appelé.
 - **L'ambiance animée s'arrête pendant que l'IA de l'appareil calcule** : sans carte graphique, elle prenait un cœur entier, et le modèle n'avait écrit que 38 jetons en une minute ; ambiance arrêtée, des réponses entières arrivent en 17 à 33 s.
-- **Limites connues** : pas encore d'IA sur téléphone (rien n'y a été mesuré) ; un petit modèle se trompe et le dit rarement ; la page web publiée sur Internet ne peut pas joindre l'IA de l'ordinateur, l'application installée si.
+- **Limites connues** : un petit modèle se trompe et le dit rarement ; la page web publiée sur Internet ne peut pas joindre l'IA de l'ordinateur, l'application installée si.
+
+## 12. L'IA du téléphone (ADR-171)
+
+Dans Forge pour Android, l'IA de l'appareil est **LiteRT-LM**, rangé dans l'application. Rien d'autre ne change : même page, même Hub, mêmes règles.
+
+```
+page → Hub → ollama.ts → backend Rust (phone.rs, mots d'Ollama) → greffon BrainPlugin.kt → Brain.kt → LiteRT-LM
+```
+
+- **Le modèle** : `intelligence/hub/src/phone-models.json`, une seule liste pour la page et pour le backend. Gemma 4 E2B, 2 481 831 936 octets, Apache 2.0, version du dépôt et SHA-256 fixés. Avant de télécharger, Forge vérifie Android 64 bits, mémoire (8 Go annoncés) et place (modèle, fichiers préparés, marge). Coupé, il reprend où il en était, même après avoir fermé Forge. Il est rangé dans un dossier qu'Android n'envoie pas dans sa sauvegarde en ligne.
+- **Processeur ou puce graphique** : le processeur d'abord. « Essayer la puce graphique » pose un calcul simple, puis une vraie question ; elle n'est gardée que si elle répond juste en moins de 80 % du temps. Un témoin est posé avant l'essai : si Forge se ferme pendant, la puce n'est plus jamais proposée. Si elle lâche plus tard, le processeur prend la suite.
+- **Mémoire et batterie** : le modèle reste prêt 3 minutes après une réponse. Quitter Forge arrête la réponse et ferme le modèle tout de suite. Un téléphone relit 5 000 caractères de conversation, au lieu de 12 000.
+- **Suite d'une conversation** : le moteur garde ce qu'il a lu ; seul le nouveau message est relu.
+- **Émojis** : LiteRT-LM 0.21 ferme toute l'application quand le texte reçu en contient un. `Brain.readable` les retire de ce qui part vers le moteur ; les réponses gardent les leurs.
+- **Trop long** : le moteur refuse, Forge le dit et continue.
+
+**Mesuré ici** (ordinateur, 4 cœurs, sans carte graphique, le même `Brain.kt` et le vrai modèle, consignes de Forge comprises) : chargement 2,4 s, premier mot 0,8 à 1 s, 32 jetons écrits par seconde ; la suite d'une conversation commence en 0,3 s. Mémoire au plus haut : 1,7 Go, dont 1,3 Go du fichier du modèle, que le système peut reprendre. Fichiers préparés : 0,8 Go.
+
+**Pas mesuré** : la vitesse, la chaleur et la puce graphique d'un Pixel 6 ou d'un S25 Ultra. « Mesurer la vitesse » le fait sur le téléphone, et « Copier » donne des chiffres à partager, sans aucun texte personnel.

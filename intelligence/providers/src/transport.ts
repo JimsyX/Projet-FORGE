@@ -1,3 +1,4 @@
+import { anySignal } from '@eco/ai-hub';
 import type { Sensitivity } from '@eco/contracts';
 
 export interface HttpRequest {
@@ -131,9 +132,8 @@ function readJson(res: HttpResponse): unknown {
 
 /** Disponible = répond correctement en peu de temps ; ne lève jamais d'erreur. */
 export async function probe(transport: HttpTransport, path: string, signal?: AbortSignal, timeoutMs = 1500): Promise<boolean> {
-  const timeout = AbortSignal.timeout(timeoutMs);
   try {
-    const res = await transport({ method: 'GET', path, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    const res = await transport({ method: 'GET', path, signal: anySignal(signal, AbortSignal.timeout(timeoutMs)) });
     return res.status >= 200 && res.status < 300;
   } catch {
     return false;

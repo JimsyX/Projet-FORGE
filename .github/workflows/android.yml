@@ -332,6 +332,18 @@ jobs:
           for m in set read exists delete; do
             grep -q "name *: '$m'" "$dex/coffre.txt" || { echo "VaultPlugin.$m absent de Forge"; exit 1; }
           done
+          # ADR-171 : l'IA du téléphone. Le greffon et son moteur gardent leurs vrais noms ; le moteur n'existe
+          # qu'en 64 bits, et ses bibliothèques sont rangées pour les pages de mémoire de 16 Ko.
+          awk "/Class descriptor  : 'Lapp\/ecosysteme\/forge\/BrainPlugin;'/{on=1} on&&/^Class #/{exit} on" "$dex/dump.txt" > "$dex/ia.txt"
+          for m in info answer stop close awake; do
+            grep -q "name *: '$m'" "$dex/ia.txt" || { echo "BrainPlugin.$m absent de Forge"; exit 1; }
+          done
+          grep -q "Lcom/google/ai/edge/litertlm/LiteRtLmJni;" "$dex/dump.txt" || { echo "Le moteur d'IA a perdu son nom"; exit 1; }
+          engines="$(unzip -Z1 dist/forge-android.apk | grep -i 'lib/.*litert')"
+          echo "$engines"
+          grep -q -x "lib/arm64-v8a/liblitertlm_jni.so" <<< "$engines"
+          if grep "armeabi-v7a" <<< "$engines"; then echo "Le moteur d'IA 32 bits ne sert à rien."; exit 1; fi
+          "$ANDROID_BUILD_TOOLS/zipalign" -c -P 16 4 dist/forge-android.apk
 
       - name: Résumé
         env:
@@ -515,6 +527,14 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # L'IA du téléphone (ADR-171) : un modèle d'essai officiel de LiteRT-LM, minuscule et rempli au hasard, de la
+      # même version que le moteur rangé dans Forge (gen/android/app/build.gradle.kts).
+      - name: Modèle d'essai pour l'IA du téléphone
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/modele-essai.litertlm" \
+            https://raw.githubusercontent.com/google-ai-edge/LiteRT-LM/v0.21.0/runtime/testdata/fake_gemma4.litertlm
+          echo "76ad698f5a1e64a34c7499d3287ef3f1c44390bdda1a7cbf1d05b002fcd2c55c  $RUNNER_TEMP/modele-essai.litertlm" | sha256sum -c
+
       - name: Sur l'émulateur
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -527,6 +547,7 @@ jobs:
           JEU_GOOGLE: ${{ runner.temp }}/lecteur/jeu-google.apk
           BOREAL_APK: ${{ runner.temp }}/boreal/boreal-android.apk
           FORGE_APK: ${{ runner.temp }}/forge/forge-emulateur.apk
+          MODELE_ESSAI: ${{ runner.temp }}/modele-essai.litertlm
           OUT: ${{ runner.temp }}/emulateur
         with:
           api-level: 34
@@ -564,6 +585,9 @@ jobs:
             fi
             if grep -a -F "forge: personnage retrouvé, le même" "$RUNNER_TEMP/emulateur/journal-personnages.txt" > /dev/null 2>&1; then
               echo "- 14q-3b : dans **Forge installé**, un personnage se crée, son visage se modèle au doigt, il grandit sans être rechargé, et on le retrouve quand Forge est rouvert."
+            fi
+            if grep -a -F "forge: modèle supprimé" "$RUNNER_TEMP/emulateur/journal-ia-telephone.txt" > /dev/null 2>&1; then
+              echo "- L'IA du téléphone : dans **Forge installé**, le vrai moteur charge un petit modèle, répond, s'arrête à la demande, rend sa mémoire quand on quitte Forge, puis le modèle se supprime."
             fi
             if grep -a -F "ouverture n° 3" "$RUNNER_TEMP/emulateur/journal-web-publie.txt" > /dev/null 2>&1; then
               echo "- 15-2 : le même jeu web, **publié en application** sur l'appareil, s'installe, répond au clavier, garde sa partie en se fermant, et la reprend après une mise à jour."

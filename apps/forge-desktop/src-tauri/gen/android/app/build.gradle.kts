@@ -57,6 +57,10 @@ android {
     buildFeatures {
         buildConfig = true
     }
+    packaging {
+        // L'IA du téléphone demande un Android 64 bits : son moteur 32 bits pèserait 9 Mo pour rien.
+        jniLibs.excludes += listOf("lib/armeabi-v7a/libLiteRt.so", "lib/armeabi-v7a/libLiteRtClGlAccelerator.so", "lib/armeabi-v7a/liblitert_jni.so")
+    }
 }
 
 kotlin {
@@ -75,6 +79,8 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.lifecycle:lifecycle-process:2.10.0")
+    // L'IA du téléphone (ADR-171) : le moteur libre de Google, processeur et puce graphique compris.
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.4")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")

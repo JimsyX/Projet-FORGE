@@ -176,6 +176,13 @@ describe('Mémoire de la conversation', () => {
     expect(historyOf([...turn(0, 10), { id: 'f', role: 'assistant', text: 'raté', state: 'failed', at: '' }, ...turn(1, 10)])).toHaveLength(2);
   });
 
+  it('un téléphone relit moins : la limite se règle, et la fin de la conversation reste', () => {
+    const messages: Message[] = [...turn(0, 1_900), ...turn(1, 1_900), ...turn(2, 1_900), { id: 'x', role: 'user', text: 'et ?', at: '' }];
+    expect(rememberedFrom(messages)).toBe(0);
+    expect(rememberedFrom(messages, 5_000)).toBe(4);
+    expect(historyOf(messages, undefined, 5_000).map((t) => t.text[0])).toEqual(['q', 'r']);
+  });
+
   it('un faux mot de passe écrit par l’IA ne bloque pas la suite', () => {
     const invented = 'Par exemple : mot de passe = Dragon-Bleu-2047-forge';
     expect(containsSecret(invented)).toBe(true);

@@ -53,12 +53,12 @@
 # modèle), JEU (le jeu .forgejeu), ICONE (son icône), LECTEUR_GOOGLE (le complément Google Play du lecteur),
 # JEU_GOOGLE (l'application tirée du fichier Google Play), JEU_WEB (un jeu web en .zip),
 # JEU_WEB_RANGE (le même, rangé par Forge pour être publié), BOREAL_APK, FORGE_APK (Forge, construit pour
-# l'émulateur), OUT (dossier des captures et journaux),
+# l'émulateur), MODELE_ESSAI (un petit modèle d'IA de LiteRT-LM), OUT (dossier des captures et journaux),
 # ANDROID_BUILD_TOOLS (apksigner, aapt2).
 set -Eeuo pipefail
 # Avec pipefail, « … | grep -q » peut échouer alors que grep a trouvé (le premier programme est
 # coupé) : ici, grep lit toujours tout (> /dev/null) au lieu de -q.
-: "${ICONE:?}" "${LECTEUR_GOOGLE:?}" "${JEU_GOOGLE:?}" "${JEU_WEB:?}" "${JEU_WEB_RANGE:?}" "${FORGE_APK:?}"
+: "${ICONE:?}" "${LECTEUR_GOOGLE:?}" "${JEU_GOOGLE:?}" "${JEU_WEB:?}" "${JEU_WEB_RANGE:?}" "${FORGE_APK:?}" "${MODELE_ESSAI:?}"
 : "${FORGE_TEST_BIN:?}" "${LECTEUR:?}" "${JEU:?}" "${BOREAL_APK:?}" "${OUT:?}" "${ANDROID_BUILD_TOOLS:?}"
 mkdir -p "$OUT"
 dev=/data/local/tmp/forge
@@ -238,6 +238,20 @@ tap_text() {
       echo "« $wanted » touché en $at"
       # shellcheck disable=SC2086
       adb shell input tap $at
+      return 0
+    fi
+    sleep 1
+  done
+  echo "« $wanted » n'est pas à l'écran."
+  return 1
+}
+
+# Attend ce texte, sans le toucher ($2 essais) : le doigt, posé sur un message proche du menu du bas, changeait de page.
+wait_text() {
+  local wanted=$1 at
+  for _ in $(seq 1 "$2"); do
+    if at="$(find_text "$wanted")"; then
+      echo "« $wanted » à l'écran en $at"
       return 0
     fi
     sleep 1
@@ -623,11 +637,11 @@ tap_text "Projets" 60
 scroll_and_tap "Essai &amp; compagnie"
 # D'abord sans l'application : Forge le dit.
 scroll_and_tap "Envoyer mes réglages au jeu installé"
-tap_text "pas installé sur ce téléphone" 60
+wait_text "pas installé sur ce téléphone" 60
 adb install -r "$receiver/aligne.apk" > /dev/null
-tap_text "Envoyer mes réglages au jeu installé"
+scroll_and_tap "Envoyer mes réglages au jeu installé"
 wait_log "mise à jour reçue de app.ecosysteme.forge, avec sa page"
-tap_text "Le jeu installé sur ce téléphone est à jour" 60
+wait_text "Le jeu installé sur ce téléphone est à jour" 60
 adb exec-out screencap -p > "$OUT/forge-envoi.png"
 adb uninstall app.ecosysteme.essai > /dev/null
 adb shell am force-stop app.ecosysteme.forge
@@ -641,6 +655,44 @@ adb shell am force-stop app.ecosysteme.forge
 launch app.ecosysteme.forge
 for _ in $(seq 1 60); do if find_text "Forger" > /dev/null; then break; fi; sleep 1; done
 node --experimental-transform-types tests/android/characters.ts retrouver | tee -a "$OUT/journal-personnages.txt"
+adb shell am force-stop app.ecosysteme.forge
+
+echo "== 5 ter ter. ADR-171 : dans Forge installé, l'IA du téléphone, avec le vrai moteur et un modèle d'essai officiel"
+phone_ai() { node --experimental-transform-types tests/android/phone-ai.ts "$1" | tee -a "$OUT/journal-ia-telephone.txt"; }
+open_forge() {
+  launch app.ecosysteme.forge
+  for _ in $(seq 1 60); do if find_text "Forger" > /dev/null; then break; fi; sleep 1; done
+}
+# Le fichier du modèle est-il ouvert par Forge ? C'est ce qui occupe la mémoire du téléphone.
+model_in_memory() {
+  local pid maps
+  pid="$(adb shell pidof app.ecosysteme.forge | tr -d '\r' | cut -d ' ' -f 1)"
+  maps="$(adb shell "run-as app.ecosysteme.forge cat /proc/$pid/maps" | grep -c "gemma-4-e2b" || true)"
+  [ "$maps" -gt 0 ]
+}
+open_forge
+phone_ai sans-modele
+adb shell am force-stop app.ecosysteme.forge
+adb push "$MODELE_ESSAI" "$dev/modele.litertlm" > /dev/null
+adb shell chmod 644 "$dev/modele.litertlm"
+adb shell "cat $dev/modele.litertlm | run-as app.ecosysteme.forge sh -c 'mkdir -p no_backup/ia && cat > no_backup/ia/gemma-4-e2b.litertlm'"
+open_forge
+phone_ai parler
+adb exec-out screencap -p > "$OUT/ia-telephone.png"
+model_in_memory
+# Quitter Forge rend la mémoire au téléphone, tout de suite.
+adb shell input keyevent KEYCODE_HOME
+freed=0
+for _ in $(seq 1 15); do if ! model_in_memory; then freed=1; break; fi; sleep 1; done
+[ "$freed" = 1 ]
+echo "forge: Forge quitté, la mémoire du modèle est rendue" | tee -a "$OUT/journal-ia-telephone.txt"
+launch app.ecosysteme.forge
+phone_ai revenir
+# Selon la version d'Android, les boutons de ses fenêtres sont en majuscules.
+tap_text "Approuver|APPROUVER"
+phone_ai supprimer
+left="$(adb shell "run-as app.ecosysteme.forge ls no_backup/ia" | tr -d '\r')"
+[ -z "$left" ] || { echo "Il reste : $left"; exit 1; }
 adb shell am force-stop app.ecosysteme.forge
 
 echo "== 5 quater. 15-2 : le même jeu web, publié sur l'appareil, est une application à part entière"
