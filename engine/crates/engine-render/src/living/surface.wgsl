@@ -58,7 +58,7 @@ fn painted(in: VertexOut, front: bool) -> Painted {
     let look = matter(in.uv.z, Spot(in.world, in.local, n,
         normalize(in.local_normal * side), v, max(wide.x, max(wide.y, wide.z)), color,
         in.settings.x, in.settings.y, in.settings.z, in.settings.w));
-    let lit = gather(in.world, look.normal, v, look.shininess);
+    let lit = gather(in.world, look.normal, v, look.shininess, in.clip.xy);
     let seen = look.base * lit.diffuse + lit.spec * look.specular
         + look.shine * sky(reflect(-v, look.normal), look.rough) + look.glow;
     return Painted(finish(look, lit, seen), look.opacity);

@@ -112,6 +112,7 @@ fn frame(items: Vec<DrawItem>, outlined: Vec<DrawItem>, bones: Vec<BoneRows>) ->
             ambient: Vec3::splat(0.35),
             sun_direction: Vec3::new(0.6, 1.0, 0.7),
             sun_color: Vec3::splat(0.75),
+            soft: 0.0,
         },
         items: all,
         outlined,

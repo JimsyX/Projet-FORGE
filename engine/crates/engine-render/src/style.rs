@@ -161,11 +161,12 @@ pub(crate) struct SunView {
     pub texel: f32,
 }
 
-/// Cadre l'image des ombres : toute la scène si elle est petite, sinon les alentours de ce que
-/// la caméra regarde. Le cadre avance par points entiers et grandit par paliers : les bords des
+/// Cadre l'image des ombres : tout ce qui en fait (`casters`) si c'est petit, sinon les alentours de ce
+/// que la caméra regarde. Le cadre avance par points entiers et grandit par paliers : les bords des
 /// ombres ne tremblent pas quand la caméra ou un objet bouge.
 pub(crate) fn sun_view(
     scene: Bounds,
+    casters: Bounds,
     camera: &Camera,
     direction: Vec3,
     size: u32,
@@ -176,9 +177,9 @@ pub(crate) fn sun_view(
         Projection::Orthographic { height, .. } => height * 1.5,
     }
     .max(1.0);
-    let whole = scene.half.length().max(0.05);
+    let whole = casters.half.length().max(0.05);
     let (center, radius) = if whole <= reach || !reach.is_finite() {
-        (scene.center, whole)
+        (casters.center, whole)
     } else {
         (camera.target, reach)
     };
@@ -597,11 +598,11 @@ impl StyleKit {
 
     /// Les passes « ombres » (s'il y a du soleil) et « formes ». `bent` : les programmes des peaux qui se
     /// plient, s'il y en a. `draw` dessine les objets, ceux qui se plient ou les autres ; `cut`, les images
-    /// découpées (14q-2).
+    /// découpées (14q-2). `with_shadows`, `with_forms` : ces passes sont-elles à dessiner ?
     pub fn before_scene(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        with_shadows: bool,
+        (with_shadows, with_forms): (bool, bool),
         bent: Option<&StylePipelines>,
         draw: impl Fn(&mut wgpu::RenderPass<'_>, bool),
         cut: impl Fn(&mut wgpu::RenderPass<'_>, CutStep),
@@ -634,6 +635,9 @@ impl StyleKit {
                 draw(&mut pass, true);
             }
             cut(&mut pass, CutStep::Shadow);
+        }
+        if !with_forms {
+            return;
         }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("formes"),
@@ -735,6 +739,7 @@ mod tests {
         ] {
             let view = sun_view(
                 scene,
+                scene,
                 &camera(Vec3::new(0.0, 2.0, 6.0), Vec3::ZERO),
                 sun,
                 1024,
@@ -753,7 +758,7 @@ mod tests {
                 assert!((0.0..=1.0).contains(&p.z), "{sun} : {p}");
             }
         }
-        assert!(sun_view(scene, &Camera::flat(4.0), Vec3::ZERO, 1024).is_none());
+        assert!(sun_view(scene, scene, &Camera::flat(4.0), Vec3::ZERO, 1024).is_none());
     }
 
     #[test]
@@ -764,7 +769,14 @@ mod tests {
         };
         let target = Vec3::new(40.0, 0.0, 10.0);
         let eye = target + Vec3::new(0.0, 3.0, 4.0);
-        let view = sun_view(scene, &camera(eye, target), Vec3::new(0.4, 1.0, 0.6), 1024).unwrap();
+        let view = sun_view(
+            scene,
+            scene,
+            &camera(eye, target),
+            Vec3::new(0.4, 1.0, 0.6),
+            1024,
+        )
+        .unwrap();
         assert!(view.texel < 0.04, "un point couvre {} m", view.texel);
         let p = view.matrix.project_point3(target);
         assert!(p.x.abs() < 0.01 && p.y.abs() < 0.01);
@@ -780,7 +792,7 @@ mod tests {
                 center: Vec3::new(half * 0.1, 0.0, 0.0),
                 half: Vec3::splat(half),
             };
-            let view = sun_view(scene, &cam, sun, 1024).unwrap();
+            let view = sun_view(scene, scene, &cam, sun, 1024).unwrap();
             // La place d'un point fixe, en points de l'image des ombres.
             let p = view.matrix.project_point3(Vec3::ZERO);
             (view.texel, p.x * 512.0, p.y * 512.0)

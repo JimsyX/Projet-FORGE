@@ -57,6 +57,8 @@ test('14p-4 : « Voir bouger » anime le chien puis le remet au repos ; posé da
   await expect(move).toBeVisible();
   const canvas = page.getByTestId('conception-view').locator('canvas');
   // Au repos, l'image ne change pas : rien n'est redessiné pour rien.
+  // Au repos, l'image a toute sa finesse : avant, elle peut encore s'affiner (ADR-177).
+  await expect(canvas).toHaveAttribute('data-resting', 'true', { timeout: 30_000 });
   let still = await photo(canvas);
   await expect.poll(async () => { const before = still; still = await photo(canvas); return before.equals(still); }).toBe(true);
   await move.click();

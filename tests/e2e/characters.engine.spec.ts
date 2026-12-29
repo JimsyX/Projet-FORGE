@@ -34,6 +34,13 @@ test('14q-3b : on modèle son visage du doigt, on voit son corps en direct, tout
   await expect.poll(() => photos.evaluateAll((all) => all.every((i) => (i as HTMLImageElement).naturalWidth === 256))).toBe(true);
   await page.getByTestId('start-Inès').click();
   await ready(page);
+  // Ici, aucune carte graphique : la page le dit, et explique comment en activer une.
+  const drawnBy = page.getByTestId('drawn-by');
+  await expect(drawnBy).toHaveAttribute('data-by', 'processeur');
+  await expect(drawnBy.getByText('accélération graphique')).toBeHidden();
+  await drawnBy.locator('summary').click();
+  await expect(drawnBy.getByText('accélération graphique')).toBeVisible();
+  await drawnBy.locator('summary').click();
 
   // Un doigt sur son visage, vers l'extérieur : la partie touchée s'élargit. Un seul geste, une seule étape à annuler.
   const box = (await view(page).locator('canvas').boundingBox())!;
@@ -128,6 +135,8 @@ test('14q-3c : sa peau se règle de près, sans jamais le recharger, et tout est
   };
   /** L'image une fois posée : deux fois la même de suite. */
   const settled = async () => {
+    // Au repos, l'image a toute sa finesse : avant, elle peut encore s'affiner (ADR-177).
+    await expect(view(page).locator('canvas')).toHaveAttribute('data-resting', 'true', { timeout: 30_000 });
     for (let before = await middle(); ; ) {
       await page.waitForTimeout(250);
       const now = await middle();

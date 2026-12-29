@@ -57,6 +57,7 @@ const NOON: Environment = Environment {
     ambient: Vec3::splat(0.3),
     sun_direction: Vec3::Y,
     sun_color: Vec3::splat(0.6),
+    soft: 0.0,
 };
 
 /// Un grand sol gris (6 × 6) vu de biais, et ce qu'on pose dessus. L'origine est au centre de
@@ -310,6 +311,7 @@ fn realistic_darkens_the_creases() {
         ambient: Vec3::splat(0.6),
         sun_direction: Vec3::Y,
         sun_color: Vec3::ZERO,
+        soft: 0.0,
     };
     let frame = floor(ambient, vec![cube_at(Vec3::new(0.0, 0.5, 0.0))]);
     let image = shot(&gpu, PostEffect::Realistic, &frame);
@@ -427,4 +429,87 @@ fn a_crowded_scene_can_be_styled() {
             .count();
         assert!(other > 2000, "{effect:?} : {other} points dessinés");
     }
+}
+
+/// Un cube en l'air au-dessus d'un grand sol, sous la lumière d'un studio (ADR-177).
+fn studio(soft: f32) -> FrameData {
+    let light = Environment {
+        sun_direction: Vec3::new(0.5, 1.0, 0.4),
+        soft,
+        ..NOON
+    };
+    floor(light, vec![cube_at(Vec3::new(0.0, 1.0, 0.0))])
+}
+
+#[test]
+fn a_studio_softens_the_edge_of_shadows() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    // Le long d'une ligne du sol qui sort de l'ombre : combien de points sont entre l'ombre et la lumière ?
+    let edge = |frame: &FrameData, smooth: bool| {
+        let options = options(PostEffect::Realistic, 1.0);
+        let mut renderer = renderer(&gpu, &options);
+        renderer.set_soft_shadows(smooth);
+        let image = capture(&gpu, &options, &mut renderer, frame);
+        let line: Vec<f32> = (0..60)
+            .map(|i| {
+                let (x, y) = pixel(frame, &image, Vec3::new(-0.5 - i as f32 * 0.03, 0.0, -0.4));
+                grey(image.at(x, y))
+            })
+            .collect();
+        let (dark, light) = line
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
+        assert!(light - dark > 25.0, "pas d'ombre : de {dark} à {light}");
+        line.iter()
+            .filter(|v| (0.15..0.85).contains(&((*v - dark) / (light - dark))))
+            .count()
+    };
+    let (hard, soft) = (edge(&studio(0.0), true), edge(&studio(0.2), true));
+    assert!(soft >= hard + 3, "bord doux : {soft} points, net : {hard}");
+    // Sans carte graphique, le même studio garde une ombre, au bord plus net.
+    assert!(edge(&studio(0.2), false) < soft);
+}
+
+#[test]
+fn turning_around_a_still_model_reuses_its_shadow() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let options = options(PostEffect::Realistic, 1.0);
+    let mut kept = renderer(&gpu, &options);
+    let mut frame = studio(0.05);
+    capture(&gpu, &options, &mut kept, &frame);
+    assert_eq!(kept.shadows_drawn(), 1);
+    // La caméra tourne : l'ombre ne change pas, et l'image est celle d'un moteur tout neuf.
+    for angle in [0.4f32, 1.1, 2.6] {
+        let eye = Vec3::new(5.0 * angle.sin(), 2.0, 5.0 * angle.cos());
+        frame.camera = Camera::new(eye, Vec3::ZERO, Projection::perspective(45.0));
+        let image = capture(&gpu, &options, &mut kept, &frame);
+        assert_eq!(kept.shadows_drawn(), 1, "à {angle}");
+        assert_eq!(image, draw(&gpu, &options, &frame), "à {angle}");
+    }
+    // Le modèle bouge : son ombre le suit.
+    frame.items[1].model = Mat4::from_translation(Vec3::new(0.6, 1.0, 0.0));
+    let image = capture(&gpu, &options, &mut kept, &frame);
+    assert_eq!(kept.shadows_drawn(), 2);
+    assert_eq!(image, draw(&gpu, &options, &frame));
+}
+
+#[test]
+fn a_sketch_skips_the_creases_but_keeps_the_light() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let options = options(PostEffect::Realistic, 1.0);
+    let frame = studio(0.05);
+    let mut renderer = renderer(&gpu, &options);
+    let full = capture(&gpu, &options, &mut renderer, &frame);
+    renderer.set_sketch(true);
+    let quick = capture(&gpu, &options, &mut renderer, &frame);
+    let gap = distance(&full, &quick);
+    assert!(gap > 0.0 && gap < 6.0, "écart {gap}");
+    renderer.set_sketch(false);
+    assert_eq!(capture(&gpu, &options, &mut renderer, &frame), full);
 }

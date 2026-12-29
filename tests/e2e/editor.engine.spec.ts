@@ -677,11 +677,12 @@ test('📷 : une carte graphique qui refuse la photo : elle est refaite, et jama
     w.refusals = 0;
     const gl = WebGL2RenderingContext.prototype;
     const { framebufferRenderbuffer, framebufferTexture2D, readPixels } = gl;
-    gl.framebufferRenderbuffer = function (...args) {
-      if (w.refusals === 0) framebufferRenderbuffer.apply(this, args);
+    // Refuser, c'est ne rien attacher : sans cela, la zone de l'image d'avant resterait en place, et servirait.
+    gl.framebufferRenderbuffer = function (target, point, kind, buffer) {
+      framebufferRenderbuffer.call(this, target, point, kind, w.refusals === 0 ? buffer : null);
     };
-    gl.framebufferTexture2D = function (...args) {
-      if (w.refusals === 0) framebufferTexture2D.apply(this, args);
+    gl.framebufferTexture2D = function (target, point, kind, texture, level) {
+      framebufferTexture2D.call(this, target, point, kind, w.refusals === 0 ? texture : null, level);
     };
     // La lecture des pixels finit une photo : la suivante a droit à un refus de moins.
     gl.readPixels = function (...args: unknown[]) {

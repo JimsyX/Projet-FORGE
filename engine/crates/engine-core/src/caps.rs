@@ -66,6 +66,48 @@ impl Device {
         .iter()
         .any(|s| n.contains(s))
     }
+
+    /// Reconnaît une carte graphique intégrée au processeur, sans mémoire à elle : celle de la plupart des
+    /// portables. Un nom vague ne dit rien : la carte est alors supposée à part, et la finesse s'adapte.
+    pub fn looks_integrated(name: &str) -> bool {
+        let n = name.to_ascii_lowercase();
+        // Les cartes Arc d'Intel sont des cartes à part (« hpg » : leur famille, vue par WebGPU).
+        let intel = n.contains("intel") && !["arc", "hpg"].iter().any(|s| n.contains(s));
+        intel
+            || [
+                "radeon(tm) graphics",
+                "radeon graphics",
+                "m graphics",
+                "radeon(tm) vega",
+            ]
+            .iter()
+            .any(|s| n.contains(s))
+    }
+
+    /// Les réglages de dessin de cet appareil : sa qualité, ajustée à ce qui dessine vraiment.
+    pub fn settings(&self) -> QualitySettings {
+        let own = Quality::choose(self).settings();
+        if self.software {
+            // Le processeur dessine tout : moins de points pendant un mouvement. L'image fixe, dessinée une
+            // seule fois, est deux fois plus fine : ses bords sont lisses.
+            QualitySettings {
+                max_pixel_ratio: 1.0,
+                still: 2.0,
+                msaa: 1,
+                shadow_size: 512,
+                sketch: true,
+                soft_shadows: false,
+            }
+        } else if Device::looks_integrated(&self.adapter) {
+            QualitySettings {
+                max_pixel_ratio: own.max_pixel_ratio.min(1.5),
+                shadow_size: own.shadow_size.min(1024),
+                ..own
+            }
+        } else {
+            own
+        }
+    }
 }
 
 /// Niveau de qualité du rendu temps réel.
@@ -82,10 +124,30 @@ pub enum Quality {
 pub struct QualitySettings {
     /// Densité de pixels maximale (un écran de téléphone peut dépasser 3 : trop coûteux).
     pub max_pixel_ratio: f32,
+    /// Combien de fois plus fine est l'image quand plus rien ne bouge (1 : pareille).
+    pub still: f32,
     /// Anticrénelage (1 = aucun).
     pub msaa: u32,
     /// Finesse des ombres des styles graphiques : côté de leur image, en points.
     pub shadow_size: u32,
+    /// Les creux ombrés du style réaliste attendent-ils que l'image soit fixe ?
+    pub sketch: bool,
+    /// Le bord des ombres peut-il être adouci quand la scène le demande ?
+    pub soft_shadows: bool,
+}
+
+/// Une image fixe plus fine que l'écran ne dépasse pas ce nombre de points : au-delà, le processeur mettrait
+/// trop longtemps à la dessiner, et le geste suivant attendrait.
+pub const STILL_POINTS: f32 = 1_600_000.0;
+
+impl QualitySettings {
+    /// La finesse d'une image fixe dans une zone de cette taille : au moins celle de l'écran.
+    pub fn still_in(&self, css_width: f32, css_height: f32) -> f32 {
+        let own = css_width * css_height * self.max_pixel_ratio * self.max_pixel_ratio;
+        self.still
+            .min((STILL_POINTS / own.max(1.0)).sqrt())
+            .max(1.0)
+    }
 }
 
 impl Quality {
@@ -101,13 +163,19 @@ impl Quality {
         match self {
             Quality::Standard => QualitySettings {
                 max_pixel_ratio: 2.0,
+                still: 1.0,
                 msaa: 4,
                 shadow_size: 2048,
+                sketch: false,
+                soft_shadows: true,
             },
             Quality::Light => QualitySettings {
                 max_pixel_ratio: 1.5,
-                msaa: 1,
+                still: 1.0,
+                msaa: 4,
                 shadow_size: 1024,
+                sketch: false,
+                soft_shadows: true,
             },
         }
     }
@@ -127,12 +195,13 @@ impl Quality {
 pub const MIN_SIDE: f32 = 240.0;
 
 /// Taille de la zone de dessin en pixels réels, bornée par la qualité et par la carte graphique.
-/// `sharpness` : la part de cette taille à garder ([`crate::sharpness`]), 1 pour toute la finesse.
+/// `sharpness` : la part de cette taille à garder ([`crate::sharpness`]), 1 pour toute la finesse ; plus
+/// d'1 pour une image fixe dessinée plus finement que l'écran ([`QualitySettings::still`]).
 pub fn drawing_size(
     css_width: f32,
     css_height: f32,
     pixel_ratio: f32,
-    quality: Quality,
+    max_pixel_ratio: f32,
     max_texture: u32,
     sharpness: f32,
 ) -> (u32, u32) {
@@ -141,13 +210,14 @@ pub fn drawing_size(
     } else {
         1.0
     };
-    let ratio = ratio.min(quality.settings().max_pixel_ratio);
+    let ratio = ratio.min(max_pixel_ratio);
     let side = css_width.min(css_height) * ratio;
-    let ratio = if side > MIN_SIDE {
-        ratio * sharpness.max(MIN_SIDE / side).min(1.0)
+    let least = if side > MIN_SIDE {
+        MIN_SIDE / side
     } else {
-        ratio
+        1.0
     };
+    let ratio = ratio * sharpness.max(least);
     let clamp = |css: f32| -> u32 {
         let px = if css.is_finite() && css > 0.0 {
             (css * ratio).round()
@@ -196,8 +266,67 @@ mod tests {
             Quality::Light
         );
         assert_eq!(Quality::Light.profile_id(), "rt-low");
-        assert_eq!(Quality::Light.settings().msaa, 1);
         assert!(Quality::Light.settings().shadow_size < Quality::Standard.settings().shadow_size);
+    }
+
+    #[test]
+    fn each_device_gets_what_it_can_draw() {
+        // Une carte à part : tout. Un téléphone : bords lissés aussi, avec moins de points.
+        let strong = device(GraphicsApi::WebGpu, false, "nvidia lovelace").settings();
+        assert_eq!(strong, Quality::Standard.settings());
+        let phone = device(GraphicsApi::WebGl2, true, "Adreno (TM) 830").settings();
+        assert_eq!(
+            (phone.msaa, phone.shadow_size, phone.soft_shadows),
+            (4, 1024, true)
+        );
+        // Une carte intégrée garde les bords lissés et les ombres douces, avec moins de points.
+        let shared = device(GraphicsApi::WebGpu, false, "intel gen-12lp").settings();
+        assert_eq!(
+            (shared.msaa, shared.shadow_size, shared.max_pixel_ratio),
+            (4, 1024, 1.5)
+        );
+        // Aucune carte : le plus léger pendant un mouvement, le plus fin une fois l'image fixe.
+        let none = device(GraphicsApi::WebGl2, false, "llvmpipe (LLVM 19.1.1)").settings();
+        assert_eq!(
+            (none.msaa, none.shadow_size, none.soft_shadows),
+            (1, 512, false)
+        );
+        assert_eq!((none.max_pixel_ratio, none.still), (1.0, 2.0));
+    }
+
+    #[test]
+    fn a_still_image_is_finer_but_never_too_heavy() {
+        let none = device(GraphicsApi::WebGl2, false, "llvmpipe").settings();
+        assert_eq!(none.still_in(598.0, 628.0), 2.0);
+        // Un jeu en grand : un peu plus fin, sans dépasser la limite ; un très grand écran : le sien.
+        let wide = none.still_in(1360.0, 900.0);
+        assert!((1.1..1.2).contains(&wide), "{wide}");
+        assert_eq!(none.still_in(2560.0, 1440.0), 1.0);
+        // Une carte graphique lisse déjà les bords : la même taille tout le temps.
+        let card = device(GraphicsApi::WebGpu, false, "nvidia").settings();
+        assert_eq!(card.still_in(300.0, 200.0), 1.0);
+    }
+
+    #[test]
+    fn cards_inside_the_processor_are_recognised() {
+        for name in [
+            "ANGLE (Intel, Intel(R) UHD Graphics 620 (0x00005917) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+            "Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2)",
+            "ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+            "AMD Radeon 780M Graphics",
+        ] {
+            assert!(Device::looks_integrated(name), "{name}");
+        }
+        for name in [
+            "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+            "ANGLE (Intel, Intel(R) Arc(TM) A770 Graphics Direct3D11)",
+            "intel xe-2hpg",
+            "AMD Radeon RX 6600",
+            "Adreno (TM) 740",
+            "",
+        ] {
+            assert!(!Device::looks_integrated(name), "{name}");
+        }
     }
 
     #[test]
@@ -217,32 +346,25 @@ mod tests {
 
     #[test]
     fn a_lighter_image_keeps_its_proportions_and_stays_readable() {
-        let size = |w, h, sharpness| drawing_size(w, h, 1.0, Quality::Standard, 8192, sharpness);
+        let size = |w, h, sharpness| drawing_size(w, h, 1.0, 2.0, 8192, sharpness);
         assert_eq!(size(1600.0, 900.0, 0.5), (800, 450));
-        // Pas sous 240 points de petit côté, et jamais agrandie.
+        // Pas sous 240 points de petit côté.
         assert_eq!(size(640.0, 360.0, 0.5), (427, 240));
         assert_eq!(size(320.0, 180.0, 0.5), (320, 180));
-        assert_eq!(size(640.0, 360.0, 3.0), (640, 360));
+        // Une image fixe peut être plus fine que l'écran.
+        assert_eq!(size(640.0, 360.0, 2.0), (1280, 720));
+        assert_eq!(size(100.0, 80.0, 2.0), (200, 160));
     }
 
     #[test]
     fn drawing_size_respects_quality_and_gpu_limits() {
         // Un téléphone à densité 3 est limité à 1,5 en qualité légère.
-        assert_eq!(
-            drawing_size(400.0, 300.0, 3.0, Quality::Light, 8192, 1.0),
-            (600, 450)
-        );
-        assert_eq!(
-            drawing_size(400.0, 300.0, 3.0, Quality::Standard, 8192, 1.0),
-            (800, 600)
-        );
+        assert_eq!(drawing_size(400.0, 300.0, 3.0, 1.5, 8192, 1.0), (600, 450));
+        assert_eq!(drawing_size(400.0, 300.0, 3.0, 2.0, 8192, 1.0), (800, 600));
         // Jamais au-delà de la taille de texture maximale, jamais zéro.
+        assert_eq!(drawing_size(10_000.0, 0.0, 1.0, 2.0, 2048, 1.0), (2048, 1));
         assert_eq!(
-            drawing_size(10_000.0, 0.0, 1.0, Quality::Standard, 2048, 1.0),
-            (2048, 1)
-        );
-        assert_eq!(
-            drawing_size(f32::NAN, -5.0, f32::NAN, Quality::Light, 2048, 1.0),
+            drawing_size(f32::NAN, -5.0, f32::NAN, 1.5, 2048, 1.0),
             (1, 1)
         );
     }

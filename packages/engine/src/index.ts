@@ -12,6 +12,7 @@ import { isEffectId, type EffectId } from './look.ts';
 import type { Matter } from './matter.ts';
 import { checkRecipes, RecipeError, type Recipe } from './recipe.ts';
 import { toEditorError, type EditorObject, type EditorShape, type EditorState, type GestureTarget, type NdcPoint } from './editor.ts';
+import { strongestCard } from './device.ts';
 import { toPlayError, type PlayAngle, type PlayMood, type PlaySetup, type PlaySounds, type PlayState, type SoundSamples } from './play.ts';
 
 /** Identifiants partagés avec engine-core (GraphicsApi::id). */
@@ -23,7 +24,10 @@ export interface EngineInfo {
   version: string;
   api: GraphicsApiId;
   adapter: string;
+  /** Aucune carte graphique : le processeur dessine tout. */
   software: boolean;
+  /** Carte rangée dans le processeur (PC sans carte dédiée) : réglages allégés. */
+  integrated: boolean;
   mobile: boolean;
   /** Calculs sur GPU possibles (WebGPU ou natif) : nécessaires aux fonctions avancées. */
   compute: boolean;
@@ -334,7 +338,7 @@ export interface EnginePhoto {
 }
 
 export interface EngineModule {
-  startEngine(canvas: HTMLCanvasElement, forceWebgl2: boolean, mobile: boolean): Promise<RawEngine>;
+  startEngine(canvas: HTMLCanvasElement, forceWebgl2: boolean, mobile: boolean, card?: string): Promise<RawEngine>;
   webgpuSelfTest(width: number, height: number, effect?: string, matter?: Matter, recipes?: readonly Recipe[]): Promise<Uint8Array>;
   engineVersion(): string;
 }
@@ -646,8 +650,9 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
     throw toEngineError(e, 'load-failed');
   }
   let engine: RawEngine;
+  const card = options.forceWebgl2 ? undefined : await strongestCard();
   try {
-    engine = await module.startEngine(canvas, options.forceWebgl2 ?? false, options.mobile ?? false);
+    engine = await module.startEngine(canvas, options.forceWebgl2 ?? false, options.mobile ?? false, card);
   } catch (e) {
     throw toEngineError(e, 'no-gpu');
   }
@@ -685,6 +690,8 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
       crash(e);
       return;
     }
+    // La page sait quand l'image est finie : plus rien ne bouge, et elle a toute sa finesse.
+    if (canvas.dataset && canvas.dataset['resting'] !== String(resting)) canvas.dataset['resting'] = String(resting);
     if (resting && scheduler.later) endRest = scheduler.later(next, REST_MS);
     else next();
   };
@@ -1102,6 +1109,7 @@ export const QUALITY_LABELS: Record<QualityProfile, string> = {
 };
 
 export * from './content-key.ts';
+export { cardName, drawnBy, strongestCard, type DrawnBy } from './device.ts';
 export * from './editor.ts';
 export * from './look.ts';
 export * from './matter.ts';
