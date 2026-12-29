@@ -34,6 +34,9 @@ jobs:
       fail-fast: false
       matrix:
         side: [head, base]
+    env:
+      # Même marge que dans ci.yml : les parcours construisent la page de Forge.
+      NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v4
         with:
