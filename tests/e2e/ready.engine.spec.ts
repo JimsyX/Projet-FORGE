@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { devices, expect, test, type Page } from '@playwright/test';
 import { readGame } from '../../packages/engine/src/game.ts';
 import { withoutWebgpu } from './android.ts';
-import { keptLevels } from './project.ts';
+import { keptLevels, modelsReady } from './project.ts';
 
 // Un jeu prêt à modifier (14p-1) : « La chasse au trésor », créée d'un geste, jouée pour de vrai, modifiée,
 // exportée, et rouverte dans Boreal. Ses fantômes vont et viennent, poursuivent, et un coffre s'enfuit.
@@ -42,7 +42,7 @@ test('14p-1 : créé d’un geste, le jeu se joue ; le niveau 1 se gagne et ouvr
   const id = await create(page);
   // Tout est là : trois niveaux, aucun modèle qui manque, aucune règle à reprendre.
   await expect(page.getByTestId('level-tab')).toHaveText(['1. La clairière', '2. La forêt', '3. Les ruines']);
-  await expect(page.getByTestId('editor-missing')).toHaveCount(0);
+  await modelsReady(page);
   await expect(page.getByTestId('rules')).toHaveAttribute('data-rules', '6');
   await expect(page.getByTestId('rules')).toHaveAttribute('data-problems', '0');
   await expect(page.getByTestId('ready-ideas')).toContainText('Fais-en ton jeu');

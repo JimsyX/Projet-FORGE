@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readGame } from '../../packages/engine/src/game.ts';
 import { APPEAR_COUNTS, APPEAR_GAME, APPEAR_PRINT, appearGame } from '../android/appear-game.ts';
 import { withoutWebgpu } from './android.ts';
+import { modelsReady } from './project.ts';
 
 // Faire apparaître, tirer au sort, « seulement si… », une caméra qui reste fixe (14p-2) : la scène de référence
 // finit dans le navigateur comme dans le moteur natif ; tout se règle dans Forge, dans des listes ; et le jeu
@@ -143,7 +144,7 @@ test('14p-2 : « La pluie de fruits », créée d’un geste, se joue jusqu’au
   await page.goto('/#/creer');
   await page.locator('[data-ready="pluie-de-fruits"]').getByTestId('ready-create').click();
   await expect(page.getByTestId('editor')).toHaveAttribute('data-editor-objects', '19', { timeout: 20_000 });
-  await expect(page.getByTestId('editor-missing')).toHaveCount(0);
+  await modelsReady(page);
   await expect(page.getByTestId('rules')).toHaveAttribute('data-rules', '19');
   await expect(page.getByTestId('rules')).toHaveAttribute('data-problems', '0');
   await expect(page.getByTestId('ready-ideas')).toContainText('Fais-en ton jeu');

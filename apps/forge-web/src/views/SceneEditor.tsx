@@ -661,6 +661,8 @@ export default function SceneEditor({
   const sceneInput = useRef<HTMLInputElement>(null);
   const modelInput = useRef<HTMLInputElement>(null);
   const mounted = useRef(true);
+  /** À l'ouverture, les modèles gardés sur l'appareil reviennent un par un : d'ici là, aucun n'est « introuvable ». */
+  const [restoring, setRestoring] = useState(true);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -830,7 +832,9 @@ export default function SceneEditor({
         // Le modèle reste en boîte grise ; le message « introuvable » le dit.
       }
     }
-    if (mounted.current) refresh();
+    if (!mounted.current) return;
+    setRestoring(false);
+    refresh();
   };
 
   /** Garde sur l'appareil les fichiers d'origine du modèle `id` (s'ils sont connus). */
@@ -962,6 +966,9 @@ export default function SceneEditor({
   useEffect(() => {
     if (waiting) refresh();
   }, [assets, waiting, refresh]);
+  // « Introuvable » ne se dit qu'une fois sûr : un modèle que le moteur charge encore va arriver.
+  const known = waiting && !restoring ? engine.assets() : [];
+  const loading = waiting && (restoring || state.missing.some((key) => known.some((a) => a.key === key && a.status !== 'failed')));
 
   /**
    * Pose le modèle et le garde sur l'appareil ; un objet de la Conception 3D garde ses vraies
@@ -1429,7 +1436,12 @@ export default function SceneEditor({
           {note.text}
         </p>
       )}
-      {state.missing.length > 0 && (
+      {loading && (
+        <p className="muted" role="status" data-testid="editor-loading">
+          Les modèles de la scène se chargent…
+        </p>
+      )}
+      {waiting && !loading && (
         <p className="status-warn" role="status" data-testid="editor-missing">
           ⚠ {state.missing.length === 1 ? 'Un modèle de la scène est introuvable' : `${state.missing.length} modèles de la scène sont introuvables`} sur cet appareil : il apparaît en boîte grise. Réimporte le fichier d’origine pour le
           retrouver.

@@ -4,7 +4,7 @@ import { readGame } from '../../packages/engine/src/game.ts';
 import { writeSceneFile } from '../../packages/engine/src/editor.ts';
 import { LEVELS_GAMES, levelsGame } from '../android/levels-game.ts';
 import { withoutWebgpu } from './android.ts';
-import { createGameProject, keptLevels } from './project.ts';
+import { createGameProject, keptLevels, modelsReady } from './project.ts';
 
 // Les niveaux d'un projet, faits dans Forge (14n-1) : ajouter, copier, renommer, ranger, supprimer
 // (et annuler), choisir comment on avance et les compteurs qui continuent ; puis jouer le tout.
@@ -229,7 +229,7 @@ test('14n-1 : les modèles d’un niveau ne prennent plus de mémoire dans le su
   await page.getByTestId('editor-model').selectOption({ label: 'maison.glb' });
   await page.getByTestId('editor-add-model').click();
   await objects(page, 1);
-  await expect(page.getByTestId('editor-missing')).toHaveCount(0);
+  await modelsReady(page);
   // Rien à retirer : chaque modèle sert dans un niveau, même fermé.
   page.on('dialog', (d) => void d.accept());
   await page.getByTestId('editor-shelf-tidy').click();

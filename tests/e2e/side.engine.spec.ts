@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readGame } from '../../packages/engine/src/game.ts';
 import { SIDE_COUNTS, SIDE_GAME, SIDE_PRINT, sideGame } from '../android/side-game.ts';
 import { withoutWebgpu } from './android.ts';
+import { modelsReady } from './project.ts';
 
 // Vu de côté (14p-3) : la scène de référence finit dans le navigateur comme dans le moteur natif ; un petit
 // jeu de plateforme se fait dans Forge, dans des listes et en glissant les objets dans l'image ; et la carte
@@ -150,10 +151,18 @@ test('14p-3 : la carte « Plateforme 2D » ouvre un jeu complet, vu de côté, q
   const errors = watch(page);
   await page.goto('/#/creer');
   await expect(page.locator('[data-ready="cap-sur-le-drapeau"] h3')).toHaveText('Cap sur le drapeau');
+  // Pendant le chargement, Forge ne doit jamais annoncer un modèle « introuvable », même sur un appareil lent.
+  await page.evaluate(() => {
+    const seen = ((window as unknown as { __seen: string[] }).__seen = [] as string[]);
+    new MutationObserver(() => {
+      for (const id of ['editor-loading', 'editor-missing']) if (!seen.includes(id) && document.querySelector(`[data-testid="${id}"]`)) seen.push(id);
+    }).observe(document, { childList: true, subtree: true });
+  });
   await page.getByRole('button', { name: /Plateforme 2D/ }).click();
   await expect(page.getByTestId('level-tab')).toHaveText(['1. La prairie', '2. Les îles', '3. La montagne'], { timeout: 20_000 });
   await expect(page.getByTestId('editor')).toHaveAttribute('data-editor-objects', '53', { timeout: 20_000 });
-  await expect(page.getByTestId('editor-missing')).toHaveCount(0);
+  await modelsReady(page);
+  expect(await page.evaluate(() => (window as unknown as { __seen: string[] }).__seen)).toEqual(['editor-loading']);
   await expect(page.getByTestId('rules')).toHaveAttribute('data-problems', '0');
   await expect(page.getByTestId('editor-view-side')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('rules-angle')).toHaveValue('side');
