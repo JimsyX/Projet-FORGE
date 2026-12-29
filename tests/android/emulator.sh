@@ -283,14 +283,36 @@ scroll_and_tap() {
   return 1
 }
 
-# Choisit le jeu web d'essai (ou $1) dans l'écran « choisir un fichier » d'Android : il est parfois déjà là (« Récents »),
-# sinon dans « Téléchargements », par le menu ; et Android demande parfois d'abord avec quelle application choisir.
+# Choisit le jeu web d'essai (ou $1) dans l'écran « choisir un fichier » d'Android, ouvert par le bouton $2. Le fichier
+# est dans « Récents », la première liste ; sur une machine lente, elle se remplit après son ouverture : on l'attend.
+# Sinon : « Téléchargements », par le menu ; et Android demande parfois d'abord avec quelle application choisir.
+# Vu une fois sur la CI (n°71) : cette liste-là restait vide, même des fichiers déjà choisis, et y rester ne changeait
+# rien. On ferme alors cet écran d'Android et on le rouvre, comme le ferait le joueur.
 pick_web_game() {
-  for _ in $(seq 1 12); do
-    if tap_text "${1:-essai-web[.]zip}" 1; then return 0; fi
-    tap_text "Downloads" 1 || tap_text "Show roots" 1 || tap_text "Files" 1 || true
+  local wanted="${1:-essai-web[.]zip}" opener="${2:-＋ Ajouter un jeu}" round
+  for round in 1 2 3; do
+    if [ "$round" -gt 1 ]; then
+      echo "La liste d'Android n'a pas le fichier. Ceux qu'il connaît : $(known_downloads). On rouvre « choisir un fichier » (essai $round sur 3)."
+      close_picker
+      scroll_and_tap "$opener" || return 1
+    fi
+    if tap_text "$wanted" 6; then return 0; fi
+    tap_text 'Files"' 1 || { tap_text "Show roots" 1 && sleep 1 && tap_text "Downloads" 2; } || true
+    if tap_text "$wanted" 6; then return 0; fi
   done
   return 1
+}
+# Les fichiers qu'Android a recensés dans « Téléchargements ».
+known_downloads() {
+  adb shell content query --uri content://media/external/downloads --projection _display_name 2> /dev/null | tr -d '\r' | grep -oE '_display_name=.*' | cut -d= -f2 | paste -sd ' ' || true
+}
+# Ferme les écrans d'Android ouverts par-dessus l'application (« retour », cinq fois au plus : le menu, un dossier, la liste).
+close_picker() {
+  for _ in 1 2 3 4 5; do
+    focused | grep -E "documentsui|intentresolver|photopicker" > /dev/null || return 0
+    adb shell input keyevent KEYCODE_BACK || true
+    sleep 1
+  done
 }
 
 # Le cadre de la page du jeu : « gauche haut droite bas », en pixels.
@@ -598,7 +620,7 @@ adb install -r "$FORGE_APK" > /dev/null
 launch app.ecosysteme.forge
 for _ in $(seq 1 60); do if find_text "Forger" > /dev/null; then break; fi; sleep 1; done
 scroll_and_tap "Choisir le fichier du jeu"
-pick_web_game
+pick_web_game "essai-web[.]zip" "Choisir le fichier du jeu"
 scroll_and_tap "Créer le projet"
 tap_text "▶ Jouer"
 wait_log "forge-lecteur: essais du jeu web : tous réussis sur"
