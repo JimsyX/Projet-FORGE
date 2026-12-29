@@ -540,6 +540,14 @@ jobs:
             https://raw.githubusercontent.com/google-ai-edge/LiteRT-LM/v0.21.0/runtime/testdata/fake_gemma4.litertlm
           echo "76ad698f5a1e64a34c7499d3287ef3f1c44390bdda1a7cbf1d05b002fcd2c55c  $RUNNER_TEMP/modele-essai.litertlm" | sha256sum -c
 
+      # L'émulateur demande 7,4 Go libres d'un coup, et certaines machines en ont moins à ce moment. La compilation
+      # est finie : ses outils (NDK, 2,3 Go) ne servent plus.
+      - name: Place pour l'émulateur
+        run: |
+          df -h --output=avail,target "$HOME"
+          sudo rm -rf "${ANDROID_HOME:?}/ndk"
+          df -h --output=avail,target "$HOME"
+
       - name: Sur l'émulateur
         uses: reactivecircus/android-emulator-runner@v2
         env:

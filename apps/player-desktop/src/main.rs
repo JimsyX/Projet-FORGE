@@ -14,6 +14,8 @@ mod pack;
 #[cfg_attr(windows, path = "windows.rs")]
 #[cfg_attr(not(windows), path = "linux.rs")]
 mod system;
+#[cfg(target_os = "linux")]
+mod webkit;
 
 use std::{
     borrow::Cow,
@@ -103,6 +105,8 @@ const WEB_SCRIPT: &str = r"
 ";
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    webkit::steady(wry::webview_version().ok());
     let game = match system::pack().and_then(|p| pack::read(&p)) {
         Ok(game) => game,
         Err(PackError::Empty) => {

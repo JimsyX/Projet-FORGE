@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test, expect, devices, type Browser, type CDPSession, type Page } from '@playwright/test';
 import { decodePng } from './png.ts';
+import { modelsReady } from './project.ts';
 
 // Conception 3D (14f, « ton IA architecte ») : une phrase devient un objet à ses vraies
 // dimensions, sans réseau ; on le corrige, on l'exporte en .glb, on le garde dans sa collection
@@ -484,6 +485,6 @@ test('Placer dans ma scène : la chaise est posée à sa vraie taille, et retrou
   await page.getByRole('button', { name: 'Démarrer le moteur' }).click();
   await expect(editor).toHaveAttribute('data-editor-objects', '1', { timeout: 20_000 });
   await expect(page.getByTestId('editor-model')).toContainText('Chaise.glb', { timeout: 10_000 });
-  await expect(page.getByTestId('editor-missing')).toHaveCount(0);
+  await modelsReady(page);
   expect(errors).toEqual([]);
 });

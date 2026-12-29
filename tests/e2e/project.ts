@@ -21,6 +21,12 @@ export async function createGameProject(page: Page) {
   return { id, name };
 }
 
+/** Tous les modèles de la scène sont là : l'éditeur a fini de les charger, et n'en cherche plus aucun. */
+export async function modelsReady(page: Page) {
+  await expect(page.getByTestId('editor-loading')).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByTestId('editor-missing')).toHaveCount(0);
+}
+
 /** Ce que Forge a gardé pour les projets (14n-1) : le carnet de chacun, et une scène par niveau (`<projet>/<niveau>`). */
 export const keptLevels = (page: Page): Promise<Record<string, any>> =>
   page.evaluate(

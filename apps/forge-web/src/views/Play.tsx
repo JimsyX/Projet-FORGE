@@ -148,7 +148,7 @@ function EnginePlay({ project, level: start }: { project?: string; level?: strin
         setSummary(undefined);
         setStage({ kind: 'playing' });
         const report = await next.ready;
-        if (!cancelled && player.current?.level === next) setStage({ kind: 'playing', report });
+        if (!cancelled && player.current?.level === next && !player.current.engine.stopped) setStage({ kind: 'playing', report });
       };
       try {
         started = await startPlayer(canvas.current, game, {
@@ -168,10 +168,12 @@ function EnginePlay({ project, level: start }: { project?: string; level?: strin
       }
       if (cancelled) return started.stop();
       player.current = started;
+      // En panne dès le premier instant : c'est déjà dit (`onError`).
+      if (started.engine.stopped) return;
       setStage({ kind: 'playing' });
       const first = started.level;
       const report = await first.ready;
-      if (!cancelled && started.level === first) setStage({ kind: 'playing', report });
+      if (!cancelled && started.level === first && !started.engine.stopped) setStage({ kind: 'playing', report });
     };
     void run();
     return () => {
@@ -292,7 +294,7 @@ function EnginePlay({ project, level: start }: { project?: string; level?: strin
           <ShapeButtons shape={shape} onShape={setShape} />
           {stage.kind === 'failed' && (
             <div className="alert alert-danger" role="alert" data-testid="player-error">
-              <p>{stage.error instanceof PlayError ? `Les règles de ce jeu sont refusées : ${stage.error.message}` : (ENGINE_MESSAGES[stage.error.code] ?? stage.error.message)}</p>
+              <p>{stage.error instanceof PlayError ? `Les règles de ce jeu sont refusées : ${stage.error.message}` : stage.error.code === 'crashed' ? stage.error.message : (ENGINE_MESSAGES[stage.error.code] ?? stage.error.message)}</p>
               {!forceWebgl2 && stage.error instanceof EngineError && stage.error.code !== 'not-built' && (
                 <button
                   className="btn"

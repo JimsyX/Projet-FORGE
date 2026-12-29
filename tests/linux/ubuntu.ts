@@ -3,6 +3,7 @@
  * essayer un paquet comme elle le ferait. Sert à essai.ts (Forge) et à ludotheque.ts (BoréalFX · Ludothèque).
  * Il faut Docker. Rien n'est installé sur la machine qui lance l'essai.
  */
+import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -99,6 +100,13 @@ export async function freshUbuntu({ deb, shots, ubuntu, program, packageName, ti
     };
     await until('WebDriver', () => call('/status'), 15_000);
     const { sessionId } = await call('/session', { capabilities: { alwaysMatch: { 'webkitgtk:browserOptions': { binary: `/usr/bin/${program}`, args: [] } } } });
+    // ADR-176 : avant sa version 2.52, WebKit reçoit le réglage qui évite l'arrêt net du moteur ; après, rien.
+    const webkit = root("dpkg-query -W -f '${Version}' libwebkit2gtk-4.1-0");
+    const older = /^2\.(\d+)\./.exec(webkit);
+    assert.ok(older, `Version de WebKit illisible : ${webkit}`);
+    const given = await until('la page de WebKit', async () => camille(`tr '\\0' '\\n' < /proc/$(pgrep -n WebKitWebProces)/environ`), 15_000);
+    const calm = given.split('\n').filter((line) => line.startsWith('JSC_')).join(' ') || 'aucun';
+    assert.equal(calm, Number(older[1]) < 52 ? 'JSC_useConcurrentJIT=false' : 'aucun', `Réglage de WebKit ${webkit}`);
     const read = <T>(expression: string, ...given: unknown[]) => call(`/session/${sessionId}/execute/async`, { script: `const done = arguments[arguments.length - 1]; Promise.resolve(${expression}).then(done, (e) => done('ERREUR ' + e));`, args: given }) as Promise<T>;
     const see = (what: string, selector: string, ms?: number) => until(what, () => read<boolean>(`!!document.querySelector(${JSON.stringify(selector)})`), ms);
     return {

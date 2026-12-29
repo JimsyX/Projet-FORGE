@@ -4,7 +4,7 @@ import { readGame, writeGame } from '../../packages/engine/src/game.ts';
 import { shapesGame as shapesGameBytes } from '../android/shapes-game.ts';
 import { androidBack, androidBridge, withoutWebgpu } from './android.ts';
 import { decodePng } from './png.ts';
-import { createGameProject, keptLevels } from './project.ts';
+import { createGameProject, keptLevels, modelsReady } from './project.ts';
 
 // Éditeur de scène (phase 14e). Le critère de sortie : une scène faite au doigt (téléphone
 // Android émulé, vrais événements tactiles) est identique, au millimètre près, à la même scène
@@ -325,7 +325,7 @@ test('14g : le modèle placé revient après un rechargement, et la scène devie
   await expect(editor(page)).toHaveAttribute('data-editor-objects', '1');
   await expect.poll(async () => (await page.getByTestId('editor-missing').count()) === 0, { timeout: 15_000 }).toBe(true);
   await page.waitForTimeout(1500);
-  await expect(page.getByTestId('editor-missing')).toHaveCount(0);
+  await modelsReady(page);
 
   // « Exporter le jeu » : un .forgejeu qui contient la scène, la maison et une image de couverture.
   const download = page.waitForEvent('download');
@@ -342,17 +342,31 @@ test('14g : le modèle placé revient après un rechargement, et la scène devie
   expect(game.cover && Array.from(game.cover.slice(1, 4))).toEqual([0x50, 0x4e, 0x47]);
   await expect(page.getByTestId('editor-note')).toContainText('Jeu enregistré dans Ma scène.forgejeu');
 
-  // Sur un autre appareil (stockage vide) : le jeu s'ouvre avec sa maison, sans boîte grise.
+  // Sur un autre appareil qui n'a que la scène, sans le fichier de la maison : une fois cherchée, Forge la dit introuvable.
+  const scene = (await saved(page))!;
   await stopEngine(page);
   const context = await browser.newContext({ ...devices['Pixel 7'], baseURL: 'http://localhost:4173/' });
+  const bare = await context.newPage();
+  await bare.goto('/');
+  await bare.evaluate(([key, text]) => localStorage.setItem(key!, text!), [STORAGE_KEY, scene]);
+  const bareErrors = await openEditor(bare);
+  await expect(editor(bare)).toHaveAttribute('data-editor-objects', '1');
+  await expect(bare.getByTestId('editor-missing')).toContainText('Un modèle de la scène est introuvable', { timeout: 15_000 });
+  await expect(bare.getByTestId('editor-loading')).toHaveCount(0);
+  expect(bareErrors).toEqual([]);
+  await bare.close();
+
+  // Avec le jeu entier : il s'ouvre avec sa maison, sans boîte grise.
   const other = await context.newPage();
+  await other.goto('/');
+  await other.evaluate((key) => localStorage.removeItem(key), STORAGE_KEY);
   const otherErrors = await openEditor(other);
   await other.getByTestId('editor-open-input').setInputFiles({ name: 'Ma scène.forgejeu', mimeType: 'application/zip', buffer: Buffer.from(bytes) });
   await expect(editor(other)).toHaveAttribute('data-editor-objects', '1');
   await expect(other.getByTestId('editor-note')).toContainText('Jeu « Ma scène » ouvert');
   await expect(other.getByTestId('editor-shelf')).toHaveAttribute('data-shelf-count', '1');
   await other.waitForTimeout(1500);
-  await expect(other.getByTestId('editor-missing')).toHaveCount(0);
+  await modelsReady(other);
   // Un jeu abîmé est refusé, sans toucher à la scène.
   const broken = Buffer.from(bytes);
   broken[broken.length - 30] = broken[broken.length - 30]! ^ 0xff;

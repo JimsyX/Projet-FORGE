@@ -30,6 +30,10 @@ jobs:
     name: Web · types, tests, build, parcours complets
     needs: lecteurs
     runs-on: ubuntu-24.04
+    env:
+      # Comme pour « Desktop » plus bas : la page de Forge (Monaco) demande environ 2,2 Go, un peu plus que
+      # la limite par défaut de Node sur cette machine. Les parcours la construisent aussi.
+      NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

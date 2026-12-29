@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { newRecipe, RecipeError, AssetLoadError, EditorError, EngineError, formatBytes, isSceneId, splitImport, toAssetLoadError, looksLikeTestScene, EFFECTS, isEffectId, PAPER, ORBIT_RADIANS_PER_PIXEL, pinchZoomFactor, wheelZoomFactor, probeGraphics, SAMPLE_MODEL_NAME, SCENE_BACKGROUND, startEngine, REST_MS, toEngineError, webgpuSelfTest, type AssetInfo, type EngineInfo, type EngineModule, type EngineStats, type RawEngine, type Scheduler } from '../src/index.ts';
+import { isBreakdown, newRecipe, RecipeError, AssetLoadError, EditorError, EngineError, formatBytes, isSceneId, splitImport, toAssetLoadError, looksLikeTestScene, EFFECTS, isEffectId, PAPER, ORBIT_RADIANS_PER_PIXEL, pinchZoomFactor, wheelZoomFactor, probeGraphics, SAMPLE_MODEL_NAME, SCENE_BACKGROUND, startEngine, REST_MS, toEngineError, webgpuSelfTest, type AssetInfo, type EngineInfo, type EngineModule, type EngineStats, type RawEngine, type Scheduler } from '../src/index.ts';
 
 const INFO: EngineInfo = { version: '0.1.0', api: 'webgpu', adapter: 'test', software: false, mobile: false, compute: true, quality: 'rt-quality', msaa: 4, maxTexture: 8192, format: 'Bgra8Unorm', maxEntities: 50000, assetLimits: { maxFileBytes: 64 << 20, maxImageSide: 4096, maxVertices: 2e6, maxSoundSeconds: 180, budgetBytes: 512 << 20 } };
 
@@ -284,6 +284,32 @@ describe('chargeur du moteur', () => {
     expect(onError.mock.calls[0]![0]).toBeInstanceOf(EngineError);
     expect(onError.mock.calls[0]![0].code).toBe('crashed');
     expect(loop.pending.size).toBe(0);
+  });
+
+  it('un moteur en panne, qui refuse tout ensuite, prévient quand même, une seule fois et avec la première cause', async () => {
+    const jammed = () => {
+      throw new Error('recursive use of an object detected which would lead to unsafe aliasing in rust');
+    };
+    for (const first of ['frame', 'assetInfo'] as const) {
+      const { raw } = fakeRaw();
+      const loop = manualScheduler();
+      const onError = vi.fn();
+      const handle = await startEngine(canvas, { load: async () => moduleWith(raw), scheduler: loop.scheduler, onError });
+      // Comme le vrai : l'arrêt net laisse le moteur pris, et chaque appel suivant échoue, « free » compris.
+      raw[first] = () => {
+        Object.assign(raw, { stats: jammed, free: jammed, assetInfo: jammed, frame: jammed });
+        throw new WebAssembly.RuntimeError('unreachable');
+      };
+      if (first === 'frame') loop.step(16);
+      else expect(() => handle.assetInfo(1)).toThrow('unreachable');
+      expect([handle.stopped, handle.running, loop.pending.size]).toEqual([true, false, 0]);
+      expect(handle.assetInfo(1)).toBeNull();
+      expect(onError).toHaveBeenCalledOnce();
+      expect(onError.mock.calls[0]![0]).toMatchObject({ code: 'crashed', message: expect.stringContaining('(unreachable)') });
+      handle.stop();
+    }
+    // Un refus n'est pas une panne : le moteur continue.
+    expect(isBreakdown(new Error('not-a-model: seul un modèle 3D'))).toBe(false);
   });
 
   it('prend une photo de la scène, mais plus après l’arrêt', async () => {

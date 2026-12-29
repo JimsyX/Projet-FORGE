@@ -72,7 +72,7 @@ export function GamePlayer({ game, save, load = loadEngine, onClose }: { game: G
         if (!player.current) return;
         setStage({ kind: 'playing' });
         const report = await next.ready;
-        if (cancelled || player.current?.level !== next) return;
+        if (cancelled || player.current?.level !== next || player.current.engine.stopped) return;
         setStage({ kind: 'playing', report });
         logForAndroid(`niveau ${next.index + 1}/${next.count} (${next.name}), ${report.ready} modèle(s), ${report.failed.length} illisible(s)`);
       };
@@ -95,10 +95,12 @@ export function GamePlayer({ game, save, load = loadEngine, onClose }: { game: G
       }
       if (cancelled) return started.stop();
       player.current = started;
+      // En panne dès le premier instant : c'est déjà dit (`onError`).
+      if (started.engine.stopped) return;
       setStage({ kind: 'playing' });
       const first = started.level;
       const report = await first.ready;
-      if (cancelled || started.level !== first) return;
+      if (cancelled || started.level !== first || started.engine.stopped) return;
       setStage({ kind: 'playing', report });
       logForAndroid(`prêt (${started.engine.info.api}), ${report.ready} modèle(s), ${report.failed.length} illisible(s)${started.look ? `, style ${lookLabel(started.look)}` : ''}`);
     };
@@ -177,7 +179,7 @@ export function GamePlayer({ game, save, load = loadEngine, onClose }: { game: G
   }, [trouble]);
   const failed = stage.kind === 'failed' && (
     <div className="notice error" role="alert" data-testid="player-error">
-      <span>{stage.error instanceof PlayError ? `Les règles de ce jeu sont refusées. ${stage.error.message}` : (ENGINE_MESSAGES[stage.error.code] ?? stage.error.message)}</span>
+      <span>{stage.error instanceof PlayError ? `Les règles de ce jeu sont refusées. ${stage.error.message}` : stage.error.code === 'crashed' ? stage.error.message : (ENGINE_MESSAGES[stage.error.code] ?? stage.error.message)}</span>
       {stage.error instanceof EngineError && !forceWebgl2 && stage.error.code !== 'not-built' && (
         <button
           className="btn small"
