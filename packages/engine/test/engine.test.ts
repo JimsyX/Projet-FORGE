@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { isBreakdown, newRecipe, RecipeError, AssetLoadError, EditorError, EngineError, formatBytes, isSceneId, splitImport, toAssetLoadError, looksLikeTestScene, EFFECTS, isEffectId, PAPER, ORBIT_RADIANS_PER_PIXEL, pinchZoomFactor, wheelZoomFactor, probeGraphics, SAMPLE_MODEL_NAME, SCENE_BACKGROUND, startEngine, REST_MS, toEngineError, webgpuSelfTest, type AssetInfo, type EngineInfo, type EngineModule, type EngineStats, type RawEngine, type Scheduler } from '../src/index.ts';
 
-const INFO: EngineInfo = { version: '0.1.0', api: 'webgpu', adapter: 'test', software: false, mobile: false, compute: true, quality: 'rt-quality', msaa: 4, maxTexture: 8192, format: 'Bgra8Unorm', maxEntities: 50000, assetLimits: { maxFileBytes: 64 << 20, maxImageSide: 4096, maxVertices: 2e6, maxSoundSeconds: 180, budgetBytes: 512 << 20 } };
+const INFO: EngineInfo = { version: '0.1.0', api: 'webgpu', adapter: 'test', software: false, integrated: false, mobile: false, compute: true, quality: 'rt-quality', msaa: 4, maxTexture: 8192, format: 'Bgra8Unorm', maxEntities: 50000, assetLimits: { maxFileBytes: 64 << 20, maxImageSide: 4096, maxVertices: 2e6, maxSoundSeconds: 180, budgetBytes: 512 << 20 } };
 
 const ASSET: AssetInfo = { id: 42, name: 'maison.glb', kind: 'model', format: 'glb', status: 'ready', progress: 1, bytes: 12345, key: '00ab-12', parts: 3, vertices: 70, triangles: 40, images: 1 };
 
@@ -136,7 +136,7 @@ describe('chargeur du moteur', () => {
     const loop = manualScheduler();
     const start = vi.fn();
     const handle = await startEngine(canvas, { load: async () => moduleWith(raw, start), scheduler: loop.scheduler, mobile: true, pixelRatio: () => 3 });
-    expect(start).toHaveBeenCalledWith(canvas, false, true);
+    expect(start).toHaveBeenCalledWith(canvas, false, true, undefined);
     expect(handle.info.api).toBe('webgpu');
     expect(calls.resize).toEqual([[320, 180, 3]]);
     loop.step(16);
@@ -160,10 +160,12 @@ describe('chargeur du moteur', () => {
       return () => void (nap.on = false);
     };
     const nap = () => naps.at(-1)!;
-    const handle = await startEngine(canvas, { load: async () => moduleWith(raw), scheduler: loop.scheduler });
+    const page = { ...canvas, dataset: {} } as HTMLCanvasElement;
+    const handle = await startEngine(page, { load: async () => moduleWith(raw), scheduler: loop.scheduler });
     loop.step(16);
     expect([frames, loop.pending.size, nap().ms, nap().on]).toEqual([1, 0, REST_MS, true]);
     expect(handle.running, 'au repos, il tourne toujours').toBe(true);
+    expect(page.dataset, 'la page le sait').toEqual({ resting: 'true' });
 
     // Regarder ne réveille pas.
     handle.stats();
@@ -211,6 +213,7 @@ describe('chargeur du moteur', () => {
     loop.step(500);
     loop.step(516);
     expect([naps.length, loop.pending.size]).toEqual([before, 1]);
+    expect(page.dataset).toEqual({ resting: 'false' });
 
     // Page cachée pendant le repos, puis de retour : l'image est redessinée.
     resting = true;
@@ -356,7 +359,7 @@ describe('chargeur du moteur', () => {
   it('transmet le choix de WebGL2 forcé', async () => {
     const start = vi.fn();
     await startEngine(canvas, { load: async () => moduleWith(fakeRaw().raw, start), scheduler: manualScheduler().scheduler, forceWebgl2: true });
-    expect(start).toHaveBeenCalledWith(canvas, true, false);
+    expect(start).toHaveBeenCalledWith(canvas, true, false, undefined);
   });
 
   it('traduit les erreurs du moteur en messages clairs', async () => {

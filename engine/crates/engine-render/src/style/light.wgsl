@@ -19,21 +19,36 @@ fn luminance(c: vec3<f32>) -> f32 {
     return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
 }
 
-// Part du soleil reçue (0 : à l'ombre), lissée sur 3 × 3 lectures ; plus douce en réaliste.
-fn sunlight(world: vec3<f32>, n: vec3<f32>) -> f32 {
+// Part du soleil reçue (0 : à l'ombre), lissée sur 3 × 3 lectures ; plus douce en réaliste. `at` : le point
+// de l'écran.
+fn sunlight(world: vec3<f32>, n: vec3<f32>, at: vec2<f32>) -> f32 {
     let p = style.sun_matrix * vec4<f32>(world + n * style.sun.y, 1.0);
     let uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
-    let spread = style.sun.x * select(0.6, 1.5, is_real());
-    var sum = 0.0;
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
-            let at = uv + vec2<f32>(f32(x), f32(y)) * spread;
-            sum += textureSampleCompareLevel(shadow_map, shadow_sampler, at, p.z);
-        }
-    }
     // Hors de l'image des ombres : en plein soleil.
-    let inside = all(uv > vec2<f32>(0.0)) && all(uv < vec2<f32>(1.0)) && p.z < 1.0;
-    return mix(1.0, select(1.0, sum / 9.0, inside), style.sun.z);
+    if (any(uv <= vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0)) || p.z >= 1.0) {
+        return 1.0;
+    }
+    var seen = 0.0;
+    if (style.sun.w > 0.0) {
+        // Un bord doux : douze lectures en spirale, qui tournent d'un point à l'autre de l'écran.
+        let turn = fract(52.9829189 * fract(dot(floor(at), vec2<f32>(0.06711056, 0.00583715)))) * 2.0 * PI;
+        for (var k = 0; k < 12; k++) {
+            let a = f32(k) * 2.3999632 + turn;
+            let o = vec2<f32>(cos(a), sin(a)) * sqrt((f32(k) + 0.5) / 12.0) * style.sun.w;
+            seen += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + o, p.z);
+        }
+        seen /= 12.0;
+    } else {
+        let spread = style.sun.x * select(0.6, 1.5, is_real());
+        for (var y = -1; y <= 1; y++) {
+            for (var x = -1; x <= 1; x++) {
+                let o = vec2<f32>(f32(x), f32(y)) * spread;
+                seen += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + o, p.z);
+            }
+        }
+        seen /= 9.0;
+    }
+    return mix(1.0, seen, style.sun.z);
 }
 
 // La lumière en aplats : ombre, demi-teinte, pleine lumière.
@@ -91,15 +106,17 @@ fn filmic(x: vec3<f32>) -> vec3<f32> {
 }
 
 // Toute la lumière reçue au point `world` : ambiance, soleil (avec ses ombres) et lampes.
-fn gather(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, shininess: f32) -> Lit {
+fn gather(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, shininess: f32, at: vec2<f32>) -> Lit {
     let real = select(0.0, style.params.y, is_real());
     // Réaliste : le ciel éclaire d'en haut (bleuté), le sol renvoie un peu de lumière chaude.
     let sky = mix(vec3<f32>(0.75, 0.62, 0.5), vec3<f32>(1.25, 1.4, 1.65), n.y * 0.5 + 0.5);
     var diffuse = g.ambient.rgb * mix(vec3<f32>(1.0), sky, real);
     var spec = vec3<f32>(0.0);
     var seen = 1.0;
-    if (style.sun.z > 0.0) {
-        seen = sunlight(world, n);
+    // Une surface qui tourne le dos au soleil n'en reçoit rien : inutile de chercher son ombre.
+    let facing = max(dot(n, g.sun_dir.xyz), select(-1.0, dot(smooth_normal, g.sun_dir.xyz), skin > 0.5));
+    if (style.sun.z > 0.0 && facing > select(0.0, -0.3, skin > 0.5)) {
+        seen = sunlight(world, n, at);
     }
     let warm = mix(vec3<f32>(1.0), vec3<f32>(1.75, 1.62, 1.42), real);
     let sun = shade(n, v, g.sun_dir.xyz, g.sun_color.rgb * warm, shininess, seen);

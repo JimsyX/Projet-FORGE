@@ -27,6 +27,8 @@ async function photo(canvas: Locator): Promise<Buffer> {
 }
 /** Attend que l'image ne change plus, et la rend. */
 async function still(canvas: Locator): Promise<Buffer> {
+  // Au repos, l'image a toute sa finesse : avant, elle peut encore s'affiner (ADR-177).
+  await expect(canvas).toHaveAttribute('data-resting', 'true', { timeout: 30_000 });
   let last = await photo(canvas);
   await expect.poll(async () => { const before = last; last = await photo(canvas); return before.equals(last); }).toBe(true);
   return last;

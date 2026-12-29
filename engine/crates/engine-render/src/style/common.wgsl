@@ -26,9 +26,10 @@ struct Style {
     // xyz : direction du regard, w : distance la plus lointaine.
     look: vec4<f32>,
     // x : taille d'un point de l'image des ombres, y : décalage le long de la normale,
-    // z : force des ombres (0 : pas de soleil).
+    // z : force des ombres (0 : pas de soleil), w : flou de leur bord, en part de l'image des ombres
+    // (0 : net).
     sun: vec4<f32>,
-    // Couleur du fond (linéaire).
+    // rgb : couleur du fond (linéaire), a : 1 si l'image des formes est dessinée.
     back: vec4<f32>,
     sun_matrix: mat4x4<f32>,
 };

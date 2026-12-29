@@ -60,6 +60,7 @@ const DARK: Environment = Environment {
     ambient: Vec3::ZERO,
     sun_direction: Vec3::Y,
     sun_color: Vec3::ZERO,
+    soft: 0.0,
 };
 
 fn quad(center: Vec2, size: Vec2, color: Vec4, kind: QuadKind, layer: i32) -> Quad {

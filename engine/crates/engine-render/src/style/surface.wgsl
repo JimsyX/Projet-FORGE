@@ -44,7 +44,7 @@ fn paint(in: VertexOut, front: bool, texel: vec3<f32>) -> vec4<f32> {
     let amount = style.params.y;
     let real = select(0.0, amount, is_real());
     let v = normalize(g.eye.xyz - in.world);
-    let lit = gather(in.world, n, v, shininess);
+    let lit = gather(in.world, n, v, shininess, in.clip.xy);
     let diffuse = lit.diffuse + vec3<f32>(emissive);
     let spec = lit.spec;
     // Réaliste : toute surface brille un peu, surtout en vue rasante (Fresnel). Une normale tournée un peu

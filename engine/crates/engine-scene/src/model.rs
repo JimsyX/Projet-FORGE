@@ -169,7 +169,12 @@ impl Scene {
     /// objets créés.
     pub fn show_model(&mut self, shape: &AssetShape, size: f32) -> Vec<EntityId> {
         if shape.rig.is_none() {
-            return self.spawn_model(shape.pieces, fit_on_floor(shape.min, shape.max, size));
+            let ids = self.spawn_model(shape.pieces, fit_on_floor(shape.min, shape.max, size));
+            // S'il sait bouger, sa place vient du même calcul que « Voir bouger » : il y revient au bit près.
+            if let Some(still) = Rehearsal::of(shape, None) {
+                self.move_model(&ids, shape, size, &still);
+            }
+            return ids;
         }
         let place = (Vec3::ZERO, Quat::IDENTITY, show_size(shape, size));
         let shown = pieces_of(shape, place, Some(&Life::Auto), &Pose::default(), 0, None);
@@ -325,5 +330,55 @@ mod tests {
             loaded.contains(&(1, 2.0)) && loaded.contains(&(2, -2.0)),
             "{loaded:?}"
         );
+    }
+
+    /// Un chien en formes simples (14p-4) revient exactement à sa place, au bit près.
+    #[test]
+    fn a_simple_animal_ends_its_trial_exactly_where_it_began() {
+        use engine_core::frame::{Limb, LimbKind};
+        let piece = |id: u32, limb: bool| ModelPiece {
+            mesh: MeshId(id),
+            material: MaterialData::default(),
+            transform: Mat4::from_scale_rotation_translation(
+                Vec3::new(0.13, 0.37, 0.11),
+                Quat::from_rotation_x(0.3 * id as f32),
+                Vec3::new(0.07 * id as f32, 0.31, 0.23),
+            ),
+            limb: limb.then_some(Limb {
+                kind: LimbKind::Leg,
+                side: 1.0,
+                row: 0,
+                pivot: Vec3::new(0.07, 0.41, 0.23),
+                radius: 0.0,
+                fold: None,
+            }),
+            bend: Default::default(),
+            morph: false,
+        };
+        let pieces = [piece(1, false), piece(2, true), piece(3, true)];
+        let shape = AssetShape {
+            pieces: &pieces,
+            min: Vec3::new(-0.21, 0.03, -0.47),
+            max: Vec3::new(0.33, 0.71, 0.59),
+            rig: None,
+            face: None,
+        };
+        let mut scene = Scene::new();
+        let ids = scene.show_model(&shape, 1.7);
+        let look = |scene: &mut Scene| {
+            let mut frame = FrameData::default();
+            scene.frame(&mut frame);
+            frame.items
+        };
+        let start = look(&mut scene);
+        let mut moves = Rehearsal::of(&shape, None).unwrap();
+        let mut moved = false;
+        while moves.advance(&pieces) {
+            scene.move_model(&ids, &shape, 1.7, &moves);
+            moved |= look(&mut scene) != start;
+        }
+        assert!(moved);
+        scene.move_model(&ids, &shape, 1.7, &moves);
+        assert!(look(&mut scene) == start, "pas revenu à sa place");
     }
 }

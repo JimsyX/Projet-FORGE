@@ -1,4 +1,4 @@
-import { API_LABELS, customMatter, newRecipe, RECIPE_TEMPLATES, type Matter, type Recipe, ASSET_ACCEPT, ASSET_KIND_LABELS, ASSET_STATUS_LABELS, AssetLoadError, EFFECTS, ENGINE_MESSAGES, ENTITY_COUNTS, EngineError, followPage, formatBytes, isSceneId, MATTERS, PLAY_LIMITS, PLAY_MOODS, probeGraphics, QUALITY_LABELS, SCENES, splitImport, startEngine, UPDATE_BUDGET_MS, usualMatter, webgpuSelfTest, type AssetInfo, type EffectId, type EngineHandle, type EnginePhoto, type EngineStats, type GraphicsSupport, type SceneId } from '@eco/engine';
+import { API_LABELS, customMatter, drawnBy, newRecipe, RECIPE_TEMPLATES, type Matter, type Recipe, ASSET_ACCEPT, ASSET_KIND_LABELS, ASSET_STATUS_LABELS, AssetLoadError, EFFECTS, ENGINE_MESSAGES, ENTITY_COUNTS, EngineError, followPage, formatBytes, isSceneId, MATTERS, PLAY_LIMITS, PLAY_MOODS, probeGraphics, QUALITY_LABELS, SCENES, splitImport, startEngine, UPDATE_BUDGET_MS, usualMatter, webgpuSelfTest, type AssetInfo, type EffectId, type EngineHandle, type EnginePhoto, type EngineStats, type GraphicsSupport, type SceneId } from '@eco/engine';
 import { useEffect, useRef, useState } from 'react';
 import { Badge, Card, Empty } from '../components/ui.tsx';
 import { attachOrbit, engineBuilt, loadEngine, mobileDevice as mobile } from '../engine.ts';
@@ -10,6 +10,8 @@ import { rigSummary } from './engine/motion.ts';
 import { loadWithSource } from './engine/sources.ts';
 import ProjectScene from './engine/ProjectScene.tsx';
 import SceneEditor from './SceneEditor.tsx';
+
+const DRAWN_BY = { carte: '', integree: ' (carte du processeur)', processeur: ' (rendu logiciel : le processeur dessine)', inconnu: ' (le navigateur ne dit pas qui dessine)' } as const;
 
 const PHOTO = { width: 240, height: 150 };
 const CHECK = { width: 160, height: 100 };
@@ -571,7 +573,7 @@ export default function EngineLab({ scene, project, level }: { scene?: string; p
                 <dt>Mode de dessin</dt>
                 <dd data-testid="engine-api">{API_LABELS[info.api]}</dd>
                 <dt>Carte graphique</dt>
-                <dd>{info.adapter || 'non précisée par le navigateur'}{info.software && ' (rendu logiciel)'}</dd>
+                <dd>{info.adapter}{DRAWN_BY[drawnBy(info)]}</dd>
                 <dt>Qualité</dt>
                 <dd>{QUALITY_LABELS[info.quality]} <small className="muted">({info.quality})</small></dd>
                 <dt>Anticrénelage</dt>

@@ -126,6 +126,7 @@ pub fn editor(scene: &mut Scene) -> Floor {
         ambient: Vec3::splat(0.25),
         sun_direction: Vec3::new(0.4, 1.0, 0.6),
         sun_color: Vec3::splat(0.75),
+        soft: 0.0,
     });
     scene.set_camera(SceneCamera::Orbit(Orbit::looking_at(
         EDITOR_EYE,
@@ -155,9 +156,10 @@ pub const SHOWCASE_EYE: Vec3 = Vec3::new(2.0, 1.6, 2.8);
 /// lisent, et la peau garde sa couleur des pieds à la tête.
 pub fn studio() -> Environment {
     Environment {
-        ambient: Vec3::splat(0.36),
-        sun_direction: Vec3::new(0.55, 0.9, 1.1),
-        sun_color: Vec3::splat(0.72),
+        ambient: Vec3::splat(0.27),
+        sun_direction: Vec3::new(0.85, 1.05, 1.0),
+        sun_color: Vec3::splat(0.55),
+        soft: 0.012 * SHOWCASE_METER,
     }
 }
 
@@ -169,6 +171,7 @@ pub fn showcase(scene: &mut Scene) -> usize {
         ambient: Vec3::splat(0.22),
         sun_direction: Vec3::new(0.5, 1.0, 0.7),
         sun_color: Vec3::splat(0.7),
+        soft: 0.0,
     });
     scene.set_camera(SceneCamera::Orbit(Orbit::looking_at(
         SHOWCASE_EYE,
@@ -262,6 +265,7 @@ pub fn objects(scene: &mut Scene) -> usize {
         ambient: Vec3::splat(0.12),
         sun_direction: Vec3::new(0.3, 1.0, 0.4),
         sun_color: Vec3::splat(0.45),
+        soft: 0.0,
     });
     scene.set_camera(SceneCamera::Orbit(Orbit::looking_at(
         OBJECTS_EYE,
@@ -332,6 +336,7 @@ pub fn matters(scene: &mut Scene) -> usize {
         ambient: Vec3::splat(0.25),
         sun_direction: Vec3::new(0.4, 1.0, 0.6),
         sun_color: Vec3::splat(0.75),
+        soft: 0.0,
     });
     scene.set_camera(SceneCamera::Orbit(Orbit::looking_at(
         MATTERS_EYE,

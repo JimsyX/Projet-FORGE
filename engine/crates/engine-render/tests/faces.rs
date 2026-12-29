@@ -62,6 +62,7 @@ fn frame(items: Vec<DrawItem>, bones: Vec<BoneRows>, faces: Vec<FaceData>) -> Fr
             ambient: Vec3::splat(0.35),
             sun_direction: Vec3::new(0.6, 1.0, 0.9),
             sun_color: Vec3::splat(0.75),
+            soft: 0.0,
         },
         items,
         bones,
@@ -281,6 +282,7 @@ fn facing(items: Vec<DrawItem>, away: f32) -> FrameData {
             ambient: Vec3::splat(0.6),
             sun_direction: Vec3::new(0.3, 0.4, 1.0),
             sun_color: Vec3::splat(0.6),
+            soft: 0.0,
         },
         items,
         ..Default::default()
