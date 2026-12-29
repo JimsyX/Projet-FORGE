@@ -412,15 +412,27 @@ const READS: ReadonlySet<PropertyKey> = new Set<keyof RawEngine>([
   'sampleModelBytes', 'assetInfo', 'assetSound', 'assetList', 'assetMoving', 'free',
 ]);
 
-/** Le même moteur, qui appelle `wake` à chaque ordre. */
-const waking = (engine: RawEngine, wake: () => void): RawEngine =>
+/**
+ * Le programme du moteur s'est-il arrêté net au milieu d'un calcul ? Un refus, lui, est une phrase (« code: phrase »)
+ * et le moteur continue. Après un arrêt net, tout appel échoue (« recursive use of an object ») : rien ne sert d'insister.
+ */
+export const isBreakdown = (e: unknown): boolean =>
+  (typeof WebAssembly !== 'undefined' && e instanceof WebAssembly.RuntimeError) || e instanceof RangeError || (e instanceof Error && e.message.startsWith('recursive use of an object'));
+
+/** Le même moteur, qui appelle `wake` à chaque ordre, et `broken` s'il s'arrête net, quel que soit l'appel. */
+const waking = (engine: RawEngine, wake: () => void, broken: (e: unknown) => void): RawEngine =>
   new Proxy(engine, {
     get(target, name) {
       const value: unknown = Reflect.get(target, name);
       if (typeof value !== 'function') return value;
       return (...args: unknown[]) => {
         if (!READS.has(name)) wake();
-        return value.apply(target, args) as unknown;
+        try {
+          return value.apply(target, args) as unknown;
+        } catch (e) {
+          if (isBreakdown(e)) broken(e);
+          throw e;
+        }
       };
     },
   });
@@ -649,11 +661,15 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
     endRest = null;
     frameId = scheduler.request(tick);
   };
-  const raw = waking(engine, () => {
-    if (!endRest) return;
-    endRest();
-    next();
-  });
+  const raw = waking(
+    engine,
+    () => {
+      if (!endRest) return;
+      endRest();
+      next();
+    },
+    (e) => crash(e),
+  );
   const info = raw.info();
   let stopped = false;
   let view: ViewAngle = 'slant';
@@ -672,7 +688,11 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
     if (resting && scheduler.later) endRest = scheduler.later(next, REST_MS);
     else next();
   };
+  /** Une panne se dit une fois, avec sa première cause : celles d'après n'en sont que la suite. */
+  let crashed = false;
   const crash = (e: unknown) => {
+    if (crashed) return;
+    crashed = true;
     handle.stop();
     options.onError?.(toEngineError(e));
   };
@@ -990,9 +1010,13 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
     stop() {
       if (stopped) return;
       handle.pause();
-      lastStats = raw.stats();
       stopped = true;
-      raw.free();
+      try {
+        lastStats = engine.stats();
+        engine.free();
+      } catch {
+        // Un moteur en panne refuse aussi de s'arrêter. Il ne tourne plus : c'est tout ce qu'on lui demande.
+      }
     },
   };
   handle.resize(canvas.clientWidth, canvas.clientHeight);

@@ -12,6 +12,10 @@ pub mod publication;
 pub mod secrets;
 pub mod storage;
 pub mod web_game;
+/// Le même réglage que les jeux publiés pour Linux.
+#[cfg(target_os = "linux")]
+#[path = "../../../player-desktop/src/webkit.rs"]
+mod webkit;
 
 use control::{Actor, Approver, Control, Decision, Refusal, Request};
 #[cfg(not(target_os = "android"))]
@@ -1084,6 +1088,8 @@ fn android_vault_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    webkit::steady(tauri::webview_version().ok());
     if std::env::var_os("FORGE_SMOKE").is_some() {
         // Filet de sécurité du test de fumée : ne jamais rester bloqué.
         std::thread::spawn(|| {

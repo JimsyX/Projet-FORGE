@@ -6,6 +6,9 @@
 //! à la page : un jeu n'entre dans la ludothèque que choisi par la personne, dans la fenêtre du système.
 
 mod files;
+/// Le même réglage que les jeux publiés par Forge.
+#[path = "../../player-desktop/src/webkit.rs"]
+mod webkit;
 
 use std::{
     borrow::Cow,
@@ -114,6 +117,7 @@ struct Library {
 }
 
 fn main() {
+    webkit::steady(wry::webview_version().ok());
     // Une seule ludothèque à la fois : la rouvrir ramène devant celle qui est déjà là. Le second programme
     // s'arrête de lui-même avant le premier événement : la fenêtre n'est donc faite qu'à ce moment-là.
     let events = EventLoopBuilder::<Kept>::with_user_event()
