@@ -58,7 +58,10 @@ export const OUTFITS = {
   soldat1944: 'Soldat américain, 1944',
   ajustee: 'Tenue de sport ajustée',
   short: 'Short seul',
+  bikini: 'Bikini',
+  slip: 'Slip de bain',
 } as const;
+type OutfitId = keyof typeof OUTFITS;
 export const SHOES = { shoes05: 'Baskets claires', shoes06: 'Baskets bleues', shoes01: 'Cuir brun', shoes04: 'Cuir noir', shoes03: 'Bottines', shoes02: 'Randonnée', brodequins1944: 'Brodequins, 1944', '': 'Pieds nus' } as const;
 export const BROWS = { eyebrow001: 'Naturels', eyebrow004: 'Nets', eyebrow007: 'Fins', eyebrow009: 'Épais' } as const;
 export const LASHES = { eyelashes01: 'Courts', eyelashes04: 'Longs' } as const;
@@ -83,14 +86,17 @@ export const HAIR_COLORS = { '#17120f': 'Noir', '#4a2c1c': 'Brun', '#7a4a2a': 'C
 export const NAIL_COLORS = { '': 'Naturels', '#b3202c': 'Rouge', '#d9738f': 'Rose', '#7d1f3f': 'Prune', '#e2683a': 'Corail', '#1f8f8f': 'Turquoise', '#2b3a67': 'Nuit', '#17161a': 'Noir', '#efe6dc': 'Ivoire', '#c9a24b': 'Doré' } as const;
 export const CLOTH_COLORS = { '#f1efe9': 'Blanc', '#26292f': 'Noir', '#8c939c': 'Gris', '#3f5f86': 'Bleu jean', '#2c6db3': 'Bleu', '#2f8f7f': 'Vert d’eau', '#6e7b5a': 'Kaki', '#6f7257': 'Olive', '#a08a62': 'Brun kaki', '#d9a42e': 'Moutarde', '#e2683a': 'Orange', '#8f3f55': 'Bordeaux', '#7a4a86': 'Violet' } as const;
 
-/** « Short seul » : le torse nu, pour une silhouette masculine. Les autres gardent leur haut. */
-export const SHORTS_ONLY_FROM = 0.8;
+/** Le torse nu, pour une silhouette masculine seulement ; les autres portent la même tenue avec un haut. */
+export const BARE_CHEST: Readonly<Record<string, OutfitId>> = { short: 'ajustee', slip: 'bikini' };
+export const BARE_CHEST_FROM = 0.8;
+/** Les tenues taillées dans la peau elle-même : elles n'ont pas leur propre image. */
+export const FITTED: ReadonlySet<string> = new Set(['ajustee', 'short', 'bikini', 'slip']);
 /** Ce que porte un personnage quand sa tenue n'est pas reconnue : il n'est jamais montré sans vêtement. */
 export const LEAST = 'ajustee';
 
 export function wornOutfit(recipe: Recipe): string {
   if (!Object.hasOwn(OUTFITS, recipe.outfit)) return LEAST;
-  return recipe.outfit === 'short' && recipe.shape < SHORTS_ONLY_FROM ? LEAST : recipe.outfit;
+  return (recipe.shape < BARE_CHEST_FROM && Object.hasOwn(BARE_CHEST, recipe.outfit) && BARE_CHEST[recipe.outfit]) || recipe.outfit;
 }
 
 export const BASE: Recipe = {
@@ -155,7 +161,7 @@ export function checkRecipe(raw: unknown, sliders?: readonly Slider[]): Recipe {
 }
 
 /** La version des formes et des images : elle augmente quand les mêmes réglages donnent un autre personnage. */
-const LOOKS = 4;
+const LOOKS = 5;
 
 /** L'empreinte d'une recette : deux recettes qui ont la même donnent le même personnage. */
 export function printOf(recipe: Recipe): string {
@@ -176,7 +182,7 @@ export function randomRecipe(sliders: readonly Slider[], random: () => number = 
   for (const s of sliders) if (s.both && !['buste', 'hanches', 'jambes'].includes(s.zone) && random() < 0.5) fine[s.id] = (random() - random()) * 0.45;
   const shapes = sliders.filter((s) => s.zone === 'visage');
   if (shapes.length) fine[one(shapes).id] = random() * 0.7;
-  const outfits = names(OUTFITS).filter((id) => id !== 'short' && id !== 'ajustee' && !SETS[id]);
+  const outfits = names(OUTFITS).filter((id) => !FITTED.has(id) && !SETS[id]);
   const tone = (traits[1] * 0.4 + traits[2]) / all + (random() - 0.5) * 0.2;
   return checkRecipe({
     shape: man ? near(0.85, 1) : near(0, 0.15), age: random() ** 2, muscle: near(0.25, 0.8), weight: near(0.25, 0.85), height: near(0.3, 0.7),

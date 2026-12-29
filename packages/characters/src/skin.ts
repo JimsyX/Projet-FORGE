@@ -2,7 +2,7 @@
  * La peau peinte et son relief : ce que l'on ajoute à la photo de peau, point par point. Des calculs simples sur des
  * tableaux de couleurs, sans rien qui dépende du navigateur : la même recette donne toujours la même peau.
  */
-import { wornOutfit, type Recipe } from './recipe.ts';
+import { BARE_CHEST, wornOutfit, type Recipe } from './recipe.ts';
 
 /** Des images déjà ouvertes : quatre octets par point (rouge, vert, bleu, opacité), toutes de la même taille. */
 export type Pixels = Uint8Array | Uint8ClampedArray;
@@ -36,7 +36,7 @@ const rgb = (hex: string): [number, number, number] => [parseInt(hex.slice(1, 3)
 export const oldness = (r: Pick<Recipe, 'age'>): number => Math.min(1, Math.max(0, (r.age - 0.15) / 0.85));
 
 /** Ce qui change la peau peinte ; deux recettes qui ont la même clé ont la même. */
-export const paintKey = (r: Recipe): string => [r.veins, r.freckles, r.blush, r.fuzz, r.shape > 0.5 ? 1 : 0, wornOutfit(r) === 'short' ? 1 : 0, r.beard, r.hair ? 1 : 0, r.hairColor].join(' ');
+export const paintKey = (r: Recipe): string => [r.veins, r.freckles, r.blush, r.fuzz, r.shape > 0.5 ? 1 : 0, wornOutfit(r) in BARE_CHEST ? 1 : 0, r.beard, r.hair ? 1 : 0, r.hairColor].join(' ');
 /** La même chose pour son relief. */
 export const reliefKey = (r: Recipe): string => [Math.round(oldness(r) * 20) / 20, r.lines, r.veins].join(' ');
 

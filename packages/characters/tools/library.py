@@ -194,11 +194,12 @@ def main(assets, out, only=''):
     T, U = decimate(P, src.T, U, BODY, worth)
     log('corps', len(src.T), '->', len(T), 'triangles ; mains', int(hands[T].all(1).sum()), 'pieds', int(feet[T].all(1).sum()))
 
-    # ---- la tenue ajustée, découpée dans cette peau-là
-    made = []
-    for name, field, keep, split in (('ajustee', 'both', None, 0), ('short', 'shorts', None, 0)):
-        low = fitted.garment(fit.shorts, src, P, T, U, (fit.trunk > fitted.KEEP) & (fit.leg > fitted.KEEP))
-        high = fitted.garment(fit.bra, src, P, T, U, fit.trunk > fitted.KEEP) if field == 'both' else None
+    # ---- la tenue ajustée et le maillot de bain, découpés dans cette peau-là
+    made, cuts = [], {'ajustee': (fit.bra, fit.shorts), 'short': (None, fit.shorts), 'bikini': (fit.swim_top, fit.briefs), 'slip': (None, fit.briefs)}
+    for name, (top_cut, low_cut) in cuts.items():
+        swim = name in ('bikini', 'slip')
+        low = fitted.garment(low_cut, src, P, T, U, (fit.trunk > fitted.KEEP) & (fit.leg > fitted.KEEP), fine=swim)
+        high = fitted.garment(top_cut, src, P, T, U, fit.trunk > fitted.KEEP, (.05, .4) if swim else (.1, .8), swim) if top_cut else None
         made.append((name, high, low))
         log('tenue', name, 'haut', len(high['T']) if high else 0, 'bas', len(low['T']))
 
@@ -215,7 +216,7 @@ def main(assets, out, only=''):
         g['taut'] = np.concatenate([x['taut'] for x in both])
         t = np.vstack(t)
         X = (P[g['refs']] * g['share'][..., None]).sum(1) + g['offset']
-        pieces.append({'kind': 'outfits', 'id': name, 'T': t, **g, 'scale': [], 'rough': .85, 'X': X, 'under': fit.under(P, high is not None), 'split': len(high['T']) if high else 0})
+        pieces.append({'kind': 'outfits', 'id': name, 'T': t, **g, 'scale': [], 'rough': .85, 'X': X, 'under': fit.under(P, *cuts[name]), 'split': len(high['T']) if high else 0})
     # Les barbes et les cheveux en volume, dessinés par nos outils.
     for piece in [strands.beard(src, name) for name in strands.BEARDS] + [strands.hair(src, name) for name in strands.HAIRS]:
         piece['X'] = (P[piece['refs']] * piece['share'][..., None]).sum(1) + piece['offset']
@@ -233,12 +234,13 @@ def main(assets, out, only=''):
     log('morceaux', len(pieces))
 
     # Quelle que soit la tenue, la peau que la tenue ajustée cacherait n'est jamais dessinée : même si un tissu est
-    # mal posé sur un corps extrême, on ne voit rien. Seul « short » laisse voir le torse (réservé aux hommes).
+    # mal posé sur un corps extrême, on ne voit rien. Le short, le slip et le maillot cachent ce que leur propre
+    # découpe couvre ; ceux qui laissent voir le torse sont réservés aux hommes.
     for d in pieces:
         if d['id'] in SHORT:
             lining(d, *made[0][1:], src, P)
         if d['kind'] == 'outfits':
-            d['never'] = fit.under(P, d['id'] != 'short')
+            d['never'] = fit.under(P, *cuts.get(d['id'], cuts['ajustee']))
             d['shown'] = d['under'] if 'taut' in d else unseen(d['under'], T)
             d['under'] |= d['never']
 
@@ -357,8 +359,9 @@ def main(assets, out, only=''):
             w.put(n + '.low', (jaw(d)[v] * 255).round().astype('u1'))
         if 'under' in d:
             w.put(n + '.h', np.packbits(covers(d, T), bitorder='little'))
-            # Les points à rentrer sous le tissu. La tenue ajustée n'en a pas besoin : elle est taillée dans la peau.
-            if 'taut' not in d:
+            # Les points à rentrer sous le tissu. La tenue de sport n'en a pas besoin : elle est taillée dans la peau.
+            # Le bord échancré d'un maillot, lui, passe au milieu de grands triangles de peau.
+            if d['id'] not in ('ajustee', 'short'):
                 u = np.zeros(src.count, bool)
                 u[np.unique(T)] = d['under'][np.unique(T)]
                 w.put(n + '.u', np.packbits(u[V], bitorder='little'))

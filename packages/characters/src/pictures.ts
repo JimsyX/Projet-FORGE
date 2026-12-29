@@ -1,6 +1,6 @@
 /** Les images d'un personnage : lesquelles, et comment mélanger sa peau. Les fichiers sont dans `data/images`. */
 import type { Part } from './body.ts';
-import { wornOutfit, type Recipe } from './recipe.ts';
+import { BARE_CHEST, FITTED, wornOutfit, type Recipe } from './recipe.ts';
 import { oldness, paintKey, reliefKey } from './skin.ts';
 
 /** L'image d'un morceau ; `null` : sa peau, mélangée exprès pour lui ({@link skinOf}) ; vide : une couleur suffit. */
@@ -11,7 +11,7 @@ export function pictureOf(part: Pick<Part, 'kind' | 'id'>, r: Recipe): string | 
     // Du vernis cache l'ongle naturel, sa lune et son bord.
     case 'nails': return r.nails ? '' : 'ongles.jpg';
     case 'top':
-    case 'bottom': return part.id === 'ajustee' || part.id === 'short' ? 'tenue-ajustee.jpg' : `tenue-${part.id}.jpg`;
+    case 'bottom': return FITTED.has(part.id) ? 'tenue-ajustee.jpg' : `tenue-${part.id}.jpg`;
     case 'gear': return `equipement-${part.id}.jpg`;
     case 'shoes': return `chaussures-${part.id}.jpg`;
     case 'hats': return `chapeau-${part.id}.jpg`;
@@ -33,8 +33,8 @@ export interface SkinLayer {
 /** Les pas du mélange : en dessous, l'œil ne voit pas la différence. */
 const STEP = 1 / 20;
 
-/** « Short seul » demande la peau d'un torse d'homme ; toutes les autres sont neutres sous la tenue ajustée. */
-const figureOf = (r: Recipe): 'male' | 'female' => (r.shape > 0.5 || wornOutfit(r) === 'short' ? 'male' : 'female');
+/** Un torse nu demande la peau d'un torse d'homme ; les autres silhouettes ont la leur, unie sous le maillot. */
+const figureOf = (r: Recipe): 'male' | 'female' => (r.shape > 0.5 || wornOutfit(r) in BARE_CHEST ? 'male' : 'female');
 
 export function skinOf(r: Recipe): SkinLayer[] {
   const figure = figureOf(r);

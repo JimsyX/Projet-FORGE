@@ -627,22 +627,22 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 | Onglet | Ce qu'on y fait |
 |---|---|
 | **Visage** | Tirer sur le nez, les joues, le menton… ; à côté du visage, le doigt tourne autour ; deux doigts zooment. Un ou deux curseurs par partie, les autres sous « Réglages fins » |
-| **Corps** | Silhouette, taille, corpulence, muscles, âge adulte ; il porte alors une tenue de sport ajustée (ou un short), pour voir sa silhouette. Sa vraie tenue ne change pas |
+| **Corps** | Silhouette, taille, corpulence, muscles, âge adulte ; il porte alors un **maillot de bain**, pour bien voir ce que l'on règle ; « En tenue de sport » et « Habillé » sont à côté. Sa vraie tenue ne change pas |
 | **Peau** (14q-3c-1) | La vue s'approche du visage, de la main ou du pied, et ne montre que les réglages qui s'y voient : teint, rides et relief, taches de rousseur, rougeurs, veines, poils, ongles naturels ou vernis |
-| **Cheveux**, **Tenue** | Onze coiffures, dont les cheveux crépus et bouclés ; sept barbes, dont la pleine et la longue ; treize tenues, dont celle du soldat de 1944, la tenue de sport, le short seul (silhouette masculine), sept paires de chaussures, un chapeau, un casque, toutes les couleurs |
+| **Cheveux**, **Tenue** | Onze coiffures, dont les cheveux crépus et bouclés ; sept barbes, dont la pleine et la longue ; treize tenues, dont celle du soldat de 1944, plus la tenue de sport, le **bikini**, et, pour une silhouette masculine, le short seul et le **slip de bain** ; sept paires de chaussures, un chapeau, un casque, toutes les couleurs |
 | **Jeu** | Son nom, « Le placer » dans le projet choisi, les jeux où il est déjà, « Exporter en fichier .glb » |
 
 - **Annuler, refaire, au hasard** : un glissement entier s'annule d'un coup. « Sourire » et « ▶ Marcher » le montrent vivant.
 - **Chaque jeu garde sa version** : le modifier ici ne change aucun jeu. « Mettre à jour dans ce jeu » remplace sa version dans tous les niveaux du projet, à la même place, agrandie ou rapetissée comme lui. L'ancienne version rend sa place quand plus aucune scène ne s'en sert.
 - **Dans l'éditeur de scène** : « 🧍 Mes personnages… » le pose ; « ✏️ Modifier ce personnage » y revient. Ajouter quelque chose relance l'image si elle était en pause : avant, un modèle ajouté pendant la pause n'arrivait jamais.
 - **Ce qui est gardé** : sa **recette**, quelques centaines d'octets sur l'appareil (200 personnages au plus), et une petite photo. La liste est rangée deux fois : Android n'écrit localStorage sur le disque que quelques secondes plus tard, et Forge fermé d'un coup perdait les derniers gestes ; la base de l'appareil les enregistre aussitôt, et l'exemplaire le plus récent l'emporte. Le fichier 3D est refait à partir d'elle, à l'identique : 15 000 à 25 000 triangles, 69 os, 25 mouvements du visage, 1,1 à 1,4 Mo. Tout ce que font Léa et Malik (marcher, saluer, exprimer, parler), il le fait.
-- **La limite** : des **adultes seulement, toujours habillés**. Une recette abîmée ou écrite à la main donne la tenue de sport, jamais « rien ». Un jeu peut être pour adultes par son histoire ; le créateur, lui, ne montre ni nudité ni contenu sexuel.
+- **La limite** : des **adultes seulement, toujours habillés**. La plus petite tenue est un maillot de bain de coupe sobre, qui couvre toute la poitrine et tout le derrière. Un torse nu est réservé aux silhouettes masculines : les autres portent le même vêtement avec un haut. Une recette abîmée ou écrite à la main donne la tenue de sport, jamais « rien ». Un jeu peut être pour adultes par son histoire ; le créateur, lui, ne montre ni nudité ni contenu sexuel.
 - **Comment c'est rapide** : un curseur ne recharge rien. `@eco/characters` refait le corps en quelques millisecondes, et le moteur donne au modèle montré ses nouvelles mesures sans relire une image (`reshape_model`, `reshapeAsset`) ; il ne le recharge que si un morceau s'ajoute ou s'en va (un chapeau). Quand l'image ne change plus, plus rien n'est dessiné.
 - **La bibliothèque** : un peu plus de 9 Mo rangés dans l'application, la même sur toutes les versions, lue seulement quand on ouvre cet écran. Tout vient de MakeHuman, **libre de droits** (CC0) : origine, changements et façon de la refaire dans `packages/characters/data/README.md`.
 - **Vérifié** (critère de sortie) :
   - **au téléphone** : dans Forge installé, l'émulateur Android de la CI crée un personnage, modèle son visage d'un vrai doigt, le fait grandir sans rechargement, rouvre Forge et le retrouve (étape 5 ter bis) ;
   - **dans le navigateur**, au format téléphone : le même parcours avec annuler, refaire, tenue, nom et export ; puis Tom placé dans un projet, joué dans Forge et dans Boreal, grandi, mis à jour dans ce jeu, supprimé et remis ;
-  - **toujours habillé** : tous les choix, 60 personnages au hasard et des recettes forcées ; la peau sous la tenue ajustée n'est jamais dessinée.
+  - **toujours habillé** : tous les choix, 60 personnages au hasard et des recettes forcées ; la peau que couvre la tenue portée n'est jamais dessinée, et la peau s'arrête toujours sous le tissu, sur six corps très différents.
 - **Pas encore** : des cheveux et des vêtements qui bougent.
 
 ### La peau de près (14q-3c-1)
@@ -656,7 +656,7 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 - **Les vues proches** : le moteur trouve la main et le pied d'après le squelette (`closeAsset('face' | 'hand' | 'foot')`), quelle que soit la taille du personnage.
 - **Les plis de l'épaule** : la carte graphique n'accepte que quatre os par point de peau, et l'épaule en demande jusqu'à huit. Forge garde les quatre qui suivent **le mieux** le mouvement (`tools/bones.py`), et non plus les quatre plus forts : l'écart passe de 1,5 cm à 4 mm, pour le corps comme pour les vêtements.
 - **Au bord des vêtements** : par un col, une manche ou une ceinture, on voit un peu de peau en plus. Une tenue qui s'arrête trop court laisse voir la tenue ajustée dessous, jamais la peau qu'elle cache.
-- **Sous la tenue ajustée**, la couleur et le relief sont unis dans toutes les images, comme la peau y était déjà absente du corps.
+- **Sous le maillot de bain**, et un centimètre autour, la couleur et le relief sont unis dans toutes les images. Il est taillé dans la peau elle-même, avec des triangles plus fins le long de ses bords : une bande étroite n'y perd pas de morceaux. Juste dessous, la peau est rentrée de six millimètres.
 - **Vérifié** : relief éclairé du bon côté dans les cinq styles, surface plate identique au pixel (`tests/relief.rs`) ; chaque réglage change la peau et rien d'autre (`skin.test.ts`) ; au format téléphone, les quatre vues, le vernis posé puis retiré (retour à la même image), une barbe, l'export et la réouverture ; sur l'émulateur Android, veines et ongles réglés dans Forge installé puis retrouvés.
 
 ### Barbes et cheveux en volume (14q-3c-2)
