@@ -1048,6 +1048,7 @@ input[aria-invalid='true'] { border-color: var(--danger); }
   .character-editor .character-layout[data-controls-open='false'] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   .character-editor .character-view { z-index: 0; height: 100%; }
   .character-editor .character-side { height: 100%; padding: 0.5rem 0.75rem 0.75rem; }
+  .character-editor .character-tabs { flex-wrap: wrap; }
   .character-side-close { display: block; align-self: flex-end; }
 }
 @media (max-width: 860px) {

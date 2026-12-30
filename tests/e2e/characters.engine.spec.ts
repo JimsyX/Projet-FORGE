@@ -216,10 +216,15 @@ test('14q-3c : sa peau se règle de près, sans jamais le recharger, et tout est
   expect((await settled()).equals(straight)).toBe(false);
   await expect(view(page)).toHaveAttribute('data-full', '3');
 
-  // Les six onglets tiennent sur un téléphone étroit.
+  // Les sept onglets tiennent sur un téléphone étroit.
   await page.setViewportSize({ width: 360, height: 740 });
   const tabs = page.locator('.character-tabs');
   expect(await tabs.evaluate((t) => t.scrollWidth <= t.clientWidth && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect(tabs.getByRole('tab')).toHaveCount(7);
+  for (const tab of await tabs.getByRole('tab').all()) {
+    await expect(tab).toBeInViewport({ ratio: 1 });
+    expect((await tab.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
   await page.getByTestId('tab-jeu').click();
 
   // Son fichier emporte sa peau et son relief.
