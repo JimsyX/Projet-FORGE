@@ -127,6 +127,32 @@ describe('un personnage', () => {
     }
   });
 
+  it('ne masque ni ne déplace la peau sous une moitié de vêtement vide', () => {
+    for (const piece of library.pieces.values()) {
+      if (piece.kind !== 'outfits') continue;
+      for (const [empty, hides, under] of [
+        [piece.split === 0, piece.hidesTop, piece.underTop],
+        [piece.split === piece.gear, piece.hidesBottom, piece.underBottom],
+      ] as const) {
+        if (empty) {
+          expect(Array.from(hides ?? []).every((byte) => byte === 0), piece.id).toBe(true);
+          expect(Array.from(under ?? []).every((byte) => byte === 0), piece.id).toBe(true);
+        } else {
+          expect(Array.from(hides ?? []).some((byte) => byte !== 0), piece.id).toBe(true);
+          if (under) expect(Array.from(under).some((byte) => byte !== 0), piece.id).toBe(true);
+        }
+      }
+    }
+    const naked = { ...BASE, shape: 1, outfit: '', topWear: '', bottomWear: '', shoes: '' };
+    const skin = (recipe: Recipe) => buildBody(library, recipe, { face: false }).parts.find((p) => p.kind === 'body')!;
+    const bare = skin(naked);
+    for (const recipe of [{ ...naked, topWear: 'short' }, { ...naked, bottomWear: 'male_worksuit01' }]) {
+      const empty = skin(recipe);
+      expect(empty.indices).toEqual(bare.indices);
+      expect(empty.positions).toEqual(bare.positions);
+    }
+  });
+
   it('baisse le bras sans que la peau de l’épaule se plisse', () => {
     const { body, bones, base } = library;
     const arm = bones.findIndex((b) => b.name === 'upperarm01.L');

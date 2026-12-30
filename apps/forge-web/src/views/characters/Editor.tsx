@@ -337,6 +337,9 @@ export default function CharacterEditor({ character }: { character: Character })
         </div>
 
         <div className="character-side" id="character-controls" data-testid="character-controls" hidden={!controlsOpen}>
+          <button type="button" className="btn btn-small character-side-close" onClick={() => setControlsOpen(false)} data-testid="character-controls-close">
+            Masquer les réglages
+          </button>
           <div className="character-tabs" role="tablist" aria-label="Que veux-tu régler ?">
             {TABS.map((t) => (
               <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => (setTab(t.id), t.id === tab && face())} data-testid={`tab-${t.id}`}>

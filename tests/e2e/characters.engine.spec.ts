@@ -39,6 +39,10 @@ test('14q-3b : on modèle son visage du doigt, on voit son corps en direct, tout
   await expect(page.getByTestId('character-controls')).toBeHidden();
   await page.getByTestId('character-controls-toggle').click();
   await expect(page.getByTestId('character-controls')).toBeVisible();
+  await page.getByTestId('character-controls-close').click();
+  await expect(page.getByTestId('character-controls')).toBeHidden();
+  await page.getByTestId('character-controls-toggle').click();
+  await expect(page.getByTestId('character-controls')).toBeVisible();
   // Ici, aucune carte graphique : la page le dit, et explique comment en activer une.
   const drawnBy = page.getByTestId('drawn-by');
   await expect(drawnBy).toHaveAttribute('data-by', 'processeur');
@@ -87,6 +91,18 @@ test('14q-3b : on modèle son visage du doigt, on voit son corps en direct, tout
   expect((await kept(page))[0]!.recipe.outfit).toBe('female_casualsuit01');
 
   await page.getByTestId('tab-tenue').click();
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1360, height: 900 }]) {
+    await page.setViewportSize(viewport);
+    const lastShoe = page.getByTestId('shoes-none');
+    await lastShoe.scrollIntoViewIfNeeded();
+    const [shoe, side] = await Promise.all([lastShoe.boundingBox(), page.getByTestId('character-controls').boundingBox()]);
+    expect(shoe).not.toBeNull();
+    expect(side).not.toBeNull();
+    expect(shoe!.y).toBeGreaterThanOrEqual(side!.y);
+    expect(shoe!.y + shoe!.height).toBeLessThanOrEqual(side!.y + side!.height);
+    await lastShoe.click({ trial: true });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByTestId('topWear-bikini').click();
   await page.getByTestId('bottomWear-slip').click();
   await expect.poll(async () => (await kept(page))[0]!.recipe.topWear).toBe('bikini');
