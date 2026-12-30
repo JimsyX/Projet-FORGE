@@ -23,6 +23,7 @@ import {
   type ProviderAdapter,
   type ProviderRequest,
   type TaskProfile,
+  type TierModels,
 } from '../src/index.ts';
 
 // ---------------------------------------------------------------- Outils de test
@@ -83,11 +84,11 @@ function scriptedGate(answers: boolean[]): Gate & { asked: GateRequest[] } {
 }
 
 /** Un Hub où l'IA distante est déjà allumée (sauf `patch` contraire). */
-async function makeHub(providers: ProviderAdapter[], gate: Gate = scriptedGate([]), patch: Partial<AIPolicy> = {}, proposed?: readonly ProposedModel[]) {
+async function makeHub(providers: ProviderAdapter[], gate: Gate = scriptedGate([]), patch: Partial<AIPolicy> = {}, proposed?: readonly ProposedModel[], tiers?: TierModels) {
   const store = await PolicyStore.open(new MemoryStorage(), { authorize: async () => {} });
   await store.set({ mode: 'auto', ...patch });
   const logs: HubLogEntry[] = [];
-  const hub = new Hub({ brand: 'forge', providers, policy: store, gate, ...(proposed && { proposed }), log: (e) => logs.push(e) });
+  const hub = new Hub({ brand: 'forge', providers, policy: store, gate, ...(proposed && { proposed }), ...(tiers && { tiers }), log: (e) => logs.push(e) });
   return { hub, logs, store };
 }
 
@@ -332,6 +333,36 @@ describe('Hub', () => {
     await expect(hub.run({ agent: 'developer', parts: [{ text: 'export const vies = 3;' }] })).rejects.toMatchObject({ code: 'failed' });
     await expect(hub.run({ agent: 'assistant', parts: [{ text: 'tel 06 12 34 56 78' }] })).rejects.toMatchObject({ code: 'failed' });
     expect(remote.received).toEqual([]);
+  });
+
+  describe('cascade de modèles (niveaux)', () => {
+    const tiers: TierModels = { 1: 'a', 2: 'b', 3: 'c' };
+    const names = (p: { received: ProviderRequest[] }) => p.received.map((r) => r.model);
+    const ask = { agent: 'assistant' as const, parts: [{ text: 'idée de jeu', sensitivity: 'public' as const }] };
+
+    it('niveau 1 d’abord ; le niveau 3 après deux échecs consécutifs', async () => {
+      const ollama = fakeProvider('ollama', 'local', ['a', 'b', 'c'], (r) => (r.model === 'c' ? 'ok' : new Error('panne')));
+      const { hub, logs } = await makeHub([ollama], scriptedGate([]), {}, undefined, tiers);
+      const r = await hub.run(ask);
+      expect(names(ollama)).toEqual(['a', 'b', 'c']);
+      expect(r.tier).toBe(3);
+      expect(logs.at(-1)?.tier).toBe(3);
+    });
+
+    it('une auto-modification de Forge Core va directement à l’architecte', async () => {
+      const ollama = fakeProvider('ollama', 'local', ['a', 'b', 'c']);
+      const { hub } = await makeHub([ollama], scriptedGate([]), {}, undefined, tiers);
+      expect((await hub.run({ ...ask, selfModifiesCore: true })).model.name).toBe('c');
+      expect((await hub.run({ ...ask, parts: [{ text: 'autre idée' }] })).model.name).toBe('a');
+    });
+
+    it('ne contourne jamais la confidentialité : un niveau distant non permis n’est pas contacté', async () => {
+      const ollama = fakeProvider('ollama', 'local', ['a'], () => new Error('panne'));
+      const remote = fakeProvider('cloud', 'cloud', ['c']);
+      const { hub } = await makeHub([ollama, remote], scriptedGate([]), {}, undefined, { 1: 'a', 3: 'c' });
+      await expect(hub.run({ ...ask, selfModifiesCore: true, parts: [{ text: 'tel 06 12 34 56 78' }] })).rejects.toMatchObject({ code: 'failed' });
+      expect(remote.received).toEqual([]);
+    });
   });
 
   it('cache pour les données internes seulement, cloisonné par marque', async () => {

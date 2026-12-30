@@ -411,7 +411,15 @@ importers:
 
   packages/site: {}
 
-  packages/skills: {}
+  packages/skills:
+    dependencies:
+      '@eco/core':
+        specifier: workspace:^
+        version: link:../../core
+    devDependencies:
+      '@eco/control':
+        specifier: workspace:^
+        version: link:../control
 
   packages/web-app:
     dependencies:

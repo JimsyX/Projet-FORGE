@@ -42,14 +42,14 @@ export class TierExhaustedError extends Error {
   }
 }
 
-export class ModelCascade {
+/**
+ * La décision de niveau, sans appel : compte les échecs consécutifs et dit quel niveau viser.
+ * Partagée par ModelCascade et par le Hub (qui, lui, ne l'applique qu'aux moteurs déjà permis).
+ */
+export class TierSelector {
   private failures = 0;
 
-  constructor(
-    private readonly models: TierModels,
-    private readonly call: TierCall,
-    private readonly maxAttempts = 4,
-  ) {
+  constructor(readonly models: TierModels) {
     if (!models[1] && !models[2] && !models[3]) throw new Error('Aucun modèle configuré : renseigne MODEL_TIER_1_FAST (au moins).');
   }
 
@@ -58,33 +58,58 @@ export class ModelCascade {
     return this.failures;
   }
 
+  record(ok: boolean): void {
+    this.failures = ok ? 0 : this.failures + 1;
+  }
+
   /** Niveau voulu pour la prochaine tentative, avant repli sur un niveau configuré. */
-  wanted(task: TierTask): Tier {
+  wanted(task: Pick<TierTask, 'selfModifiesCore' | 'code'>): Tier {
     if (task.selfModifiesCore || this.failures >= ESCALATE_AFTER) return 3;
     return task.code && this.models[2] ? 2 : 1;
   }
 
-  /** Le niveau demandé, ou à défaut le plus proche configuré (d'abord vers le haut, jamais d'inconnu). */
-  private resolve(wanted: Tier): { tier: Tier; model: string } {
-    const order: Tier[] = wanted === 3 ? [3, 2, 1] : wanted === 2 ? [2, 3, 1] : [1, 2, 3];
-    for (const tier of order) {
+  /** Niveaux à essayer, du voulu au plus proche (d'abord vers le haut, sauf pour le niveau 3). */
+  order(task: Pick<TierTask, 'selfModifiesCore' | 'code'>): Tier[] {
+    const wanted = this.wanted(task);
+    return wanted === 3 ? [3, 2, 1] : wanted === 2 ? [2, 3, 1] : [1, 2, 3];
+  }
+
+  /** Le niveau voulu, ou à défaut le plus proche configuré. */
+  pick(task: Pick<TierTask, 'selfModifiesCore' | 'code'>): { tier: Tier; model: string } {
+    for (const tier of this.order(task)) {
       const model = this.models[tier];
       if (model) return { tier, model };
     }
     throw new Error('Aucun modèle configuré.');
   }
+}
+
+export class ModelCascade {
+  private readonly selector: TierSelector;
+
+  constructor(
+    models: TierModels,
+    private readonly call: TierCall,
+    private readonly maxAttempts = 4,
+  ) {
+    this.selector = new TierSelector(models);
+  }
+
+  get consecutiveFailures(): number {
+    return this.selector.consecutiveFailures;
+  }
 
   async run(task: TierTask): Promise<TierResult> {
     const causes: unknown[] = [];
     for (let attempts = 1; attempts <= this.maxAttempts; attempts++) {
-      const { tier, model } = this.resolve(this.wanted(task));
+      const { tier, model } = this.selector.pick(task);
       try {
         const text = await this.call(model, task, tier);
-        this.failures = 0;
+        this.selector.record(true);
         return { text, tier, model, attempts };
       } catch (error) {
         causes.push(error);
-        this.failures++;
+        this.selector.record(false);
       }
     }
     throw new TierExhaustedError(causes);

@@ -2,13 +2,16 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Control, LOCAL_USER } from '@eco/control';
+import { GateRefusedError, MemoryStorage, openGate } from '@eco/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { checkpoint, CoreProtectedError, assertWritable, createOrUpdateSkill, protectCoreEnabled, readRegistry, SkillLoader, SkillValidationError } from '../src/index.ts';
+import { checkpoint, networkIsolated, SandboxUnavailableError, CoreProtectedError, assertWritable, createOrUpdateSkill, protectCoreEnabled, readRegistry, SkillLoader, SkillValidationError } from '../src/index.ts';
 
 let root: string;
 let skillsDir: string;
 const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-const opts = () => ({ repoRoot: root, skillsDir });
+const sandbox = { allowUnrestrictedNetwork: !networkIsolated() };
+const opts = (gate = openGate) => ({ repoRoot: root, skillsDir, gate, sandbox });
 const skill = (n: number) => `export const run = (x) => x + ${n};\nexport const selfTest = () => { if (run(1) !== ${1 + n}) throw new Error('KO'); };\n`;
 
 beforeAll(async () => {
@@ -30,7 +33,7 @@ describe('skills dynamiques', () => {
     expect(created).toMatchObject({ name: 'plus', created: true });
     expect(git('branch', '--list', 'auto-upgrade/*')).toContain(created.backupBranch);
 
-    const loader = new SkillLoader(skillsDir);
+    const loader = new SkillLoader(skillsDir, sandbox);
     expect(await loader.run('plus', 1)).toBe(2);
     const updated = await createOrUpdateSkill('plus', skill(2), 'Ajoute 2', opts());
     expect(updated.created).toBe(false);
@@ -56,8 +59,55 @@ describe('skills dynamiques', () => {
 
   it('refuse un skill modifié hors de Forge, et les noms douteux', async () => {
     await writeFile(join(skillsDir, 'plus.mjs'), skill(9));
-    await expect(new SkillLoader(skillsDir).load('plus')).rejects.toThrow(/empreinte/);
+    await expect(new SkillLoader(skillsDir, sandbox).run('plus', 1)).rejects.toThrow(/empreinte/);
     await expect(createOrUpdateSkill('../core', skill(1), 'x', opts())).rejects.toThrow(/invalide/);
+  });
+
+  it('l’activation passe par Forge Control : refusée à un agent, accordée par un humain, liée à l’empreinte', async () => {
+    const control = await Control.create({ brand: 'forge', storage: new MemoryStorage() });
+    await expect(createOrUpdateSkill('agent', skill(1), 'x', opts(control.gate({ kind: 'agent', role: 'developer', sessionId: 's' })))).rejects.toBeInstanceOf(GateRefusedError);
+    expect((await readRegistry(skillsDir)).skills.some((s) => s.name === 'agent')).toBe(false);
+    await expect(readFile(join(skillsDir, 'agent.mjs'))).rejects.toThrow();
+
+    const pending = createOrUpdateSkill('humain', skill(1), 'Ajoute 1', opts(control.gate(LOCAL_USER)));
+    for (let i = 0; i < 200 && !control.pending().length; i++) await new Promise((r) => setTimeout(r, 10));
+    const request = control.pending()[0]!;
+    expect(request.kind).toBe('module.enable');
+    expect(JSON.stringify(request)).toContain('skill.humain');
+    control.decide(request.id, LOCAL_USER, 'approve');
+    const done = await pending;
+    expect(JSON.stringify(request)).toContain(done.sha256);
+
+    const refused = createOrUpdateSkill('humain', skill(5), 'Ajoute 5', opts(control.gate(LOCAL_USER)));
+    for (let i = 0; i < 200 && !control.pending().length; i++) await new Promise((r) => setTimeout(r, 10));
+    control.decide(control.pending()[0]!.id, LOCAL_USER, 'reject');
+    await expect(refused).rejects.toBeInstanceOf(GateRefusedError);
+    expect(await new SkillLoader(skillsDir, sandbox).run('humain', 1)).toBe(2);
+  });
+
+  it('à l’exécution, un skill reste dans son bac à sable : pas d’écriture, pas de secrets, pas de sortie du dossier', async () => {
+    process.env.FORGE_SECRET = 'top';
+    try {
+      const code = `import { readFileSync, writeFileSync } from 'node:fs';
+export const run = (target) => {
+  const r = { secret: process.env.FORGE_SECRET ?? null };
+  try { writeFileSync(target, 'x'); r.wrote = true; } catch { r.wrote = false; }
+  try { readFileSync('/etc/hostname'); r.read = true; } catch { r.read = false; }
+  return r;
+};`;
+      await createOrUpdateSkill('probe', code, 'sonde', opts());
+      const target = join(root, 'pwned2');
+      expect(await new SkillLoader(skillsDir, sandbox).run('probe', target)).toEqual({ secret: null, wrote: false, read: false });
+      await expect(readFile(target)).rejects.toThrow();
+    } finally {
+      delete process.env.FORGE_SECRET;
+    }
+  });
+
+  it('borne le temps d’exécution et refuse de tourner sans coupure du réseau si on ne l’accepte pas', async () => {
+    await createOrUpdateSkill('slow', 'export const run = () => { for (;;); };', 'boucle', opts());
+    await expect(new SkillLoader(skillsDir, { ...sandbox, timeoutMs: 500 }).run('slow')).rejects.toThrow(/délai/);
+    if (!networkIsolated()) await expect(new SkillLoader(skillsDir).run('clean')).rejects.toBeInstanceOf(SandboxUnavailableError);
   });
 
   it('PROTECT_CORE : actif par défaut, écriture hors skills/ refusée', () => {
