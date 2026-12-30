@@ -5,6 +5,7 @@
 import { buildBody, DETAILS, heightsOf, openLibrary, paintSkin, pictureOf, reliefOf, skinKey, skinOf, writeGlb, type Body, type Library, type Part, type Picture, type Recipe } from '@eco/characters';
 import corps from '@eco/characters/data/corps.bin?url';
 import type { AssetFile } from '@eco/engine';
+import { QUALITIES, qualityNow } from './quality.ts';
 import type { Character } from './shelf.ts';
 
 const images = import.meta.glob<string>('../../../../../packages/characters/data/images/*', { query: '?url', import: 'default', eager: true });
@@ -58,8 +59,6 @@ export interface Look {
 const PLAIN: Look = { color: { key: 'blanc', type: 'image/png', bytes: Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR42mP4DwABAQEAHLCMmQAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0)) } };
 
 /** Côté des images de la peau : celles du personnage, et celles qu'on montre pendant qu'un curseur glisse. */
-const SKIN = 1024;
-const ROUGH = 512;
 const ROUGH_MARK = 'ébauche ';
 
 /** Dessine sur une feuille cachée ; sa mémoire est rendue tout de suite après. */
@@ -93,14 +92,15 @@ const pixels = once(5, async (at: string) => {
 const photos = once(4, open);
 
 async function encoded(context: CanvasRenderingContext2D, key: string): Promise<Picture> {
-  const blob = await new Promise<Blob | null>((done) => context.canvas.toBlob(done, 'image/jpeg', 0.9));
+  const blob = await new Promise<Blob | null>((done) => context.canvas.toBlob(done, 'image/jpeg', QUALITIES[qualityNow()].jpeg));
   if (!blob) throw new Error(NO_SKIN);
   return { key, type: 'image/jpeg', bytes: new Uint8Array(await blob.arrayBuffer()) };
 }
 
 /** La peau d'un personnage : ses photos mélangées, ce que l'on peint dessus, et le relief de ses rides et veines. */
 const skin = once(4, async (key: string, recipe: Recipe): Promise<Look> => {
-  const size = key.startsWith(ROUGH_MARK) ? ROUGH : SKIN;
+  const level = QUALITIES[qualityNow()];
+  const size = key.startsWith(ROUGH_MARK) ? level.rough : level.size;
   const layers = skinOf(recipe);
   const [bitmaps, [a, b, c, young, old]] = await Promise.all([Promise.all(layers.map((l) => photos(l.file))), Promise.all([...DETAILS, ...heightsOf(recipe)].map((name) => pixels(`${name}@${size}`)))]);
   const maps = { a: a!, b: b!, c: c! };
@@ -125,7 +125,7 @@ export const forgetPictures = (): void => [pixels, photos, skin].forEach((c) => 
  * Ce qui désigne les images d'un morceau : deux morceaux qui ont la même clé les partagent. `rough` : pendant qu'un
  * curseur glisse, une peau plus légère à préparer.
  */
-export const pictureKey = (part: Pick<Part, 'kind' | 'id'>, recipe: Recipe, rough = false): string => pictureOf(part, recipe) ?? `${rough ? ROUGH_MARK : ''}${skinKey(recipe)}`;
+export const pictureKey = (part: Pick<Part, 'kind' | 'id'>, recipe: Recipe, rough = false): string => pictureOf(part, recipe) ?? `${rough ? ROUGH_MARK : ''}${qualityNow()} ${skinKey(recipe)}`;
 
 /** Les images demandées pour cette recette, prêtes à ranger dans un fichier. */
 export async function picturesFor(keys: Iterable<string>, recipe: Recipe): Promise<Map<string, Look>> {

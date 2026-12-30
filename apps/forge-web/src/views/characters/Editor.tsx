@@ -1,4 +1,4 @@
-import { BEARDS, BROWS, checkRecipe, dressed, CLOTH_COLORS, EYES, HAIR, HAIR_COLORS, HATS, LASHES, NAIL_COLORS, OUTFITS, printOf, randomRecipe, SHOES, wornOutfit, type Library, type Recipe } from '@eco/characters';
+import { BEARDS, BROW_COLORS, BROWS, LASH_COLORS, LIP_COLORS, checkRecipe, dressed, CLOTH_COLORS, EYES, HAIR, HAIR_COLORS, HATS, LASHES, NAIL_COLORS, OUTFITS, printOf, randomRecipe, SHOES, wornOutfit, type Library, type Recipe } from '@eco/characters';
 import { applyLook, ENGINE_MESSAGES, followPage, startEngine, type EngineHandle, type NearPart } from '@eco/engine';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon.tsx';
@@ -15,6 +15,7 @@ import { attachFaceGestures } from './gestures.ts';
 import { gamesWith, updateInGame, type GameUse } from './in-games.ts';
 import { characterPhotos, cleanCharacterName, keepCharacter, MAX_CHARACTER_NAME, queueCharacter, stampOf, type Character } from './shelf.ts';
 import { CharacterStage } from './stage.ts';
+import { QUALITIES, qualityNow, saveQuality, type Quality } from './quality.ts';
 import { characterFile, characterLibrary, forgetPictures, picturesFor } from './studio.ts';
 
 type Note = { ok: boolean; text: string };
@@ -60,6 +61,7 @@ export default function CharacterEditor({ character }: { character: Character })
   const [recipe, setRecipe] = useState(character.recipe);
   const [name, setName] = useState(character.name);
   const [tab, setTab] = useState<Tab>('visage');
+  const [quality, setQuality] = useState<Quality>(qualityNow);
   const [controlsOpen, setControlsOpen] = useState(true);
   const [zone, setZone] = useState<string>('visage');
   const [skin, setSkin] = useState<SkinZone>('visage');
@@ -164,7 +166,7 @@ export default function CharacterEditor({ character }: { character: Character })
       setStage(undefined);
       engine.stop();
     };
-  }, [engine, library]);
+  }, [engine, library, quality]);
 
   // ---- Montrer ce que l'on règle.
   // De près, la peau se règle toujours sans vêtement qui la cache.
@@ -357,10 +359,13 @@ export default function CharacterEditor({ character }: { character: Character })
               {fine(simple)}
               {zone === 'yeux' && <Swatches name="eyes" label="Couleur" free={false} colors={EYES} value={recipe.eyes} onPick={(eyes) => choose({ eyes })} />}
               {zone === 'front' && <Picks name="brow" label="Sourcils" options={BROWS} recipe={recipe} onPick={(brow) => choose({ brow })} />}
+              {zone === 'front' && <Swatches name="browColor" label="Couleur des sourcils" free={false} colors={BROW_COLORS} value={recipe.browColor} onPick={(browColor) => slide({ browColor })} />}
+              {zone === 'bouche' && <Swatches name="lipColor" label="Lèvres" colors={LIP_COLORS} value={recipe.lipColor} onPick={(lipColor) => slide({ lipColor })} />}
               {(rest.length > 0 || zone === 'yeux') && (
                 <Fine testId="face-fine" key={zone}>
                   {fine(rest)}
                   {zone === 'yeux' && <Picks name="lash" label="Cils" options={LASHES} recipe={recipe} onPick={(lash) => choose({ lash })} />}
+                  {zone === 'yeux' && <Swatches name="lashColor" label="Couleur des cils" free={false} colors={LASH_COLORS} value={recipe.lashColor} onPick={(lashColor) => slide({ lashColor })} />}
                 </Fine>
               )}
             </div>
@@ -410,6 +415,13 @@ export default function CharacterEditor({ character }: { character: Character })
               {skinZone.sliders.map((s) => (
                 <CharacterSlider key={s.key} id={`skin-${s.key}`} label={s.label} slider={{ less: s.less, more: s.more, both: false }} value={recipe[s.key]} onSlide={(v) => slide({ [s.key]: v })} />
               ))}
+              <div className="chips" role="group" aria-label="Qualité de la peau">
+                {(Object.keys(QUALITIES) as Quality[]).map((q) => (
+                  <button key={q} type="button" className="chip" aria-pressed={quality === q} onClick={() => (saveQuality(q), setQuality(q))} data-testid={`quality-${q}`}>
+                    {QUALITIES[q].label}
+                  </button>
+                ))}
+              </div>
               {skinZone.nails && <Swatches name="nails" label="Ongles" colors={NAIL_COLORS} value={recipe.nails} onPick={(nails) => slide({ nails })} />}
             </div>
           )}

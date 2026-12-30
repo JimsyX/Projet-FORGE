@@ -36,10 +36,10 @@ export function tintOf(part: Pick<Part, 'kind' | 'id'>, r: Recipe): string | nul
     case 'beards': return r.hairColor;
     case 'top': return r.topColor;
     case 'bottom': return r.bottomColor;
-    case 'eyebrows': return browColor(r.hairColor);
-    case 'eyelashes': return '#1b1210';
+    case 'eyebrows': return r.browColor || browColor(r.hairColor);
+    case 'eyelashes': return r.lashColor || '#1b1210';
     case 'nails': return nailColor(r);
-    case 'mouth': return '#401616';
+    case 'mouth': return r.lipColor || '#401616';
     default: return null;
   }
 }
