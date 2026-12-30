@@ -1,7 +1,7 @@
 {
   "name": "@eco/characters",
   "version": "0.1.0",
-  "description": "Le créateur de personnages (14q-3b) : des réglages simples deviennent un corps adulte habillé, puis un fichier .glb avec squelette et visage. Hors ligne, sans IA, sans dépendance.",
+  "description": "Le créateur de personnages : corps adultes, morphologies et vêtements configurables, exportés en .glb. Hors ligne, sans IA, sans dépendance.",
   "type": "module",
   "sideEffects": false,
   "exports": {

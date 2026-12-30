@@ -52,7 +52,15 @@ function islands(indices: ArrayLike<number>, origins: ArrayLike<number>): number
 function everything(): Recipe[] {
   const lists = { outfit: OUTFITS, shoes: SHOES, hair: HAIR, brow: BROWS, lash: LASHES, hat: HATS, eyes: EYES, beard: BEARDS, nails: NAIL_COLORS };
   const list = PRESETS.map((p) => p.recipe);
-  for (const [key, ids] of Object.entries(lists)) Object.keys(ids).forEach((id, i) => list.push({ ...PRESETS[i % PRESETS.length]!.recipe, [key]: id }));
+  for (const [key, ids] of Object.entries(lists)) Object.keys(ids).forEach((id, i) => {
+    const recipe = { ...PRESETS[i % PRESETS.length]!.recipe, [key]: id } as Recipe;
+    if (key === 'outfit') {
+      const selected = wornOutfit({ ...recipe, topWear: id, bottomWear: id });
+      recipe.topWear = selected;
+      recipe.bottomWear = selected;
+    }
+    list.push(recipe);
+  });
   return list;
 }
 
@@ -93,30 +101,55 @@ const middles = ({ positions, indices }: { positions: Float32Array; indices: Arr
 const BODIES: Partial<Recipe>[] = [{ shape: 1 }, { shape: 0 }, { shape: 1, weight: 1, age: 1 }, { shape: 0, weight: 1, muscle: 1 }, { shape: 0, weight: 0, height: 0 }, { shape: 1, muscle: 1, height: 1, traits: [0, 0, 1] }];
 
 describe('un personnage', () => {
-  it('est toujours habillé : la peau sous la tenue ajustée n’est jamais dessinée', () => {
-    const least = library.pieces.get(`outfits:${LEAST}`)!;
-    const random = dice(7);
-    const recipes = [...everything(), ...Array.from({ length: 60 }, () => randomRecipe(library.sliders, random))];
-    // Des recettes écrites à la main, jamais passées par la relecture.
-    for (const outfit of ['', 'toString', '__proto__', 'nu', 'female_casualsuit09']) recipes.push({ ...BASE, outfit });
-    for (const shape of [0, 0.5, BARE_CHEST_FROM - 0.01]) for (const outfit of Object.keys(BARE_CHEST)) recipes.push({ ...BASE, shape, outfit });
-    for (const recipe of recipes) {
-      const worn = wornOutfit(recipe);
-      const body = buildBody(library, recipe, { face: false });
-      const skin = body.parts.find((p) => p.kind === 'body')!;
-      const drawn = new Set<number>();
-      for (let t = 0; t < skin.indices.length; t += 3) drawn.add([0, 1, 2].map((k) => skin.origins[skin.indices[t + k]!]!).sort((a, b) => a - b).join() as never);
-      // Une tenue taillée dans la peau cache ce qu'elle couvre ; les autres, au moins ce que la tenue de sport couvre.
-      const cover = FITTED.has(worn) ? library.pieces.get(`outfits:${worn}`)! : least;
-      const { faces, vertices } = library.body;
+  it('montre le corps adulte sans vêtement et conserve la peau couverte en temps normal', () => {
+    const naked = buildBody(library, { ...BASE, outfit: '', topWear: '', bottomWear: '', shoes: '' }, { face: false });
+    const dressed = buildBody(library, BASE, { face: false });
+    expect(naked.parts.some((p) => p.kind === 'top' || p.kind === 'bottom')).toBe(false);
+    expect(naked.parts.find((p) => p.kind === 'body')!.indices.length).toBeGreaterThan(dressed.parts.find((p) => p.kind === 'body')!.indices.length);
+  });
+
+  it('porte un haut et un bas choisis séparément sans dessiner la peau à travers', () => {
+    const recipe = { ...BASE, topWear: 'female_casualsuit01', bottomWear: 'male_casualsuit04' };
+    const { parts } = buildBody(library, recipe, { face: false });
+    expect(parts.find((p) => p.kind === 'top')?.id).toBe('female_casualsuit01');
+    expect(parts.find((p) => p.kind === 'bottom')?.id).toBe('male_casualsuit04');
+    const skin = parts.find((p) => p.kind === 'body')!;
+    const drawn = new Set<string>();
+    for (let t = 0; t < skin.indices.length; t += 3) drawn.add([0, 1, 2].map((k) => skin.origins[skin.indices[t + k]!]!).sort((a, b) => a - b).join());
+    const { faces, vertices } = library.body;
+    for (const [id, mask] of [['female_casualsuit01', 'hidesTop'], ['male_casualsuit04', 'hidesBottom']] as const) {
+      const garment = library.pieces.get(`outfits:${id}`)!;
       for (let t = 0; t < library.body.mouth; t++) {
-        if (!bit(cover.hides!, t)) continue;
+        if (!bit(garment[mask]!, t)) continue;
         const corners = [0, 1, 2].map((k) => vertices[faces[t * 3 + k]!]!).sort((a, b) => a - b).join();
-        if (drawn.has(corners as never)) throw new Error(`peau dessinée sous « ${worn} » (${recipe.outfit})`);
+        expect(drawn.has(corners), `${id} laisse voir la peau sous le tissu`).toBe(false);
       }
-      // Une salopette est d'une seule pièce : c'est un « haut » qui descend aux chevilles.
-      expect(body.parts.reduce((n, p) => n + (p.kind === 'top' || p.kind === 'bottom' ? p.indices.length / 3 : 0), 0), recipe.outfit).toBeGreaterThan(1000);
-      expect(body.parts.some((p) => p.kind === 'top'), recipe.outfit).toBe(!(worn in BARE_CHEST));
+    }
+  });
+
+  it('ne masque ni ne déplace la peau sous une moitié de vêtement vide', () => {
+    for (const piece of library.pieces.values()) {
+      if (piece.kind !== 'outfits') continue;
+      for (const [empty, hides, under] of [
+        [piece.split === 0, piece.hidesTop, piece.underTop],
+        [piece.split === piece.gear, piece.hidesBottom, piece.underBottom],
+      ] as const) {
+        if (empty) {
+          expect(Array.from(hides ?? []).every((byte) => byte === 0), piece.id).toBe(true);
+          expect(Array.from(under ?? []).every((byte) => byte === 0), piece.id).toBe(true);
+        } else {
+          expect(Array.from(hides ?? []).some((byte) => byte !== 0), piece.id).toBe(true);
+          if (under) expect(Array.from(under).some((byte) => byte !== 0), piece.id).toBe(true);
+        }
+      }
+    }
+    const naked = { ...BASE, shape: 1, outfit: '', topWear: '', bottomWear: '', shoes: '' };
+    const skin = (recipe: Recipe) => buildBody(library, recipe, { face: false }).parts.find((p) => p.kind === 'body')!;
+    const bare = skin(naked);
+    for (const recipe of [{ ...naked, topWear: 'short' }, { ...naked, bottomWear: 'male_worksuit01' }]) {
+      const empty = skin(recipe);
+      expect(empty.indices).toEqual(bare.indices);
+      expect(empty.positions).toEqual(bare.positions);
     }
   });
 
@@ -150,10 +183,10 @@ describe('un personnage', () => {
     expect(most).toBeLessThan(1.6);
   });
 
-  it('le torse nu est réservé aux silhouettes masculines ; les autres ont le même vêtement avec un haut', () => {
+  it('garde les silhouettes adultes et les recettes historiques habillées', () => {
     for (const [outfit, instead] of Object.entries(BARE_CHEST)) {
-      expect(wornOutfit({ ...BASE, shape: 1, outfit })).toBe(outfit);
-      expect(wornOutfit({ ...BASE, shape: BARE_CHEST_FROM - 0.01, outfit })).toBe(instead);
+      expect(wornOutfit({ ...BASE, shape: 1, outfit, topWear: outfit, bottomWear: outfit })).toBe(outfit);
+      expect(wornOutfit({ ...BASE, shape: BARE_CHEST_FROM - 0.01, outfit, topWear: outfit, bottomWear: outfit })).toBe(instead);
       expect(skinOf({ ...BASE, shape: 1, outfit }).every((l) => l.file.includes('male') && !l.file.includes('female'))).toBe(true);
     }
   });
@@ -164,7 +197,9 @@ describe('un personnage', () => {
     expect(count('bikini')).toBeLessThan(count('ajustee'));
     expect(count('slip')).toBeLessThan(count('short'));
     for (const body of BODIES) {
-      const recipe = { ...BASE, ...body, outfit: 'slip', shoes: '' };
+      const legacy = { ...BASE, ...body, outfit: 'slip', shoes: '' };
+      const wear = wornOutfit({ ...legacy, topWear: 'slip', bottomWear: 'slip' });
+      const recipe = { ...legacy, topWear: wear, bottomWear: wear };
       const { parts } = buildBody(library, recipe, { face: false });
       const skin = parts.find((p) => p.kind === 'body')!;
       const cloth = parts.filter((p) => p.kind === 'top' || p.kind === 'bottom');
@@ -326,10 +361,13 @@ describe('un personnage', () => {
 
   it('change avec chaque réglage fin, dans le sens annoncé', () => {
     expect(library.sliders.length).toBeGreaterThan(30);
-    const plain = buildBody(library, { ...BASE, outfit: LEAST }, { face: false }).parts;
+    const plain = buildBody(library, { ...BASE, outfit: LEAST, topWear: LEAST, bottomWear: LEAST }, { face: false }).parts;
     for (const s of library.sliders) {
-      const moved = buildBody(library, { ...BASE, outfit: LEAST, fine: { [s.id]: 1 } }, { face: false }).parts;
-      expect(moved.some((p, k) => p.positions.some((x, i) => Math.abs(x - plain[k]!.positions[i]!) > 5e-4)), s.id).toBe(true);
+      const nude = s.zone === 'poitrine' || s.zone === 'hanches';
+      const clothing = nude ? { outfit: '', topWear: '', bottomWear: '' } : { outfit: LEAST, topWear: LEAST, bottomWear: LEAST };
+      const before = buildBody(library, { ...BASE, ...clothing }, { face: false }).parts;
+      const moved = buildBody(library, { ...BASE, ...clothing, fine: { [s.id]: 1 } }, { face: false }).parts;
+      expect(moved.some((p, k) => p.positions.some((x, i) => Math.abs(x - before[k]!.positions[i]!) > 5e-4)), s.id).toBe(true);
     }
     const width = (v: number) => {
       const { parts } = buildBody(library, { ...BASE, fine: { 'hip-scale-horiz': v } }, { face: false });
@@ -377,11 +415,13 @@ describe('la recette', () => {
     expect({ ...soldier, ...dressed(soldier, 'male_casualsuit04') }).toMatchObject({ outfit: 'male_casualsuit04', hat: '' });
     // Le chapeau choisi à la main reste.
     const other = Object.keys(HATS).find((id) => id && id !== 'casque1944')!;
-    expect(dressed({ ...soldier, hat: other }, 'male_casualsuit04')).toEqual({ outfit: 'male_casualsuit04' });
+    expect(dressed({ ...soldier, hat: other }, 'male_casualsuit04')).toMatchObject({ outfit: 'male_casualsuit04', topWear: 'male_casualsuit04', bottomWear: 'male_casualsuit04' });
   });
 
   it('se relit prudemment', () => {
-    expect(checkRecipe(null)).toEqual({ ...BASE, outfit: LEAST });
+    expect(checkRecipe(null)).toEqual({ ...BASE, outfit: LEAST, topWear: LEAST, bottomWear: LEAST });
+    expect(checkRecipe({ outfit: '' }).outfit).toBe(LEAST);
+    expect(checkRecipe({ outfit: '', topWear: '', bottomWear: '' })).toMatchObject({ topWear: '', bottomWear: '' });
     const read = checkRecipe({ ...BASE, shape: 7, age: 'vieux', tone: -3, traits: [0, 0, 0], hair: 'toString', eyes: 3, outfit: 'rien', topColor: 'red', bottomColor: '#ABCDEF', fine: { 'nose-hump': 9, inconnu: 1, 'NON VALIDE': 1, 'chin-width': 0 } }, library.sliders);
     expect(read).toMatchObject({ shape: 1, age: BASE.age, tone: 0, traits: BASE.traits, hair: BASE.hair, eyes: BASE.eyes, outfit: LEAST, topColor: BASE.topColor, bottomColor: '#abcdef' });
     expect(read.fine).toEqual({ 'nose-hump': 1 });

@@ -23,6 +23,8 @@ export interface Recipe {
   lash: string;
   hat: string;
   outfit: string;
+  topWear: string;
+  bottomWear: string;
   shoes: string;
   eyes: string;
   hairColor: string;
@@ -60,6 +62,7 @@ export const OUTFITS = {
   short: 'Short seul',
   bikini: 'Bikini',
   slip: 'Slip de bain',
+  '': 'Sans vêtement',
 } as const;
 type OutfitId = keyof typeof OUTFITS;
 export const SHOES = { shoes05: 'Baskets claires', shoes06: 'Baskets bleues', shoes01: 'Cuir brun', shoes04: 'Cuir noir', shoes03: 'Bottines', shoes02: 'Randonnée', brodequins1944: 'Brodequins, 1944', '': 'Pieds nus' } as const;
@@ -78,7 +81,7 @@ export const SETS: Readonly<Record<string, Partial<Recipe>>> = {
 /** Ce qui change quand on choisit une tenue. Quitter une tenue complète retire aussi son chapeau. */
 export function dressed(recipe: Recipe, outfit: string): Partial<Recipe> {
   const [left, taken] = [SETS[recipe.outfit], SETS[outfit]];
-  return { outfit, ...(left?.hat && left.hat === recipe.hat ? { hat: '' } : {}), ...taken };
+  return { outfit, topWear: outfit, bottomWear: outfit, ...(left?.hat && left.hat === recipe.hat ? { hat: '' } : {}), ...taken };
 }
 
 /** Les couleurs proposées ; toute autre couleur est acceptée. */
@@ -91,17 +94,19 @@ export const BARE_CHEST: Readonly<Record<string, OutfitId>> = { short: 'ajustee'
 export const BARE_CHEST_FROM = 0.8;
 /** Les tenues taillées dans la peau elle-même : elles n'ont pas leur propre image. */
 export const FITTED: ReadonlySet<string> = new Set(['ajustee', 'short', 'bikini', 'slip']);
-/** Ce que porte un personnage quand sa tenue n'est pas reconnue : il n'est jamais montré sans vêtement. */
+/** Ce que porte un personnage quand sa tenue n'est pas reconnue ; « Sans vêtement » reste un choix explicite valide. */
 export const LEAST = 'ajustee';
 
 export function wornOutfit(recipe: Recipe): string {
-  if (!Object.hasOwn(OUTFITS, recipe.outfit)) return LEAST;
-  return (recipe.shape < BARE_CHEST_FROM && Object.hasOwn(BARE_CHEST, recipe.outfit) && BARE_CHEST[recipe.outfit]) || recipe.outfit;
+  const outfit = recipe.topWear === recipe.bottomWear ? recipe.topWear : recipe.outfit;
+  if (!Object.hasOwn(OUTFITS, outfit)) return LEAST;
+  return (recipe.shape < BARE_CHEST_FROM && Object.hasOwn(BARE_CHEST, outfit) && BARE_CHEST[outfit]) || outfit;
 }
 
 export const BASE: Recipe = {
   shape: 0, age: 0.05, muscle: 0.55, weight: 0.42, height: 0.52, traits: [0.5, 0.15, 0.35], tone: 0.42, fine: {},
   hair: 'long01', brow: 'eyebrow001', lash: 'eyelashes01', hat: '', outfit: 'female_casualsuit01', shoes: 'shoes05', eyes: 'green',
+  topWear: 'female_casualsuit01', bottomWear: 'female_casualsuit01',
   hairColor: '#4a2c1c', topColor: '#e2683a', bottomColor: '#3f5f86',
   lines: 0.5, veins: 0.2, freckles: 0, blush: 0.4, fuzz: 0, beard: '', nails: '',
 };
@@ -109,12 +114,12 @@ export const BASE: Recipe = {
 /** Des départs tout prêts, très différents les uns des autres. */
 export const PRESETS: readonly { name: string; recipe: Recipe }[] = [
   { name: 'Inès', recipe: BASE },
-  { name: 'Omar', recipe: { ...BASE, shape: 1, age: 0.1, muscle: 0.72, weight: 0.5, height: 0.55, traits: [0, 0, 1], tone: 1, fine: { 'head-square': 0.5, 'chin-width': 0.4 }, hair: 'crepus', brow: 'eyebrow004', outfit: 'male_elegantsuit01', shoes: 'shoes04', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#26292f', bottomColor: '#26292f', beard: 'pleine', fuzz: 0.3, veins: 0.4 } },
-  { name: 'Rose', recipe: { ...BASE, age: 0.95, muscle: 0.3, weight: 0.72, height: 0.38, traits: [1, 0, 0], tone: 0.05, fine: { 'head-round': 0.5, 'nose-point-up': 0.4 }, hair: 'short03', outfit: 'female_elegantsuit01', shoes: 'shoes03', eyes: 'blue', hairColor: '#d8d4cc', topColor: '#8f3f55', bottomColor: '#26292f' } },
-  { name: 'Tom', recipe: { ...BASE, shape: 1, age: 0.15, muscle: 0.4, weight: 0.9, height: 0.52, traits: [1, 0, 0], tone: 0.08, fine: { 'head-round': 0.7, 'ear-wing': 0.7 }, hair: 'short01', outfit: 'male_worksuit01', shoes: 'shoes02', eyes: 'blue', hairColor: '#a3532a', topColor: '#3f5f86', bottomColor: '#3f5f86', beard: 'longue', freckles: 0.45, blush: 0.6, fuzz: 0.5 } },
-  { name: 'Ken', recipe: { ...BASE, shape: 1, weight: 0.38, height: 0.5, traits: [0, 1, 0], tone: 0.3, fine: { 'head-oval': 0.5 }, hair: 'short02', brow: 'eyebrow007', outfit: 'male_casualsuit05', shoes: 'shoes06', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#6e7b5a', bottomColor: '#3f5f86' } },
-  { name: 'Awa', recipe: { ...BASE, muscle: 0.5, weight: 0.55, height: 0.55, traits: [0, 0, 1], tone: 0.92, fine: { 'mouth-scale-horiz': 0.3, 'cheek-bones': 0.4 }, hair: 'crepus', outfit: 'female_casualsuit02', shoes: 'shoes06', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#d9a42e', bottomColor: '#7a4a86', nails: '#e2683a' } },
-  { name: 'Jack', recipe: { ...BASE, shape: 1, age: 0.12, muscle: 0.62, weight: 0.45, height: 0.56, traits: [1, 0, 0], tone: 0.12, fine: { 'chin-width': 0.3, 'head-square': 0.3 }, hair: 'short02', brow: 'eyebrow009', outfit: 'soldat1944', eyes: 'blue', hairColor: '#4a2c1c', beard: 'jours', lines: 0.6, veins: 0.4, fuzz: 0.4, ...SETS.soldat1944 } },
+  { name: 'Omar', recipe: { ...BASE, shape: 1, age: 0.1, muscle: 0.72, weight: 0.5, height: 0.55, traits: [0, 0, 1], tone: 1, fine: { 'head-square': 0.5, 'chin-width': 0.4 }, hair: 'crepus', brow: 'eyebrow004', outfit: 'male_elegantsuit01', topWear: 'male_elegantsuit01', bottomWear: 'male_elegantsuit01', shoes: 'shoes04', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#26292f', bottomColor: '#26292f', beard: 'pleine', fuzz: 0.3, veins: 0.4 } },
+  { name: 'Rose', recipe: { ...BASE, age: 0.95, muscle: 0.3, weight: 0.72, height: 0.38, traits: [1, 0, 0], tone: 0.05, fine: { 'head-round': 0.5, 'nose-point-up': 0.4 }, hair: 'short03', outfit: 'female_elegantsuit01', topWear: 'female_elegantsuit01', bottomWear: 'female_elegantsuit01', shoes: 'shoes03', eyes: 'blue', hairColor: '#d8d4cc', topColor: '#8f3f55', bottomColor: '#26292f' } },
+  { name: 'Tom', recipe: { ...BASE, shape: 1, age: 0.15, muscle: 0.4, weight: 0.9, height: 0.52, traits: [1, 0, 0], tone: 0.08, fine: { 'head-round': 0.7, 'ear-wing': 0.7 }, hair: 'short01', outfit: 'male_worksuit01', topWear: 'male_worksuit01', bottomWear: 'male_worksuit01', shoes: 'shoes02', eyes: 'blue', hairColor: '#a3532a', topColor: '#3f5f86', bottomColor: '#3f5f86', beard: 'longue', freckles: 0.45, blush: 0.6, fuzz: 0.5 } },
+  { name: 'Ken', recipe: { ...BASE, shape: 1, weight: 0.38, height: 0.5, traits: [0, 1, 0], tone: 0.3, fine: { 'head-oval': 0.5 }, hair: 'short02', brow: 'eyebrow007', outfit: 'male_casualsuit05', topWear: 'male_casualsuit05', bottomWear: 'male_casualsuit05', shoes: 'shoes06', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#6e7b5a', bottomColor: '#3f5f86' } },
+  { name: 'Awa', recipe: { ...BASE, muscle: 0.5, weight: 0.55, height: 0.55, traits: [0, 0, 1], tone: 0.92, fine: { 'mouth-scale-horiz': 0.3, 'cheek-bones': 0.4 }, hair: 'crepus', outfit: 'female_casualsuit02', topWear: 'female_casualsuit02', bottomWear: 'female_casualsuit02', shoes: 'shoes06', eyes: 'darkbrown', hairColor: '#17120f', topColor: '#d9a42e', bottomColor: '#7a4a86', nails: '#e2683a' } },
+  { name: 'Jack', recipe: { ...BASE, shape: 1, age: 0.12, muscle: 0.62, weight: 0.45, height: 0.56, traits: [1, 0, 0], tone: 0.12, fine: { 'chin-width': 0.3, 'head-square': 0.3 }, hair: 'short02', brow: 'eyebrow009', outfit: 'soldat1944', topWear: 'soldat1944', bottomWear: 'soldat1944', eyes: 'blue', hairColor: '#4a2c1c', beard: 'jours', lines: 0.6, veins: 0.4, fuzz: 0.4, ...SETS.soldat1944 } },
 ];
 
 const clamp = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
@@ -145,14 +150,22 @@ export function checkRecipe(raw: unknown, sliders?: readonly Slider[]): Recipe {
     const kept = tidy(clamp(v, known && !known.get(id)!.both ? 0 : -1, 1));
     if (kept) fine[id] = kept;
   }
+  const shape = part('shape');
+  const legacyEmpty = from.outfit === '' && !Object.hasOwn(from, 'topWear') && !Object.hasOwn(from, 'bottomWear');
+  const outfit = !legacyEmpty && typeof from.outfit === 'string' && Object.hasOwn(OUTFITS, from.outfit) ? from.outfit : LEAST;
+  const fallbackWear = wornOutfit({ ...BASE, shape, outfit, topWear: outfit, bottomWear: outfit });
+  const wear = (key: 'topWear' | 'bottomWear') => {
+    const value = from[key];
+    return typeof value === 'string' && Object.hasOwn(OUTFITS, value) ? value : fallbackWear;
+  };
   return {
-    shape: part('shape'), age: part('age'), muscle: part('muscle'), weight: part('weight'), height: part('height'),
+    shape, age: part('age'), muscle: part('muscle'), weight: part('weight'), height: part('height'),
     traits: traits.length === 3 && traits.some((v) => v > 0) ? [traits[0]!, traits[1]!, traits[2]!] : [...BASE.traits],
     tone: part('tone'),
     fine: Object.fromEntries(Object.entries(fine).sort(([a], [b]) => (a < b ? -1 : 1))),
     hair: choice('hair', HAIR), brow: choice('brow', BROWS), lash: choice('lash', LASHES), hat: choice('hat', HATS),
-    // Sans tenue reconnue, la tenue de sport : jamais « rien ».
-    outfit: typeof from.outfit === 'string' && Object.hasOwn(OUTFITS, from.outfit) ? from.outfit : LEAST,
+    // Une ancienne recette reste habillée ; une recette récente peut choisir le haut et le bas séparément.
+    outfit, topWear: wear('topWear'), bottomWear: wear('bottomWear'),
     shoes: choice('shoes', SHOES), eyes: choice('eyes', EYES),
     hairColor: color('hairColor'), topColor: color('topColor'), bottomColor: color('bottomColor'),
     lines: part('lines'), veins: part('veins'), freckles: part('freckles'), blush: part('blush'), fuzz: part('fuzz'),
@@ -161,7 +174,7 @@ export function checkRecipe(raw: unknown, sliders?: readonly Slider[]): Recipe {
 }
 
 /** La version des formes et des images : elle augmente quand les mêmes réglages donnent un autre personnage. */
-const LOOKS = 5;
+const LOOKS = 6;
 
 /** L'empreinte d'une recette : deux recettes qui ont la même donnent le même personnage. */
 export function printOf(recipe: Recipe): string {

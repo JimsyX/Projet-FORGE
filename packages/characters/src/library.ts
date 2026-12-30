@@ -37,6 +37,11 @@ export interface Piece {
   /** Les triangles et les points de la peau qu'il cache (un bit chacun). */
   hides: Uint8Array | null;
   under: Uint8Array | null;
+  /** Masques peau/vêtement propres au haut et au bas d'une tenue. */
+  hidesTop: Uint8Array | null;
+  hidesBottom: Uint8Array | null;
+  underTop: Uint8Array | null;
+  underBottom: Uint8Array | null;
   /** Les dents : 255, elle suit la mâchoire ; 0, elle ne bouge pas. */
   jaw: Uint8Array | null;
   /** Un tissu tendu : 255, ses reliefs sont arrondis une fois posé ; 0, il suit la peau. */
@@ -138,6 +143,10 @@ export function readLibrary(raw: ArrayBuffer): Library {
       weights: take(`${name}.k`),
       hides: find(`${name}.h`) as Uint8Array | null,
       under: find(`${name}.u`) as Uint8Array | null,
+      hidesTop: find(`${name}.ht`) as Uint8Array | null,
+      hidesBottom: find(`${name}.hb`) as Uint8Array | null,
+      underTop: find(`${name}.ut`) as Uint8Array | null,
+      underBottom: find(`${name}.ub`) as Uint8Array | null,
       jaw: find(`${name}.low`) as Uint8Array | null,
       taut: find(`${name}.t`) as Uint8Array | null,
       light: find(`${name}.n`) as Int8Array | null,

@@ -8,5 +8,6 @@
 "oreilles":[["ears/r-ear-scale","Taille","petites","grandes"],["ears/r-ear-wing","Écart","collées","décollées"]],
 "cou":[["neck/neck-scale-horiz","Largeur","fin","large"],["neck/neck-scale-vert","Longueur","court","long"]],
 "buste":[["torso/torso-scale-horiz","Épaules et torse","étroits","larges"],["torso/torso-vshape","Forme en V","droite","marquée"],["stomach/stomach-tone","Ventre","rond","plat"]],
-"hanches":[["hip/hip-scale-horiz","Hanches","étroites","larges"]],
+"poitrine":[["breast/breast-volume-vert down|up","Volume des seins","petits","volumineux"],["breast/breast-dist","Écart","resserrés","écartés"],["breast/breast-point","Projection","en retrait","projetés"]],
+"hanches":[["hip/hip-scale-horiz","Hanches","étroites","larges"],["buttocks/buttocks-volume","Volume des fesses","discret","marqué"]],
 "jambes":[["armslegs/upperlegs-height","Cuisses","courtes","longues"],["armslegs/lowerlegs-height","Mollets","courts","longs"]]}

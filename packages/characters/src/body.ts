@@ -5,7 +5,7 @@
  * qu'on glisse le curseur. Les points du corps sont en unités de 10 cm, le résultat en mètres, pieds à zéro.
  */
 import { bit, type Library, type Piece, type PieceKind } from './library.ts';
-import { FITTED, wornOutfit, type Recipe } from './recipe.ts';
+import { checkRecipe, FITTED, type Recipe } from './recipe.ts';
 import { drapeHair, keep, layGear, normalsOf, tuckHair } from './settle.ts';
 
 export type PartKind = 'body' | 'nails' | 'mouth' | 'top' | 'bottom' | 'gear' | Exclude<PieceKind, 'outfits'>;
@@ -158,17 +158,23 @@ const STILL = 5e-5;
 
 /**
  * Tout le personnage. `face` : avec ses expressions (pour son fichier) ; sans, c'est bien plus rapide (pour le voir
- * changer en direct). Il est toujours habillé, quelle que soit la recette : voir `wornOutfit`.
+ * changer en direct). Les vêtements du haut et du bas sont indépendants ; l'un ou l'autre peut rester absent.
  */
 export function buildBody(library: Library, r: Recipe, { face = true }: { face?: boolean } = {}): Body {
+  r = checkRecipe(r, library.sliders);
   const points = shapeOf(library, r);
-  const outfit = wornOutfit(r);
-  const chosen: [PieceKind, string][] = [['outfits', outfit], ['shoes', r.shoes], ['hair', r.hair], ['beards', r.beard], ['hats', r.hat], ['eyebrows', r.brow], ['eyelashes', r.lash], ['eyes', 'eyes'], ['teeth', 'teeth']];
+  const outfits = [...new Set([r.topWear, r.bottomWear].filter(Boolean))].map((id) => library.pieces.get(`outfits:${id}`));
+  if (outfits.some((piece) => !piece)) throw new Error(`Tenue absente de la bibliothèque : ${[r.topWear, r.bottomWear].filter(Boolean).join(', ')}.`);
+  const top = outfits.find((piece) => piece?.id === r.topWear);
+  const bottom = outfits.find((piece) => piece?.id === r.bottomWear);
+  const together = Boolean(top && bottom && top.id === bottom.id);
+  const chosen: [PieceKind, string][] = [
+    ...outfits.map((piece) => ['outfits', piece!.id] as [PieceKind, string]),
+    ['shoes', r.shoes], ['hair', r.hair], ['beards', r.beard], ['hats', r.hat], ['eyebrows', r.brow], ['eyelashes', r.lash], ['eyes', 'eyes'], ['teeth', 'teeth'],
+  ];
   const worn = chosen.filter(([, id]) => id).flatMap(([kind, id]) => library.pieces.get(`${kind}:${id}`) ?? []);
-  if (worn[0]?.kind !== 'outfits') throw new Error(`Tenue absente de la bibliothèque : ${outfit}.`);
   const fitted = new Map(worn.map((p) => [p, wear(p, points)]));
-
-  layGear(library, worn[0], fitted.get(worn[0])!);
+  if (together && top) layGear(library, top, fitted.get(top)!);
 
   // Le sol : sous les semelles, ou sous les pieds nus.
   let floor = Infinity;
@@ -224,15 +230,24 @@ export function buildBody(library: Library, r: Recipe, { face = true }: { face?:
   const skinNormals = normalsOf(points, skinTriangles);
   const inner = points.slice();
   for (let i = 0; i < library.count; i++) {
-    const over = worn.filter((p) => p.under && bit(p.under, i));
+    const over = worn.some((p) => {
+      if (p.kind !== 'outfits') return Boolean(p.under && bit(p.under, i));
+      if (together) return Boolean(p.under && bit(p.under, i));
+      return (p.id === r.topWear && Boolean(p.underTop && bit(p.underTop, i))) || (p.id === r.bottomWear && Boolean(p.underBottom && bit(p.underBottom, i)));
+    });
     // Un maillot, taillé dans la peau, est tout près d'elle.
-    const deep = over.length ? (over.every((p) => FITTED.has(p.id)) ? 0.06 : 0.07) : 0;
+    const deep = over ? (worn.filter((p) => p.under && bit(p.under, i)).every((p) => FITTED.has(p.id)) ? 0.06 : 0.07) : 0;
     if (deep) for (let k = 0; k < 3; k++) inner[i * 3 + k]! -= skinNormals[i * 3 + k]! * deep;
   }
   const skinAt = metres(inner);
   const [skin, nails, mouth]: [number[], number[], number[]] = [[], [], []];
   for (let t = 0; t < body.faces.length / 3; t++) {
-    if (worn.some((p) => p.hides && bit(p.hides, t))) continue;
+    const covered = worn.some((p) => {
+      if (p.kind !== 'outfits') return Boolean(p.hides && bit(p.hides, t));
+      if (together) return Boolean(p.hides && bit(p.hides, t));
+      return (p.id === r.topWear && Boolean(p.hidesTop && bit(p.hidesTop, t))) || (p.id === r.bottomWear && Boolean(p.hidesBottom && bit(p.hidesBottom, t)));
+    });
+    if (covered) continue;
     (t < body.nails ? skin : t < body.mouth ? nails : mouth).push(body.faces[t * 3]!, body.faces[t * 3 + 1]!, body.faces[t * 3 + 2]!);
   }
   const skinSource = { vertices: body.vertices, uvs: body.uvs, joints: body.joints, weights: body.weights };
@@ -243,11 +258,12 @@ export function buildBody(library: Library, r: Recipe, { face = true }: { face?:
   push('mouth', 'skin', 1, skinAt, facing(skinAt.length), skinSource, withoutVeil(library, mouth, skinAt), skinMoves);
 
   // ---- ce qu'il porte
-  const cloth = fitted.get(worn[0])!;
+  const upperCloth = top ? fitted.get(top)! : undefined;
+  const lowerCloth = bottom ? fitted.get(bottom)! : undefined;
   let hem = Infinity;
-  for (const v of worn[0].vertices) hem = Math.min(hem, cloth[v * 3 + 1]! - floor);
+  if (bottom && lowerCloth) for (const v of bottom.vertices) hem = Math.min(hem, lowerCloth[v * 3 + 1]! - floor);
   const hat = worn.find((p) => p.kind === 'hats');
-  for (const piece of worn) if (piece.kind === 'hair' || piece.kind === 'beards') drapeHair(piece, fitted.get(piece)!, worn[0], cloth);
+  if (top && upperCloth) for (const piece of worn) if (piece.kind === 'hair' || piece.kind === 'beards') drapeHair(piece, fitted.get(piece)!, top, upperCloth);
   const helmet = hat?.id.startsWith('casque') ? hat : undefined;
   let brim = Infinity;
   if (hat) for (const v of hat.vertices) brim = Math.min(brim, fitted.get(hat)![v * 3 + 1]!);
@@ -265,9 +281,9 @@ export function buildBody(library: Library, r: Recipe, { face = true }: { face?:
     const moves = follows ? (welded: Uint16Array) => pieceFace(library, piece, points, at, welded) : undefined;
     const put = (kind: PartKind, some: ArrayLike<number>) => push(kind, piece.id, piece.rough, metres(at), normal, piece, some, moves);
     if (piece.kind === 'outfits') {
-      put('top', faces.subarray(0, piece.split * 3));
-      put('bottom', faces.subarray(piece.split * 3, piece.gear * 3));
-      put('gear', faces.subarray(piece.gear * 3));
+      if (piece.id === r.topWear) put('top', faces.subarray(0, piece.split * 3));
+      if (piece.id === r.bottomWear) put('bottom', faces.subarray(piece.split * 3, piece.gear * 3));
+      if (together && piece.id === r.topWear) put('gear', faces.subarray(piece.gear * 3));
     } else put(piece.kind, faces);
   }
 

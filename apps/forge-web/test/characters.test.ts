@@ -291,7 +291,7 @@ describe('le personnage montré pendant qu’on le crée', () => {
     expect(stage.counts).toEqual({ full: 1, light: 3 });
     expect(asked).toHaveLength(1);
     expect(stage.height).toBeGreaterThan(1.6);
-    await show({ ...BASE, height: 0.7, outfit: 'female_sportsuit01' });
+    await show({ ...BASE, height: 0.7, outfit: 'female_sportsuit01', topWear: 'female_sportsuit01', bottomWear: 'female_sportsuit01' });
     expect(stage.counts).toEqual({ full: 1, light: 4 });
     expect(asked[1]!.every((k) => k.includes('female_sportsuit01'))).toBe(true);
     // Un chapeau de plus : un morceau de plus, il est rechargé.

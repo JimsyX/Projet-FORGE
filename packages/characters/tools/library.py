@@ -244,10 +244,10 @@ def main(assets, out, only=''):
             d['shown'] = d['under'] if 'taut' in d else unseen(d['under'], T)
             d['under'] |= d['never']
 
-    # ---- la peau que toutes les tenues cachent n'est jamais visible : elle n'est pas dans le fichier
-    always = np.all([covers(d, T) for d in pieces if d['kind'] == 'outfits'], 0)
+    # ---- garder aussi la peau qui serait cachée par toutes les tenues : l'éditeur peut montrer le corps nu.
+    always = np.zeros(len(T), bool)
     T, U = T[~always], U[~always]
-    log('peau jamais visible', int(always.sum()), 'triangles retirés, reste', len(T))
+    log('peau conservée pour la nudité', len(T), 'triangles')
 
     # ---- seuls les points utiles de la peau sont gardés
     use = set(np.unique(T).tolist())
@@ -359,12 +359,24 @@ def main(assets, out, only=''):
             w.put(n + '.low', (jaw(d)[v] * 255).round().astype('u1'))
         if 'under' in d:
             w.put(n + '.h', np.packbits(covers(d, T), bitorder='little'))
+            if d['kind'] == 'outfits':
+                covered = covers(d, T)
+                halves = (d['T'][:d['split']], d['T'][d['split']:d.get('gear', len(d['T']))])
+                under_halves = [hidden(d['X'], triangles) if len(triangles) else np.zeros(src.count, bool) for triangles in halves]
+                for suffix, under_half in zip(('.ht', '.hb'), under_halves):
+                    w.put(n + suffix, np.packbits(covered & under_half[T].all(1), bitorder='little'))
             # Les points à rentrer sous le tissu. La tenue de sport n'en a pas besoin : elle est taillée dans la peau.
             # Le bord échancré d'un maillot, lui, passe au milieu de grands triangles de peau.
             if d['id'] not in ('ajustee', 'short'):
                 u = np.zeros(src.count, bool)
                 u[np.unique(T)] = d['under'][np.unique(T)]
                 w.put(n + '.u', np.packbits(u[V], bitorder='little'))
+                if d['kind'] == 'outfits':
+                    for suffix, under_half in zip(('.ut', '.ub'), under_halves):
+                        split = np.zeros(src.count, bool)
+                        points = np.unique(T)
+                        split[points] = d['under'][points] & under_half[points]
+                        w.put(n + suffix, np.packbits(split[V], bitorder='little'))
         meta['pieces'].append({'k': d['kind'], 'id': d['id'], 'r': d['rough'], 'tri': len(d['T']), 'split': d.get('split', len(d['T'])), **({'gear': d['gear']} if 'gear' in d else {}), 'sc': [[int(at[a]), int(at[b]), float(c)] for a, b, c in d['scale']]})
     meta['arrays'] = w.index
     fiche = json.dumps(meta, separators=(',', ':'), ensure_ascii=False).encode()
