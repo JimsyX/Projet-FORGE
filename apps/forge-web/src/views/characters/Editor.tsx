@@ -298,7 +298,7 @@ export default function CharacterEditor({ character }: { character: Character })
           {note.text}
         </p>
       )}
-      <div className="character-layout" data-controls-open={controlsOpen || undefined}>
+      <div className="character-layout" data-controls-open={controlsOpen}>
         <div className="engine-view character-view" data-ready={ready || undefined} data-full={counts.full} data-light={counts.light} data-testid="character-view">
           <canvas ref={canvas} className="engine-canvas engine-orbit" aria-label="Ton personnage en 3D : glisser pour tourner autour, pincer ou molette pour s’approcher" data-engine-api={engine?.info.api ?? ''} />
           <button
@@ -336,7 +336,7 @@ export default function CharacterEditor({ character }: { character: Character })
           )}
         </div>
 
-        <div className="character-side" id="character-controls" hidden={!controlsOpen}>
+        <div className="character-side" id="character-controls" data-testid="character-controls" hidden={!controlsOpen}>
           <div className="character-tabs" role="tablist" aria-label="Que veux-tu régler ?">
             {TABS.map((t) => (
               <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => (setTab(t.id), t.id === tab && face())} data-testid={`tab-${t.id}`}>
@@ -425,6 +425,7 @@ export default function CharacterEditor({ character }: { character: Character })
 
           {tab === 'tenue' && (
             <div role="tabpanel" aria-label="Tenue">
+              <Picks name="outfit" label="Tenue complète" options={OUTFITS} recipe={recipe} onPick={(outfit) => choose(dressed(recipe, outfit))} />
               <Picks name="topWear" label="Vêtement du haut" options={OUTFITS} recipe={recipe} onPick={(topWear) => choose({ topWear })} />
               <Picks name="bottomWear" label="Vêtement du bas" options={OUTFITS} recipe={recipe} onPick={(bottomWear) => choose({ bottomWear })} />
               <Swatches name="topColor" label={ONE_COLOR.has(recipe.topWear) ? 'Couleur du vêtement' : 'Haut'} colors={CLOTH_COLORS} value={recipe.topColor} onPick={(topColor) => slide({ topColor })} />
