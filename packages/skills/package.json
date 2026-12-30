@@ -13,5 +13,8 @@
   "devDependencies": {
     "@eco/control": "workspace:^"
   },
-  "license": "UNLICENSED"
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=25"
+  }
 }

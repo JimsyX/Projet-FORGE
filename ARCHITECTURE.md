@@ -59,7 +59,7 @@ Un skill ne s'exécute **jamais dans le processus de Forge** (`packages/skills/s
 séparé avec le modèle de permissions (lecture seule du dossier du skill, aucune écriture, aucun processus enfant),
 environnement vide (aucun secret), mémoire et durée bornées, JSON en entrée/sortie. Le **réseau** n'est coupé
 qu'à partir de Node 25 : avant, l'exécution est refusée (`SandboxUnavailableError`) sauf
-`allowUnrestrictedNetwork: true`, que l'appelant doit demander explicitement.
+`allowUnrestrictedNetwork: true`, que l'appelant doit demander explicitement. La CI exécute les tests des skills sur Node 26 (job « Skills · bac à sable »), où la coupure du réseau est vérifiée ; `@eco/skills` déclare `engines.node >=25`.
 
 ## Zones et protection du noyau
 

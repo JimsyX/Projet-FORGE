@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Control, LOCAL_USER } from '@eco/control';
@@ -108,6 +110,20 @@ export const run = (target) => {
     await createOrUpdateSkill('slow', 'export const run = () => { for (;;); };', 'boucle', opts());
     await expect(new SkillLoader(skillsDir, { ...sandbox, timeoutMs: 500 }).run('slow')).rejects.toThrow(/délai/);
     if (!networkIsolated()) await expect(new SkillLoader(skillsDir).run('clean')).rejects.toBeInstanceOf(SandboxUnavailableError);
+  });
+
+  it.skipIf(!networkIsolated())('le réseau est coupé pour un skill (Node ≥ 25), alors qu’un serveur local répond', async () => {
+    const server = createServer((_, res) => res.end('ouvert'));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const code = `export const run = async (url) => { try { return await (await fetch(url)).text(); } catch (e) { return e.cause?.code ?? e.code ?? e.message; } };`;
+      await createOrUpdateSkill('net', code, 'sonde réseau', opts());
+      expect(await new SkillLoader(skillsDir).run('net', url)).toBe('ERR_ACCESS_DENIED');
+      expect(await fetch(url).then((r) => r.text())).toBe('ouvert');
+    } finally {
+      server.close();
+    }
   });
 
   it('PROTECT_CORE : actif par défaut, écriture hors skills/ refusée', () => {

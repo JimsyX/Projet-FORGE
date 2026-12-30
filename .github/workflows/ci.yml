@@ -26,6 +26,22 @@ jobs:
     name: Lecteurs
     uses: ./.github/workflows/lecteur-bureau.yml
 
+  # Les skills ne tournent que dans un bac à sable dont le réseau est coupé : cela demande Node ≥ 25
+  # (le reste du dépôt reste essayé sur Node 22, le minimum pris en charge).
+  skills:
+    name: Skills · bac à sable (Node 26)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec vitest run packages/skills
+
   web:
     name: Web · types, tests, build, parcours complets
     needs: lecteurs
