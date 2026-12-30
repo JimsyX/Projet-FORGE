@@ -1186,7 +1186,10 @@ echo "⏸ touché en $x,$y"
 adb shell input tap "$x" "$y"
 wait_times "forge-lecteur: pause" 2
 # L'autre application se ferme : le jeu reprend tout l'écran, toujours en pause ; P la quitte.
+# Sur Android 16, fermer le jeu partagé peut laisser sa tâche en écran secondaire. La remettre
+# explicitement dans l'écran principal évite que l'essai reste coincé dans la moitié gauche.
 adb shell am force-stop com.android.settings
+adb shell dumpsys activity service SystemUIService WMShell splitscreen moveToPrimaryStage "$task" 1 > /dev/null 2>&1 || true
 fills 2208 1768
 adb shell input keyevent KEYCODE_P
 wait_times "forge-lecteur: reprise" 2
