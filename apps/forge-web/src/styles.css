@@ -1004,6 +1004,10 @@ input[aria-invalid='true'] { border-color: var(--danger); }
 .character-controls-toggle { position: absolute; top: 0.75rem; right: 0.75rem; z-index: 2; background: rgba(12, 11, 20, 0.92); }
 .character-moves { position: absolute; right: 0.6rem; bottom: 0.6rem; display: grid; gap: 0.4rem; }
 .character-moves .btn { background: rgba(12, 11, 20, 0.72); }
+.drawn-by { position: absolute; left: 0.6rem; bottom: 0.6rem; max-width: min(20rem, calc(100% - 8.5rem)); border: 1px solid var(--border); border-radius: 0.8rem; background: rgba(12, 11, 20, 0.72); font-size: 0.8rem; }
+.drawn-by[open] { z-index: 1; max-width: min(24rem, calc(100% - 1.2rem)); max-height: calc(100% - 1.2rem); overflow-y: auto; background: rgba(12, 11, 20, 0.94); }
+.drawn-by summary { padding: 0.35rem 0.7rem; cursor: pointer; }
+.drawn-by p { margin: 0; padding: 0 0.7rem 0.6rem; }
 .character-side { min-width: 0; padding: 0.75rem 1rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .character-side[hidden] { display: none; }
 .character-side [role='tabpanel'] { display: grid; gap: 0.35rem; }

@@ -80,6 +80,7 @@ fn frame(items: Vec<DrawItem>) -> FrameData {
             ambient: Vec3::splat(0.4),
             sun_direction: Vec3::new(0.3, 1.0, 0.7),
             sun_color: Vec3::splat(0.6),
+            soft: 0.0,
         },
         items,
         ..Default::default()

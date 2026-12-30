@@ -47,6 +47,7 @@ fn frame(items: Vec<DrawItem>, outlined: Vec<DrawItem>) -> FrameData {
             ambient: Vec3::ZERO,
             sun_direction: Vec3::Y,
             sun_color: Vec3::ZERO,
+            soft: 0.0,
         },
         items,
         outlined,

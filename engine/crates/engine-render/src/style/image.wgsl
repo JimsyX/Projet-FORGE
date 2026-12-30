@@ -216,7 +216,7 @@ fn fs_main(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
         out = crayon(p, encode_srgb(clamp(own, vec3<f32>(0.0), vec3<f32>(1.0))), !solid, light, cover, u);
     } else if (kind < 4.5) {
         out = comics(p, seen, light, cover, u);
-    } else if (cover > 0.0) {
+    } else if (cover > 0.0 && style.back.w > 0.5) {
         out = seen * (1.0 - 0.5 * creases(p, 26.0 * u));
     }
     var rgb = mix(seen, clamp(out, vec3<f32>(0.0), vec3<f32>(1.0)), style.params.y);

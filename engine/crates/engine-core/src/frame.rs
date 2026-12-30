@@ -213,6 +213,8 @@ pub struct Environment {
     pub sun_direction: Vec3,
     /// Couleur linéaire du soleil ; noir = pas de soleil.
     pub sun_color: Vec3,
+    /// À quel point le bord des ombres est flou en réaliste, en mètres de la scène ; 0 : net, le moins cher.
+    pub soft: f32,
 }
 
 impl Default for Environment {
@@ -222,6 +224,7 @@ impl Default for Environment {
             ambient: Vec3::splat(0.25),
             sun_direction: crate::demo::LIGHT_DIRECTION,
             sun_color: Vec3::splat(0.75),
+            soft: 0.0,
         }
     }
 }

@@ -28,7 +28,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use engine_assets::{Asset, AssetId, AssetInfo, Assets, Bundle, Limits, Status, decode_model};
-use engine_core::caps::{self, Device, GraphicsApi, Quality};
+use engine_core::caps::{self, Device, GraphicsApi, Quality, QualitySettings};
 use engine_core::clock::FrameClock;
 use engine_core::demo::cube_model;
 use engine_core::face::Mood;
@@ -153,23 +153,36 @@ pub async fn webgpu_self_test(
     Ok(Uint8Array::from(pixels.as_slice()))
 }
 
+/// Prépare le dessin en WebGL2 en demandant la carte la plus puissante : sur un portable qui en a deux, le
+/// navigateur prendrait sinon la plus économe. wgpu reçoit ensuite ce même contexte.
+fn prefer_strong_card(canvas: &HtmlCanvasElement) {
+    let wanted = Object::new();
+    set(&wanted, "antialias", false);
+    set(&wanted, "powerPreference", "high-performance");
+    let _ = canvas.get_context_with_context_options("webgl2", &wanted);
+}
+
 /// Démarre le moteur dans `canvas`. `force_webgl2` sert aux tests et aux appareils capricieux ;
-/// `mobile` vient de Forge (téléphone ou tablette) et choisit la qualité légère.
+/// `mobile` vient de Forge (téléphone ou tablette) et choisit la qualité légère ; `card` : ce que la page sait
+/// de la carte graphique, quand WebGPU ne donne pas son nom au moteur.
 #[wasm_bindgen(js_name = startEngine)]
 pub async fn start_engine(
     canvas: HtmlCanvasElement,
     force_webgl2: bool,
     mobile: bool,
+    card: Option<String>,
 ) -> Result<Engine, JsError> {
     install_panic_hook();
-    let backends = if force_webgl2 {
+    let webgl2 = force_webgl2 || !wgpu::util::is_browser_webgpu_supported().await;
+    let backends = if webgl2 {
+        prefer_strong_card(&canvas);
         wgpu::Backends::GL
     } else {
         wgpu::Backends::BROWSER_WEBGPU | wgpu::Backends::GL
     };
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = backends;
-    let instance = wgpu::util::new_instance_with_webgpu_detection(desc).await;
+    let instance = wgpu::Instance::new(desc);
 
     let (css_width, css_height) = (
         canvas.client_width().max(1) as f32,
@@ -206,8 +219,9 @@ pub async fn start_engine(
     ]
     .into_iter()
     .find(|s| !s.trim().is_empty())
-    .unwrap_or("")
-    .to_string();
+    .map(str::to_string)
+    .or(card)
+    .unwrap_or_default();
     let software =
         info.device_type == wgpu::DeviceType::Cpu || Device::looks_software(&adapter_name);
     let device_info = Device {
@@ -217,6 +231,7 @@ pub async fn start_engine(
         software,
     };
     let quality = Quality::choose(&device_info);
+    let settings = device_info.settings();
 
     let base = if api == GraphicsApi::WebGl2 {
         wgpu::Limits::downlevel_webgl2_defaults()
@@ -256,7 +271,14 @@ pub async fn start_engine(
     });
 
     let max_texture = device.limits().max_texture_dimension_2d;
-    let (width, height) = caps::drawing_size(css_width, css_height, 1.0, quality, max_texture, 1.0);
+    let (width, height) = caps::drawing_size(
+        css_width,
+        css_height,
+        1.0,
+        settings.max_pixel_ratio,
+        max_texture,
+        1.0,
+    );
     let surface_caps = surface.get_capabilities(&adapter);
     // Un format d'écran sans sRGB : la passe d'effets du moteur encode elle-même la couleur
     // (`post.wgsl`), comme en WebGPU. En WebGL2, un format sRGB ferait ajouter à wgpu sa propre
@@ -285,9 +307,11 @@ pub async fn start_engine(
         color_space: wgpu::SurfaceColorSpace::Auto,
     };
     configure(&canvas, &surface, &device, &config);
-    let samples = supported_sample_count(&adapter, quality.settings().msaa);
+    let samples = supported_sample_count(&adapter, settings.msaa);
     let mut renderer = Renderer::new(&device, &queue, format, width, height, samples);
-    renderer.set_shadow_size(quality.settings().shadow_size);
+    renderer.set_shadow_size(settings.shadow_size);
+    renderer.set_soft_shadows(settings.soft_shadows);
+    renderer.set_sketch(settings.sketch);
     let mut scene = Scene::new();
     demo::fill(&mut scene, 1);
 
@@ -301,6 +325,7 @@ pub async fn start_engine(
         clock: FrameClock::new(),
         device_info,
         quality,
+        settings,
         max_texture,
         errors,
         lost,
@@ -312,6 +337,7 @@ pub async fn start_engine(
         still: 0,
         just_drew: false,
         refined: false,
+        photos: Rc::default(),
         scene,
         step: FixedStep::new(),
         demo: demo::Demo::Cubes(1),
@@ -587,6 +613,7 @@ pub struct Engine {
     clock: FrameClock,
     device_info: Device,
     quality: Quality,
+    settings: QualitySettings,
     max_texture: u32,
     errors: Arc<AtomicU32>,
     lost: Arc<AtomicU32>,
@@ -605,6 +632,8 @@ pub struct Engine {
     just_drew: bool,
     /// L'image est fixe et montrée en pleine finesse, quelle que soit celle du mouvement.
     refined: bool,
+    /// Photos en cours : changer la taille de l'image les ferait attendre, et la page avec.
+    photos: Rc<Cell<u32>>,
     scene: Scene,
     step: FixedStep,
     demo: demo::Demo,
@@ -658,19 +687,22 @@ impl Engine {
             && self.playing.is_none()
             && self.moving.is_none()
             && self.assets.pending() == 0
+            && (self.refined || self.photos.get() == 0)
     }
 
     /// Met la zone de dessin à la taille de l'affichage, avec la finesse du moment.
     fn fit(&mut self) {
+        self.renderer
+            .set_sketch(self.settings.sketch && !self.refined);
         let (css_width, css_height, pixel_ratio) = self.css;
         let (width, height) = caps::drawing_size(
             css_width,
             css_height,
             pixel_ratio,
-            self.quality,
+            self.settings.max_pixel_ratio,
             self.max_texture,
             if self.refined {
-                1.0
+                self.settings.still_in(css_width, css_height)
             } else {
                 self.sharpness.scale()
             },
@@ -991,10 +1023,11 @@ impl Engine {
             }
         } else {
             self.still = self.still.saturating_add(1);
-            if self.still == STILL_TURNS
+            if self.still >= STILL_TURNS
                 && self.playing.is_none()
                 && self.moving.is_none()
                 && !self.refined
+                && self.photos.get() == 0
             {
                 // Le mouvement est fini : si la finesse avait baissé, une dernière image, nette.
                 self.refined = true;
@@ -1067,10 +1100,12 @@ impl Engine {
             size.0,
             size.1,
         );
+        let photos = self.photos.clone();
+        photos.set(photos.get() + 1);
         wasm_bindgen_futures::future_to_promise(async move {
-            let pixels = capture(&device, &queue, renderer, size, &frame)
-                .await
-                .map_err(|e| JsValue::from(fail("crashed", e)))?;
+            let pixels = capture(&device, &queue, renderer, size, &frame).await;
+            photos.set(photos.get() - 1);
+            let pixels = pixels.map_err(|e| JsValue::from(fail("crashed", e)))?;
             Ok(Uint8Array::from(pixels.as_slice()).into())
         })
     }
@@ -1169,6 +1204,11 @@ impl Engine {
         set(&o, "api", self.device_info.api.id());
         set(&o, "adapter", self.device_info.adapter.as_str());
         set(&o, "software", self.device_info.software);
+        set(
+            &o,
+            "integrated",
+            Device::looks_integrated(&self.device_info.adapter),
+        );
         set(&o, "mobile", self.device_info.mobile);
         set(&o, "compute", self.device_info.api.has_compute());
         set(&o, "quality", self.quality.profile_id());

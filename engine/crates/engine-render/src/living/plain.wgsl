@@ -15,7 +15,7 @@ fn shade(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, color: vec3<f32>, shininess: 
     return Lit(color * ndl, color * glint);
 }
 
-fn gather(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, shininess: f32) -> Lit {
+fn gather(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, shininess: f32, at: vec2<f32>) -> Lit {
     let sun = shade(n, v, g.sun_dir.xyz, g.sun_color.rgb, shininess);
     var diffuse = g.ambient.rgb + sun.diffuse;
     var spec = sun.spec;

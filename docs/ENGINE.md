@@ -166,7 +166,7 @@ apps/forge-web/src/views/EngineLab.tsx   Page « BoréalFX »
 - **Quatre passes au lieu de deux**, seulement quand un style est choisi (`engine-render/src/style.rs` et `src/style/*.wgsl`) : 1. **ombres** (la scène vue du soleil) ; 2. **formes** (pour chaque point : vers où regarde la surface, et à quelle distance) ; 3. **surface** (la scène éclairée à la façon du style) ; 4. **image** (traits, hachures, trame ou creux, puis mélange avec l'intensité).
 - **Sans style, rien ne change** : ni programme, ni image de travail en plus ; l'image est la même **au point près** qu'avant 14k (vérifié). À 0 %, un style redonne exactement l'image normale.
 - **Où passe un trait** : là où la distance saute, ou là où la surface tourne d'un coup. Un sol plat vu de biais n'en a jamais, ni le bord de l'image. L'épaisseur suit la taille de l'image : une photo plus grande garde le même dessin.
-- **Ombres** : du soleil seulement ; les objets sans éclairage (lampes) n'en font pas. Image d'ombre de 2 048 points en qualité Standard, 1 024 en Légère.
+- **Ombres** : du soleil seulement ; les objets sans éclairage (lampes) n'en font pas. Image d'ombre de 2 048 points en qualité Standard, 1 024 en Légère, 512 sans carte graphique (ADR-177).
 - **Couche 2D** : pas d'ombre ni de contour ; dans le crayonné, les textes blancs sont repassés à la mine grise pour rester lisibles sur le papier.
 
 ### Le style d'un jeu (14k-2)
@@ -185,7 +185,7 @@ Dans l'éditeur de scène, **🎨 Style du jeu** choisit le style et son intensi
 |---|---|---|
 | Noir et blanc | Rien | Une passe d'effets |
 | Contours (animé, crayonné, comics) | Écrire plusieurs images à la fois, avec des mélanges différents | Une passe « formes » à part, dans une image ordinaire de 8 bits par composante (normale sur 2, distance sur 2) |
-| Ombres (les quatre styles) | Rien | Une image de profondeur comparée par la carte, 9 lectures |
+| Ombres (les quatre styles) | Rien | Une image de profondeur comparée par la carte, 9 lectures (12 pour un bord doux, ADR-177) |
 | Creux (réaliste) | Un calcul sur la carte (« compute ») | 10 paires de lectures dans la passe finale |
 | Papier, hachures, trame | Rien | Motifs calculés à partir de la place du point, sans image à télécharger |
 
@@ -684,6 +684,29 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 - **Vérifié** : sur des corps très différents (musclé, rond, mince, grand, petit), aucune bretelle ni poche avalée par la veste, aucune mèche dans le tissu (`characters.test.ts`) ; au format téléphone, la tenue mise d'un toucher, retirée, remise par « Annuler », puis exportée ; en marchant, rien ne traverse.
 - **Pas encore** : les armes et le sac à dos, d'autres grades ou d'autres armées ; le ceinturon et la gourde ne ballottent pas (14q-4).
 
+### La lumière d'un studio, et qui dessine (ADR-177)
+
+> **En clair** : un personnage se règle mieux sous une bonne lumière. Le créateur l'éclaire comme un studio photo, avec une ombre au bord doux. La carte graphique dessine ; s'il n'y en a pas, le processeur la remplace avec des réglages plus légers, et l'écran le dit.
+
+- **Quatre ingrédients**, ceux du style « Réaliste » : la lumière **hémisphérique** (ciel bleuté au-dessus, sol plus chaud dessous), un **soleil** avec son ombre, la **courbe de film** (`toneMapping` : le clair ne brûle pas, la peau garde sa teinte) et les **creux** assombris. Le moteur les avait déjà ; le créateur ne les allumait pas.
+- **Ombre au bord doux** (`Environment.soft`, en mètres) : 12 lectures en spirale, tournées à chaque point. L'image d'ombre se resserre sur le personnage au lieu de couvrir tout le sol : elle est plus fine à taille égale. À 0, l'ancienne ombre, au point près : les scènes et les jeux déjà faits gardent la leur.
+- **Tourner autour ne recalcule pas l'ombre** : elle n'est refaite que si le personnage, la lumière ou ses images changent.
+- **Pas de Three.js** : c'est un autre moteur, écrit pour le même travail. Le nôtre dessine déjà avec WebGPU, ou WebGL2 à défaut. Les deux ensemble feraient deux fois le poids sans rien ajouter.
+
+| Ce qui dessine | Points par point d'écran | Bords lissés | Image d'ombre | Ombre |
+|---|---|---|---|---|
+| Carte graphique | 2 au plus (1,5 en Légère) | ×4 | 2 048 (1 024 en Légère) | douce |
+| Carte rangée dans le processeur (PC sans carte dédiée) | 1,5 au plus | ×4 | 1 024 au plus | douce |
+| Processeur seul | 1 en mouvement, jusqu'à **2 au repos** (les bords deviennent lisses), sans dépasser 1,6 million de points | non | 512 | bord plus net ; creux au repos seulement |
+
+- **L'image finie se sait** : `data-resting` vaut `true` sur le canvas quand plus rien ne bouge et que l'image a toute sa finesse. Une photo en cours passe avant l'affinage : sinon, une carte très lente figerait la page.
+- **La bonne carte** : le moteur demande la plus puissante, en WebGPU comme en WebGL2. C'est une demande : sur un portable qui en a deux, Windows peut décider autrement.
+- **« ⚡ Carte graphique » ou « 🖥️ Processeur seul »** en bas du personnage : on touche pour lire le nom de la carte, ou comment activer l'accélération matérielle.
+- **Forge installé sur Ubuntu** : son navigateur intégré répond « Apple GPU » quoi qu'il arrive (constaté sur un Ubuntu 22.04 sans carte). L'étiquette dit alors « 🎨 Qui dessine ? » au lieu d'annoncer une carte ; sans carte, les réglages plus légers ne s'appliquent pas là, mais la finesse baisse toute seule.
+- **Mesuré** sans carte graphique (WebGL2 logiciel, 598 × 628, en tournant autour d'Inès) : la même lumière passait de 44 ms par image à moitié de finesse, à **30 ms à 70 % de finesse**, soit deux fois plus de points en un tiers de temps en moins. L'ancienne image, sans lumière, prenait 34 ms en pleine finesse.
+- **Pas mesuré** : la vitesse sur une vraie carte graphique et sur un téléphone. Il n'y en a pas ici.
+- **Limite** : dans un jeu, le personnage prend la lumière et le style du jeu, pas celle du studio.
+
 ## 6 novodecies. Marcher juste (14q-4a)
 
 > **En clair** : avant, un personnage partait et s'arrêtait d'un coup, ses pieds glissaient sur le sol, et il restait coincé dans plus d'un escalier sur deux ; dans les autres, ses jambes passaient à travers les marches. Maintenant, il prend son élan, pose chaque pied et le laisse où il est, plie le genou sur une marche et se penche dans une montée.
@@ -913,6 +936,7 @@ La CSP de l'application autorisait déjà le WebAssembly (`'wasm-unsafe-eval'`),
 - **Photo refusée par la carte graphique** (vu sur l'émulateur Android, corrigé en 14n-1) : WebGL2 ne prévient pas quand il refuse la zone de dessin d'une photo ; elle était **noire**, et pourtant annoncée comme enregistrée. La façade demande maintenant à la carte graphique si elle a refusé : la photo est refaite **une fois** avec une zone neuve, puis l'échec est dit et rien n'est enregistré. Vérifié en faisant refuser la carte graphique exprès, dans le navigateur.
 - **Programmes sur un vrai pilote de téléphone** : certaines cartes OpenGL ES 3.0 (dont celle de l'émulateur Android) perdent les réglages d'un programme qui a un **tableau constant global**, et **rabotent les entiers plus grands que 2 147 483 647**. Un test Rust (`the_shaders_translate_to_webgl2`) refuse les deux dans tous nos programmes.
 - **Limite connue** : dans Chromium **sans écran**, configurer un canvas WebGPU détruit la carte virtuelle. Le test WebGPU dessine donc **hors écran** (« Vérifier WebGPU »). Sur un vrai appareil, le canvas WebGPU fonctionne normalement ; c'est à vérifier sur ton téléphone et ton ordinateur.
+- **Lumière de studio et carte graphique (ADR-177)** : rendu réel hors écran : le bord doux est plus large que le bord net ; tourner autour garde la même ombre et donne **au point près** l'image d'un moteur neuf ; le modèle bouge, l'ombre le suit ; sans creux, l'image reste proche, et la complète revient à l'identique. Réglages de chaque sorte de carte et noms de cartes : essais unitaires. Dans le navigateur : l'écran dit « Processeur seul » et explique comment activer une carte.
 - **Arrêt net du moteur (ADR-176)** : Vitest : un moteur qui s'arrête au milieu d'un calcul, puis refuse tout, prévient quand même, une seule fois et avec la première cause. Essai d'Ubuntu (`tests/linux`) : le réglage qui évite la panne de WebKitGTK arrive jusqu'à la page avant la version 2.52, et il est absent après (`apps/player-desktop/src/webkit.rs`).
 
 ## 10. Budgets et construction

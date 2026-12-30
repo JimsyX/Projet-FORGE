@@ -28,6 +28,7 @@ fn frame(material: MaterialData, turn: f32, sun: Vec3) -> FrameData {
             ambient: Vec3::splat(0.05),
             sun_direction: sun,
             sun_color: Vec3::splat(0.7),
+            soft: 0.0,
         },
         items: vec![DrawItem {
             // Le plan de base, relevé : le haut de son image est en haut.

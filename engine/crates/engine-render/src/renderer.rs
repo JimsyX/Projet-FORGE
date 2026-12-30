@@ -6,9 +6,10 @@ use std::sync::Arc;
 use bytemuck::{Pod, Zeroable};
 use engine_core::face::Morph;
 use engine_core::frame::{
-    DrawItem, FrameData, MAX_POINT_LIGHTS, MaterialData, MeshId, MeshKind, QuadKind, TextureId,
+    DrawItem, FaceData, FrameData, MAX_POINT_LIGHTS, MaterialData, MeshId, MeshKind, QuadKind,
+    TextureId,
 };
-use engine_core::glam::Vec3;
+use engine_core::glam::{Mat4, Vec3};
 use engine_core::matter::MatterKind;
 use engine_core::recipe::{MAX_RECIPES, MAX_VALUES, Recipe, RecipeProblem, check_recipes};
 use engine_core::rig::{BoneRows, Grip};
@@ -615,6 +616,49 @@ impl ScenePipelines {
     }
 }
 
+/// Ce que montre l'image des ombres : tant que rien n'y a bougé, elle n'est pas redessinée.
+#[derive(Default)]
+struct Shaded {
+    sun: Mat4,
+    batch: Vec<Instance>,
+    draws: Vec<Draw>,
+    bones: Vec<BoneRows>,
+    faces: Vec<FaceData>,
+    drawn: u64,
+}
+
+impl Shaded {
+    /// Faut-il redessiner les ombres de cette image ? `changed` : une forme ou un réglage vient de changer.
+    fn follow(
+        &mut self,
+        changed: bool,
+        sun: Mat4,
+        batch: &[Instance],
+        draws: &[Draw],
+        frame: &FrameData,
+    ) -> bool {
+        if !changed
+            && self.drawn > 0
+            && self.sun == sun
+            && self.draws == draws
+            && self.bones == frame.bones
+            && self.faces == frame.faces
+            && bytemuck::cast_slice::<_, u8>(&self.batch) == bytemuck::cast_slice::<_, u8>(batch)
+        {
+            return false;
+        }
+        self.sun = sun;
+        self.batch.clear();
+        self.batch.extend_from_slice(batch);
+        self.draws.clear();
+        self.draws.extend_from_slice(draws);
+        self.bones.clone_from(&frame.bones);
+        self.faces.clone_from(&frame.faces);
+        self.drawn += 1;
+        true
+    }
+}
+
 /// Dessine une image ([`FrameData`]) dans une texture (l'écran ou une image hors écran) :
 /// 1. la **passe de scène** dessine la 3D puis la couche 2D dans une image intermédiaire ;
 /// 2. la **passe d'effets** recopie cette image vers l'écran en appliquant l'effet choisi.
@@ -659,6 +703,12 @@ pub struct Renderer {
     /// Les passes des styles graphiques ; rien tant qu'aucun style n'a été choisi.
     style: Option<StyleKit>,
     shadow_size: u32,
+    /// L'appareil peut-il adoucir le bord des ombres quand la scène le demande ?
+    soft_shadows: bool,
+    /// Voir [`Self::set_sketch`].
+    sketch: bool,
+    /// Ce que montre déjà l'image des ombres.
+    shaded: Shaded,
     /// Combien d'os une image peut contenir sur cet appareil.
     max_bones: usize,
     format: wgpu::TextureFormat,
@@ -839,6 +889,7 @@ impl Renderer {
         copy.next_id = self.next_id;
         copy.set_effect(self.effect, self.intensity);
         copy.shadow_size = self.shadow_size;
+        copy.soft_shadows = self.soft_shadows;
         copy.made = self
             .made
             .iter()
@@ -1079,6 +1130,9 @@ impl Renderer {
             intensity: 1.0,
             style: None,
             shadow_size: DEFAULT_SHADOW_SIZE,
+            soft_shadows: true,
+            sketch: false,
+            shaded: Shaded::default(),
             max_bones: bend::capacity(device),
             format,
             sample_count,
@@ -1426,20 +1480,45 @@ impl Renderer {
         self.redraw = true;
     }
 
+    /// Adoucir le bord des ombres quand la scène le demande ([`Environment::soft`]) : douze lectures par
+    /// point au lieu de neuf, plus écartées. Sans carte graphique, mieux vaut s'en passer.
+    ///
+    /// [`Environment::soft`]: engine_core::frame::Environment::soft
+    pub fn set_soft_shadows(&mut self, soft: bool) {
+        self.soft_shadows = soft;
+        self.redraw = true;
+    }
+
+    /// Une image en mouvement, sur un appareil qui peine : le réaliste s'y passe des creux ombrés, qui
+    /// demandent de dessiner tous les objets une fois de plus.
+    pub fn set_sketch(&mut self, sketch: bool) {
+        self.redraw |= self.sketch != sketch;
+        self.sketch = sketch;
+    }
+
+    fn sketched(&self) -> bool {
+        self.sketch && self.effect == PostEffect::Realistic
+    }
+
+    /// Combien de fois l'image des ombres a été dessinée.
+    pub fn shadows_drawn(&self) -> u64 {
+        self.shaded.drawn
+    }
+
     /// Un style est-il à dessiner ? À une intensité nulle, l'image est l'image normale : on
     /// prend le chemin normal.
     fn styled(&self) -> bool {
         self.effect.is_style() && self.intensity > 0.0
     }
 
-    /// Prépare les passes du style pour cette image. Renvoie vrai si le soleil fait des ombres.
+    /// Prépare les passes du style pour cette image. Renvoie la vue du soleil, s'il fait des ombres.
     fn prepare_style(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         frame: &FrameData,
         encode: f32,
-    ) -> bool {
+    ) -> Option<Mat4> {
         let env = frame.environment;
         let bounds = (env.sun_color.max_element() > 0.0)
             .then(|| {
@@ -1454,10 +1533,32 @@ impl Renderer {
         let shadow_size = self
             .shadow_size
             .min(device.limits().max_texture_dimension_2d);
-        let sun =
-            bounds.and_then(|b| style::sun_view(b, &frame.camera, env.sun_direction, shadow_size));
-        let (look, far, unit, perspective) =
+        // Des ombres douces demandent une image des ombres serrée sur ce qui en fait : sous lui, le sol ne
+        // fait d'ombre à personne.
+        let casters = (env.soft > 0.0)
+            .then(|| {
+                (frame.items.iter())
+                    .filter(|i| {
+                        !i.material.unlit && i.mesh != MeshKind::Plane && i.model.is_finite()
+                    })
+                    .filter_map(|i| self.placed(i, frame))
+                    .reduce(Bounds::union)
+            })
+            .flatten();
+        let sun = bounds.and_then(|b| {
+            let casters = casters.unwrap_or(b);
+            style::sun_view(b, casters, &frame.camera, env.sun_direction, shadow_size)
+        });
+        // Le flou, en part de l'image des ombres ; un appareil sans carte graphique s'en passe.
+        let soft = if self.soft_shadows { env.soft } else { 0.0 };
+        let blur = sun.map_or(0.0, |s| soft / (s.texel * shadow_size as f32));
+        let (look, mut far, unit, perspective) =
             style::camera_data(&frame.camera, self.width, self.height);
+        if let Some(all) = bounds.filter(|_| env.soft > 0.0) {
+            // Vu de très près : l'image des formes ne range que ce qui est là, et garde ses détails.
+            let away = (all.center - frame.camera.eye).dot(look) + all.half.dot(look.abs());
+            far = far.min((away * 1.05).max(1.0));
+        }
         let [r, g, b] = crate::BACKGROUND_SRGB.map(|c| crate::srgb_to_linear(c) as f32);
         let uniforms = StyleUniforms {
             params: [
@@ -1470,11 +1571,11 @@ impl Renderer {
             look: look.extend(far).to_array(),
             sun: [
                 1.0 / shadow_size as f32,
-                sun.map_or(0.0, |s| s.texel * 2.0),
+                sun.map_or(0.0, |s| s.texel * 2.0 + soft * 0.35),
                 if sun.is_some() { self.intensity } else { 0.0 },
-                0.0,
+                blur,
             ],
-            back: [r, g, b, 1.0],
+            back: [r, g, b, if self.sketched() { 0.0 } else { 1.0 }],
             sun_matrix: sun.map_or(Default::default(), |s| s.matrix.to_cols_array_2d()),
         };
         if self
@@ -1505,7 +1606,7 @@ impl Renderer {
                 &uniforms,
             );
         }
-        sun.is_some()
+        sun.map(|s| s.matrix)
     }
 
     /// Dessine les objets qui se plient, ou les autres, avec le programme déjà choisi (passes
@@ -2135,7 +2236,7 @@ impl Renderer {
         target: &wgpu::TextureView,
         frame: &FrameData,
     ) {
-        self.redraw = false;
+        let changed = std::mem::take(&mut self.redraw);
         self.drawn_at = frame.time;
         self.prepare_faces(device, queue, frame);
         self.batch(frame);
@@ -2155,7 +2256,13 @@ impl Renderer {
         };
         queue.write_buffer(&self.post_uniforms, 0, bytemuck::bytes_of(&post));
         let styled = self.styled();
-        let shadows = styled && self.prepare_style(device, queue, frame, encode);
+        // Le soleil et les objets n'ont pas bougé (la caméra tourne) : l'image des ombres sert encore.
+        let shadows = match styled.then(|| self.prepare_style(device, queue, frame, encode)) {
+            Some(Some(sun)) => self
+                .shaded
+                .follow(changed, sun, &self.batch, &self.draws, frame),
+            _ => false,
+        };
         if !styled && let Some(kit) = &mut self.style {
             // Plus de style : ses images de travail rendent leur mémoire.
             kit.forget_images();
@@ -2175,7 +2282,7 @@ impl Renderer {
             let bent = bent.and_then(|b| b.style.as_ref());
             let shapes = |pass: &mut wgpu::RenderPass<'_>, bent| self.draw_shapes(pass, bent);
             let cut = |pass: &mut wgpu::RenderPass<'_>, step| self.draw_cut(pass, step, true);
-            kit.before_scene(&mut encoder, shadows, bent, shapes, cut);
+            kit.before_scene(&mut encoder, (shadows, !self.sketched()), bent, shapes, cut);
         }
         {
             let t = &self.targets;

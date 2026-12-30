@@ -9,6 +9,7 @@ import { downloadFile } from '../conception/download.ts';
 import { isSiteProject } from '../site/store.ts';
 import { webGameOf } from '../webgame/about.ts';
 import { BODY, BODY_ZONES, canPull, FACE_ZONES, metres, ONE_COLOR, pulled, SIMPLE, SKIN_ZONES, TABS, TRAITS, type SkinZone, type Tab } from './choices.ts';
+import { DrawnByNote } from './DrawnByNote.tsx';
 import { CharacterSlider, Fine, Picks, Swatches } from './controls.tsx';
 import { attachFaceGestures } from './gestures.ts';
 import { gamesWith, updateInGame, type GameUse } from './in-games.ts';
@@ -28,6 +29,9 @@ const FULL = 'Les changements n’ont pas pu être gardés : le stockage de cet 
 /** Dans les onglets « Corps » et « Peau », ce qu'il porte pour qu'on le voie bien. Son choix de tenue ne change pas. */
 const WEARS = { slip: 'En maillot', short: 'En tenue de sport', '': 'Habillé' } as const;
 type Wears = keyof typeof WEARS;
+/** La lumière d'un studio photo : ciel et sol, soleil et ombres douces, courbe de film. */
+const STUDIO_LOOK = { style: 'realiste', intensity: 100 } as const;
+
 const light = (r: Recipe, wears: Wears): Recipe => {
   if (!wears) return r;
   const outfit = wornOutfit({ ...r, outfit: wears, topWear: wears, bottomWear: wears });
@@ -139,7 +143,7 @@ export default function CharacterEditor({ character }: { character: Character })
       characterLibrary().then((l) => alive.current && setLibrary(l), failed);
       startEngine(canvas.current, { load: loadEngine, mobile: mobileDevice, onError: (e) => (setProblem(e.message), setEngine(undefined)) }).then((handle) => {
         if (!alive.current) return handle.stop();
-        applyLook(handle, undefined);
+        applyLook(handle, STUDIO_LOOK);
         setEngine(handle);
       }, failed);
     }
@@ -319,6 +323,7 @@ export default function CharacterEditor({ character }: { character: Character })
             </p>
           )}
           {ready && tab === 'visage' && <p className="conception-size">{pull ? `Tu modèles ${pull}` : 'Tire sur son visage'}</p>}
+          {ready && engine && <DrawnByNote info={engine.info} />}
           {ready && (
             <div className="character-moves">
               <button type="button" className="btn btn-small" onClick={() => engine?.faceAsset({ mood: 'joy' })} data-testid="character-smile">
