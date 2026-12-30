@@ -1042,6 +1042,7 @@ input[aria-invalid='true'] { border-color: var(--danger); }
   .character-head { margin-bottom: 0.5rem; }
   .character-head h1 { font-size: 1.35rem; }
   .character-side { padding: 0.35rem 0.8rem 0.9rem; }
+  .character-editor { top: 3.6rem; }
   .character-editor .character-layout, .character-editor .character-layout[data-controls-open='false'] { position: relative; grid-template-columns: minmax(0, 1fr); }
   .character-editor .character-view { z-index: 0; height: 100%; }
   .character-editor .character-side { position: absolute; inset: 0 0 0 auto; z-index: 1; width: min(26rem, 100%); padding: 0.5rem 0.75rem 0.75rem; }
