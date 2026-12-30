@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { motionMode } from '../src/motion.ts';
-import { ALL, destinationCommands, isCurrent, normalize, PRIMARY, searchCommands, SECONDARY } from '../src/nav.ts';
+import { ALL, destinationCommands, groupedDestinations, isCurrent, normalize, PRIMARY, searchCommands, SECONDARY } from '../src/nav.ts';
 import { href, parse } from '../src/router.ts';
 
 describe('adresses (phase 13a)', () => {
@@ -27,6 +27,13 @@ describe('navigation', () => {
     expect(PRIMARY[1]!.short).toBe('Concevoir');
     expect(SECONDARY.map((d) => d.label)).toContain('Contrôle');
     expect(new Set(ALL.map((d) => d.route.name)).size).toBe(ALL.length);
+  });
+  it('le menu est rangé par thème : la 3D au même endroit, chaque destination une seule fois', () => {
+    const groups = groupedDestinations();
+    const routes = (id: string) => groups.find((g) => g.id === id)!.items.map((d) => d.route.name);
+    expect(routes('3d')).toEqual(['conception', 'personnages', 'moteur']);
+    expect(groups.flatMap((g) => g.items.map((d) => d.route.name)).sort()).toEqual(ALL.map((d) => d.route.name).sort());
+    expect(groupedDestinations(PRIMARY.slice(0, 4)).some((g) => g.items.some((d) => d.route.name === 'creer'))).toBe(false);
   });
   it('un projet ouvert compte comme « Projets »', () => {
     const projets = PRIMARY[2]!;

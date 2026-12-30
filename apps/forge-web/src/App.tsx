@@ -5,7 +5,7 @@ import { ForgeMark, Icon } from './components/Icon.tsx';
 import { useControl } from './control.ts';
 import { forge, startForge } from './forge.ts';
 import { useMotionMode } from './motion.ts';
-import { isCurrent, PRIMARY, SECONDARY, type Destination } from './nav.ts';
+import { groupedDestinations, isCurrent, PRIMARY, type Destination } from './nav.ts';
 import { isDesktop, loadDesktop } from './platform.ts';
 import { href, useRoute, type Route } from './router.ts';
 import Create from './views/Create.tsx';
@@ -32,7 +32,9 @@ const ShapeLibrary = lazy(() => import('./views/ShapeLibrary.tsx'));
 
 /** Les onglets du téléphone, et ce qui est rangé dans la feuille « Plus ». */
 const TABS = PRIMARY.slice(0, 4);
-const SHEET = [...PRIMARY.slice(4), ...SECONDARY];
+const GROUPS = groupedDestinations();
+const SHEET_GROUPS = groupedDestinations(TABS);
+const SHEET = SHEET_GROUPS.flatMap((g) => g.items);
 
 /** Clé d'une page : change quand on change de page (pas d'onglet), pour rejouer l'entrée en douceur. */
 // Chaque projet a sa page, et sa scène dans BoréalFX (14g) : changer de projet relance la page.
@@ -129,9 +131,14 @@ export default function App() {
           <span className="brand-name">Forge</span>
         </a>
         <nav aria-label="Navigation principale" className="rail-nav">
-          {PRIMARY.map((d) => link(d, 'rail'))}
-          <hr />
-          {SECONDARY.map((d) => link(d, 'rail'))}
+          {GROUPS.map((g) => (
+            <div key={g.id} role="group" aria-label={g.label} className="nav-group">
+              <p className="nav-group-title" aria-hidden>
+                {g.label}
+              </p>
+              {g.items.map((d) => link(d, 'rail'))}
+            </div>
+          ))}
         </nav>
         <button className="rail-search" onClick={openPalette} title="Rechercher (Ctrl K)">
           <Icon name="search" size={20} />
@@ -202,7 +209,14 @@ export default function App() {
                 <Icon name="close" size={22} />
               </button>
             </div>
-            <div className="sheet-links">{SHEET.map((d) => link(d, 'sheet'))}</div>
+            {SHEET_GROUPS.map((g) => (
+              <div key={g.id} role="group" aria-label={g.label}>
+                <p className="nav-group-title" aria-hidden>
+                  {g.label}
+                </p>
+                <div className="sheet-links">{g.items.map((d) => link(d, 'sheet'))}</div>
+              </div>
+            ))}
             <ul className="eco eco-row" aria-label="Écosystème">
               <li className="eco-forge" aria-current="true">Forge</li>
               <li className="eco-hope">Hope</li>
