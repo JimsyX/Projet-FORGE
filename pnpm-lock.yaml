@@ -411,6 +411,8 @@ importers:
 
   packages/site: {}
 
+  packages/skills: {}
+
   packages/web-app:
     dependencies:
       brotli-dec-wasm:
