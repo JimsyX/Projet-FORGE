@@ -5,6 +5,7 @@ import type { NearPart } from '@eco/engine';
 export const TABS = [
   { id: 'visage', label: 'Visage' },
   { id: 'corps', label: 'Corps' },
+  { id: 'anatomie', label: 'Anatomie' },
   { id: 'peau', label: 'Peau' },
   { id: 'cheveux', label: 'Cheveux' },
   { id: 'tenue', label: 'Tenue' },
@@ -25,8 +26,8 @@ export const FACE_ZONES = [
   { id: 'cou', label: 'Cou', pull: 'le cou' },
 ] as const;
 
-/** Les parties du corps, dans les réglages fins. */
-export const BODY_ZONES = ['buste', 'hanches', 'jambes'];
+/** Les parties du corps et les réglages anatomiques. */
+export const BODY_ZONES = ['buste', 'jambes'];
 
 /** Combien de curseurs une partie du visage montre avant « Réglages fins ». */
 export const SIMPLE = 2;

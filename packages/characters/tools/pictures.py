@@ -1,4 +1,4 @@
-"""Les images du créateur : peaux, cheveux, tissus, yeux, dents. Allégées, sans emblème, et toujours habillées."""
+"""Les images du créateur : peaux, cheveux, tissus, yeux, dents. Allégées, sans emblème."""
 import os
 
 import numpy as np

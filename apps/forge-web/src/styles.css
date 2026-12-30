@@ -1001,9 +1001,11 @@ input[aria-invalid='true'] { border-color: var(--danger); }
 .character-head .page-head-actions { flex-wrap: nowrap; }
 .character-layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(20rem, 1fr); gap: 1rem; align-items: start; }
 .character-view { position: sticky; top: 0.75rem; aspect-ratio: auto; height: min(42rem, calc(100svh - 9rem)); }
+.character-controls-toggle { position: absolute; top: 0.75rem; right: 0.75rem; z-index: 2; background: rgba(12, 11, 20, 0.92); }
 .character-moves { position: absolute; right: 0.6rem; bottom: 0.6rem; display: grid; gap: 0.4rem; }
 .character-moves .btn { background: rgba(12, 11, 20, 0.72); }
 .character-side { min-width: 0; padding: 0.75rem 1rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.character-side[hidden] { display: none; }
 .character-side [role='tabpanel'] { display: grid; gap: 0.35rem; }
 /* Six onglets : serrés sur un téléphone étroit ; si l'écriture est agrandie, ils glissent au lieu de dépasser. */
 .character-tabs { display: flex; gap: clamp(0rem, 1vw - 0.15rem, 0.15rem); margin-bottom: 0.75rem; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
@@ -1018,6 +1020,17 @@ input[aria-invalid='true'] { border-color: var(--danger); }
 .character-own input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .character-own:focus-within { outline: 3px solid #fff; outline-offset: 2px; }
 .character-place { display: grid; gap: 0.5rem; margin: 0.5rem 0; }
+.character-editor.page { max-width: none; margin: 0; }
+.character-editor { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; min-height: 0; padding: max(0.65rem, env(safe-area-inset-top)) max(0.65rem, env(safe-area-inset-right)) max(0.65rem, env(safe-area-inset-bottom)) max(0.65rem, env(safe-area-inset-left)); overflow: hidden; overscroll-behavior: contain; background: var(--bg); }
+.character-editor .character-head { flex: 0 0 auto; }
+.character-editor .character-layout { flex: 1 1 auto; min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(20rem, min(28rem, 38vw)); gap: 0.75rem; }
+.character-editor .character-layout[data-controls-open='false'] { grid-template-columns: minmax(0, 1fr); }
+.character-editor .character-view { position: relative; top: auto; height: auto; min-height: 0; border-color: var(--border-strong); background: radial-gradient(ellipse at 50% 35%, #30394d 0%, #1b2030 55%, #11141d 100%); }
+.character-editor .character-side { display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-color: var(--border-strong); background: var(--surface-solid); box-shadow: var(--shadow); }
+.character-editor .character-side[hidden] { display: none; }
+.character-editor .character-tabs { flex: 0 0 auto; }
+.character-editor .character-side [role='tabpanel'] { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.character-editor .conception-param > input[type='range'] { min-height: 28px; cursor: pointer; }
 /* Au téléphone, le personnage reste à l'écran pendant qu'on fait défiler ses réglages. */
 @media (max-width: 900px) {
   .character-layout { grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }
@@ -1025,6 +1038,9 @@ input[aria-invalid='true'] { border-color: var(--danger); }
   .character-head { margin-bottom: 0.5rem; }
   .character-head h1 { font-size: 1.35rem; }
   .character-side { padding: 0.35rem 0.8rem 0.9rem; }
+  .character-editor .character-layout, .character-editor .character-layout[data-controls-open='false'] { position: relative; grid-template-columns: minmax(0, 1fr); }
+  .character-editor .character-view { z-index: 0; height: 100%; }
+  .character-editor .character-side { position: absolute; inset: 0 0 0 auto; z-index: 1; width: min(26rem, 100%); padding: 0.5rem 0.75rem 0.75rem; }
 }
 
 /* Forge AI : la conversation (ADR-169) */

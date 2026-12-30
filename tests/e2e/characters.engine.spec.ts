@@ -34,6 +34,11 @@ test('14q-3b : on modèle son visage du doigt, on voit son corps en direct, tout
   await expect.poll(() => photos.evaluateAll((all) => all.every((i) => (i as HTMLImageElement).naturalWidth === 256))).toBe(true);
   await page.getByTestId('start-Inès').click();
   await ready(page);
+  await page.getByTestId('character-controls-toggle').click();
+  await expect(page.getByTestId('character-controls-toggle')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByTestId('character-controls')).toBeHidden();
+  await page.getByTestId('character-controls-toggle').click();
+  await expect(page.getByTestId('character-controls')).toBeVisible();
 
   // Un doigt sur son visage, vers l'extérieur : la partie touchée s'élargit. Un seul geste, une seule étape à annuler.
   const box = (await view(page).locator('canvas').boundingBox())!;
@@ -75,12 +80,18 @@ test('14q-3b : on modèle son visage du doigt, on voit son corps en direct, tout
   expect((await kept(page))[0]!.recipe.outfit).toBe('female_casualsuit01');
 
   await page.getByTestId('tab-tenue').click();
-  // Le torse nu n'est proposé qu'aux silhouettes masculines ; il n'y a jamais de choix « sans ».
-  for (const bare of ['short', 'slip']) await expect(page.getByTestId(`outfit-${bare}`)).toHaveCount(0);
-  await page.getByTestId('outfit-bikini').click();
-  await expect.poll(async () => (await kept(page))[0]!.recipe.outfit).toBe('bikini');
-  await expect(page.getByTestId('outfit-none')).toHaveCount(0);
-  await page.getByTestId('outfit-female_sportsuit01').click();
+  await page.getByTestId('topWear-bikini').click();
+  await page.getByTestId('bottomWear-slip').click();
+  await expect.poll(async () => (await kept(page))[0]!.recipe.topWear).toBe('bikini');
+  await expect.poll(async () => (await kept(page))[0]!.recipe.bottomWear).toBe('slip');
+  await page.getByTestId('tab-anatomie').click();
+  await push(page, 'fine-breast-volume-vert-up', 0.8);
+  await expect.poll(async () => (await kept(page))[0]!.recipe.fine['breast-volume-vert-up']).toBe(0.8);
+  await page.getByTestId('character-undress').click();
+  await expect.poll(async () => (await kept(page))[0]!.recipe.topWear).toBe('');
+  await expect.poll(async () => (await kept(page))[0]!.recipe.bottomWear).toBe('');
+  await page.getByTestId('tab-tenue').click();
+  await page.getByTestId('topWear-female_sportsuit01').click();
   await page.getByTestId('tab-jeu').click();
   await page.getByTestId('character-name').fill('Athéna');
   await page.getByTestId('character-name').press('Enter');
