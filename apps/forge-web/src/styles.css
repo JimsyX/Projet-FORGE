@@ -1013,7 +1013,7 @@ input[aria-invalid='true'] { border-color: var(--danger); }
 .character-side [role='tabpanel'] { display: grid; gap: 0.35rem; }
 /* Six onglets : serrés sur un téléphone étroit ; si l'écriture est agrandie, ils glissent au lieu de dépasser. */
 .character-tabs { display: flex; gap: clamp(0rem, 1vw - 0.15rem, 0.15rem); margin-bottom: 0.75rem; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
-.character-tabs button { flex: 1 0 auto; min-height: 44px; padding: 0.55rem clamp(0.15rem, 4vw - 0.7rem, 0.4rem); border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: inherit; font-size: clamp(0.85rem, 4vw, 1rem); cursor: pointer; }
+.character-tabs button { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0.55rem clamp(0.1rem, 4vw - 0.7rem, 0.4rem); border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: inherit; font-size: clamp(0.7rem, 3.4vw, 1rem); cursor: pointer; }
 .character-tabs button[aria-selected='true'] { color: var(--text); border-bottom-color: var(--accent); }
 .character-choice { margin: 0.25rem 0 0.5rem; }
 .character-choice > p { margin: 0 0 0.35rem; font-size: 0.9rem; }
