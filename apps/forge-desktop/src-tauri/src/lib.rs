@@ -788,7 +788,10 @@ async fn forge_source_open(state: State<'_, Shared>, actor: Actor, token: String
 
 /// Lit une adresse du dépôt public de Forge (trois formes permises), pendant la fenêtre seulement.
 #[tauri::command]
-async fn forge_source_get(state: State<'_, Shared>, url: String) -> CmdResult<ai::HttpReply> {
+async fn forge_source_get(
+    state: State<'_, Shared>,
+    url: String,
+) -> CmdResult<forge_source::SourceReply> {
     let b = state.inner().clone();
     blocking(move || b.downloads.get(b.http.as_ref(), &url)).await
 }

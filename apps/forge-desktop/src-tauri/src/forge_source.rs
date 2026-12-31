@@ -14,13 +14,21 @@ use regex::Regex;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use crate::ai::{Http, HttpReply};
+use crate::ai::{Http, NOT_TEXT};
 use crate::control::{Actor, Control, Refusal};
 
 /// Le dépôt public de Forge.
 pub const REPO: &str = "JimsyX/Projet-FORGE";
 /// Durée de la fenêtre ouverte par une autorisation.
 pub const WINDOW: Duration = Duration::from_secs(10 * 60);
+
+/// Ce que la page reçoit. `binary` : le fichier n'est pas du texte ; elle l'ignore, et le dit.
+#[derive(Debug, serde::Serialize)]
+pub struct SourceReply {
+    pub status: u16,
+    pub text: String,
+    pub binary: bool,
+}
 
 /// Vérifie qu'une adresse est l'une des trois formes permises, sur le dépôt de Forge.
 pub fn allowed_url(url: &str) -> Result<(), String> {
@@ -92,24 +100,38 @@ impl Downloads {
     }
 
     /// Télécharge une adresse permise, pendant la fenêtre seulement.
-    pub fn get(&self, http: &dyn Http, url: &str) -> Result<HttpReply, Refusal> {
+    pub fn get(&self, http: &dyn Http, url: &str) -> Result<SourceReply, Refusal> {
         self.get_at(http, url, Instant::now())
     }
 
-    fn get_at(&self, http: &dyn Http, url: &str, now: Instant) -> Result<HttpReply, Refusal> {
+    fn get_at(&self, http: &dyn Http, url: &str, now: Instant) -> Result<SourceReply, Refusal> {
         if !self.is_open(now) {
             return Err(Refusal::Expired(
                 "téléchargement non autorisé : demande d'abord l'accord (Forge Control)".into(),
             ));
         }
         allowed_url(url).map_err(Refusal::Invalid)?;
-        http.send("GET", url, None, None).map_err(Refusal::Internal)
+        match http.send("GET", url, None, None) {
+            Ok(reply) => Ok(SourceReply {
+                status: reply.status,
+                text: reply.text,
+                binary: false,
+            }),
+            // Un modèle 3D ou une image rangés parmi les sources n'arrêtent pas la copie des autres fichiers.
+            Err(e) if e == NOT_TEXT => Ok(SourceReply {
+                status: 200,
+                text: String::new(),
+                binary: true,
+            }),
+            Err(e) => Err(Refusal::Internal(e)),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::HttpReply;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -131,6 +153,34 @@ mod tests {
                 text: format!("ok {url}"),
             })
         }
+    }
+
+    /// Un serveur qui rend toujours la même erreur.
+    struct Failing(&'static str);
+    impl Http for Failing {
+        fn send(
+            &self,
+            _: &str,
+            _: &str,
+            _: Option<&str>,
+            _: Option<&str>,
+        ) -> Result<HttpReply, String> {
+            Err(self.0.to_string())
+        }
+    }
+
+    #[test]
+    fn un_fichier_binaire_est_dit_et_une_vraie_panne_reste_une_erreur() {
+        let d = Downloads::default();
+        let now = Instant::now();
+        d.open_until(now + WINDOW).unwrap();
+        let url = format!("https://raw.githubusercontent.com/{REPO}/{SHA}/engine/mannequin.glb");
+        let reply = d.get_at(&Failing(NOT_TEXT), &url, now).unwrap();
+        assert!(reply.binary && reply.text.is_empty());
+        assert!(matches!(
+            d.get_at(&Failing("réseau coupé"), &url, now),
+            Err(Refusal::Internal(_))
+        ));
     }
 
     #[test]

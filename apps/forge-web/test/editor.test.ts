@@ -1,59 +1,44 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { forPhone, withoutMonaco } from '../vite.config.ts';
+import { EditorState } from '@codemirror/state';
+import { describe, expect, it } from 'vitest';
+import { languageSupport, syntaxProblems } from '../src/editor/syntax.ts';
 
-/** Le module relu comme au démarrage, sur un appareil donné (l'appareil est regardé une seule fois). */
-async function on(userAgent: string, touchOnly: boolean, phone = false) {
-  vi.resetModules();
-  vi.stubGlobal('navigator', { userAgent });
-  vi.stubGlobal('matchMedia', () => ({ matches: touchOnly }));
-  vi.stubGlobal('__FORGE_PHONE__', phone);
-  return import('../src/editor/types.ts');
+/** Les fautes trouvées dans un fichier : « ligne:colonne ». */
+function problems(path: string, language: string, text: string) {
+  const state = EditorState.create({ doc: text, extensions: [languageSupport(language, path) ?? []] });
+  return syntaxProblems(state, language, path);
 }
+const places = (path: string, language: string, text: string) => problems(path, language, text).map((p) => `${p.line}:${p.column}`);
 
-const PC = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
-const STYLUS_PHONE = 'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/113.0 Mobile Safari/537.36';
-
-afterEach(() => vi.unstubAllGlobals());
-
-describe('Choix de l’éditeur de code', () => {
-  it('ordinateur : Monaco ; écran tactile sans souris : CodeMirror', async () => {
-    expect((await on(PC, false)).preferredEngine()).toBe('monaco');
-    expect((await on(PC, true)).preferredEngine()).toBe('codemirror');
+describe('Les fautes de syntaxe dans l’éditeur de code', () => {
+  it('une valeur oubliée : la ligne, la colonne et une phrase claire', () => {
+    expect(problems('src/jeu.ts', 'typescript', 'const a = 1;\nexport const vitesse = ;\n')).toMatchObject([{ line: 2, column: 24, message: 'Syntaxe : « ; » n’est pas attendu ici.', severity: 'error' }]);
   });
 
-  it('téléphone à stylet, qui annonce un pointeur précis : CodeMirror quand même, Monaco au choix', async () => {
-    const m = await on(STYLUS_PHONE, false);
-    expect(m.preferredEngine()).toBe('codemirror');
-    expect(m.EDITORS).toEqual(['monaco', 'codemirror']);
+  it('une accolade jamais fermée se montre sur le dernier mot écrit, pas sur une ligne vide', () => {
+    expect(places('a.js', 'javascript', 'function f() {\n  return 1;\n\n\n')).toEqual(['2:11']);
   });
 
-  it('application de téléphone : CodeMirror seul, même demandé autrement', async () => {
-    const m = await on(PC, false, true);
-    expect(m.EDITORS).toEqual(['codemirror']);
-    expect(m.preferredEngine()).toBe('codemirror');
-    expect((await m.loadEngine('monaco')).id).toBe('codemirror');
-  });
-});
-
-describe('Construction pour téléphone', () => {
-  it('reconnaît les cibles annoncées par Tauri', () => {
-    // Valeurs relevées avec le vrai outil (Tauri 2.13.1) ; « androideabi » : téléphones 32 bits.
-    for (const p of ['android', 'androideabi', 'ios']) expect(forPhone(p), p).toBe(true);
-    for (const p of ['linux', 'windows', 'darwin', '']) expect(forPhone(p), p).toBe(false);
+  it('ne signale jamais du TypeScript juste : gardes de type, génériques, balises', () => {
+    expect(places('a.ts', 'typescript', "const ok = (v: unknown): v is string => typeof v === 'string';\nconst same = <T>(x: T) => x;\nlet n = <number>(<unknown>1);\n[a[0], a[1]] = [a[1]!, a[0]!];\n")).toEqual([]);
+    expect(places('a.tsx', 'typescript', 'export const A = () => <Boite<string> x={1}>{/* note */}</Boite>;\n')).toEqual([]);
   });
 
-  it('ne lit jamais Monaco, et laisse les autres fichiers tranquilles', () => {
-    const resolve = withoutMonaco().resolveId as (source: string, importer?: string) => string | null;
-    expect(resolve('./monaco.ts', '/x/apps/forge-web/src/editor/types.ts')).toBe('/x/apps/forge-web/src/editor/codemirror.ts');
-    expect(resolve('./monaco.ts', 'C:\\x\\apps\\forge-web\\src\\editor\\types.ts')).toBe('C:\\x\\apps\\forge-web\\src\\editor\\codemirror.ts');
-    expect(resolve('./codemirror.ts', '/x/apps/forge-web/src/editor/types.ts')).toBeNull();
-    expect(resolve('./monaco.ts', '/x/node_modules/autre/types.ts')).toBeNull();
-    expect(resolve('./monaco.ts')).toBeNull();
+  it('JSON et CSS : une seule faute par ligne ; un fichier vide ou un texte n’en ont pas', () => {
+    expect(places('a.json', 'json', '{\n  "a": 1,,\n  "b": 2\n}')).toHaveLength(1);
+    expect(places('a.css', 'css', 'p { color: red; }\n')).toEqual([]);
+    expect(places('a.json', 'json', '  \n')).toEqual([]);
+    expect(places('a.md', 'markdown', '# { ] (')).toEqual([]);
+    expect(places('a.py', 'plaintext', 'def f(:')).toEqual([]);
   });
 
-  it('un seul fichier demande Monaco : celui où il est remplacé', () => {
-    const sources = import.meta.glob<string>('../src/**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true });
-    const asking = Object.entries(sources).filter(([, text]) => /['"][^'"]*(\/monaco\.ts|monaco-editor)/.test(text)).map(([file]) => file);
-    expect(asking.sort()).toEqual(['../src/editor/monaco.ts', '../src/editor/types.ts']);
+  it('les positions restent dans le fichier, même au tout début et à la toute fin', () => {
+    for (const text of [')', '(', 'a(', '`', '"', "'\n", '{\n']) {
+      for (const p of problems('a.js', 'javascript', text)) {
+        expect(p.from).toBeGreaterThanOrEqual(0);
+        expect(p.to).toBeLessThanOrEqual(text.length);
+        expect(p.from).toBeLessThan(p.to);
+      }
+      expect(problems('a.js', 'javascript', text), JSON.stringify(text)).toHaveLength(1);
+    }
   });
 });

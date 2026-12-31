@@ -9,8 +9,11 @@ import type { FileTree } from './types.ts';
 
 /** Accès réseau fourni par la plateforme (fetch sur le web, backend Rust limité au dépôt sur desktop). */
 export interface SnapshotTransport {
-  /** GET ; `bytes` est le contenu exact (pour vérifier l'empreinte), `text` son décodage UTF-8. */
-  get(url: string): Promise<{ status: number; text: string; bytes?: Uint8Array }>;
+  /**
+   * GET ; `bytes` est le contenu exact (pour vérifier l'empreinte), `text` son décodage UTF-8. `binary` : le contenu
+   * n'est pas du texte (`text` est alors vide) ; le fichier est ignoré, et dit, sans arrêter le reste.
+   */
+  get(url: string): Promise<{ status: number; text: string; bytes?: Uint8Array; binary?: boolean }>;
 }
 
 export interface SnapshotOptions {
@@ -44,7 +47,8 @@ export const RAW_BASE = 'https://raw.githubusercontent.com';
 const SHA = /^[0-9a-f]{40}$/;
 const REPO = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
 const REF = /^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/;
-const BINARY = /\.(png|jpe?g|gif|webp|ico|icns|bmp|svgz|woff2?|ttf|otf|eot|pdf|zip|gz|tgz|jar|jks|keystore|p12|so|a|dll|exe|wasm|mp3|mp4|wav|ogg|webm)$/i;
+/** Ce qu'on sait d'avance ne pas être du texte : inutile de le télécharger. Le reste est reconnu en le lisant. */
+const BINARY = /\.(glb|ktx2?|basis|bin|png|jpe?g|gif|webp|ico|icns|bmp|svgz|woff2?|ttf|otf|eot|pdf|zip|gz|tgz|jar|jks|keystore|p12|so|a|dll|exe|wasm|mp3|m4a|mp4|wav|ogg|flac|webm|forgejeu|apk|deb)$/i;
 
 /** Encode un segment de chemin pour une adresse (seuls lettres, chiffres et « . _ ~ - » restent tels quels). */
 export function encodeSegment(segment: string): string {
@@ -120,6 +124,11 @@ export async function downloadSnapshot(t: SnapshotTransport, options: SnapshotOp
     for (let e = queue.shift(); e; e = queue.shift()) {
       const r = await t.get(rawUrl(repo, commit, e.path));
       if (r.status !== 200) throw new Error(`GitHub a répondu ${r.status} pour ${e.path}.`);
+      if (r.binary) {
+        skipped.push({ path: e.path, reason: 'fichier binaire' });
+        options.onProgress?.(++done, wanted.length);
+        continue;
+      }
       const bytes = r.bytes ?? new TextEncoder().encode(r.text);
       if ((await gitBlobSha(bytes)) !== e.sha) throw new Error(`Empreinte différente pour ${e.path} : contenu altéré, import refusé.`);
       tree[e.path] = r.text;

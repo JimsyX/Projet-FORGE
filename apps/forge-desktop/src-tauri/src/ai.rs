@@ -177,6 +177,9 @@ pub enum Chunk<'a> {
     Bytes(&'a [u8]),
 }
 
+/// Une réponse qui n'est pas du texte (une image, un modèle 3D) : le client ne rend que du texte.
+pub const NOT_TEXT: &str = "le contenu reçu n'est pas du texte";
+
 pub const STOPPED: &str = "arrêté à ta demande";
 
 /// Demande d'arrêt d'un travail en cours (réponse, téléchargement, mesure).
@@ -357,8 +360,9 @@ impl Http for UreqHttp {
             .body_mut()
             .with_config()
             .limit(MAX_BODY_BYTES as u64)
-            .read_to_string()
-            .map_err(|e| e.to_string())?;
+            .read_to_vec()
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| String::from_utf8(bytes).map_err(|_| NOT_TEXT.to_string()))?;
         Ok(HttpReply { status, text })
     }
 

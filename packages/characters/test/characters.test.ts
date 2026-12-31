@@ -28,8 +28,19 @@ describe('la bibliothèque', () => {
     for (const file of files) expect((await readFile(new URL(`images/${file}`, DATA))).length, file).toBeGreaterThan(500);
   });
 
+  it('reste léger : rangé au plus serré, il pèse moins de trois mégaoctets', async () => {
+    expect((await readFile(new URL('corps.bin', DATA))).length).toBeLessThan(3_000_000);
+    // Trois parts font un, un triangle ne vise que des points qui existent, et tout est un nombre.
+    for (const [name, piece] of library.pieces) {
+      for (let i = 0; i < piece.shares.length; i += 3) expect(Math.abs(piece.shares[i]! + piece.shares[i + 1]! + piece.shares[i + 2]! - 1), name).toBeLessThan(1e-5);
+      expect(Math.max(...piece.faces), name).toBe(piece.vertices.length - 1);
+      expect(piece.uvs.length, name).toBe(piece.vertices.length * 2);
+      expect(piece.offsets.every(Number.isFinite), name).toBe(true);
+    }
+  });
+
   it('refuse un fichier d’une autre version', () => {
-    const text = new TextEncoder().encode('{"format":2}');
+    const text = new TextEncoder().encode('{"format":1}');
     const raw = new Uint8Array(4 + text.length);
     new DataView(raw.buffer).setUint32(0, text.length, true);
     raw.set(text, 4);

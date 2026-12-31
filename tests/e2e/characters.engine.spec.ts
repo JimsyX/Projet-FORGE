@@ -244,6 +244,37 @@ test('14q-3c : sa peau se règle de près, sans jamais le recharger, et tout est
   expect(errors).toEqual([]);
 });
 
+test('sa peau est calculée à côté de l’écran ; sa vitesse se mesure sur l’appareil, et changer la qualité garde l’écran', async ({ page }) => {
+  test.setTimeout(120_000);
+  await withoutWebgpu(page);
+  const errors = watch(page);
+  await page.goto('/#/personnages');
+  await page.getByTestId('start-Tom').click();
+  await ready(page);
+  await page.getByTestId('tab-peau').click();
+  await expect(view(page)).toHaveAttribute('data-full', '2', { timeout: 20_000 });
+
+  await page.getByTestId('skin-measure').click();
+  const speed = page.getByTestId('skin-speed');
+  await expect(speed).toBeVisible({ timeout: 60_000 });
+  await expect(speed).toHaveAttribute('data-aside', 'true');
+  await expect(speed).toContainText('Calculé à côté de l’écran');
+  const [low, high] = (await speed.getAttribute('data-ms'))!.split(' ').map(Number) as [number, number];
+  expect(low).toBeGreaterThan(0);
+  expect(high).toBeGreaterThan(low);
+  test.info().annotations.push({ type: 'peau', description: (await speed.textContent())! });
+  console.log(`peau : ${await speed.textContent()}`);
+
+  // Une autre qualité : le personnage est montré de nouveau, et ses réglages marchent toujours.
+  const next = (await page.getByTestId('quality-leger').getAttribute('aria-pressed')) === 'true' ? 'standard' : 'leger';
+  await page.getByTestId(`quality-${next}`).click();
+  await expect(page.getByTestId(`quality-${next}`)).toHaveAttribute('aria-pressed', 'true');
+  await expect(view(page)).toHaveAttribute('data-full', '1', { timeout: 20_000 });
+  await push(page, 'skin-freckles', 0.8);
+  await expect.poll(async () => Number(await view(page).getAttribute('data-light')), { timeout: 20_000 }).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});
+
 test('14q-3c-3 : un seul toucher met la tenue de 1944 entière, un autre la retire', async ({ page }) => {
   test.setTimeout(120_000);
   await withoutWebgpu(page);

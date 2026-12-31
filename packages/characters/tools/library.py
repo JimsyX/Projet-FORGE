@@ -19,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import fitted  # noqa: E402
 import nails  # noqa: E402
+import pack  # noqa: E402
 import pictures  # noqa: E402
 import soldier  # noqa: E402
 import strands  # noqa: E402
@@ -382,6 +383,8 @@ def main(assets, out, only=''):
     fiche = json.dumps(meta, separators=(',', ':'), ensure_ascii=False).encode()
     fiche += b' ' * (-len(fiche) % 4)
     raw = len(fiche).to_bytes(4, 'little') + fiche + bytes(w.bytes)
+    # Rangé au plus serré (format 2), le seul que Forge lit.
+    raw = pack.pack(*pack.read(raw))
     os.makedirs(out, exist_ok=True)
     with open(f'{out}/corps.bin', 'wb') as f:
         f.write(gzip.compress(raw, 9, mtime=0))

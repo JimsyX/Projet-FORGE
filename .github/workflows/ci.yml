@@ -47,7 +47,7 @@ jobs:
     needs: lecteurs
     runs-on: ubuntu-24.04
     env:
-      # Comme pour « Desktop » plus bas : la page de Forge (Monaco) demande environ 2,2 Go, un peu plus que
+      # Comme pour « Desktop » plus bas : la page de Forge a demandé jusqu'à 2,2 Go, un peu plus que
       # la limite par défaut de Node sur cette machine. Les parcours la construisent aussi.
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
@@ -187,7 +187,7 @@ jobs:
         os: [ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
-      # Marge de mémoire pour la construction de l'interface (Monaco) ; elle dépassait la limite par
+      # Marge de mémoire pour la construction de l'interface ; elle dépassait la limite par
       # défaut de Node sur les machines macOS.
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
