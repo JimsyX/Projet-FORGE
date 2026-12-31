@@ -55,9 +55,15 @@ Le fichier : `https://github.com/JimsyX/Projet-FORGE/releases/download/ubuntu-la
 (publié depuis `main` par `.github/workflows/android.yml`, avec les mêmes lecteurs que Forge pour Android).
 Ubuntu 22.04, 24.04 ou 26.04, 64 bits, Intel ou AMD.
 
+- **Mise à jour sans passer par GitHub** : à côté du fichier, chaque publication joint `forge-update.json` (version,
+  commit, empreinte SHA-256, taille). Elle n'est publiée qu'une fois `main` au vert (le test `CI` du même commit a
+  réussi). Dans Forge, **Mises à jour → Forge** compare ce commit à celui installé, télécharge le fichier après
+  l'accord de Forge Control (`net.download`), vérifie son empreinte, puis explique comment l'installer : c'est
+  le système qui l'applique (`sudo apt install ./forge-ubuntu.deb`, ou ouvrir l'APK sur Android).
 - **Fenêtre blanche** : clic droit sur l'icône, « Ouvrir en affichage simple ».
 - **Manette** : elle marche sur 22.04 et 24.04. Le navigateur interne d'Ubuntu 26.04 est construit sans.
-- **IA** : Forge AI utilise Ollama, à installer à part (`ollama.com`). Sans lui, Forge répond sans IA.
+- **IA** : Forge AI utilise Ollama, à installer à part (`ollama.com`), ou un autre moteur local (llama.cpp, LM Studio,
+  Jan, KoboldCpp, LocalAI, GPT4All : la liste et les liens sont dans Forge, sur la page de l'assistant). Sans moteur, Forge répond sans IA.
 - **Réglages du paquet** : `src-tauri/tauri.linux.conf.json` et `src-tauri/linux/forge.desktop`. Le construire sur
   l'Ubuntu le plus ancien pris en charge : construit sur 24.04, il refuse de s'ouvrir sur 22.04.
 - **L'essayer sur un Ubuntu neuf**, dans Docker :
