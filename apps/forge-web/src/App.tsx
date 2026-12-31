@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { ApprovalDialog } from './components/ApprovalDialog.tsx';
 import { CommandPalette, usePaletteShortcut } from './components/CommandPalette.tsx';
 import { ForgeMark, Icon } from './components/Icon.tsx';
+import PageGuard from './components/PageGuard.tsx';
 import { useControl } from './control.ts';
 import { forge, startForge } from './forge.ts';
 import { useMotionMode } from './motion.ts';
@@ -167,7 +168,8 @@ export default function App() {
         {status !== 'loading' && status !== 'ready' && <p className="error">Forge n’a pas pu démarrer : {status}</p>}
         {status === 'ready' && (
           <div key={pageKey(route)} className="page-enter">
-            <Suspense fallback={<p className="empty">Chargement…</p>}>
+            <PageGuard>
+              <Suspense fallback={<p className="empty">Chargement…</p>}>
               {route.name === 'creer' && <Create />}
               {route.name === 'questions' && <NewProject />}
               {route.name === 'coulisses' && <Coulisses />}
@@ -186,7 +188,8 @@ export default function App() {
               {route.name === 'conception' && <Conception id={route.id} />}
               {route.name === 'personnages' && <Characters id={route.id} />}
               {route.name === 'formes' && <ShapeLibrary family={route.family} />}
-            </Suspense>
+              </Suspense>
+            </PageGuard>
           </div>
         )}
       </main>

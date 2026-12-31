@@ -67,6 +67,7 @@ jobs:
           merge-multiple: true
           path: apps/forge-web/public/lecteur
       - run: pnpm build
+      - run: pnpm --filter @eco/forge-app budget
       - uses: ./.github/actions/paquets-ubuntu
         with:
           nom: navigateurs
