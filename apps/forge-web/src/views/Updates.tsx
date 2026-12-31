@@ -2,6 +2,7 @@ import type { AvailableUpdate, UpdateChannel, UpdateTarget } from '@eco/core';
 import { useState } from 'react';
 import { Badge, Card, Empty } from '../components/ui.tsx';
 import { forge, useAsync, useForgeTick } from '../forge.ts';
+import ForgeUpdate from './ForgeUpdate.tsx';
 
 const KINDS: { kind: string; title: string; icon: string }[] = [
   { kind: 'module', title: 'Modules', icon: '🧩' },
@@ -47,6 +48,7 @@ export default function Updates() {
         </button>
       </header>
       {message && <p className="alert alert-info" role="status">{message}</p>}
+      <ForgeUpdate />
 
       {KINDS.map(({ kind, title, icon }) => {
         const targets = update.list(kind);
