@@ -6,6 +6,7 @@
 export * from './types.ts';
 export * from './classify.ts';
 export * from './catalog.ts';
+export * from './engines.ts';
 export * from './router.ts';
 export * from './policy.ts';
 export * from './thoughts.ts';

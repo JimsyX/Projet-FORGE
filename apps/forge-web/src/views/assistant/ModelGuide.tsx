@@ -1,4 +1,4 @@
-import { PROPOSED_MODELS, type ProposedModel } from '@eco/ai-hub';
+import { engineAddress, LOCAL_ENGINES, PROPOSED_MODELS, type ProposedModel } from '@eco/ai-hub';
 import { GateRefusedError } from '@eco/core';
 import { useState } from 'react';
 import { installModel, useChat } from '../../chat.ts';
@@ -43,7 +43,34 @@ export function ModelGuide({ engine, onCheck }: { engine: boolean; onCheck: () =
       </ol>
       {fromInternet && <p className="muted">Cette page vient d’Internet : elle ne peut pas joindre l’IA de ton ordinateur. Fais-le dans l’application Forge installée.</p>}
       <button className="btn btn-small" onClick={onCheck}>Vérifier à nouveau</button>
+      <OtherEngines />
     </>
+  );
+}
+
+/** D'autres IA locales : des liens vers leur site, et comment Forge les joint. Rien n'est installé à ta place. */
+export function OtherEngines() {
+  return (
+    <details className="engines">
+      <summary>Autres IA locales</summary>
+      <ul className="models" aria-label="IA locales">
+        {LOCAL_ENGINES.map((e) => {
+          const address = engineAddress(e);
+          return (
+            <li key={e.id}>
+              <div>
+                <strong>{e.name}</strong> <span className="muted">· {e.licence}</span>
+                <p className="muted">{e.hint}</p>
+                {e.link === 'native' && <p className="muted">Forge le détecte tout seul.</p>}
+                {address && <p className="muted">Pour l’utiliser dans Forge : lance son serveur local, puis démarre Forge avec <code>FORGE_LLAMACPP_URL={address}</code>.</p>}
+                {e.link === 'app' && <p className="muted">Application à part : elle ne se branche pas sur Forge.</p>}
+              </div>
+              <a className="btn btn-small" href={e.url} target="_blank" rel="noreferrer noopener">Site de {e.name}</a>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
   );
 }
 

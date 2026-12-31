@@ -261,6 +261,8 @@ td small { display: block; }
   .rail { display: none; }
   .topbar { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.55rem 0.9rem; border-bottom: 1px solid var(--border); background: rgba(12, 11, 20, 0.72); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }
   .tabbar { position: sticky; bottom: 0; z-index: 6; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 6px 8px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: rgba(12, 11, 20, 0.95); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }
+  /* L'éditeur de personnage occupe tout l'écran, mais il est sous les onglets : ils cacheraient le bas de ses réglages. */
+  .shell:has(.character-editor) .tabbar { display: none; }
   .tabbar a, .tab-more { min-height: 52px; justify-content: center; font-size: 0.68rem; border: 0; background: none; font-family: inherit; cursor: pointer; }
   .content { padding-top: 1.4rem; padding-bottom: 2rem; }
   .module-group, .docs { grid-template-columns: 1fr; }
@@ -1101,6 +1103,8 @@ input[aria-invalid='true'] { border-color: var(--danger); }
 .models li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; padding: 0.8rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
 .models li > div:first-child { flex: 1 1 18rem; min-width: 0; }
 .models p { margin: 0.25rem 0 0; font-size: 0.88rem; }
+.engines { margin-top: 0.75rem; }
+.engines summary { cursor: pointer; font-weight: 600; }
 .models-progress { display: flex; align-items: center; gap: 0.6rem; }
 .models-progress progress { width: 9rem; accent-color: var(--accent); }
 @media (max-width: 1000px) {

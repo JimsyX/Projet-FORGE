@@ -780,6 +780,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -790,6 +791,10 @@ jobs:
           VERSION_CODE: ${{ needs.apk.outputs.version-code }}
         run: |
           (cd dist && sha256sum --check --strict forge-ubuntu.deb.sha256 borealfx-ludotheque-ubuntu.deb.sha256)
+          [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] || { echo "Numéro de version absent."; exit 1; }
+          # La fiche que Forge lit pour se mettre à jour lui-même (apps/forge-web/src/self-update.ts).
+          printf '{"system":"ubuntu","version":"0.0.%s","build":%s,"commit":"%s","file":"forge-ubuntu.deb","sha256":"%s","bytes":%s}\n' \
+            "$VERSION_CODE" "$VERSION_CODE" "$GITHUB_SHA" "$(cut -d' ' -f1 dist/forge-ubuntu.deb.sha256)" "$(stat -c %s dist/forge-ubuntu.deb)" > dist/forge-update.json
           cat > notes.md <<NOTES
           Dernière version de **Forge pour Ubuntu**, avec le moteur graphique BoréalFX, construite automatiquement
           depuis \`main\` (${GITHUB_SHA::7}).
@@ -817,6 +822,21 @@ jobs:
           NOTES
           if [ "$GITHUB_REF" = refs/heads/main ]; then exit 0; fi
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Attendre que main soit au vert
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Rien n'est publié tant que les vérifications (CI) de ce même commit n'ont pas réussi.
+          for _ in $(seq 1 120); do
+            state="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --event push --limit 1 --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"')"
+            case "$state" in
+              "completed success") echo "main est au vert."; exit 0 ;;
+              "completed "*) echo "Les vérifications de ce commit n'ont pas réussi ($state) : rien n'est publié."; exit 1 ;;
+            esac
+            sleep 30
+          done
+          echo "Les vérifications n'ont pas fini à temps : rien n'est publié."; exit 1
       - name: Publication « ubuntu-latest »
         if: github.ref == 'refs/heads/main'
         env:
@@ -824,7 +844,7 @@ jobs:
         run: |
           gh release delete ubuntu-latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create ubuntu-latest dist/forge-ubuntu.deb dist/forge-ubuntu.deb.sha256 \
-            dist/borealfx-ludotheque-ubuntu.deb dist/borealfx-ludotheque-ubuntu.deb.sha256 \
+            dist/borealfx-ludotheque-ubuntu.deb dist/borealfx-ludotheque-ubuntu.deb.sha256 dist/forge-update.json \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
             --title "Forge et la ludothèque pour Ubuntu (dernière version)" --notes-file notes.md
 
@@ -840,6 +860,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -855,6 +876,8 @@ jobs:
         run: |
           (cd dist && sha256sum --check --strict forge-android.apk.sha256 boreal-android.apk.sha256)
           [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] || { echo "Numéro de version absent."; exit 1; }
+          printf '{"system":"android","version":"0.0.%s","build":%s,"commit":"%s","file":"forge-android.apk","sha256":"%s","bytes":%s}\n' \
+            "$VERSION_CODE" "$VERSION_CODE" "$GITHUB_SHA" "$(cut -d' ' -f1 dist/forge-android.apk.sha256)" "$(stat -c %s dist/forge-android.apk)" > dist/forge-update.json
           sha="$(cut -d' ' -f1 dist/forge-android.apk.sha256)"
           cat > notes.md <<NOTES
           Dernière version de **Forge pour Android**, construite automatiquement depuis \`main\` (${GITHUB_SHA::7}).
@@ -878,6 +901,21 @@ jobs:
             echo
             cat notes.md
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Attendre que main soit au vert
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Rien n'est publié tant que les vérifications (CI) de ce même commit n'ont pas réussi.
+          for _ in $(seq 1 120); do
+            state="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --event push --limit 1 --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"')"
+            case "$state" in
+              "completed success") echo "main est au vert."; exit 0 ;;
+              "completed "*) echo "Les vérifications de ce commit n'ont pas réussi ($state) : rien n'est publié."; exit 1 ;;
+            esac
+            sleep 30
+          done
+          echo "Les vérifications n'ont pas fini à temps : rien n'est publié."; exit 1
       - name: Publication « android-latest »
         if: github.ref == 'refs/heads/main'
         env:
@@ -885,6 +923,6 @@ jobs:
         run: |
           gh release delete android-latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create android-latest dist/forge-android.apk dist/forge-android.apk.sha256 \
-            dist/boreal-android.apk dist/boreal-android.apk.sha256 \
+            dist/boreal-android.apk dist/boreal-android.apk.sha256 dist/forge-update.json \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "Forge pour Android (dernière version)" --notes-file notes.md
