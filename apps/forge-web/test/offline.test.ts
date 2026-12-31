@@ -45,7 +45,8 @@ describe('Forge hors connexion : ce que fait le worker', () => {
 describe('Forge hors connexion : où', () => {
   it('jamais dans l’application installée, ni en développement', () => {
     expect(offlineAllowed(true, false, true, true)).toBe(true);
-    for (const no of [[false, false, true, true], [true, true, true, true], [true, false, false, true], [true, false, true, false]] as const) expect(offlineAllowed(...no)).toBe(false);
+    const no: [boolean, boolean, boolean, boolean][] = [[false, false, true, true], [true, true, true, true], [true, false, false, true], [true, false, true, false]];
+    for (const [built, desktop, secure, able] of no) expect(offlineAllowed(built, desktop, secure, able)).toBe(false);
     for (const target of ['linux', 'windows', 'darwin', 'android', 'androideabi', 'ios']) expect(forBrowser(target)).toBe(false);
     expect(forBrowser('')).toBe(true);
   });
