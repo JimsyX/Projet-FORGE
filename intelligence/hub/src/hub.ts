@@ -5,6 +5,7 @@ import type { PolicyStore } from './policy.ts';
 import { PROPOSED_MODELS, type ProposedModel } from './catalog.ts';
 import { route, type RoutingDecision } from './router.ts';
 import { anySignal } from './signals.ts';
+import { TierSelector, type Tier, type TierModels } from './tiers.ts';
 import { ThoughtFilter, withoutThoughts } from './thoughts.ts';
 import type { AgentOrAssistant, ChatMessage, HubRequest, InstallProgress, OnText, ProviderAdapter, TaskProfile } from './types.ts';
 
@@ -19,6 +20,8 @@ export interface HubLogEntry {
   durationMs?: number;
   inputTokens?: number;
   outputTokens?: number;
+  /** Niveau de la cascade du modèle qui a répondu (si la cascade est active). */
+  tier?: Tier;
   /** Modèles essayés avant celui qui a répondu. */
   fallbackFrom?: string[];
   reason: string;
@@ -31,6 +34,8 @@ export interface HubResult {
   classification: Classification;
   durationMs: number;
   cached: boolean;
+  /** Niveau de la cascade du modèle qui a répondu (si la cascade est active). */
+  tier?: Tier;
   /** Jetons écrits par le modèle, s'il le dit. */
   outputTokens?: number;
   /** La réponse a atteint la longueur permise : elle est coupée. */
@@ -60,6 +65,11 @@ export interface HubOptions {
   brand: string;
   providers: ProviderAdapter[];
   policy: PolicyStore;
+  /**
+   * Cascade à trois niveaux (MODEL_TIER_1_FAST / 2_CODE / 3_ARCHITECT, voir tiers.ts). Elle ne fait que
+   * l'ORDRE d'essai parmi les moteurs déjà permis par la confidentialité et la politique : elle n'en ajoute jamais.
+   */
+  tiers?: TierModels;
   /** Forge Control : seule voie vers une autorisation « ai.cloud.sensitive ». */
   gate: Gate;
   /** Les modèles que Forge propose de télécharger ici (défaut : ceux d'Ollama). */
@@ -87,9 +97,21 @@ export class Hub {
   private readonly cache = new LRUCache<string, { text: string; model: ModelInfo }>(100);
   private statusCache: { at: number; value: HubStatus } | null = null;
   private readonly now: () => number;
+  private readonly selector?: TierSelector;
 
   constructor(private readonly options: HubOptions) {
     this.now = options.now ?? Date.now;
+    if (options.tiers && Object.values(options.tiers).some(Boolean)) this.selector = new TierSelector(options.tiers);
+  }
+
+  /** Le modèle à essayer maintenant : celui du niveau voulu s'il est permis, sinon le mieux classé. */
+  private next(remaining: ModelInfo[], request: HubRequest): { model: ModelInfo; tier?: Tier } {
+    const first = remaining[0]!;
+    if (!this.selector) return { model: first };
+    const names = this.selector.models;
+    const tierOf = (m: ModelInfo): Tier | undefined => ([1, 2, 3] as const).find((t) => names[t] === m.name || names[t] === m.id);
+    const model = this.selector.order(request).map((t) => names[t]).map((n) => remaining.find((m) => n && (m.name === n || m.id === n))).find(Boolean) ?? first;
+    return { model, tier: tierOf(model) };
   }
 
   get brand(): string {
@@ -231,7 +253,10 @@ export class Hub {
     let problem = '';
     let shown = false;
     // Repli : uniquement parmi les modèles déjà permis par les filtres.
-    for (const model of decision.candidates) {
+    const remaining = [...decision.candidates];
+    while (remaining.length) {
+      const { model, tier } = this.next(remaining, request);
+      remaining.splice(remaining.indexOf(model), 1);
       const provider = this.options.providers.find((p) => p.id === model.provider);
       if (!provider) continue;
       const t0 = this.now();
@@ -260,10 +285,12 @@ export class Hub {
         const text = withoutThoughts(res.text);
         if (!text.trim()) throw new Error('réponse vide');
         const durationMs = this.now() - t0;
+        this.selector?.record(true);
         this.log({
           ...base,
           outcome: 'ok',
           model: model.id,
+          ...(tier && { tier }),
           location: model.location,
           durationMs,
           inputTokens: res.inputTokens,
@@ -280,12 +307,14 @@ export class Hub {
           classification,
           durationMs: this.now() - started,
           cached: false,
+          ...(tier && { tier }),
           ...(res.outputTokens !== undefined && { outputTokens: res.outputTokens }),
           ...(res.finish === 'length' && { truncated: true }),
         };
       } catch (e) {
         if (signal?.aborted) throw e;
         tried.push(model.id);
+        this.selector?.record(false);
         problem = e instanceof Error ? e.message : String(e);
         // Une réponse déjà commencée ne reprend pas avec un autre modèle : elle serait mélangée.
         if (shown) break;

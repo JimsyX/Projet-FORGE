@@ -67,6 +67,10 @@ describe('Carte des zones du dépôt', () => {
       '.github/scripts/core-guard.ts',
       'pnpm-lock.yaml',
       'docs/SECURITY.md',
+      // Skills dynamiques : le code qui les écrit, les exécute et les protège est Core ; leurs fichiers sont Builder.
+      'packages/skills/src/create.ts',
+      'packages/skills/src/sandbox.ts',
+      'ARCHITECTURE.md',
       'docs/DECISIONS.md',
       'brands/hope/apps/hope-home/src/main.tsx',
       'tests/integration/device.ts',
@@ -205,6 +209,7 @@ describe('Carte des zones du dépôt', () => {
       'apps/forge-web/src/views/characters/Editor.tsx',
       'packages/characters/src/recipe.ts',
       'packages/characters/data/corps.bin',
+      'skills/skills_registry.json',
     ]) {
       expect(zone(p), p).toBe('builder');
     }

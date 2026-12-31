@@ -47,6 +47,33 @@ export const SECONDARY: readonly Destination[] = [
 
 export const ALL: readonly Destination[] = [...PRIMARY, ...SECONDARY];
 
+/**
+ * Le menu rangé par thème : tout ce qui touche à la 3D (objets, personnages, moteur) au même endroit, et ainsi
+ * de suite. Chaque destination apparaît dans un seul groupe ; l'ordre des groupes est celui du menu.
+ */
+export interface NavGroup {
+  id: string;
+  label: string;
+  routes: readonly Route['name'][];
+}
+
+export const GROUPS: readonly NavGroup[] = [
+  { id: 'creer', label: 'Créer', routes: ['creer', 'projets'] },
+  { id: '3d', label: '3D et jeux', routes: ['conception', 'personnages', 'moteur'] },
+  { id: 'ia', label: 'Intelligence artificielle', routes: ['assistant'] },
+  { id: 'forge', label: 'Forge', routes: ['mises-a-jour', 'synchronisation', 'forge', 'controle', 'coulisses'] },
+  { id: 'aide', label: 'Aide', routes: ['documentation', 'prochaines-sorties'] },
+];
+
+export interface ResolvedGroup extends Omit<NavGroup, 'routes'> {
+  items: Destination[];
+}
+
+/** Les groupes avec leurs destinations ; `skip` retire celles déjà montrées ailleurs (la barre d'onglets). */
+export function groupedDestinations(skip: readonly Destination[] = []): ResolvedGroup[] {
+  return GROUPS.map(({ routes, ...g }) => ({ ...g, items: routes.map((r) => ALL.find((d) => d.route.name === r)!).filter((d) => !skip.includes(d)) })).filter((g) => g.items.length > 0);
+}
+
 /** La destination dont la page est affichée (un projet ouvert, ou son site, compte comme « Projets », le questionnaire complet comme « Créer »). */
 export function isCurrent(d: Destination, current: Route): boolean {
   return d.route.name === current.name || (d.route.name === 'projets' && (current.name === 'projet' || current.name === 'site')) || (d.route.name === 'creer' && current.name === 'questions') || (d.route.name === 'conception' && current.name === 'formes');

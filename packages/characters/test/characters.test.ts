@@ -439,6 +439,12 @@ describe('la recette', () => {
     expect(new Set(some.map(printOf)).size).toBe(30);
   });
 
+  it('teinte sourcils, cils et lèvres, et rejette une couleur invalide', () => {
+    const r = checkRecipe({ ...BASE, browColor: '#17120F', lashColor: 'rouge', lipColor: '#b3202c' });
+    expect([r.browColor, r.lashColor, r.lipColor]).toEqual(['#17120f', '', '#b3202c']);
+    expect(printOf(r)).not.toBe(printOf(BASE));
+  });
+
   it('a une empreinte : la même pour le même personnage seulement', () => {
     expect(printOf({ ...BASE, fine: { b: 0, 'nose-hump': 0.2, 'chin-width': 0.1 } })).toBe(printOf({ ...BASE, fine: { 'chin-width': 0.1, 'nose-hump': 0.2 } }));
     expect(printOf({ ...BASE, tone: 0.5 })).not.toBe(printOf(BASE));

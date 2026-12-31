@@ -88,6 +88,10 @@ export interface HubRequest {
   latency?: 'interactive' | 'background';
   /** Projet concerné : sa politique et sa sensibilité s'appliquent. */
   projectId?: string;
+  /** Cascade de modèles : la tâche modifie Forge Core, donc niveau « architecte ». */
+  selfModifiesCore?: boolean;
+  /** Cascade de modèles : tâche de code (niveau 2 tant que rien n'a échoué). */
+  code?: boolean;
 }
 
 export interface TaskProfile {

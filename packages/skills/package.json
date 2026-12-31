@@ -1,0 +1,20 @@
+{
+  "name": "@eco/skills",
+  "version": "0.1.0",
+  "description": "Skills dynamiques : petits modules chargés à chaud, écrits puis testés dans un sous-processus, avec sauvegarde Git avant toute modification.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@eco/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@eco/control": "workspace:^"
+  },
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=25"
+  }
+}
