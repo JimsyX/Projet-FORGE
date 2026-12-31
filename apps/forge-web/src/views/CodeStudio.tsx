@@ -6,7 +6,7 @@ import { DiffView } from '../components/Diff.tsx';
 import { explain, ProposeCard, useDraftTree, useOpenWorkspace } from '../components/Draft.tsx';
 import { RunPanel } from '../components/RunPanel.tsx';
 import { Badge, Card } from '../components/ui.tsx';
-import { EDITORS, loadEngine, preferredEngine, type EditorDiagnostic, type EditorInstance, type EngineId } from '../editor/types.ts';
+import { loadEditor, type EditorDiagnostic, type EditorInstance } from '../editor/types.ts';
 import { HUMAN_AUTHOR } from '../evolution.ts';
 
 const STATUS: Record<FileStatus, [string, string, 'ok' | 'warn' | 'danger' | 'info']> = {
@@ -48,7 +48,6 @@ export function Studio({ ws, name, projectId, project, readOnly, canRun = true, 
   const files = useMemo(() => Object.keys(rev).sort(), [rev]);
   const removed = useMemo(() => ws.changes().files.filter((f) => f.status === 'removed').map((f) => f.path), [ws, rev]);
   const [path, setPath] = useState<string>(() => (BLUEPRINT_FILE in ws.tree() ? BLUEPRINT_FILE : (ws.files()[0] ?? '')));
-  const [engineId, setEngineId] = useState<EngineId>(preferredEngine);
   const [engineReady, setEngineReady] = useState(false);
   const [diagnostics, setDiagnostics] = useState<Record<string, EditorDiagnostic[]>>({});
   const [panel, setPanel] = useState<Panel>('changes');
@@ -62,13 +61,13 @@ export function Studio({ ws, name, projectId, project, readOnly, canRun = true, 
   const editor = useRef<EditorInstance | null>(null);
   const opened = useRef<string | null>(null);
 
-  // L'éditeur (Monaco ou CodeMirror) est chargé à la demande.
+  // L'éditeur est chargé à la demande.
   useEffect(() => {
     let alive = true;
     setEngineReady(false);
-    void loadEngine(engineId).then((engine) => {
+    void loadEditor().then((createEditor) => {
       if (!alive || !host.current) return;
-      editor.current = engine.create(host.current, {
+      editor.current = createEditor(host.current, {
         onChange: (p, value) => {
           setReport(undefined);
           ws.write(p, value).catch((e: unknown) => setMessage(explain(e)));
@@ -79,17 +78,14 @@ export function Studio({ ws, name, projectId, project, readOnly, canRun = true, 
       opened.current = null;
       setEngineReady(true);
     }).catch((e: unknown) => {
-      if (!alive) return;
-      // Repli : l'éditeur léger fonctionne partout.
-      setMessage(`L’éditeur ${engineId === 'monaco' ? 'Monaco' : 'CodeMirror'} n’a pas pu démarrer (${explain(e)}).${engineId === 'monaco' ? ' CodeMirror prend le relais.' : ''}`);
-      if (engineId === 'monaco') setEngineId('codemirror');
+      if (alive) setMessage(`L’éditeur n’a pas pu démarrer (${explain(e)}). Recharge la page.`);
     });
     return () => {
       alive = false;
       editor.current?.dispose();
       editor.current = null;
     };
-  }, [ws, engineId]);
+  }, [ws]);
 
   // Fichier affiché ; le contenu suit le brouillon s'il change ailleurs (annulation, conflit…).
   useEffect(() => {
@@ -130,19 +126,7 @@ export function Studio({ ws, name, projectId, project, readOnly, canRun = true, 
 
   return (
     <>
-      <Card
-        title="Code Studio"
-        icon="💻"
-        actions={EDITORS.length > 1 && (
-          <label className="inline-field">
-            <span className="muted">Éditeur</span>
-            <select aria-label="Éditeur" value={engineId} onChange={(e) => setEngineId(e.target.value as EngineId)}>
-              <option value="monaco">Monaco</option>
-              <option value="codemirror">CodeMirror (tactile)</option>
-            </select>
-          </label>
-        )}
-      >
+      <Card title="Code Studio" icon="💻">
         {notice ?? (
           <p className="muted">
             Tu modifies un <strong>brouillon</strong> : la version stable de « {name} » ne change pas. Compare, vérifie, puis propose ;
@@ -217,7 +201,7 @@ export function Studio({ ws, name, projectId, project, readOnly, canRun = true, 
                 <span className="muted">Choisis ou crée un fichier.</span>
               )}
             </div>
-            <div ref={host} className="studio-editor" data-engine={engineId} />
+            <div ref={host} className="studio-editor" />
             {!engineReady && <p className="muted">Chargement de l’éditeur…</p>}
             {message && <p className="muted" role="status">{message}</p>}
           </section>

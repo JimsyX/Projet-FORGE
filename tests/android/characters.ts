@@ -62,6 +62,11 @@ if (step === 'creer') {
   await click('nails-1f8f8f');
   await until('ses ongles', `JSON.parse(localStorage.getItem('forge.characters.v1'))[0].recipe.nails === '#1f8f8f'`, 20);
   check((await counts())[0] === full, 'Le personnage a été rechargé en entier pour sa peau.');
+
+  // « Mesurer sur cet appareil » (ADR-180). L'émulateur n'est pas un téléphone : ses chiffres sont notés, jamais jugés.
+  await click('skin-measure');
+  await until('la mesure de la peau', at('skin-speed'), 90);
+  console.log(`forge: mesure de la peau : ${(await read<string>(`${at('skin-speed')}.innerText`)).replace(/\s+/g, ' ')}`);
 } else {
   await click('character-card');
   await until('le personnage', `${at('character-view')}?.dataset.ready`, 90);

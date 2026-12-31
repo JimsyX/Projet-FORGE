@@ -18,6 +18,8 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:4173/',
     trace: 'off',
+    // Chaque test part d'un navigateur neuf : garder Forge hors connexion ne servirait à rien (sauf dans offline.spec.ts).
+    serviceWorkers: 'block',
   },
   projects: [
     { name: 'desktop', testIgnore: /(engine|browsers)\.spec\.ts$/, use: { ...devices['Desktop Chrome'], viewport: { width: 1360, height: 900 } } },

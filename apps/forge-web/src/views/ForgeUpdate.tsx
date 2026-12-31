@@ -5,6 +5,7 @@ import { Badge, Card } from '../components/ui.tsx';
 import { localUserGate } from '../control.ts';
 import { isDesktop, loadDesktop, saveBytes } from '../platform.ts';
 import { FORGE_RELEASES, FORGE_REPO, isNewer, MANIFEST_FILE, matchesManifest, parseManifest, systemOf, type ForgeManifest } from '../self-update.ts';
+import OfflineCard from './OfflineCard.tsx';
 import { weight } from './webgame/about.ts';
 
 const INSTALL = {
@@ -22,7 +23,8 @@ export default function ForgeUpdate() {
   const [manifest, setManifest] = useState<ForgeManifest>();
   const [busy, setBusy] = useState<string>();
   const [note, setNote] = useState<{ ok: boolean; text: string }>();
-  if (!isDesktop || !system) return null;
+  if (!isDesktop) return <OfflineCard />;
+  if (!system) return null;
 
   /** Lit un fichier de la publication, avec ton accord pour ce dépôt. */
   const read = async (file: string, reason: string) => {

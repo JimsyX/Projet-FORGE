@@ -908,6 +908,19 @@ fn parse(bytes: &[u8]) -> Result<Gltf, AssetError> {
 
     let gltf = Gltf::from_slice_without_validation(bytes).map_err(gltf_error)?;
     let root = gltf.document.as_json();
+    // Un modèle allégé pour un jeu (ADR-181) : ses formes ou ses images demandent un décodeur que le moteur n'a pas.
+    if let Some(name) = root.extensions_required.iter().find(|name| {
+        [
+            "EXT_meshopt_compression",
+            "KHR_texture_basisu",
+            "KHR_draco_mesh_compression",
+        ]
+        .contains(&name.as_str())
+    }) {
+        return Err(AssetError::Unsupported(format!(
+            "un modèle allégé pour un jeu ({name}) : importe le fichier d'origine, ou exporte-le sans compression"
+        )));
+    }
     let accessors = root.accessors.len();
     let bad_reference = root.meshes.iter().flat_map(|m| &m.primitives).any(|p| {
         p.attributes.values().any(|a| a.value() >= accessors)

@@ -6,7 +6,7 @@
 /** Une cible : un déplacement des points du corps. `dense` : tous les points ; sinon, seulement ceux qui bougent. */
 export interface Target {
   dense: boolean;
-  /** Le plus grand déplacement, en unités du corps (10 cm). */
+  /** Le plus grand déplacement, en unités du corps (10 cm) ; `dense` : ce que vaut 16383. */
   most: number;
   values: Int16Array | Int8Array;
   points: Uint16Array | null;
@@ -79,8 +79,14 @@ export interface Library {
   pieces: Map<string, Piece>;
 }
 
-const KINDS = { f4: Float32Array, u2: Uint16Array, u1: Uint8Array, i1: Int8Array } as const;
-type Numbers = Float32Array | Uint16Array | Uint8Array | Int8Array;
+type Numbers = Float32Array | Uint16Array | Int16Array | Uint8Array | Int8Array;
+
+/**
+ * Comment un tableau est rangé (`tools/pack.py`) : tel quel (`u1`, `i1`, `u2`) ; axe par axe (`B`, `C`) ; en écarts
+ * au nombre précédent, axe par axe (`U`, `I` : entiers ; `F` : nombres à virgule ; `S` : trois parts qui font un) ;
+ * des triangles, en écarts au prochain point neuf (`T`).
+ */
+type Way = 'u1' | 'i1' | 'u2' | 'B' | 'C' | 'U' | 'I' | 'F' | 'S' | 'T';
 
 interface Sheet {
   format: number;
@@ -93,7 +99,8 @@ interface Sheet {
   count: number;
   bones: { n: string; p: number; v: number[] }[];
   pieces: { k: PieceKind; id: string; r: number; tri: number; split: number; gear?: number; sc: [number, number, number][] }[];
-  arrays: Record<string, [keyof typeof KINDS, number, number]>;
+  /** Façon, début, longueur, nombres par point, échelle. */
+  arrays: Record<string, [way: Way, at: number, length: number, stride: number, scale: number]>;
 }
 
 /** Ouvre la bibliothèque, telle qu'elle est rangée dans Forge (compressée). */
@@ -105,13 +112,13 @@ export async function openLibrary(packed: Uint8Array<ArrayBuffer>): Promise<Libr
 export function readLibrary(raw: ArrayBuffer): Library {
   const size = new DataView(raw).getUint32(0, true);
   const sheet = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, size))) as Sheet;
-  if (sheet.format !== 1) throw new Error('Cette bibliothèque de personnages est d’une autre version de Forge.');
+  if (sheet.format !== 2) throw new Error('Cette bibliothèque de personnages est d’une autre version de Forge.');
   const start = 4 + size;
   const find = (name: string): Numbers | null => {
     const entry = sheet.arrays[name];
     if (!entry) return null;
-    const [type, at, length] = entry;
-    return new KINDS[type](raw, start + at, length);
+    const [way, at, length, stride, scale] = entry;
+    return unpack(raw, start + at, way, length, stride, scale);
   };
   const take = <T extends Numbers>(name: string): T => {
     const found = find(name);
@@ -120,7 +127,7 @@ export function readLibrary(raw: ArrayBuffer): Library {
   };
   const targets = new Map<string, Target>();
   for (const [name, dense, most] of sheet.targets) {
-    targets.set(name, dense ? { dense: true, most, values: unpack(take<Uint8Array>(`t:${name}`)), points: null } : { dense: false, most, values: take<Int8Array>(`t:${name}`), points: take<Uint16Array>(`i:${name}`) });
+    targets.set(name, dense ? { dense: true, most, values: take<Int16Array>(`t:${name}`), points: null } : { dense: false, most, values: take<Int8Array>(`t:${name}`), points: take<Uint16Array>(`i:${name}`) });
   }
   const pieces = new Map<string, Piece>();
   for (const p of sheet.pieces) {
@@ -164,14 +171,64 @@ export function readLibrary(raw: ArrayBuffer): Library {
   };
 }
 
-/** Des écarts d'un nombre au suivant (octets faibles, puis octets forts) redeviennent des nombres. */
-function unpack(bytes: Uint8Array): Int16Array {
-  const n = bytes.length / 2;
-  const out = new Int16Array(n);
-  let value = 0;
-  for (let i = 0; i < n; i++) {
-    value = ((value + (bytes[i]! | (bytes[n + i]! << 8))) << 16) >> 16;
-    out[i] = value;
+/** Remet un tableau comme avant son rangement. */
+function unpack(raw: ArrayBuffer, at: number, way: Way, length: number, stride: number, scale: number): Numbers {
+  switch (way) {
+    case 'u1': return new Uint8Array(raw, at, length);
+    case 'i1': return new Int8Array(raw, at, length);
+    case 'u2': return new Uint16Array(raw, at, length);
+    case 'B': return byPoint(new Uint8Array(raw, at, length), new Uint8Array(length), stride);
+    case 'C': return byPoint(new Int8Array(raw, at, length), new Int8Array(length), stride);
+    case 'U': return follow(raw, at, new Uint16Array(length), stride);
+    case 'I': return follow(raw, at, new Int16Array(length), stride);
+    case 'T': return triangles(raw, at, length);
+    case 'F': {
+      // Des coordonnées d'image vont jusqu'à 65535 ; le reste a un signe.
+      const whole = follow(raw, at, scale === 1 / 65535 ? new Uint16Array(length) : new Int16Array(length), stride);
+      return Float32Array.from(whole, (v) => v * scale);
+    }
+    case 'S': {
+      const count = length / 3;
+      const two = follow(raw, at, new Int16Array(count * 2), 2);
+      const out = new Float32Array(length);
+      for (let i = 0; i < count; i++) {
+        const [u, v] = [two[i * 2]! * scale, two[i * 2 + 1]! * scale];
+        out.set([u, v, 1 - u - v], i * 3);
+      }
+      return out;
+    }
+  }
+}
+
+function byPoint<T extends Uint8Array | Int8Array>(from: T, out: T, stride: number): T {
+  const count = from.length / stride;
+  for (let k = 0, p = 0; k < stride; k++) for (let i = 0; i < count; i++) out[i * stride + k] = from[p++]!;
+  return out;
+}
+
+/** Des écarts au nombre précédent, axe par axe : octets faibles, puis octets forts ; un pair monte, un impair descend. */
+function follow<T extends Uint16Array | Int16Array>(raw: ArrayBuffer, at: number, out: T, stride: number): T {
+  const bytes = new Uint8Array(raw, at, out.length * 2);
+  const count = out.length / stride;
+  for (let k = 0, p = 0; k < stride; k++) {
+    let value = 0;
+    for (let i = 0; i < count; i++, p++) {
+      const z = bytes[p]! | (bytes[out.length + p]! << 8);
+      value += (z >> 1) ^ -(z & 1);
+      // Au-delà de 16 bits, le tableau retombe de lui-même sur la bonne valeur.
+      out[i * stride + k] = value;
+    }
+  }
+  return out;
+}
+
+function triangles(raw: ArrayBuffer, at: number, length: number): Uint16Array {
+  const bytes = new Uint8Array(raw, at, length * 2);
+  const out = new Uint16Array(length);
+  for (let i = 0, next = 0; i < length; i++) {
+    const point = next - (bytes[i]! | (bytes[length + i]! << 8));
+    out[i] = point;
+    if (point === next) next++;
   }
   return out;
 }

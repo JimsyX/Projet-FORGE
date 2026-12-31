@@ -76,7 +76,7 @@ Page **« Améliorer Forge »** (menu 🛠️). Ce qui se passe, dans l'ordre :
 5. **La carte des zones qui décide est celle de l'application installée**, intégrée à sa construction, jamais celle du code téléchargé : une copie modifiée ne peut pas élargir ce que Forge peut toucher.
 6. **Le Core est verrouillé à trois endroits** :
    - le brouillon refuse d'écrire, créer, supprimer ou renommer un fichier Core (même par un chemin détourné comme `views/../self.ts`) ;
-   - les éditeurs (Monaco, CodeMirror) ouvrent ces fichiers en lecture seule, avec l'étiquette « 🔒 Forge Core » ;
+   - l'éditeur ouvre ces fichiers en lecture seule, avec l'étiquette « 🔒 Forge Core » ;
    - le contrôle « Zones » d'Evolution bloque toute proposition qui toucherait le Core.
 7. **Rien ne s'exécute.** Le code téléchargé n'est jamais lancé ; l'onglet « Exécuter » n'existe pas dans ce projet. Les tests de Forge seront lancés par Forge Lab (12c), puis sur GitHub (12d).
 8. **Mettre à jour** relit `main` (nouvel accord à chaque fois) : la version de référence avance, ton brouillon est conservé, un fichier changé des deux côtés t'est présenté comme un conflit.

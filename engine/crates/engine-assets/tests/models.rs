@@ -471,3 +471,20 @@ fn a_surface_says_how_much_it_shines() {
     assert_eq!(model.materials[0].shine, 0.25);
     assert_eq!(model.materials[1].shine, 1.0);
 }
+
+/// Allégé pour un jeu (ADR-181) : le moteur n'a pas ces décodeurs, et le dit au lieu de montrer n'importe quoi.
+#[test]
+fn a_model_made_lighter_for_a_game_is_refused_with_a_reason() {
+    for name in ["EXT_meshopt_compression", "KHR_texture_basisu"] {
+        let extra = format!(
+            r#""nodes": [{{"mesh": 0}}], "scenes": [{{"nodes": [0]}}], "extensionsUsed": ["{name}"], "extensionsRequired": ["{name}"]"#
+        );
+        let file = glb(
+            &triangle_json(r#"{"byteLength": 44}"#, INDICES, &extra),
+            &triangle_bin(),
+        );
+        let error = load(&file).expect_err("sans décodeur");
+        assert_eq!(error.code(), "unsupported");
+        assert!(error.to_string().contains("fichier d'origine"), "{error}");
+    }
+}

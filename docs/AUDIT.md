@@ -111,7 +111,7 @@ Le socle existant couvre déjà une partie de la vision. Il est **gardé et éte
 | Coffre à secrets | ❌ (pas de stockage sûr dans le navigateur) | trousseau du système (Rust) | Keystore (via plugin) | Keychain (via plugin) |
 | SQLite | WASM + OPFS | natif | natif | natif |
 | WebGPU | selon le navigateur | **selon la WebView** (WebView2, WKWebView, WebKitGTK n'ont pas les mêmes capacités) | selon la WebView | selon la WebView |
-| Éditeur Monaco | ✅ | ✅ | ⚠️ non pris en charge officiellement sur mobile | ⚠️ idem |
+| Éditeur de code (CodeMirror 6) | ✅ | ✅ | ✅ | ✅ |
 
 **Conséquence** : chaque capacité est une **interface** (fichiers, processus, secrets, IA, base de données) avec un **adaptateur par plateforme**. Le noyau interroge les capacités disponibles au lieu de supposer celles du desktop.
 
@@ -121,7 +121,7 @@ Le socle existant couvre déjà une partie de la vision. Il est **gardé et éte
 |---|---|---|
 | Forge Web actuel | ~84 Ko gzip au démarrage (surtout React) + modules de 1 à 5 Ko gzip chargés à la demande | mesuré au build |
 | Application Tauri | quelques Mo installée | utilise la WebView du système |
-| Monaco Editor | plusieurs Mo (non compressé) | à charger uniquement à l'ouverture du Code Studio |
+| Éditeur de code | ~1 Mo (non compressé) | chargé uniquement à l'ouverture du Code Studio |
 | IA locale — petit modèle (~3 milliards de paramètres, quantifié) | ~2 à 3 Go de mémoire | acceptable sur la plupart des ordinateurs récents |
 | IA locale — modèle moyen (~7–8 milliards, quantifié 4 bits) | ~5 à 6 Go de mémoire | confortable avec GPU |
 | Synchronisation | négligeable au repos | aucun processus permanent : à la demande ou par événement |

@@ -64,6 +64,21 @@ describe('Instantané du code de Forge (GitHub)', () => {
     });
   });
 
+  it('un modèle 3D ou un fichier illisible comme texte est dit et ignoré : tout le reste est copié', async () => {
+    const { t, urls } = await fakeGitHub({ 'studio/a.ts': 'a', 'studio/homme.glb': 'glTF', 'studio/données.xyz': 'x', 'studio/b.ts': 'b' });
+    const strange = rawUrl(REPO, COMMIT, 'studio/données.xyz');
+    const seen: string[] = [];
+    const snap = await downloadSnapshot(
+      { get: async (url) => (url === strange ? { status: 200, text: '', binary: true } : t.get(url)) },
+      { repo: REPO, ref: 'main', select: builder, onProgress: (d, n) => seen.push(`${d}/${n}`) },
+    );
+    expect(Object.keys(snap.tree)).toEqual(['studio/a.ts', 'studio/b.ts']);
+    expect(snap.skipped).toEqual([{ path: 'studio/données.xyz', reason: 'fichier binaire' }, { path: 'studio/homme.glb', reason: 'fichier binaire' }]);
+    // Un modèle 3D n'est même pas demandé, et le compte arrive au bout.
+    expect(urls).not.toContain(rawUrl(REPO, COMMIT, 'studio/homme.glb'));
+    expect(seen.at(-1)).toBe('3/3');
+  });
+
   it('un seul fichier altéré : tout l’import est refusé', async () => {
     const { t } = await fakeGitHub({ 'studio/a.ts': 'a', 'studio/b.ts': 'b' }, [], { tamper: 'studio/b.ts' });
     await expect(downloadSnapshot(t, { repo: REPO, ref: 'main', select: builder })).rejects.toThrow(/Empreinte différente pour studio\/b\.ts/);
