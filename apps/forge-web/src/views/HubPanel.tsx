@@ -6,7 +6,7 @@ import { Badge, Card } from '../components/ui.tsx';
 import { MODE_LABELS, reloadIntelligence, type Intelligence } from '../intelligence.ts';
 import { useChat } from '../chat.ts';
 import { isAndroidApp, isDesktop, isMobileApp, loadDesktop } from '../platform.ts';
-import { ProposedModels } from './assistant/ModelGuide.tsx';
+import { OtherEngines, ProposedModels } from './assistant/ModelGuide.tsx';
 import { PhoneCard } from './assistant/Phone.tsx';
 
 const explain = (e: unknown) => (e instanceof GateRefusedError ? 'Refusé : rien n’a été modifié.' : e instanceof Error ? e.message : String(e));
@@ -99,6 +99,7 @@ export default function HubPanel({ intel }: { intel: Intelligence }) {
         )}
         {status?.providers.some((p) => p.id === 'ollama' && p.available) && talkers.length > 0 && <ProposedModels installed={talkers.map((m) => m.name)} />}
         {status && !engine && !isAndroidApp && <p className="muted">Aucun moteur local n’est lancé sur cet appareil.</p>}
+        {!isAndroidApp && <OtherEngines />}
       </Card>
       {isAndroidApp && <PhoneCard />}
 
