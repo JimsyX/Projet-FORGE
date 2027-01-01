@@ -17,6 +17,7 @@ export default function Suggestions() {
   const { download } = useChat();
   const [list, setList] = useState<Suggestion[]>();
   const [note, setNote] = useState<string>();
+  const installing = download !== null;
 
   useEffect(() => {
     if (!intel) return;
@@ -24,14 +25,15 @@ export default function Suggestions() {
     void intel.hub.status(true).then(({ providers, models }) => {
       if (!alive) return;
       const engine = providers.some((p) => p.location === 'local' && p.available);
+      const downloader = providers.some((p) => p.id === 'ollama' && p.location === 'local' && p.available);
       const installed = models.filter((m) => m.location === 'local').map((m) => m.name);
       // La mise à jour est cherchée sur la page Mises à jour (avec ton accord) ; ici on ne touche pas au réseau.
-      setList(suggest(readDevice({ engine, installed, phone: isPhone, updateAvailable: false }), PROPOSED_MODELS));
+      setList(suggest(readDevice({ engine, downloader, installed, phone: isPhone, updateAvailable: false }), PROPOSED_MODELS));
     });
     return () => {
       alive = false;
     };
-  }, [intel, download]);
+  }, [intel, installing]);
 
   const install = async (model: string) => {
     setNote(undefined);
