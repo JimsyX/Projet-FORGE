@@ -548,6 +548,25 @@ test('affichage mobile : onglets en bas et feuille « Plus »', async ({ page })
   expect(errors).toEqual([]);
 });
 
+test('une page dont le fichier manque ne fait pas tomber Forge : le menu reste, et recharger la rend', async ({ page }) => {
+  // Après une mise à jour, une page ouverte depuis longtemps demande des fichiers qui ont changé de nom.
+  await page.route('**/assets/Docs-*.js', (route) => route.abort());
+  await page.goto('/#/documentation');
+  const problem = page.getByTestId('page-error');
+  await expect(problem).toBeVisible({ timeout: 15_000 });
+  // Le rechargement automatique n'a lieu qu'une fois : l'écran le dit au lieu de tourner en boucle.
+  await expect(page.getByTestId('page-retry')).toHaveCount(0);
+  const menu = page.getByRole('navigation', { name: 'Navigation principale' });
+  await menu.getByRole('link', { name: 'Projets' }).click();
+  await expect(page.getByRole('heading', { name: 'Projets' })).toBeVisible();
+  await menu.getByRole('link', { name: 'Documentation' }).click();
+  await expect(problem).toBeVisible();
+  await page.unroute('**/assets/Docs-*.js');
+  await page.getByTestId('page-reload').click();
+  await expect(problem).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Documentation' }).first()).toBeVisible();
+});
+
 test('démarrage rapide, même sur un téléphone lent', async ({ browser }) => {
   // Budget (ADR-101) : JavaScript chargé au démarrage et accueil visible sur un processeur 4 fois plus lent.
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });

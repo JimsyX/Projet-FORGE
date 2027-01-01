@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit -p . && pnpm --filter @eco/boreal build:web-page && vite build",
+    "budget": "node scripts/budget.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
