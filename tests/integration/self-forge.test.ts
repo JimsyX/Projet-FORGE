@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { GateRefusedError, zoneOf } from '@eco/core';
+import { canPropose, GateRefusedError, zoneOf } from '@eco/core';
 import { pushDigest, pushTarget, verifyPatch, type LabGitHubStatus, type PushRequest } from '@eco/lab';
 import { commitUrl, gitBlobSha, rawUrl, treeUrl, type SnapshotTransport } from '@eco/evolution';
 import { CoreLockedError, createSelfProject, SELF_REPO, ZONES, type SelfDeps } from '@eco/forge-app/src/self-project.ts';
@@ -25,6 +25,8 @@ const REPO_FILES: Record<string, string> = {
   'apps/forge-web/src/views/Control.tsx': 'export const garde = true;\n', // Core (protégé dans un dossier Builder)
   'studio/code/src/workspace.ts': 'export const brouillon = 1;\n',
   'core/src/kernel.ts': 'export const noyau = 1;\n',
+  'core/src/cache.ts': 'export const cache = 1;\n', // Core ouvert
+  'core/test/saves.test.ts': "it('garde', f);\n",
   'packages/control/src/control.ts': 'export const control = 1;\n',
   'forge.blueprint.json': '{ "version": "0.8.0" }\n', // une proposition n'augmente jamais la version de Forge (Core)
   'forge.zones.json': '{}\n',
@@ -55,6 +57,7 @@ function selfOn(d: Device, extra: Partial<SelfDeps> = {}, github = fakeGitHub())
     storage: d.storage,
     gate: d.gate,
     backendConsumes: false,
+    openCore: false,
     async connect(token) {
       opened.push(token);
       return { transport: github.transport, close: async () => undefined };
@@ -106,7 +109,36 @@ describe('Forge ouvre son propre code', () => {
     expect(ws.read('forge.zones.json')).toBe('{}\n');
   });
 
-  it('une proposition qui toucherait le Core est refusée par le contrôle des zones', async () => {
+  it('dans l’application installée, le Core ouvert se modifie aussi ; le coffre jamais, ses tests restent', async () => {
+    const d = await device('Ordinateur');
+    const { project, github } = selfOn(d, { openCore: true });
+    expect(await project.importSource()).toMatchObject({ files: 6 });
+    expect(d.human.asked[0]!.reason).toMatch(/Core ouvert/);
+    expect(github.urls.some((u) => u.includes('kernel') || u.includes('packages/control') || u.includes('Control.tsx'))).toBe(false);
+    const ws = await project.workspace();
+    await expect(ws.write('forge.zones.json', '{}')).rejects.toThrow(/au coffre/);
+    await expect(ws.create('core/src/gate.ts', 'x')).rejects.toBeInstanceOf(CoreLockedError);
+
+    await ws.write('core/src/cache.ts', 'export const cache = 2;\n');
+    await ws.propose('Cache plus rapide', HUMAN_AUTHOR);
+    const [item] = await project.lab.list();
+    const out = await project.lab.approve(item!.change);
+    expect(d.human.asked.find((r) => r.kind === 'lab.approve')!.reason).toMatch(/dont 1 du Core ouvert/);
+    expect((await verifyPatch(out.text, (p) => canPropose(p, ZONES))).ok).toBe(true);
+
+    await ws.write('core/test/saves.test.ts', "it.skip('garde', f);\n");
+    const weak = await ws.propose('Sans test', HUMAN_AUTHOR);
+    expect(weak.report.ok).toBe(false);
+  });
+
+  it('dans un navigateur, le Core ouvert n’est ni copié ni modifiable, et c’est dit', async () => {
+    const d = await device('Navigateur');
+    const { project } = selfOn(d);
+    await project.importSource();
+    await expect((await project.workspace()).create('core/src/cache.ts', 'x')).rejects.toThrow(/application Forge installée/);
+  });
+
+  it('une proposition qui toucherait le coffre est refusée par le contrôle des zones', async () => {
     const d = await device('Ordinateur');
     const { project } = selfOn(d);
     await project.importSource();
@@ -119,7 +151,7 @@ describe('Forge ouvre son propre code', () => {
     });
     const report = await project.evolution.verify(change);
     expect(report.ok).toBe(false);
-    expect(report.checks.find((c) => c.name === 'Zones (noyau protégé)')?.issues.map((i) => i.message).join(' ')).toMatch(/forge\.zones\.json/);
+    expect(report.checks.find((c) => c.name === 'Zones (coffre fermé)')?.issues.map((i) => i.message).join(' ')).toMatch(/forge\.zones\.json/);
     expect((await project.evolution.current()).commit).toBe(stable.commit);
   });
 

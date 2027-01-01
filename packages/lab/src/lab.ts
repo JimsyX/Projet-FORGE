@@ -1,8 +1,8 @@
 // Forge Lab, niveau 1 (phase 12c) : éprouve une amélioration de Forge en six étapes et présente
-// le rapport. Forge Core : le Lab juge les changements, il ne peut pas être modifié par ce qu'il juge.
+// le rapport. Ce fichier est au coffre : le Lab juge les changements, il ne peut pas être modifié par ce qu'il juge.
 // Rien du code proposé n'est exécuté ici : les tests de Forge tournent sur GitHub (niveau 2, 12d).
 import { globToRegExp, validateBlueprint, type BlueprintV1 } from '@eco/blueprint';
-import { zoneOf, type ZoneMap } from '@eco/core';
+import { zoneOf, type Zone, type ZoneMap } from '@eco/core';
 import { BLUEPRINT_FILE, type FileTree, type VerificationReport } from '@eco/evolution';
 import { gitDiff, type PatchFile } from './patch.ts';
 
@@ -115,16 +115,17 @@ export function runLab(input: LabInput): LabReport {
   } catch (e) {
     apply.push(e instanceof Error ? e.message : String(e));
   }
-  const core = files.filter((f) => zoneOf(f.path, input.zones).zone !== 'builder').map((f) => f.path);
-  for (const p of core) apply.push(`${p} : fait partie de Forge Core, modification impossible depuis Forge`);
+  const inZone = (zone: Zone) => files.filter((f) => zoneOf(f.path, input.zones).zone === zone).map((f) => f.path);
+  const core = inZone('core');
+  for (const p of inZone('vault')) apply.push(`${p} : au coffre de Forge, modification impossible depuis Forge`);
   if (!files.length && !apply.length) apply.push('aucun changement par rapport à la version de référence');
   const added = files.reduce((s, f) => s + f.added, 0);
   const removed = files.reduce((s, f) => s + f.removed, 0);
   steps.push({
     n: 2,
     title: 'Application de l’amélioration',
-    status: apply.length ? 'fail' : 'ok',
-    summary: apply.length ? 'L’amélioration ne peut pas être appliquée telle quelle.' : `${plural(files.length, 'fichier')} de Forge Builder (+${added} −${removed} lignes).`,
+    status: apply.length ? 'fail' : core.length ? 'warn' : 'ok',
+    summary: apply.length ? 'L’amélioration ne peut pas être appliquée telle quelle.' : `${plural(files.length, 'fichier')}${core.length ? `, dont ${core.length} du Core ouvert à relire attentivement` : ' de Forge Builder'} (+${added} −${removed} lignes).`,
     details: [...apply, ...files.map((f) => `${{ added: 'ajouté', removed: 'supprimé', modified: 'modifié' }[f.status]} : ${f.path} (+${f.added} −${f.removed})`)],
   });
 

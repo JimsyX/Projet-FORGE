@@ -6,7 +6,7 @@
 //! - L'envoi consomme une autorisation « github.push » (toujours demandée, humaine seulement) donnée
 //!   pour l'**empreinte exacte** de la demande : le backend la recalcule et refuse tout écart.
 //! - Le backend revérifie lui-même chaque fichier avec la carte des zones de CETTE application
-//!   (embarquée à la construction) : seulement Forge Builder, jamais `.github/` ni le Core.
+//!   (embarquée à la construction) : Forge Builder et le Core ouvert, jamais le coffre.
 //! - Il ne sait que **créer** : des objets Git, une branche `forge/lab/…` (jamais écraser une branche,
 //!   jamais toucher `main`), puis une demande de fusion vers `main`. Ni modification, ni suppression,
 //!   ni fusion : ces méthodes n'existent pas dans le client HTTP (GET et POST seulement).
@@ -37,6 +37,7 @@ const ZONES_JSON: &str = include_str!("../../../../forge.zones.json");
 struct ZoneMap {
     format: u8,
     builder: Vec<String>,
+    core: Vec<String>,
     protect: Vec<String>,
 }
 
@@ -44,7 +45,7 @@ fn zones() -> &'static ZoneMap {
     static Z: OnceLock<ZoneMap> = OnceLock::new();
     Z.get_or_init(|| {
         let z: ZoneMap = serde_json::from_str(ZONES_JSON).expect("carte des zones lisible");
-        assert_eq!(z.format, 1, "carte des zones : format 1 attendu");
+        assert_eq!(z.format, 2, "carte des zones : format 2 attendu");
         z
     })
 }
@@ -82,12 +83,16 @@ fn matches(pattern: &str, path: &str, ignore_case: bool) -> bool {
     p == pat
 }
 
-/// Vrai si le chemin fait partie de Forge Builder (même logique que `zoneOf`).
-pub fn is_builder(path: &str) -> bool {
+/// Vrai si Forge peut proposer de modifier ce chemin : Forge Builder ou le Core ouvert, jamais le coffre
+/// (même logique que `canPropose`).
+pub fn can_propose(path: &str) -> bool {
     let z = zones();
     path_ok(path)
         && !z.protect.iter().any(|p| matches(p, path, true))
-        && z.builder.iter().any(|p| matches(p, path, false))
+        && z.builder
+            .iter()
+            .chain(&z.core)
+            .any(|p| matches(p, path, false))
 }
 
 /// Chemins acceptés dans un patch (même règle que `PATCH_PATH`, packages/lab/src/patch.ts).
@@ -170,7 +175,7 @@ pub fn target(digest: &str) -> String {
     format!("github:{REPO}#{digest}")
 }
 
-/// Vérifie la demande : forme, taille, et seulement des fichiers de Forge Builder.
+/// Vérifie la demande : forme, taille, et aucun fichier du coffre.
 pub fn validate(req: &PushRequest) -> Result<(), String> {
     if !is_hex(&req.base, 40) {
         return Err("commit de départ invalide".into());
@@ -204,8 +209,8 @@ pub fn validate(req: &PushRequest) -> Result<(), String> {
         if !simple_path(&f.path) {
             return Err(format!("chemin refusé : {}", f.path));
         }
-        if !is_builder(&f.path) {
-            return Err(format!("fichier hors de Forge Builder : {}", f.path));
+        if !can_propose(&f.path) {
+            return Err(format!("fichier au coffre de Forge : {}", f.path));
         }
         if let Some(c) = &f.content {
             if c.len() > MAX_FILE_BYTES || c.contains('\0') {
@@ -678,22 +683,26 @@ mod tests {
 
     #[test]
     fn zones_identiques_a_la_page() {
-        assert!(is_builder("apps/forge-web/src/views/Projects.tsx"));
-        assert!(is_builder("modules/exemple/index.ts"));
+        assert!(can_propose("apps/forge-web/src/views/Projects.tsx"));
+        assert!(can_propose("modules/exemple/index.ts"));
         assert!(
-            !is_builder("apps/forge-web/src/views/Control.tsx"),
+            !can_propose("apps/forge-web/src/views/Control.tsx"),
             "protégé dans un dossier Builder"
         );
         assert!(
-            !is_builder("apps/forge-web/src/views/control.tsx"),
+            !can_propose("apps/forge-web/src/views/control.tsx"),
             "casse ignorée pour les fichiers protégés"
         );
-        assert!(!is_builder("studio/code/package.json"));
-        assert!(!is_builder("core/src/kernel.ts"));
-        assert!(!is_builder(".github/workflows/ci.yml"));
-        assert!(!is_builder("forge.zones.json"));
-        assert!(!is_builder("modules/../core/x.ts"));
-        assert!(!is_builder("modules/.git/config"));
+        assert!(!can_propose("studio/code/package.json"));
+        assert!(can_propose("core/src/cache.ts"), "Core ouvert");
+        assert!(!can_propose("core/src/Cache.ts"), "casse respectée");
+        assert!(!can_propose("core/src/gate.ts"));
+        assert!(!can_propose("packages/web-app/src/box/page.ts"));
+        assert!(!can_propose("core/src/kernel.ts"));
+        assert!(!can_propose(".github/workflows/ci.yml"));
+        assert!(!can_propose("forge.zones.json"));
+        assert!(!can_propose("modules/../core/x.ts"));
+        assert!(!can_propose("modules/.git/config"));
     }
 
     #[test]
@@ -719,15 +728,16 @@ mod tests {
         assert!(bad(&|r| r.branch = "main".into()).contains("branche"));
         assert!(bad(&|r| r.branch = "forge/lab/../main".into()).contains("branche"));
         assert!(bad(&|r| r.branch = "forge/autre/x".into()).contains("branche"));
-        assert!(bad(&|r| r.files[0].path = "core/src/kernel.ts".into())
-            .contains("hors de Forge Builder"));
+        assert!(
+            bad(&|r| r.files[0].path = "core/src/kernel.ts".into()).contains("au coffre de Forge")
+        );
         assert!(
             bad(&|r| r.files[0].path = ".github/workflows/ci.yml".into())
-                .contains("hors de Forge Builder")
+                .contains("au coffre de Forge")
         );
         assert!(
             bad(&|r| r.files[0].path = "apps/forge-web/src/views/Control.tsx".into())
-                .contains("hors de Forge Builder")
+                .contains("au coffre de Forge")
         );
         assert!(bad(&|r| r.files.reverse()).contains("triés"));
         assert!(bad(&|r| r.files[1].path = r.files[0].path.clone()).contains("triés"));

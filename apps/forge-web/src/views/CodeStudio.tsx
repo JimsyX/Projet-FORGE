@@ -30,7 +30,7 @@ export interface StudioProps {
   projectId: string;
   /** Projet de l'utilisateur (lien vers son onglet Blueprint après une proposition). */
   project?: Project;
-  /** Fichiers affichés mais jamais modifiables (Forge Core dans le projet « Forge »). */
+  /** Fichiers affichés mais jamais modifiables (le coffre, dans le projet « Forge »). */
   readOnly?: (path: string) => boolean;
   /** Onglet « Exécuter » (moteur isolé). */
   canRun?: boolean;
@@ -190,7 +190,7 @@ export function Studio({ ws, name, projectId, project, readOnly, canRun = true, 
                     <code>{path}</code> <Badge>{languageFor(path)}</Badge>
                     {context.components.map((c) => <Badge key={c.id} tone="accent">🧩 {c.name}</Badge>)}
                     {context.suites.length > 0 && <Badge tone="info">✅ fichier de test</Badge>}
-                    {readOnly?.(path) && <Badge tone="warn">🔒 Forge Core : lecture seule</Badge>}
+                    {readOnly?.(path) && <Badge tone="warn">🔒 Coffre : lecture seule</Badge>}
                     <span className="spacer" />
                     {status(path) && <button className="btn btn-small" onClick={() => void act(() => ws.revert(path))}>Annuler mes changements</button>}
                     {path !== BLUEPRINT_FILE && !readOnly?.(path) && <button className="btn btn-small" onClick={() => setRenaming(path)}>Renommer</button>}

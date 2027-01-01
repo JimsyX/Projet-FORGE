@@ -1304,18 +1304,18 @@ test('Améliorer Forge : le code de Forge s’ouvre dans Forge, Builder modifiab
   await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole('link', { name: '▶ Exécuter' })).toHaveCount(0);
 
-  // Forge Core : lecture seule (pas de renommage ni de suppression, et l'éditeur refuse la saisie).
+  // Le coffre : lecture seule (pas de renommage ni de suppression, et l'éditeur refuse la saisie).
   await page.locator('.file-list button', { hasText: 'forge.zones.json' }).click();
-  await expect(page.locator('.studio-bar')).toContainText('🔒 Forge Core : lecture seule');
+  await expect(page.locator('.studio-bar')).toContainText('🔒 Coffre : lecture seule');
   await expect(page.locator('.studio-bar').getByRole('button', { name: 'Renommer' })).toHaveCount(0);
   await typeInEditor(page, 'ajout interdit');
   await expect(page.locator('.cm-content')).not.toContainText('ajout interdit');
   await expect(page.getByRole('link', { name: 'Modifications (0)' })).toBeVisible();
 
-  // Créer un fichier dans le Core : refusé.
+  // Créer un fichier au coffre : refusé.
   await page.getByLabel('Nouveau fichier').fill('core/src/porte.ts');
   await page.getByRole('button', { name: 'Créer' }).click();
-  await expect(page.getByText(/fait partie de Forge Core : lecture seule/)).toBeVisible();
+  await expect(page.getByText(/est au coffre de Forge : lecture seule/)).toBeVisible();
 
   // Forge Builder : modifiable, vérifié, proposé.
   await page.locator('.file-list button', { hasText: 'Projects.tsx' }).click();
@@ -1325,7 +1325,7 @@ test('Améliorer Forge : le code de Forge s’ouvre dans Forge, Builder modifiab
   await page.getByRole('link', { name: 'Vérifier' }).click();
   await click(page, 'Vérifier le brouillon');
   await expect(page.getByLabel('Contrôles du brouillon')).toContainText('Prêt à proposer');
-  await expect(page.getByLabel('Contrôles du brouillon')).toContainText('Zones (noyau protégé)');
+  await expect(page.getByLabel('Contrôles du brouillon')).toContainText('Zones (coffre fermé)');
   await page.getByLabel('Titre de la proposition').fill('Titre de la page Projets');
   await page.getByRole('button', { name: 'Proposer' }).click();
   await expect(page.getByText(/Elle apparaît dans Forge Lab/)).toBeVisible();

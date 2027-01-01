@@ -1,4 +1,4 @@
-// Branchement du projet « Forge » dans l'application (Forge Core) : stockage, Forge Control et
+// Branchement du projet « Forge » dans l'application (au coffre) : stockage, Forge Control et
 // accès réseau de la plateforme. Sur ordinateur et Android, c'est le backend Rust qui télécharge
 // (la page n'a pas accès à Internet) ; sur le web, la page lit seulement le dépôt de Forge.
 // Sur ordinateur, le backend envoie aussi les améliorations sur GitHub (Forge Lab, niveau 2).
@@ -32,6 +32,7 @@ export function selfProject(): SelfProject {
     storage: appStorage(),
     gate: localUserGate,
     backendConsumes: isDesktop,
+    openCore: isDesktop,
     async connect(token) {
       if (!isDesktop) return { transport: webTransport, close: async () => undefined };
       const d = await loadDesktop();

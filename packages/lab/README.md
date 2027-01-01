@@ -1,4 +1,4 @@
-# @eco/lab — Forge Lab (Forge Core)
+# @eco/lab — Forge Lab (au coffre)
 
 Forge Lab éprouve une amélioration de Forge **avant** qu'elle puisse aller plus loin.
 
@@ -21,7 +21,7 @@ import { runLab, buildPatch, verifyPatch } from '@eco/lab';
 
 const report = runLab({ title, author, repo, base: { commit, tree }, proposed, checks, zones, now: new Date() });
 const { text, sha256 } = await buildPatch(header, base.tree, proposed); // après l'autorisation
-const { ok, problems } = await verifyPatch(text, (p) => zoneOf(p, zones).zone === 'builder');
+const { ok, problems } = await verifyPatch(text, (p) => canPropose(p, zones));
 ```
 
 Vérifier un patch reçu, depuis `main` : `node .github/scripts/verify-lab-patch.ts fichier.patch`.

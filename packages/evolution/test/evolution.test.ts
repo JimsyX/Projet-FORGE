@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { GateRefusedError, MemoryStorage, parseZoneMap } from '@eco/core';
 import { Control, LOCAL_USER } from '@eco/control';
 import type { Actor } from '@eco/contracts';
-import { blueprintChecks, ConflictError, zonesCheck, diffLines, Evolution, MemoryRepository, requiredKinds, diffTrees, type Repository } from '../src/index.ts';
+import { blueprintChecks, ConflictError, coreTestsCheck, zonesCheck, diffLines, Evolution, MemoryRepository, requiredKinds, diffTrees, type Repository } from '../src/index.ts';
 import { GitRepository } from '../src/git-repo.ts';
 
 const agent: Actor = { kind: 'agent', role: 'developer', sessionId: 's1' };
@@ -172,16 +172,17 @@ describe('Evolution — outils', () => {
 
 describe('Evolution — zones (Forge modifie Forge)', () => {
   const zones = parseZoneMap({
-    format: 1,
+    format: 2,
     builder: ['studio/', 'docs/ROADMAP.md'],
+    core: ['core/src/cache.ts', 'core/test/'],
     protect: ['**/package.json'],
     guard: { forgeBranches: ['forge/'], forgeAuthors: [] },
   });
 
   async function setup() {
     const control = await Control.create({ brand: 'forge', storage: new MemoryStorage() });
-    const evo = new Evolution({ repo: new MemoryRepository(new MemoryStorage()), gate: control.gate(LOCAL_USER), target: 'forge', label: 'Forge', checks: [zonesCheck(zones)] });
-    await evo.init({ 'core/src/kernel.ts': 'export {};\n', 'studio/a.ts': 'export const a = 1;\n', 'studio/package.json': '{}\n' }, 'humain:local');
+    const evo = new Evolution({ repo: new MemoryRepository(new MemoryStorage()), gate: control.gate(LOCAL_USER), target: 'forge', label: 'Forge', checks: [zonesCheck(zones), coreTestsCheck(zones)] });
+    await evo.init({ 'core/src/kernel.ts': 'export {};\n', 'core/src/cache.ts': 'export {};\n', 'core/test/cache.test.ts': "it('a', f);\n", 'studio/a.ts': 'export const a = 1;\n', 'studio/package.json': '{}\n' }, 'humain:local');
     return evo;
   }
 
@@ -191,7 +192,17 @@ describe('Evolution — zones (Forge modifie Forge)', () => {
     expect((await evo.verify(change)).ok).toBe(true);
   });
 
-  it('modifier, supprimer ou ajouter un fichier Core est bloquant, même pour l’humain', async () => {
+  it('le Core ouvert peut changer : signalé, pas bloqué ; en retirer un test est bloquant', async () => {
+    const evo = await setup();
+    const ok = await evo.verify(await evo.prepare({ title: 'Cache', author: 'humain:local', changes: { 'core/src/cache.ts': 'export const x = 1;\n' } }));
+    expect(ok.ok).toBe(true);
+    expect(ok.checks.flatMap((c) => c.issues)).toEqual([{ level: 'warning', message: expect.stringMatching(/core\/src\/cache\.ts : Core ouvert/) }]);
+    const bad = await evo.verify(await evo.prepare({ title: 'Sans test', author: 'humain:local', changes: { 'core/test/cache.test.ts': null } }));
+    expect(bad.ok).toBe(false);
+    expect(bad.checks.find((c) => c.name === 'Tests du Core gardés')?.ok).toBe(false);
+  });
+
+  it('modifier, supprimer ou ajouter un fichier du coffre est bloquant, même pour l’humain', async () => {
     const evo = await setup();
     const change = await evo.prepare({
       title: 'Toucher au noyau',
@@ -202,8 +213,8 @@ describe('Evolution — zones (Forge modifie Forge)', () => {
     expect(report.ok).toBe(false);
     const messages = report.checks.flatMap((c) => c.issues.map((i) => i.message));
     expect(messages).toHaveLength(3);
-    expect(messages.join('\n')).toMatch(/core\/src\/kernel\.ts : Forge Core/);
-    expect(messages.join('\n')).toMatch(/studio\/package\.json : Forge Core.*protégé/);
-    expect(messages.join('\n')).toMatch(/nouveau\.ts : Forge Core.*par défaut/);
+    expect(messages.join('\n')).toMatch(/core\/src\/kernel\.ts : au coffre/);
+    expect(messages.join('\n')).toMatch(/studio\/package\.json : au coffre.*protégé/);
+    expect(messages.join('\n')).toMatch(/nouveau\.ts : au coffre.*par défaut/);
   });
 });

@@ -1,10 +1,10 @@
 // Le projet « Forge » : le code de Forge, ouvert dans Forge pour l'améliorer (phase 12b).
-// Ce fichier est Forge Core (voir forge.zones.json) : il décide ce qui est copié, ce qui est
+// Ce fichier est au coffre (voir forge.zones.json) : il décide ce qui est copié, ce qui est
 // modifiable et quels contrôles s'appliquent. Il ne dépend pas du navigateur (testé dans tests/integration).
-import { namespaced, parseZoneMap, zoneOf, type Gate, type StorageAdapter, type Zone } from '@eco/core';
+import { canPropose, namespaced, parseZoneMap, zoneOf, type Gate, type StorageAdapter, type Zone } from '@eco/core';
 import { BUILDER_MODULES_DIR, checkBuilderModule, newBuilderModule, type NewBuilderModuleInput } from '@eco/contracts';
 import { CodeWorkspace, normalizePath } from '@eco/code-studio';
-import { downloadSnapshot, Evolution, MemoryRepository, noSecretsCheck, syntaxCheck, zonesCheck, type Check, type FileTree, type Snapshot, type SnapshotTransport, type StagedChange } from '@eco/evolution';
+import { downloadSnapshot, Evolution, MemoryRepository, noSecretsCheck, syntaxCheck, zonesCheck, coreTestsCheck, type Check, type FileTree, type Snapshot, type SnapshotTransport, type StagedChange } from '@eco/evolution';
 import { buildPatch, changedFiles, labBranch, prBody, pushDigest, pushProblems, pushTarget, reportSummary, runLab, trackLab, type LabGitHubStatus, type LabReport, type LabTrack, type PushRequest, type PushResult } from '@eco/lab';
 import zonesText from '../../../forge.zones.json?raw';
 import { SPACES } from './project-spaces.ts';
@@ -21,12 +21,17 @@ const AUTHOR = `github:${SELF_REPO}`;
  */
 export const ZONES = parseZoneMap(JSON.parse(zonesText));
 
-/** Fichiers Core copiés pour le contexte (liens Blueprint ↔ code, carte des zones) : lecture seule. */
+/** Fichiers du coffre copiés pour le contexte (liens Blueprint ↔ code, carte des zones) : lecture seule. */
 export const CONTEXT_FILES = ['forge.blueprint.json', 'forge.zones.json'] as const;
 
 export const zoneOfPath = (path: string): Zone => zoneOf(path, ZONES).zone;
-/** Copié : Forge Builder, plus les fichiers de contexte. */
-export const selectSelf = (path: string) => zoneOfPath(path) === 'builder' || (CONTEXT_FILES as readonly string[]).includes(path);
+/**
+ * Copié : Forge Builder, le Core ouvert si l'appareil peut le garder, plus les fichiers de contexte.
+ * Le coffre n'est même pas téléchargé.
+ */
+export const selectSelf = (path: string, openCore: boolean) => canChange(path, openCore) || (CONTEXT_FILES as readonly string[]).includes(path);
+/** Modifiable dans le brouillon de cet appareil. */
+export const canChange = (path: string, openCore: boolean) => zoneOfPath(path) === 'builder' || (openCore && zoneOfPath(path) === 'core');
 
 export interface SelfSource {
   repo: string;
@@ -69,15 +74,19 @@ const slug = (title: string) =>
 export class CoreLockedError extends Error {
   override name = 'CoreLockedError';
   constructor(path: string) {
-    super(`« ${path} » fait partie de Forge Core : lecture seule. Forge ne peut modifier que Forge Builder.`);
+    super(
+      zoneOfPath(path) === 'core'
+        ? `« ${path} » fait partie du Core ouvert : il se modifie dans l’application Forge installée, pas dans un navigateur.`
+        : `« ${path} » est au coffre de Forge : lecture seule.`,
+    );
   }
 }
 
 /** Méthodes du brouillon qui modifient un fichier, et la position de leurs chemins. */
 const MUTATORS: Record<string, number[]> = { write: [0], create: [0], remove: [0], rename: [0, 1] };
 
-/** Brouillon dont les fichiers Core ne peuvent être ni modifiés, ni créés, ni supprimés, ni renommés. */
-export function lockCore(ws: CodeWorkspace): CodeWorkspace {
+/** Brouillon dont les fichiers fermés ne peuvent être ni modifiés, ni créés, ni supprimés, ni renommés. */
+export function lockCore(ws: CodeWorkspace, openCore: boolean): CodeWorkspace {
   return new Proxy(ws, {
     get(target, prop) {
       const value: unknown = Reflect.get(target, prop, target);
@@ -93,7 +102,7 @@ export function lockCore(ws: CodeWorkspace): CodeWorkspace {
           } catch {
             return Promise.reject(new CoreLockedError(String(raw)));
           }
-          if (zoneOfPath(path) !== 'builder') return Promise.reject(new CoreLockedError(path));
+          if (!canChange(path, openCore)) return Promise.reject(new CoreLockedError(path));
         }
         return (value as (...a: unknown[]) => unknown).apply(target, args);
       };
@@ -112,6 +121,11 @@ export interface SelfDeps {
   connect(token: string | undefined): Promise<{ transport: SnapshotTransport; close(): Promise<void> }>;
   /** Le backend consomme l'autorisation (desktop, Android). */
   backendConsumes: boolean;
+  /**
+   * Copier aussi le Core ouvert. Applications installées seulement : la mémoire d'un navigateur (environ 5 Mo)
+   * est déjà presque remplie par Forge Builder.
+   */
+  openCore: boolean;
   /** Qui autorise (l'humain de cet appareil). */
   approver?: string;
   /**
@@ -149,6 +163,12 @@ const sameTree = (a: FileTree, b: FileTree) => {
   return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
 };
 
+/** « de Forge Builder », ou le nombre de fichiers du Core ouvert : toujours dit au moment de demander ton accord. */
+function coreNote(paths: string[]): string {
+  const n = paths.filter((p) => zoneOfPath(p) === 'core').length;
+  return n ? `, dont ${n} du Core ouvert` : ' de Forge Builder';
+}
+
 export function createSelfProject(deps: SelfDeps) {
   const now = deps.now ?? (() => new Date());
   const space = namespaced(deps.storage, SPACES.self);
@@ -159,7 +179,7 @@ export function createSelfProject(deps: SelfDeps) {
     target: SELF_ID,
     label: 'Forge (code de Forge)',
     // Le Blueprint du dépôt décrit tout l'écosystème : ici, seuls comptent les zones, les secrets et la syntaxe.
-    checks: [zonesCheck(ZONES), noSecretsCheck(), syntaxCheck(), builderModulesCheck()],
+    checks: [zonesCheck(ZONES), coreTestsCheck(ZONES), noSecretsCheck(), syntaxCheck(), builderModulesCheck()],
     now,
   });
   let workspace: Promise<CodeWorkspace> | null = null;
@@ -214,7 +234,7 @@ export function createSelfProject(deps: SelfDeps) {
       workspace = (async () => {
         if (!(await repo.resolve('main'))) throw new Error('Le code de Forge n’est pas encore téléchargé.');
         // Sans augmentation automatique de version : forge.blueprint.json est Core (gestionnaire des versions).
-        return lockCore(await CodeWorkspace.open({ evolution, storage: namespaced(deps.storage, SPACES.code(SELF_ID)), versionBump: false }));
+        return lockCore(await CodeWorkspace.open({ evolution, storage: namespaced(deps.storage, SPACES.code(SELF_ID)), versionBump: false }), deps.openCore);
       })();
       workspace.catch(() => (workspace = null));
     }
@@ -234,14 +254,14 @@ export function createSelfProject(deps: SelfDeps) {
       const request = {
         kind: 'net.download' as const,
         target: `github.com/${SELF_REPO}`,
-        reason: `Télécharger le code de Forge (branche ${SELF_REF}) pour l’améliorer avec Forge Builder. Seuls les fichiers de Forge Builder, la carte des zones et le Blueprint sont copiés, chacun vérifié par son empreinte Git.`,
+        reason: `Télécharger le code de Forge (branche ${SELF_REF}) pour l’améliorer. Seuls les fichiers ${deps.openCore ? 'de Forge Builder et du Core ouvert' : 'de Forge Builder'}, la carte des zones et le Blueprint sont copiés, chacun vérifié par son empreinte Git.`,
       };
       const token = await deps.gate.authorize(deps.backendConsumes ? { ...request, consumeLater: true } : request);
       if (deps.backendConsumes && typeof token !== 'string') throw new Error('Autorisation manquante.');
       const { transport, close } = await deps.connect(typeof token === 'string' ? token : undefined);
       let snap: Snapshot;
       try {
-        snap = await downloadSnapshot(transport, { repo: SELF_REPO, ref: SELF_REF, select: selectSelf, ...(onProgress && { onProgress }) });
+        snap = await downloadSnapshot(transport, { repo: SELF_REPO, ref: SELF_REF, select: (path) => selectSelf(path, deps.openCore), ...(onProgress && { onProgress }) });
       } finally {
         await close().catch(() => undefined);
       }
@@ -288,11 +308,12 @@ export function createSelfProject(deps: SelfDeps) {
         const src = (await source())!;
         const [baseTree, proposed] = await Promise.all([repo.readTree(change.base), repo.readTree(change.commit)]);
         const files = record.report.files;
+        const core = coreNote(files.map((f) => f.path));
         // Le contenu autorisé est celui de la proposition (immuable) : fichiers et commit sont montrés dans la demande.
         await deps.gate.authorize({
           kind: 'lab.approve',
           target: SELF_ID,
-          reason: `Autoriser l’amélioration « ${change.title} » de Forge (${files.length} fichier${files.length > 1 ? 's' : ''} de Forge Builder). Un fichier .patch sera produit pour GitHub : rien n’est intégré ici.`,
+          reason: `Autoriser l’amélioration « ${change.title} » de Forge (${files.length} fichier${files.length > 1 ? 's' : ''}${core}). Un fichier .patch sera produit pour GitHub : rien n’est intégré ici.`,
           details: {
             commit: src.commit,
             files: files.map((f) => `${f.status} ${f.path} (+${f.added} −${f.removed})`),
@@ -331,17 +352,17 @@ export function createSelfProject(deps: SelfDeps) {
           base: src.commit,
           branch: labBranch(change.title, previous.sha256),
           title: change.title,
-          body: prBody({ report: reportSummary(record.report), sha256: previous.sha256, base: src.commit, files, approvedAt: previous.approvedAt }),
+          body: prBody({ report: reportSummary(record.report), sha256: previous.sha256, base: src.commit, files, approvedAt: previous.approvedAt, core: files.map((f) => f.path).filter((p) => zoneOfPath(p) === 'core') }),
           sha256: previous.sha256,
           files,
         };
-        const problems = pushProblems(request, (p) => zoneOfPath(p) === 'builder');
+        const problems = pushProblems(request, (p) => canPropose(p, ZONES));
         if (problems.length) throw new Error(`Envoi refusé : ${problems.join(' ; ')}.`);
         const digest = await pushDigest(request);
         const grant = await deps.gate.authorize({
           kind: 'github.push',
           target: pushTarget(SELF_REPO, digest),
-          reason: `Envoyer l’amélioration « ${change.title} » sur GitHub : nouvelle branche ${request.branch} et demande de fusion vers main (${files.length} fichier${files.length > 1 ? 's' : ''} de Forge Builder). Rien n’est fusionné : c’est toi qui décides, sur GitHub.`,
+          reason: `Envoyer l’amélioration « ${change.title} » sur GitHub : nouvelle branche ${request.branch} et demande de fusion vers main (${files.length} fichier${files.length > 1 ? 's' : ''}${coreNote(files.map((f) => f.path))}). Rien n’est fusionné : c’est toi qui décides, sur GitHub.`,
           details: {
             branche: request.branch,
             commit: request.base,
@@ -367,8 +388,12 @@ export function createSelfProject(deps: SelfDeps) {
       },
     },
 
-    /** Brouillon du Code Studio sur le code de Forge : seuls les fichiers Builder sont modifiables. */
+    /** Brouillon du Code Studio sur le code de Forge : les fichiers du coffre sont en lecture seule. */
     workspace: openWorkspace,
+
+    /** Ce fichier est-il modifiable dans le brouillon, sur cet appareil ? */
+    writable: (path: string) => canChange(path, deps.openCore),
+    openCore: deps.openCore,
 
     /**
      * Assistant « Nouveau module » (12e) : met dans le brouillon les fichiers d'un module créé avec

@@ -6,7 +6,7 @@ export const AGENT_TOOLS = {
   'ai.ask': 'Interroger un modèle via l’Intelligence Hub (politique et confidentialité appliquées)',
   'evolution.prepare': 'Préparer une proposition de modification (espace à part, jamais la version stable)',
   'code.read': 'Lire les fichiers du brouillon que tu lui montres',
-  'draft.write': 'Écrire dans le brouillon du Code Studio, après ton clic (jamais la version stable, jamais Forge Core ni les dépendances)',
+  'draft.write': 'Écrire dans le brouillon du Code Studio, après ton clic (jamais la version stable, jamais le coffre de Forge ni les dépendances)',
 } as const;
 export type AgentTool = keyof typeof AGENT_TOOLS;
 

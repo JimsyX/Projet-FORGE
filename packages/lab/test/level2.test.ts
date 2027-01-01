@@ -51,7 +51,7 @@ describe('Forge Lab niveau 2 : préparer l’envoi', () => {
       return pushProblems(r, builder).join(' ; ');
     };
     expect(bad((r) => (r.branch = 'main'))).toMatch(/branche/);
-    expect(bad((r) => (r.files[0]!.path = 'core/src/kernel.ts'))).toMatch(/hors de Forge Builder/);
+    expect(bad((r) => (r.files[0]!.path = 'core/src/kernel.ts'))).toMatch(/au coffre de Forge/);
     expect(bad((r) => r.files.reverse())).toMatch(/triés/);
     expect(bad((r) => (r.files[0]!.content = 'a\u0000b'))).toMatch(/binaire/);
     expect(bad((r) => (r.files = []))).toMatch(/aucun fichier/);
@@ -85,6 +85,13 @@ describe('Forge Lab niveau 2 : comparer avec le départ', () => {
     expect(c).toMatchObject({ regressions: ['b'], newFailures: ['g'], stillFailing: ['d'], disabled: ['c'], fixed: ['e'], added: ['f'], removed: [], blocking: true });
     expect(compareResults(base, { ...base, c: 'skipped' })).toMatchObject({ blocking: false, disabled: ['c'] });
     expect(compareResults({ a: 'passed' }, {})).toMatchObject({ blocking: true, removed: ['a'] });
+    // Un test du Core : ni supprimé, ni désactivé ; le renommer dans son fichier reste permis.
+    const core = { 'core/test/a.test.ts › un': 'passed', 'studio/b.test.ts › deux': 'passed' } as const;
+    const isCore = (f: string) => f.startsWith('core/');
+    expect(compareResults(core, { 'studio/b.test.ts › deux': 'passed' }, isCore)).toMatchObject({ blocking: true, weakened: ['core/test/a.test.ts › un'] });
+    expect(compareResults(core, { ...core, 'core/test/a.test.ts › un': 'skipped' }, isCore).blocking).toBe(true);
+    expect(compareResults(core, { 'core/test/a.test.ts › un, renommé': 'passed', 'studio/b.test.ts › deux': 'passed' }, isCore).blocking).toBe(false);
+    expect(compareResults(core, { 'core/test/a.test.ts › un': 'passed' }, isCore).blocking).toBe(false);
     const md = comparisonMarkdown(c, 'Tests unitaires');
     expect(md).toContain('❌ bloqué');
     expect(md).toContain('Passaient, échouent maintenant (1)');

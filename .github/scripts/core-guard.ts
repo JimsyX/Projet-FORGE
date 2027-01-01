@@ -2,8 +2,8 @@
 //
 // Exécutée par .github/workflows/core-guard.yml (« workflow_run », au lancement de la CI d'une demande
 // de fusion) : ce script, la carte des zones et la logique de décision viennent toujours de main, jamais
-// de la demande jugée. Il ne lit que la LISTE des fichiers modifiés (API GitHub) : aucun fichier proposé
-// n'est téléchargé ni exécuté. Son verdict est publié sur le dernier commit de la demande (statut
+// de la demande jugée. Il ne lit que la LISTE des fichiers modifiés et leurs différences (API GitHub), comme du
+// texte : aucun fichier proposé n'est téléchargé ni exécuté. Son verdict est publié sur le dernier commit de la demande (statut
 // « Garde du noyau »), que la protection de main peut exiger.
 //
 // Les noms de fichiers viennent de la demande : ils ne sont jamais écrits dans le journal (où ils pourraient
@@ -51,8 +51,15 @@ async function api<T>(path: string, init: { method?: string; body?: unknown } = 
 async function changedFiles(number: number): Promise<FileChange[]> {
   const out: FileChange[] = [];
   for (let page = 1; page <= MAX_PAGES; page++) {
-    const batch = await api<{ filename: string; previous_filename?: string }[]>(`/pulls/${number}/files?per_page=100&page=${page}`);
-    for (const f of batch) out.push(f.previous_filename !== undefined ? { path: f.filename, previousPath: f.previous_filename } : { path: f.filename });
+    const batch = await api<{ filename: string; previous_filename?: string; status: string; patch?: string }[]>(`/pulls/${number}/files?per_page=100&page=${page}`);
+    for (const f of batch) {
+      out.push({
+        path: f.filename,
+        ...(f.previous_filename !== undefined && { previousPath: f.previous_filename }),
+        ...(f.status === 'removed' && { removed: true }),
+        ...(f.patch !== undefined && { patch: f.patch }),
+      });
+    }
     if (batch.length < 100) break;
   }
   return out;
@@ -87,13 +94,21 @@ const html = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`
 
 function summary(d: GuardDecision, total: number, number: number): string {
   const lines = [`## Garde du noyau : ${d.ok ? '✅ acceptée' : '❌ refusée'} (demande n°${number})`, ''];
-  lines.push(d.strict ? '- Demande **venant de Forge** (branche `forge/…`, auteur Forge ou copie du dépôt) : le Core lui est interdit.' : '- Demande de la voie de développement habituelle : le Core peut changer, avec relecture humaine.');
-  lines.push(`- ${total} fichier(s) examiné(s), ${d.core.length} dans Forge Core.`);
+  lines.push(
+    d.strict
+      ? '- Demande **venant de Forge** (branche `forge/…`, auteur Forge ou copie du dépôt) : le coffre lui est interdit, et aucun test du Core ne peut être supprimé ou désactivé.'
+      : '- Demande de la voie de développement habituelle : tout peut changer, avec relecture humaine.',
+  );
+  lines.push(`- ${total} fichier(s) examiné(s), ${d.vault.length} au coffre, ${d.core.length} dans le Core ouvert.`);
   for (const p of d.problems) lines.push(`- **${html(p)}**`);
-  if (d.core.length) {
-    lines.push('', d.strict ? '### Fichiers du Core refusés' : '### Fichiers du Core à relire', '');
-    for (const v of d.core.slice(0, 200)) lines.push(`- <code>${html(v.path)}</code> : ${html(v.reason)}`);
-    if (d.core.length > 200) lines.push(`- … et ${d.core.length - 200} autre(s)`);
+  for (const [title, files] of [
+    [d.strict ? 'Fichiers du coffre refusés' : 'Fichiers du coffre à relire', d.vault],
+    ['Fichiers du Core ouvert à relire', d.core],
+  ] as const) {
+    if (!files.length) continue;
+    lines.push('', `### ${title}`, '');
+    for (const v of files.slice(0, 200)) lines.push(`- <code>${html(v.path)}</code> : ${html(v.reason)}`);
+    if (files.length > 200) lines.push(`- … et ${files.length - 200} autre(s)`);
   }
   return `${lines.join('\n')}\n`;
 }
@@ -125,15 +140,16 @@ async function main(): Promise<void> {
   );
   const out = process.env['GITHUB_STEP_SUMMARY'];
   if (out) appendFileSync(out, summary(decision, files.length, pr.number));
-  console.log(`Garde du noyau : demande n°${pr.number}, ${files.length} fichier(s), ${decision.core.length} dans le Core, demande ${decision.strict ? 'venant de Forge' : 'habituelle'}.`);
+  console.log(`Garde du noyau : demande n°${pr.number}, ${files.length} fichier(s), ${decision.vault.length} au coffre, ${decision.core.length} dans le Core ouvert, demande ${decision.strict ? 'venant de Forge' : 'habituelle'}.`);
   if (!decision.ok) {
-    await publish(sha, 'failure', `Refusée : ${decision.problems.join(' ; ')}`);
-    console.log('::error title=Garde du noyau::Cette demande venant de Forge modifie Forge Core (ou sa liste de fichiers est incomplète). Détail dans le résumé de l’exécution.');
+    await publish(sha, 'failure', `Refusée : ${decision.problems.map((p) => p.replace(/[\u0000-\u001f\u007f]/g, '�')).join(' ; ')}`);
+    console.log('::error title=Garde du noyau::Cette demande venant de Forge touche au coffre, affaiblit un test du Core, ou sa liste de fichiers est incomplète. Détail dans le résumé de l’exécution.');
     process.exitCode = 1;
     return;
   }
-  await publish(sha, 'success', decision.core.length ? `Acceptée : ${decision.core.length} fichier(s) du Core à relire attentivement.` : 'Acceptée : seulement Forge Builder.');
-  if (decision.core.length) console.log('::notice title=Garde du noyau::Cette demande modifie Forge Core : relecture humaine attentive avant de fusionner.');
+  const review = [...(decision.vault.length ? [`${decision.vault.length} fichier(s) du coffre`] : []), ...(decision.core.length ? [`${decision.core.length} du Core ouvert`] : [])];
+  await publish(sha, 'success', review.length ? `Acceptée : ${review.join(' et ')} à relire attentivement.` : 'Acceptée : seulement Forge Builder.');
+  if (review.length) console.log('::notice title=Garde du noyau::Cette demande modifie le coffre ou le Core ouvert : relecture humaine attentive avant de fusionner.');
 }
 
 main().catch(async (e: unknown) => {

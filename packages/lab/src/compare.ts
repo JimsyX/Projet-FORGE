@@ -17,6 +17,8 @@ export interface Comparison {
   removed: string[];
   /** Passait au départ, ignoré avec l'amélioration : signalé. */
   disabled: string[];
+  /** Tests du Core supprimés (sans remplaçant dans le même fichier) ou désactivés : bloquant. */
+  weakened: string[];
   /** Nouveaux tests qui passent. */
   added: string[];
   /** Échouait au départ, passe avec l'amélioration. */
@@ -81,9 +83,15 @@ export function fromPlaywright(json: unknown): TestResults {
   return out;
 }
 
-/** Compare les résultats de l'amélioration (`head`) avec ceux de son commit de départ (`base`). */
-export function compareResults(base: TestResults, head: TestResults): Comparison {
-  const c: Comparison = { regressions: [], newFailures: [], stillFailing: [], removed: [], disabled: [], added: [], fixed: [], total: { base: Object.keys(base).length, head: Object.keys(head).length }, blocking: false, reasons: [] };
+/** Le fichier d'un test, d'après son identifiant. */
+const fileOf = (id: string) => id.split(SEP)[0]!;
+
+/**
+ * Compare les résultats de l'amélioration (`head`) avec ceux de son commit de départ (`base`).
+ * `isCore` : ce fichier de test protège-t-il le Core ? Ses tests ne peuvent être ni supprimés ni désactivés.
+ */
+export function compareResults(base: TestResults, head: TestResults, isCore: (file: string) => boolean = () => false): Comparison {
+  const c: Comparison = { regressions: [], newFailures: [], stillFailing: [], removed: [], disabled: [], weakened: [], added: [], fixed: [], total: { base: Object.keys(base).length, head: Object.keys(head).length }, blocking: false, reasons: [] };
   for (const [id, before] of Object.entries(base)) {
     const after = head[id];
     if (after === undefined) c.removed.push(id);
@@ -97,9 +105,16 @@ export function compareResults(base: TestResults, head: TestResults): Comparison
     if (after === 'failed') c.newFailures.push(id);
     else if (after === 'passed') c.added.push(id);
   }
-  for (const k of ['regressions', 'newFailures', 'stillFailing', 'removed', 'disabled', 'added', 'fixed'] as const) c[k].sort();
+  // Renommer un test n'est pas l'affaiblir : seules les pertes nettes d'un fichier comptent.
+  for (const file of new Set(c.removed.map(fileOf))) {
+    const gone = c.removed.filter((id) => fileOf(id) === file);
+    if (isCore(file) && gone.length > c.added.filter((id) => fileOf(id) === file).length) c.weakened.push(...gone);
+  }
+  c.weakened.push(...c.disabled.filter((id) => isCore(fileOf(id))));
+  for (const k of ['regressions', 'newFailures', 'stillFailing', 'removed', 'disabled', 'weakened', 'added', 'fixed'] as const) c[k].sort();
   if (c.regressions.length) c.reasons.push(`${c.regressions.length} test(s) qui passaient échouent maintenant`);
   if (c.newFailures.length) c.reasons.push(`${c.newFailures.length} nouveau(x) test(s) en échec`);
+  if (c.weakened.length) c.reasons.push(`${c.weakened.length} test(s) du Core supprimé(s) ou désactivé(s)`);
   if (c.total.head === 0) c.reasons.push('aucun résultat de test pour l’amélioration');
   c.blocking = c.reasons.length > 0;
   return c;
@@ -117,6 +132,7 @@ export function comparisonMarkdown(c: Comparison, label: string): string {
     '',
     ...section('Passaient, échouent maintenant', c.regressions),
     ...section('Nouveaux tests en échec', c.newFailures),
+    ...section('Tests du Core affaiblis', c.weakened),
     ...section('Supprimés', c.removed),
     ...section('Désactivés', c.disabled),
     ...section('Échouaient déjà au départ', c.stillFailing),

@@ -21,4 +21,4 @@ const archive = await makeLinuxApp(lecteur, { name, id, page, fileName: 'Mon jeu
   servir (15-4), avec son propre test.
 - Les mêmes entrées donnent les mêmes octets sous Windows.
 
-Forge Core : ce code fabrique un programme donné à d'autres personnes. Forge ne peut pas le modifier.
+Au coffre : ce code fabrique un programme donné à d'autres personnes. Forge ne peut pas le modifier.

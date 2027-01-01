@@ -14,7 +14,7 @@ export interface EditorCallbacks {
   onChange(path: string, value: string): void;
   /** Erreurs de syntaxe trouvées dans le fichier affiché (vide : aucune). */
   onDiagnostics?(path: string, diagnostics: EditorDiagnostic[]): void;
-  /** Fichier en lecture seule (par exemple Forge Core dans le projet « Forge ») : affiché, jamais modifiable. */
+  /** Fichier en lecture seule (par exemple le coffre dans le projet « Forge ») : affiché, jamais modifiable. */
   readOnly?(path: string): boolean;
 }
 
