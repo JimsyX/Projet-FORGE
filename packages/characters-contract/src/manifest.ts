@@ -50,7 +50,18 @@ export interface CharacterManifest {
 }
 
 /** Licences qu'un build de jeu ou d'export standard peut embarquer. */
-export const COMMERCIAL_SAFE_SPDX: readonly string[] = ['CC0-1.0', 'MIT', 'Apache-2.0'];
+export const COMMERCIAL_SAFE_SPDX: readonly string[] = ['CC0-1.0', 'MIT', 'Apache-2.0', 'LicenseRef-Forge-Original'];
+
+const assetPattern = (pattern: string) => new RegExp(`^${pattern.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]*')}$`);
+
+/** Fichiers sans licence déclarée, et entrées qui ne couvrent aucun fichier (un motif qui ne sert plus). */
+export function licenseCoverage(entries: readonly LicenseEntry[], files: readonly string[]): { uncovered: string[]; unused: string[] } {
+  const patterns = entries.map((e) => [e.asset, assetPattern(e.asset)] as const);
+  return {
+    uncovered: files.filter((f) => !patterns.some(([, re]) => re.test(f))),
+    unused: patterns.filter(([, re]) => !files.some((f) => re.test(f))).map(([asset]) => asset),
+  };
+}
 
 const PROFILES: readonly QualityProfileName[] = ['mobile-low', 'balanced', 'high'];
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

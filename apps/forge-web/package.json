@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit -p . && pnpm --filter @eco/boreal build:web-page && vite build",
+    "build:3d": "BOREAL_PACK=1 pnpm build",
     "budget": "node scripts/budget.mjs",
     "preview": "vite preview"
   },
@@ -30,7 +31,7 @@
     "@eco/ai-providers": "workspace:^",
     "@eco/architect": "workspace:^",
     "@eco/blueprint": "workspace:^",
-    "@eco/characters": "workspace:^",
+    "@boreal/characters-core": "workspace:^",
     "@eco/code-studio": "workspace:^",
     "@eco/contracts": "workspace:^",
     "@eco/control": "workspace:^",

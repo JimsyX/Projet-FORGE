@@ -1,0 +1,11 @@
+{
+  "name": "@boreal/characters-three",
+  "version": "0.1.0",
+  "description": "Moteur de rendu Three.js des personnages BoréalFX (WebGPURenderer, repli WebGL2). Chargé à la demande, jamais par Forge Core.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@eco/characters-contract": "workspace:^", "three": "0.188.0" },
+  "devDependencies": { "@types/three": "0.188.0" },
+  "license": "UNLICENSED"
+}

@@ -1,5 +1,5 @@
 /** Les mots et les listes de l'écran « Mes personnages ». */
-import type { Recipe, Slider } from '@eco/characters';
+import type { Recipe, Slider } from '@boreal/characters-core';
 import type { NearPart } from '@eco/engine';
 
 export const TABS = [

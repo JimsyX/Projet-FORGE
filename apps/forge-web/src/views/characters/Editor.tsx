@@ -1,4 +1,4 @@
-import { BEARDS, BROW_COLORS, BROWS, LASH_COLORS, LIP_COLORS, checkRecipe, dressed, CLOTH_COLORS, EYES, HAIR, HAIR_COLORS, HATS, LASHES, NAIL_COLORS, OUTFITS, printOf, randomRecipe, SHOES, wornOutfit, type Library, type Recipe } from '@eco/characters';
+import { BEARDS, BROW_COLORS, BROWS, LASH_COLORS, LIP_COLORS, checkRecipe, dressed, CLOTH_COLORS, EYES, HAIR, HAIR_COLORS, HATS, LASHES, NAIL_COLORS, OUTFITS, printOf, randomRecipe, SHOES, wornOutfit, type Library, type Recipe } from '@boreal/characters-core';
 import { applyLook, ENGINE_MESSAGES, followPage, startEngine, type EngineHandle, type NearPart } from '@eco/engine';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon.tsx';

@@ -1,0 +1,26 @@
+{
+  "$comment": "Licence de chaque fichier du paquet de données (data/, ready/), relatif à ce dossier. « * » remplace une partie d'un nom de fichier. Chaque fichier du paquet doit être couvert : tests/zones/boreal-licenses.test.ts.",
+  "entries": [
+    { "asset": "data/corps.bin", "spdx": "CC0-1.0", "source": "makehuman (ara3d-data 1.4.0), allégé par Forge", "attributionRequired": false, "commercialSafe": true },
+    { "asset": "data/images/peau-*", "spdx": "CC0-1.0", "source": "makehuman", "attributionRequired": false, "commercialSafe": true },
+    { "asset": "data/images/tenue-*_*", "spdx": "CC0-1.0", "source": "makehuman", "attributionRequired": false, "commercialSafe": true },
+    { "asset": "data/images/chaussures-*", "spdx": "CC0-1.0", "source": "makehuman", "attributionRequired": false, "commercialSafe": true },
+    { "asset": "data/images/cheveux-*0*", "spdx": "CC0-1.0", "source": "makehuman", "attributionRequired": false, "commercialSafe": true },
+    { "asset": "data/images/yeux-*", "spdx": "CC0-1.0", "source": "makehuman", "attributionRequired": false, "commercialSafe": true },
+    { "asset": "data/images/poil-*", "spdx": "CC0-1.0", "source": "makehuman", "attributionRequired": false, "commercialSafe": true },
+    { "asset": "data/images/chapeau-fedora01.jpg", "spdx": "CC0-1.0", "source": "makehuman", "attributionRequired": false, "commercialSafe": true },
+    { "asset": "data/images/dents.jpg", "spdx": "CC0-1.0", "source": "makehuman", "attributionRequired": false, "commercialSafe": true },
+    { "asset": "data/images/detail-*", "spdx": "LicenseRef-Forge-Original", "source": "forge (tools/details.py)", "attributionRequired": false, "commercialSafe": true },
+    { "asset": "data/images/relief-*", "spdx": "LicenseRef-Forge-Original", "source": "forge (tools/details.py)", "attributionRequired": false, "commercialSafe": true },
+    { "asset": "data/images/ongles.jpg", "spdx": "LicenseRef-Forge-Original", "source": "forge (tools/nails.py)", "attributionRequired": false, "commercialSafe": true },
+    { "asset": "data/images/barbe.png", "spdx": "LicenseRef-Forge-Original", "source": "forge (tools/strands.py)", "attributionRequired": false, "commercialSafe": true },
+    { "asset": "data/images/cheveux-boucles.png", "spdx": "LicenseRef-Forge-Original", "source": "forge (tools/strands.py)", "attributionRequired": false, "commercialSafe": true },
+    { "asset": "data/images/cheveux-crepus.png", "spdx": "LicenseRef-Forge-Original", "source": "forge (tools/strands.py)", "attributionRequired": false, "commercialSafe": true },
+    { "asset": "data/images/tenue-ajustee.jpg", "spdx": "LicenseRef-Forge-Original", "source": "forge (tools/fitted.py)", "attributionRequired": false, "commercialSafe": true },
+    { "asset": "data/images/tenue-soldat1944.jpg", "spdx": "LicenseRef-Forge-Original", "source": "forge (tools/soldier.py)", "attributionRequired": false, "commercialSafe": true },
+    { "asset": "data/images/equipement-soldat1944.jpg", "spdx": "LicenseRef-Forge-Original", "source": "forge (tools/soldier.py)", "attributionRequired": false, "commercialSafe": true },
+    { "asset": "data/images/chapeau-casque1944.jpg", "spdx": "LicenseRef-Forge-Original", "source": "forge (tools/soldier.py)", "attributionRequired": false, "commercialSafe": true },
+    { "asset": "data/presets/*.jpg", "spdx": "LicenseRef-Forge-Original", "source": "forge (photos du moteur)", "attributionRequired": false, "commercialSafe": true },
+    { "asset": "ready/*.glb", "spdx": "CC0-1.0", "source": "makehuman, assemblé par Forge", "attributionRequired": false, "commercialSafe": true }
+  ]
+}

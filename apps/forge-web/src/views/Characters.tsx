@@ -1,4 +1,4 @@
-import { PRESETS, randomName, randomRecipe, type Recipe } from '@eco/characters';
+import { PRESETS, randomName, randomRecipe, type Recipe } from '@boreal/characters-core/recipe';
 import { use, useEffect, useMemo, useState } from 'react';
 import { Icon } from '../components/Icon.tsx';
 import { useTrash } from '../components/useTrash.ts';
