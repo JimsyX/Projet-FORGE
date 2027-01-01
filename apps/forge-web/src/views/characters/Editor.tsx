@@ -16,6 +16,7 @@ import { gamesWith, updateInGame, type GameUse } from './in-games.ts';
 import { characterPhotos, cleanCharacterName, keepCharacter, MAX_CHARACTER_NAME, queueCharacter, stampOf, type Character } from './shelf.ts';
 import { CharacterStage } from './stage.ts';
 import { QUALITIES, qualityNow, saveQuality, type Quality } from './quality.ts';
+import { SkinSpeedCheck } from './SkinSpeedCheck.tsx';
 import { characterFile, characterLibrary, forgetPictures, picturesFor } from './studio.ts';
 
 type Note = { ok: boolean; text: string };
@@ -154,19 +155,25 @@ export default function CharacterEditor({ character }: { character: Character })
     };
   }, []);
   useEffect(() => {
-    const target = canvas.current;
-    if (!engine || !library || !target) return;
-    const unfollow = followPage(engine, target);
+    if (!engine || !library) return;
     const made = new CharacterStage(engine, library, picturesFor);
     setStage(made);
     return () => {
-      unfollow();
       made.close();
       forgetPictures();
       setStage(undefined);
-      engine.stop();
     };
   }, [engine, library, quality]);
+  // Après l'effet précédent : en quittant, la scène se ferme avant le moteur. Changer la qualité garde le moteur.
+  useEffect(() => {
+    const target = canvas.current;
+    if (!engine || !target) return;
+    const unfollow = followPage(engine, target);
+    return () => {
+      unfollow();
+      engine.stop();
+    };
+  }, [engine]);
 
   // ---- Montrer ce que l'on règle.
   // De près, la peau se règle toujours sans vêtement qui la cache.
@@ -250,6 +257,11 @@ export default function CharacterEditor({ character }: { character: Character })
       clearInterval(walking.current);
       engine.closeAsset(nearNow.current);
     }, 200);
+  };
+
+  const pickQuality = (q: Quality) => {
+    saveQuality(q);
+    setQuality(q);
   };
 
   const rename = () => {
@@ -339,6 +351,9 @@ export default function CharacterEditor({ character }: { character: Character })
         </div>
 
         <div className="character-side" id="character-controls" data-testid="character-controls" hidden={!controlsOpen}>
+          <button type="button" className="btn btn-small character-side-close" onClick={() => setControlsOpen(false)} data-testid="character-controls-close">
+            Masquer les réglages
+          </button>
           <div className="character-tabs" role="tablist" aria-label="Que veux-tu régler ?">
             {TABS.map((t) => (
               <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => (setTab(t.id), t.id === tab && face())} data-testid={`tab-${t.id}`}>
@@ -417,11 +432,12 @@ export default function CharacterEditor({ character }: { character: Character })
               ))}
               <div className="chips" role="group" aria-label="Qualité de la peau">
                 {(Object.keys(QUALITIES) as Quality[]).map((q) => (
-                  <button key={q} type="button" className="chip" aria-pressed={quality === q} onClick={() => (saveQuality(q), setQuality(q))} data-testid={`quality-${q}`}>
+                  <button key={q} type="button" className="chip" aria-pressed={quality === q} onClick={() => pickQuality(q)} data-testid={`quality-${q}`}>
                     {QUALITIES[q].label}
                   </button>
                 ))}
               </div>
+              <SkinSpeedCheck recipe={recipe} quality={quality} onPick={pickQuality} />
               {skinZone.nails && <Swatches name="nails" label="Ongles" colors={NAIL_COLORS} value={recipe.nails} onPick={(nails) => slide({ nails })} />}
             </div>
           )}

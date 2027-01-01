@@ -2,7 +2,7 @@
 
 Le Code Studio modifie le code d'un projet **sans jamais toucher sa version stable**.
 Ce paquet ne contient aucune interface : il gère le brouillon, les chemins, la recherche et les
-propositions. Les éditeurs (Monaco et CodeMirror 6) vivent dans `apps/forge-web/src/editor`.
+propositions. L'éditeur (CodeMirror 6) vit dans `apps/forge-web/src/editor`.
 
 ## Le parcours
 

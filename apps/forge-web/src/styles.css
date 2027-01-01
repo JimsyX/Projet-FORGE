@@ -1019,6 +1019,7 @@ input[aria-invalid='true'] { border-color: var(--danger); }
 .drawn-by p { margin: 0; padding: 0 0.7rem 0.6rem; }
 .character-side { min-width: 0; padding: 0.75rem 1rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .character-side[hidden] { display: none; }
+.character-side-close { display: none; }
 .character-side [role='tabpanel'] { display: grid; gap: 0.35rem; }
 /* Six onglets : serrés sur un téléphone étroit ; si l'écriture est agrandie, ils glissent au lieu de dépasser. */
 .character-tabs { display: flex; gap: clamp(0rem, 1vw - 0.15rem, 0.15rem); margin-bottom: 0.75rem; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
@@ -1036,7 +1037,7 @@ input[aria-invalid='true'] { border-color: var(--danger); }
 .character-editor.page { max-width: none; margin: 0; }
 .character-editor { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; min-height: 0; padding: max(0.65rem, env(safe-area-inset-top)) max(0.65rem, env(safe-area-inset-right)) max(0.65rem, env(safe-area-inset-bottom)) max(0.65rem, env(safe-area-inset-left)); overflow: hidden; overscroll-behavior: contain; background: var(--bg); }
 .character-editor .character-head { flex: 0 0 auto; }
-.character-editor .character-layout { flex: 1 1 auto; min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(20rem, min(28rem, 38vw)); gap: 0.75rem; }
+.character-editor .character-layout { flex: 1 1 auto; min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(20rem, min(28rem, 38vw)); grid-template-rows: minmax(0, 1fr); align-items: stretch; gap: 0.75rem; }
 .character-editor .character-layout[data-controls-open='false'] { grid-template-columns: minmax(0, 1fr); }
 .character-editor .character-view { position: relative; top: auto; height: auto; min-height: 0; border-color: var(--border-strong); background: radial-gradient(ellipse at 50% 35%, #30394d 0%, #1b2030 55%, #11141d 100%); }
 .character-editor .character-side { display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-color: var(--border-strong); background: var(--surface-solid); box-shadow: var(--shadow); }
@@ -1056,6 +1057,11 @@ input[aria-invalid='true'] { border-color: var(--danger); }
   .character-editor .character-layout[data-controls-open='false'] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   .character-editor .character-view { z-index: 0; height: 100%; }
   .character-editor .character-side { height: 100%; padding: 0.5rem 0.75rem 0.75rem; }
+  .character-editor .character-tabs { flex-wrap: wrap; }
+  .character-side-close { display: block; align-self: flex-end; }
+}
+@media (max-width: 860px) {
+  .character-editor { bottom: calc(67px + env(safe-area-inset-bottom)); }
 }
 
 /* Forge AI : la conversation (ADR-169) */

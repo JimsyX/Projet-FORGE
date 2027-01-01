@@ -15,14 +15,12 @@ const webTransport: SnapshotTransport = {
     }
     const r = await fetch(url, { credentials: 'omit', redirect: 'error', cache: 'no-store' });
     const bytes = new Uint8Array(await r.arrayBuffer());
-    let text: string;
     try {
       // Contenu exact (marque d'ordre des octets comprise) : l'empreinte Git est vérifiée dessus.
-      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+      return { status: r.status, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes), bytes };
     } catch {
-      throw new Error('Fichier reçu qui n’est pas du texte UTF-8 : import refusé.');
+      return { status: r.status, text: '', binary: true };
     }
-    return { status: r.status, text, bytes };
   },
 };
 

@@ -28,8 +28,19 @@ describe('la bibliothèque', () => {
     for (const file of files) expect((await readFile(new URL(`images/${file}`, DATA))).length, file).toBeGreaterThan(500);
   });
 
+  it('reste léger : rangé au plus serré, il pèse moins de trois mégaoctets', async () => {
+    expect((await readFile(new URL('corps.bin', DATA))).length).toBeLessThan(3_000_000);
+    // Trois parts font un, un triangle ne vise que des points qui existent, et tout est un nombre.
+    for (const [name, piece] of library.pieces) {
+      for (let i = 0; i < piece.shares.length; i += 3) expect(Math.abs(piece.shares[i]! + piece.shares[i + 1]! + piece.shares[i + 2]! - 1), name).toBeLessThan(1e-5);
+      expect(Math.max(...piece.faces), name).toBe(piece.vertices.length - 1);
+      expect(piece.uvs.length, name).toBe(piece.vertices.length * 2);
+      expect(piece.offsets.every(Number.isFinite), name).toBe(true);
+    }
+  });
+
   it('refuse un fichier d’une autre version', () => {
-    const text = new TextEncoder().encode('{"format":2}');
+    const text = new TextEncoder().encode('{"format":1}');
     const raw = new Uint8Array(4 + text.length);
     new DataView(raw.buffer).setUint32(0, text.length, true);
     raw.set(text, 4);
@@ -124,6 +135,32 @@ describe('un personnage', () => {
         const corners = [0, 1, 2].map((k) => vertices[faces[t * 3 + k]!]!).sort((a, b) => a - b).join();
         expect(drawn.has(corners), `${id} laisse voir la peau sous le tissu`).toBe(false);
       }
+    }
+  });
+
+  it('ne masque ni ne déplace la peau sous une moitié de vêtement vide', () => {
+    for (const piece of library.pieces.values()) {
+      if (piece.kind !== 'outfits') continue;
+      for (const [empty, hides, under] of [
+        [piece.split === 0, piece.hidesTop, piece.underTop],
+        [piece.split === piece.gear, piece.hidesBottom, piece.underBottom],
+      ] as const) {
+        if (empty) {
+          expect(Array.from(hides ?? []).every((byte) => byte === 0), piece.id).toBe(true);
+          expect(Array.from(under ?? []).every((byte) => byte === 0), piece.id).toBe(true);
+        } else {
+          expect(Array.from(hides ?? []).some((byte) => byte !== 0), piece.id).toBe(true);
+          if (under) expect(Array.from(under).some((byte) => byte !== 0), piece.id).toBe(true);
+        }
+      }
+    }
+    const naked = { ...BASE, shape: 1, outfit: '', topWear: '', bottomWear: '', shoes: '' };
+    const skin = (recipe: Recipe) => buildBody(library, recipe, { face: false }).parts.find((p) => p.kind === 'body')!;
+    const bare = skin(naked);
+    for (const recipe of [{ ...naked, topWear: 'short' }, { ...naked, bottomWear: 'male_worksuit01' }]) {
+      const empty = skin(recipe);
+      expect(empty.indices).toEqual(bare.indices);
+      expect(empty.positions).toEqual(bare.positions);
     }
   });
 

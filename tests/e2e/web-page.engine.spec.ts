@@ -87,7 +87,8 @@ test('14l-1 : le ZIP pour un site contient la même page ; dans un cadre sans st
   const entries = readZip(new Uint8Array(await readFile(path)), { maxEntries: 1, maxTotalBytes: 64 * 1024 * 1024, maxPathChars: 20 });
   expect(entries.map((e) => e.path)).toEqual(['index.html']);
 
-  const context = await browser.newContext({ viewport: { width: 1000, height: 700 } });
+  // « allow » : pour bloquer les service workers, Playwright ajoute un script qui plante dans un cadre isolé. Le jeu n'en a pas.
+  const context = await browser.newContext({ viewport: { width: 1000, height: 700 }, serviceWorkers: 'allow' });
   await context.route('https://jeux.exemple/**', (route) => {
     const inside = new URL(route.request().url()).pathname === '/jeu/index.html';
     return route.fulfill({ contentType: 'text/html; charset=utf-8', body: inside ? Buffer.from(entries[0]!.bytes) : '<!DOCTYPE html><title>Un site de jeux</title><iframe src="/jeu/index.html" sandbox="allow-scripts" width="960" height="540"></iframe>' });

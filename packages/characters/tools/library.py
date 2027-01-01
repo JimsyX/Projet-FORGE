@@ -19,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import fitted  # noqa: E402
 import nails  # noqa: E402
+import pack  # noqa: E402
 import pictures  # noqa: E402
 import soldier  # noqa: E402
 import strands  # noqa: E402
@@ -361,9 +362,10 @@ def main(assets, out, only=''):
             w.put(n + '.h', np.packbits(covers(d, T), bitorder='little'))
             if d['kind'] == 'outfits':
                 covered = covers(d, T)
-                y = P[T].mean(1)[:, 1]
-                w.put(n + '.ht', np.packbits(covered & (y >= thigh - .15), bitorder='little'))
-                w.put(n + '.hb', np.packbits(covered & (y <= thigh + .15), bitorder='little'))
+                halves = (d['T'][:d['split']], d['T'][d['split']:d.get('gear', len(d['T']))])
+                under_halves = [hidden(d['X'], triangles) if len(triangles) else np.zeros(src.count, bool) for triangles in halves]
+                for suffix, under_half in zip(('.ht', '.hb'), under_halves):
+                    w.put(n + suffix, np.packbits(covered & under_half[T].all(1), bitorder='little'))
             # Les points à rentrer sous le tissu. La tenue de sport n'en a pas besoin : elle est taillée dans la peau.
             # Le bord échancré d'un maillot, lui, passe au milieu de grands triangles de peau.
             if d['id'] not in ('ajustee', 'short'):
@@ -371,16 +373,18 @@ def main(assets, out, only=''):
                 u[np.unique(T)] = d['under'][np.unique(T)]
                 w.put(n + '.u', np.packbits(u[V], bitorder='little'))
                 if d['kind'] == 'outfits':
-                    for suffix, visible in (('.ut', P[:, 1] >= thigh - .15), ('.ub', P[:, 1] <= thigh + .15)):
+                    for suffix, under_half in zip(('.ut', '.ub'), under_halves):
                         split = np.zeros(src.count, bool)
                         points = np.unique(T)
-                        split[points] = d['under'][points] & visible[points]
+                        split[points] = d['under'][points] & under_half[points]
                         w.put(n + suffix, np.packbits(split[V], bitorder='little'))
         meta['pieces'].append({'k': d['kind'], 'id': d['id'], 'r': d['rough'], 'tri': len(d['T']), 'split': d.get('split', len(d['T'])), **({'gear': d['gear']} if 'gear' in d else {}), 'sc': [[int(at[a]), int(at[b]), float(c)] for a, b, c in d['scale']]})
     meta['arrays'] = w.index
     fiche = json.dumps(meta, separators=(',', ':'), ensure_ascii=False).encode()
     fiche += b' ' * (-len(fiche) % 4)
     raw = len(fiche).to_bytes(4, 'little') + fiche + bytes(w.bytes)
+    # Rangé au plus serré (format 2), le seul que Forge lit.
+    raw = pack.pack(*pack.read(raw))
     os.makedirs(out, exist_ok=True)
     with open(f'{out}/corps.bin', 'wb') as f:
         f.write(gzip.compress(raw, 9, mtime=0))

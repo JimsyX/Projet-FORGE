@@ -39,6 +39,10 @@ test('14q-3b : on modèle son visage du doigt, on voit son corps en direct, tout
   await expect(page.getByTestId('character-controls')).toBeHidden();
   await page.getByTestId('character-controls-toggle').click();
   await expect(page.getByTestId('character-controls')).toBeVisible();
+  await page.getByTestId('character-controls-close').click();
+  await expect(page.getByTestId('character-controls')).toBeHidden();
+  await page.getByTestId('character-controls-toggle').click();
+  await expect(page.getByTestId('character-controls')).toBeVisible();
   // Ici, aucune carte graphique : la page le dit, et explique comment en activer une.
   const drawnBy = page.getByTestId('drawn-by');
   await expect(drawnBy).toHaveAttribute('data-by', 'processeur');
@@ -87,6 +91,18 @@ test('14q-3b : on modèle son visage du doigt, on voit son corps en direct, tout
   expect((await kept(page))[0]!.recipe.outfit).toBe('female_casualsuit01');
 
   await page.getByTestId('tab-tenue').click();
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1360, height: 900 }]) {
+    await page.setViewportSize(viewport);
+    const lastShoe = page.getByTestId('shoes-none');
+    await lastShoe.scrollIntoViewIfNeeded();
+    const [shoe, side] = await Promise.all([lastShoe.boundingBox(), page.getByTestId('character-controls').boundingBox()]);
+    expect(shoe).not.toBeNull();
+    expect(side).not.toBeNull();
+    expect(shoe!.y).toBeGreaterThanOrEqual(side!.y);
+    expect(shoe!.y + shoe!.height).toBeLessThanOrEqual(side!.y + side!.height);
+    await lastShoe.click({ trial: true });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByTestId('topWear-bikini').click();
   await page.getByTestId('bottomWear-slip').click();
   await expect.poll(async () => (await kept(page))[0]!.recipe.topWear).toBe('bikini');
@@ -200,10 +216,15 @@ test('14q-3c : sa peau se règle de près, sans jamais le recharger, et tout est
   expect((await settled()).equals(straight)).toBe(false);
   await expect(view(page)).toHaveAttribute('data-full', '3');
 
-  // Les six onglets tiennent sur un téléphone étroit.
+  // Les sept onglets tiennent sur un téléphone étroit.
   await page.setViewportSize({ width: 360, height: 740 });
   const tabs = page.locator('.character-tabs');
   expect(await tabs.evaluate((t) => t.scrollWidth <= t.clientWidth && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect(tabs.getByRole('tab')).toHaveCount(7);
+  for (const tab of await tabs.getByRole('tab').all()) {
+    await expect(tab).toBeInViewport({ ratio: 1 });
+    expect((await tab.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
   await page.getByTestId('tab-jeu').click();
 
   // Son fichier emporte sa peau et son relief.
@@ -220,6 +241,37 @@ test('14q-3c : sa peau se règle de près, sans jamais le recharger, et tout est
   await page.reload();
   await ready(page);
   expect((await kept(page))[0]!.recipe).toEqual(last.recipe);
+  expect(errors).toEqual([]);
+});
+
+test('sa peau est calculée à côté de l’écran ; sa vitesse se mesure sur l’appareil, et changer la qualité garde l’écran', async ({ page }) => {
+  test.setTimeout(120_000);
+  await withoutWebgpu(page);
+  const errors = watch(page);
+  await page.goto('/#/personnages');
+  await page.getByTestId('start-Tom').click();
+  await ready(page);
+  await page.getByTestId('tab-peau').click();
+  await expect(view(page)).toHaveAttribute('data-full', '2', { timeout: 20_000 });
+
+  await page.getByTestId('skin-measure').click();
+  const speed = page.getByTestId('skin-speed');
+  await expect(speed).toBeVisible({ timeout: 60_000 });
+  await expect(speed).toHaveAttribute('data-aside', 'true');
+  await expect(speed).toContainText('Calculé à côté de l’écran');
+  const [low, high] = (await speed.getAttribute('data-ms'))!.split(' ').map(Number) as [number, number];
+  expect(low).toBeGreaterThan(0);
+  expect(high).toBeGreaterThan(low);
+  test.info().annotations.push({ type: 'peau', description: (await speed.textContent())! });
+  console.log(`peau : ${await speed.textContent()}`);
+
+  // Une autre qualité : le personnage est montré de nouveau, et ses réglages marchent toujours.
+  const next = (await page.getByTestId('quality-leger').getAttribute('aria-pressed')) === 'true' ? 'standard' : 'leger';
+  await page.getByTestId(`quality-${next}`).click();
+  await expect(page.getByTestId(`quality-${next}`)).toHaveAttribute('aria-pressed', 'true');
+  await expect(view(page)).toHaveAttribute('data-full', '1', { timeout: 20_000 });
+  await push(page, 'skin-freckles', 0.8);
+  await expect.poll(async () => Number(await view(page).getAttribute('data-light')), { timeout: 20_000 }).toBeGreaterThan(0);
   expect(errors).toEqual([]);
 });
 

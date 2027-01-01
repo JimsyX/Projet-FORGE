@@ -392,7 +392,7 @@ export const gameUpdateSend = (app: string, zip: Uint8Array) => callWithBytes<'d
  * n'accepte que le dépôt public de Forge, en lecture, pendant 10 minutes après ton accord.
  */
 export const forgeSourceOpen = (token: string, actor: Actor = LOCAL_USER) => call<void>('forge_source_open', { actor, token });
-export const forgeSourceGet = (url: string) => call<{ status: number; text: string }>('forge_source_get', { url });
+export const forgeSourceGet = (url: string) => call<{ status: number; text: string; binary: boolean }>('forge_source_get', { url });
 export const forgeSourceClose = () => call<void>('forge_source_close');
 
 /**

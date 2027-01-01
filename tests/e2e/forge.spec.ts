@@ -580,8 +580,8 @@ test('démarrage rapide, même sur un téléphone lent', async ({ browser }) => 
   const shown = Date.now() - t0;
   const scripts = await page.evaluate(() => (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter((r) => r.name.endsWith('.js')).map((r) => ({ name: r.name.split('/').pop()!, size: r.decodedBodySize })));
   const total = scripts.reduce((a, r) => a + r.size, 0);
-  // Les éditeurs lourds ne se chargent qu'à leur ouverture.
-  expect(scripts.filter((r) => /monaco|codemirror|worker|CodeStudio|VisualStudio/i.test(r.name))).toEqual([]);
+  // L'éditeur de code ne se charge qu'à son ouverture.
+  expect(scripts.filter((r) => /codemirror|worker|CodeStudio|VisualStudio/i.test(r.name))).toEqual([]);
   expect(total, `JavaScript au démarrage : ${Math.round(total / 1024)} Ko`).toBeLessThan(650 * 1024);
   expect(shown, `accueil visible en ${shown} ms`).toBeLessThan(4000);
   expect(errors).toEqual([]);
@@ -704,9 +704,9 @@ test('Avec un modèle local, l’Architecte et le Développeur proposent à part
 });
 
 /** Ouvre l'onglet Code d'un projet et attend l'éditeur. */
-async function openCode(page: Page, engine: 'monaco' | 'codemirror' = 'monaco') {
+async function openCode(page: Page) {
   await openSection(page, 'Code');
-  await expect(page.locator(engine === 'monaco' ? '.monaco-editor' : '.cm-editor')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 20_000 });
 }
 
 /** Saisit du texte dans l'éditeur (sans fermeture automatique des guillemets). */
@@ -718,7 +718,7 @@ async function typeInEditor(page: Page, text: string, replace = false) {
 
 test('Code Studio : ouvrir, modifier, comparer, vérifier, proposer, intégrer', async ({ page }) => {
   test.setTimeout(120_000);
-  // Comme dans l'application pour ordinateur (Tauri « freezePrototype ») : Monaco doit fonctionner.
+  // Comme dans l'application pour ordinateur (Tauri « freezePrototype ») : l'éditeur doit fonctionner.
   await freezeLikeDesktop(page);
   const errors = watchErrors(page);
   await createProject(page);
@@ -730,7 +730,7 @@ test('Code Studio : ouvrir, modifier, comparer, vérifier, proposer, intégrer',
   await page.getByRole('button', { name: 'Créer' }).click();
   await expect(page.locator('.studio-bar')).toContainText('src/jeu.ts');
   await typeInEditor(page, 'export const vitesse = ;\n');
-  // L'éditeur signale l'erreur de syntaxe (analyse dans un « worker » local).
+  // L'éditeur signale l'erreur de syntaxe (rien n'est exécuté).
   await page.getByRole('link', { name: 'Vérifier' }).click();
   await expect(page.getByLabel('Erreurs de syntaxe')).toContainText('src/jeu.ts:1', { timeout: 20_000 });
   await typeInEditor(page, 'export const vitesse = 2;\n', true);
@@ -738,9 +738,9 @@ test('Code Studio : ouvrir, modifier, comparer, vérifier, proposer, intégrer',
 
   // Le brouillon survit à un rechargement.
   await page.reload();
-  await expect(page.locator('.monaco-editor')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 20_000 });
   await page.locator('.file-list button', { hasText: 'jeu.ts' }).click();
-  await expect(page.locator('.monaco-editor .view-lines')).toContainText('vitesse = 2');
+  await expect(page.locator('.cm-content')).toContainText('vitesse = 2');
 
   // Comparer.
   await expect(page.getByRole('link', { name: 'Modifications (1)' })).toBeVisible();
@@ -779,18 +779,17 @@ test('Code Studio : ouvrir, modifier, comparer, vérifier, proposer, intégrer',
   // La version stable contient maintenant le fichier.
   await openCode(page);
   await page.locator('.file-list button', { hasText: 'jeu.ts' }).click();
-  await expect(page.locator('.monaco-editor .view-lines')).toContainText('vitesse = 2');
+  await expect(page.locator('.cm-content')).toContainText('vitesse = 2');
   await expect(page.locator('.file-list .file-status')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
-test('Code Studio sur écran tactile : CodeMirror', async ({ browser }) => {
+test('Code Studio sur écran tactile', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   const errors = watchErrors(page);
   await createProject(page);
-  await openCode(page, 'codemirror');
-  await expect(page.getByLabel('Éditeur', { exact: true })).toHaveValue('codemirror');
+  await openCode(page);
   await page.getByLabel('Nouveau fichier').fill('notes.md');
   await page.getByRole('button', { name: 'Créer' }).click();
   await page.locator('.cm-content').click();
@@ -811,8 +810,7 @@ test('Code Studio sur un téléphone à stylet, qui se dit précis comme une sou
   const errors = watchErrors(page);
   await createProject(page);
   expect(await page.evaluate(() => matchMedia('(hover: none) and (pointer: coarse)').matches)).toBe(false);
-  await openCode(page, 'codemirror');
-  await expect(page.getByLabel('Éditeur', { exact: true })).toHaveValue('codemirror');
+  await openCode(page);
   await context.close();
   expect(errors).toEqual([]);
 });
@@ -851,7 +849,7 @@ test('Supprimer un projet : le doigt maintenu montre la corbeille, un refus gard
   // Un projet qui a servi : un historique, un brouillon de code, une case cochée.
   await createProject(page);
   const id = idOf();
-  await openCode(page, 'codemirror');
+  await openCode(page);
   await page.getByLabel('Nouveau fichier').fill('notes.md');
   await page.getByRole('button', { name: 'Créer' }).click();
   await page.locator('.cm-content').click();
@@ -1069,7 +1067,7 @@ test('Synchronisation entre deux appareils : paquet chiffré, conflit tranché p
   await b.getByText('Luciole').first().click();
   await openCode(b);
   await b.locator('.file-list button', { hasText: 'a.ts' }).click();
-  await expect(b.locator('.monaco-editor .view-lines')).toContainText('export const a = 1;');
+  await expect(b.locator('.cm-content')).toContainText('export const a = 1;');
 
   // Les deux appareils modifient le même brouillon : conflit, rien n'est écrasé sans choix.
   await writeFile(b, 'src/b.ts', 'export const b = 2;\n');
@@ -1303,7 +1301,7 @@ test('Améliorer Forge : le code de Forge s’ouvre dans Forge, Builder modifiab
   await expect(page.getByText('3 fichiers copiés')).toBeVisible();
   await expect(page.getByText('1 fichier(s) ignoré(s)')).toBeVisible();
   expect(requested.some((u) => u.includes('kernel'))).toBe(false);
-  await expect(page.locator('.monaco-editor')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole('link', { name: '▶ Exécuter' })).toHaveCount(0);
 
   // Forge Core : lecture seule (pas de renommage ni de suppression, et l'éditeur refuse la saisie).
@@ -1311,7 +1309,7 @@ test('Améliorer Forge : le code de Forge s’ouvre dans Forge, Builder modifiab
   await expect(page.locator('.studio-bar')).toContainText('🔒 Forge Core : lecture seule');
   await expect(page.locator('.studio-bar').getByRole('button', { name: 'Renommer' })).toHaveCount(0);
   await typeInEditor(page, 'ajout interdit');
-  await expect(page.locator('.monaco-editor .view-lines')).not.toContainText('ajout interdit');
+  await expect(page.locator('.cm-content')).not.toContainText('ajout interdit');
   await expect(page.getByRole('link', { name: 'Modifications (0)' })).toBeVisible();
 
   // Créer un fichier dans le Core : refusé.

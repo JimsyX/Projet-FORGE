@@ -4,7 +4,7 @@ Tout ce qu'il faut pour « Mes personnages », rangé dans l'application : rien 
 
 | Fichier | Ce que c'est | Poids |
 |---|---|---|
-| `corps.bin` | Un corps adulte, ses 173 déformations (47 réglages fins, silhouette, âge adulte, muscles, corpulence, taille, origine des traits), 69 os, 25 mouvements du visage, 13 tenues, une tenue de sport, un short, un bikini, un slip de bain, 7 paires de chaussures, 11 coiffures, 2 barbes, un chapeau, un casque, 4 formes de sourcils, 2 de cils, 20 ongles | 4,8 Mo (9,9 Mo une fois ouvert) |
+| `corps.bin` | Un corps adulte, ses 173 déformations (47 réglages fins, silhouette, âge adulte, muscles, corpulence, taille, origine des traits), 69 os, 25 mouvements du visage, 13 tenues, une tenue de sport, un short, un bikini, un slip de bain, 7 paires de chaussures, 11 coiffures, 2 barbes, un chapeau, un casque, 4 formes de sourcils, 2 de cils, 20 ongles | 2,8 Mo (8,3 Mo une fois ouvert), rangé par `tools/pack.py` |
 | `images/` | Leurs images : peaux, tissus, cheveux, yeux ; le relief de la peau et ses détails (`relief-*`, `detail-*`, `ongles.jpg`) | 4,6 Mo |
 | `presets/` | La photo des sept départs, prise par le moteur de Forge (« Mes personnages » fait la même de chaque personnage) | 63 Ko |
 

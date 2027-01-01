@@ -341,7 +341,7 @@ Rôle : IA hybride locale/cloud, routage, agents. Spécification : [AI_ARCHITECT
 
 | Studio | Rôle | Technologie évaluée | Contrat partagé |
 |---|---|---|---|
-| Code Studio | édition, fichiers, recherche, débogage, analyse, dépendances | ✅ Monaco (desktop/web), CodeMirror 6 sur écran tactile | lit la version stable d'Evolution, écrit un **brouillon**, propose via Evolution ; l'intégration passe par Control |
+| Code Studio | édition, fichiers, recherche, débogage, analyse, dépendances | ✅ CodeMirror 6, partout le même | lit la version stable d'Evolution, écrit un **brouillon**, propose via Evolution ; l'intégration passe par Control |
 | Visual Studio | composants, connexions de modules, graphe nodal, architecture, interfaces | ✅ React Flow (`@xyflow/react`) | lit et écrit le **Blueprint** du même brouillon que le Code Studio |
 
 Les deux studios manipulent le **même projet** : le Visual Studio modifie le Blueprint, qui reste synchronisé avec les fichiers grâce aux règles de cohérence de `BLUEPRINT_SPEC`.
@@ -351,7 +351,8 @@ Les deux studios manipulent le **même projet** : le Visual Studio modifie le Bl
 - Le brouillon ne touche **jamais** la version stable : « Proposer » prépare une proposition dans Evolution (mêmes contrôles qu'une proposition d'agent), puis l'intégration se fait dans l'onglet Blueprint, avec Control (supprimer un fichier demande une approbation).
 - Si la version stable a changé entre-temps, les fichiers concernés sont signalés en **conflit** : rien n'est écrasé, l'humain choisit « garder ma version » ou « prendre la version stable ».
 - Chemins sûrs uniquement (relatifs, sans `..`, ni `.git`, `node_modules`, `.forge`), 1 Mo par fichier, 2 000 fichiers.
-- L'interface (`apps/forge-web/src/editor`) choisit le moteur : Monaco sur ordinateur, CodeMirror 6 sur téléphone et sur écran tactile (`EditorEngine`, même contrat). Les deux sont chargés seulement à l'ouverture de l'onglet Code. L'application de téléphone n'emporte que CodeMirror (ADR-154).
+- L'éditeur (`apps/forge-web/src/editor`) est CodeMirror 6, le même sur ordinateur, dans le navigateur et sur téléphone (ADR-178), chargé seulement à l'ouverture de l'onglet Code. Les fautes de syntaxe viennent d'un vrai analyseur (`syntax.ts`) ; rien n'est exécuté.
+- **Dans un navigateur**, Forge s'ouvre sans connexion (`src/offline`, ADR-179) : un « service worker » garde ses fichiers. L'accueil vient toujours du réseau quand il répond, donc une nouvelle version s'ouvre tout de suite. L'application installée n'en a pas : ses fichiers sont déjà sur l'appareil.
 - « Tester » : contrôles d'Evolution + erreurs de syntaxe de l'éditeur, et depuis la phase 9 l'onglet « ▶ Exécuter » lance les tests dans le Runtime isolé (§4.5), avec approbation.
 
 **Visual Studio en place (phase 8).**
