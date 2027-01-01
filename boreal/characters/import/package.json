@@ -1,0 +1,10 @@
+{
+  "name": "@boreal/characters-import",
+  "version": "0.1.0",
+  "description": "Import hors ligne des sources libres de personnages (MakeHuman/MPFB2, ICT-FaceKit, GNM) : portes de licence, correspondance ARKit. Aucun code de ces projets n'est embarqué.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@eco/characters-contract": "workspace:^" },
+  "license": "UNLICENSED"
+}

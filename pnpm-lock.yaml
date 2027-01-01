@@ -185,6 +185,12 @@ importers:
 
   boreal/characters/core: {}
 
+  boreal/characters/import:
+    dependencies:
+      '@eco/characters-contract':
+        specifier: workspace:^
+        version: link:../../../packages/characters-contract
+
   brands/boreal/apps/boreal-home:
     dependencies:
       '@eco/core':
