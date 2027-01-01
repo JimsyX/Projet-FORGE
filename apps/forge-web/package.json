@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit -p . && pnpm --filter @eco/boreal build:web-page && vite build",
-    "build:lite": "BOREAL_PACK=0 pnpm build",
+    "build:3d": "BOREAL_PACK=1 pnpm build",
     "budget": "node scripts/budget.mjs",
     "preview": "vite preview"
   },

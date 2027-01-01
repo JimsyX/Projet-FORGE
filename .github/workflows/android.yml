@@ -418,6 +418,8 @@ jobs:
       BUILD_TOOLS_VERSION: 36.0.0
       PLATFORM: android-37.0
       NODE_OPTIONS: --max-old-space-size=6144
+      # Version d'essai : garde le créateur de personnages complet. Les versions publiées n'ont pas le paquet 3D.
+      BOREAL_PACK: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
