@@ -40,6 +40,9 @@ importers:
       '@babel/parser':
         specifier: 8.1.9
         version: 8.1.9
+      '@boreal/characters-core':
+        specifier: workspace:^
+        version: link:../../boreal/characters/core
       '@codemirror/autocomplete':
         specifier: 6.20.4
         version: 6.20.4
@@ -97,9 +100,6 @@ importers:
       '@eco/blueprint':
         specifier: workspace:^
         version: link:../../packages/blueprint
-      '@eco/characters':
-        specifier: workspace:^
-        version: link:../../packages/characters
       '@eco/code-studio':
         specifier: workspace:^
         version: link:../../studio/code
@@ -182,6 +182,8 @@ importers:
       vite:
         specifier: ^6.2.0
         version: 6.4.6(@types/node@22.20.8)(jiti@1.21.7)(yaml@2.9.1)
+
+  boreal/characters/core: {}
 
   brands/boreal/apps/boreal-home:
     dependencies:
@@ -354,8 +356,6 @@ importers:
       '@eco/forge':
         specifier: workspace:^
         version: link:../forge-domain
-
-  packages/characters: {}
 
   packages/characters-contract: {}
 

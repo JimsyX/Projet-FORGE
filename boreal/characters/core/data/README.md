@@ -23,5 +23,5 @@ Tout ce qu'il faut pour « Mes personnages », rangé dans l'application : rien 
 **Refaire ces fichiers** (méthodes classiques, aucune IA) :
 
 ```bash
-python3 -I packages/characters/tools/library.py <dossier « assets » du paquet npm ara3d-data 1.4.0> packages/characters/data
+python3 -I boreal/characters/core/tools/library.py <dossier « assets » du paquet npm ara3d-data 1.4.0> boreal/characters/core/data
 ```

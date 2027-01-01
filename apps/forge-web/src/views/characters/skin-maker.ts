@@ -3,7 +3,7 @@
  * de ses rides et veines. Le même calcul sert dans un « worker » (à côté de l'écran, qui ne se fige pas) et, si
  * l'appareil ne sait pas dessiner là, dans la page (voir `skin-service.ts`).
  */
-import { DETAILS, heightsOf, paintSkin, reliefOf, skinOf, type Recipe } from '@eco/characters';
+import { DETAILS, heightsOf, paintSkin, reliefOf, skinOf, type Recipe } from '@boreal/characters-core';
 
 export interface SkinJob {
   recipe: Recipe;

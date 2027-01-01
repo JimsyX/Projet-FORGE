@@ -1,4 +1,4 @@
-import { checkRecipe, printOf } from '@eco/characters/recipe';
+import { checkRecipe, printOf } from '@boreal/characters-core/recipe';
 import { characterSlots, withCharacter, type CharacterSlot, type WebApp } from '@eco/web-app';
 import { use, useState } from 'react';
 import { Card } from '../../components/ui.tsx';

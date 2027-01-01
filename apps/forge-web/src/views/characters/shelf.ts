@@ -7,7 +7,7 @@
  * quelques secondes plus tard : Forge fermé d'un coup perdrait les derniers gestes. La base de l'appareil, elle, les
  * enregistre aussitôt ; au départ, la plus récente des deux l'emporte ({@link recoverCharacters}).
  */
-import { checkRecipe, printOf, type Recipe } from '@eco/characters/recipe';
+import { checkRecipe, printOf, type Recipe } from '@boreal/characters-core/recipe';
 import { deviceStore, type DeviceStore } from '@eco/engine';
 
 export const CHARACTERS_KEY = 'forge.characters.v1';

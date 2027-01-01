@@ -30,7 +30,7 @@
     "@eco/ai-providers": "workspace:^",
     "@eco/architect": "workspace:^",
     "@eco/blueprint": "workspace:^",
-    "@eco/characters": "workspace:^",
+    "@boreal/characters-core": "workspace:^",
     "@eco/code-studio": "workspace:^",
     "@eco/contracts": "workspace:^",
     "@eco/control": "workspace:^",

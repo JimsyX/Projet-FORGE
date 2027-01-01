@@ -1,6 +1,7 @@
 packages:
   - core
   - packages/*
+  - boreal/characters/*
   - intelligence/*
   - studio/*
   - runtime/host

@@ -1,6 +1,6 @@
 """Range la bibliothèque du créateur au plus serré (format 2), sans rien que le navigateur ne sache déjà ouvrir.
 
-    python3 -I packages/characters/tools/pack.py <corps.bin>    (refait le fichier, s'il est au format 1)
+    python3 -I boreal/characters/core/tools/pack.py <corps.bin>    (refait le fichier, s'il est au format 1)
 
 Trois idées, puis gzip. Les nombres à virgule deviennent des entiers de 16 bits, au centième de millimètre près pour
 une position. Chaque nombre est remplacé par son écart au précédent, axe par axe : deux points voisins se ressemblent.

@@ -1,4 +1,4 @@
-import { PRESETS, type Recipe } from '@eco/characters';
+import { PRESETS, type Recipe } from '@boreal/characters-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MadeSkin, SkinJob } from '../src/views/characters/skin-maker.ts';
 import { createSkinService, type SkinWorker } from '../src/views/characters/skin-service.ts';

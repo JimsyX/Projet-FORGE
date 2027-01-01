@@ -1,4 +1,4 @@
-import type { Recipe, Slider } from '@eco/characters';
+import type { Recipe, Slider } from '@boreal/characters-core';
 import type { ReactNode } from 'react';
 import { NAMED_COLORS, wordOf } from './choices.ts';
 

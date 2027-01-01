@@ -1,5 +1,5 @@
 // BoréalFX / Forge : Forge Core n'embarque ni Three.js, ni code de génération 3D. Seul le contrat léger
-// (@eco/characters-contract) peut être importé ; le reste de la 3D personnage vit dans `boreal/`.
+// (@boreal/characters-core-contract) peut être importé ; le reste de la 3D personnage vit dans `boreal/`.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -18,11 +18,11 @@ const staticImportsOf = (src: string) =>
 
 /**
  * Le côté 3D de Forge, qui peut importer le générateur : l'écran « Mes personnages » et son dossier. Le reste de
- * Forge passe par `@eco/characters/recipe` (données pures) ou par `views/characters/generate.ts` (import dynamique).
+ * Forge passe par `@boreal/characters-core/recipe` (données pures) ou par `views/characters/generate.ts` (import dynamique).
  */
 const IS_3D_SIDE = (f: string) => f === 'apps/forge-web/src/views/Characters.tsx' || f.startsWith('apps/forge-web/src/views/characters/');
 
-const sources = FILES.filter((f) => SOURCE.test(f) && !f.startsWith('boreal/') && !f.startsWith('packages/characters/') && !/(^|\/)(test|tests)\//.test(f));
+const sources = FILES.filter((f) => SOURCE.test(f) && !f.startsWith('boreal/') && !f.startsWith('boreal/characters/core/') && !/(^|\/)(test|tests)\//.test(f));
 
 describe('Forge Core / BoréalFX', () => {
   it('aucun code hors boreal/ n\'importe Three.js', () => {
@@ -35,8 +35,8 @@ describe('Forge Core / BoréalFX', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('hors de l\'écran 3D, @eco/characters ne s\'importe que par sa porte « recipe »', () => {
-    const offenders = sources.filter((f) => !IS_3D_SIDE(f) && staticImportsOf(read(f)).some((i) => i === '@eco/characters' || i.startsWith('@eco/characters/data')));
+  it('hors de l\'écran 3D, @boreal/characters-core ne s\'importe que par sa porte « recipe »', () => {
+    const offenders = sources.filter((f) => !IS_3D_SIDE(f) && staticImportsOf(read(f)).some((i) => i === '@boreal/characters-core' || i.startsWith('@boreal/characters-core/data')));
     expect(offenders).toEqual([]);
   });
 

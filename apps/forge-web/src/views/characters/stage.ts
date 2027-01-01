@@ -4,7 +4,7 @@
  * n'est d'abord qu'ébauchée tant que le curseur glisse ; un morceau de plus ou de moins (un chapeau) le recharge en
  * entier. La vue et ses mouvements ne changent pas.
  */
-import { buildBody, faceTouch, writeGlb, type Body, type Library, type Recipe } from '@eco/characters';
+import { buildBody, faceTouch, writeGlb, type Body, type Library, type Recipe } from '@boreal/characters-core';
 import { AssetLoadError, type AssetFile, type EngineHandle } from '@eco/engine';
 import { ModelPreview } from '../conception/preview.ts';
 import { pictureKey, type Look } from './studio.ts';

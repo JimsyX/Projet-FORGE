@@ -2,8 +2,8 @@
  * L'atelier des personnages : la bibliothèque rangée dans Forge (lue une fois, sans réseau dans l'application
  * installée), les images, et le fichier d'un personnage.
  */
-import { buildBody, openLibrary, pictureOf, skinKey, writeGlb, type Body, type Library, type Part, type Picture, type Recipe } from '@eco/characters';
-import corps from '@eco/characters/data/corps.bin?url';
+import { buildBody, openLibrary, pictureOf, skinKey, writeGlb, type Body, type Library, type Part, type Picture, type Recipe } from '@boreal/characters-core';
+import corps from '@boreal/characters-core/data/corps.bin?url';
 import type { AssetFile } from '@eco/engine';
 import { QUALITIES, qualityNow } from './quality.ts';
 import type { Character } from './shelf.ts';
@@ -11,12 +11,12 @@ import { filesOf } from './skin-maker.ts';
 import { skinService } from './skin-service.ts';
 import { longestPause, measureSkin, type SkinSpeed } from './skin-speed.ts';
 
-const images = import.meta.glob<string>('../../../../../packages/characters/data/images/*', { query: '?url', import: 'default', eager: true });
+const images = import.meta.glob<string>('../../../../../boreal/characters/core/data/images/*', { query: '?url', import: 'default', eager: true });
 const urls = new Map(Object.entries(images).map(([path, url]) => [path.slice(path.lastIndexOf('/') + 1), url]));
 
-const presets = import.meta.glob<string>('../../../../../packages/characters/data/presets/*.jpg', { query: '?url', import: 'default', eager: true });
+const presets = import.meta.glob<string>('../../../../../boreal/characters/core/data/presets/*.jpg', { query: '?url', import: 'default', eager: true });
 /** La photo d'un départ (« Inès »). */
-export const presetPhoto = (name: string): string | undefined => presets[`../../../../../packages/characters/data/presets/${name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()}.jpg`];
+export const presetPhoto = (name: string): string | undefined => presets[`../../../../../boreal/characters/core/data/presets/${name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()}.jpg`];
 
 const LOST = 'Une partie de l’atelier des personnages n’a pas pu être lue : recharge la page, ou vérifie la connexion.';
 

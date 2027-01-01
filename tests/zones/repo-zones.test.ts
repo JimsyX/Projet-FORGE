@@ -93,7 +93,7 @@ describe('Carte des zones du dépôt', () => {
       // 14f : la fiche du paquet de l'IA architecte reste Core, comme toutes les fiches.
       'packages/architect/package.json',
       // 14q-3b : pareil pour celle du créateur de personnages.
-      'packages/characters/package.json',
+      'boreal/characters/core/package.json',
       'apps/forge-desktop/src-tauri/Cargo.toml',
       // 14g : l'enregistrement d'un fichier binaire (bureau, Android), et Boreal qui lance les jeux.
       'apps/forge-desktop/src-tauri/capabilities/main.json',
@@ -207,8 +207,8 @@ describe('Carte des zones du dépôt', () => {
       // 14q-3b : « Mes personnages » et sa bibliothèque.
       'apps/forge-web/src/views/Characters.tsx',
       'apps/forge-web/src/views/characters/Editor.tsx',
-      'packages/characters/src/recipe.ts',
-      'packages/characters/data/corps.bin',
+      'boreal/characters/core/src/recipe.ts',
+      'boreal/characters/core/data/corps.bin',
       'skills/skills_registry.json',
     ]) {
       expect(zone(p), p).toBe('builder');
@@ -229,7 +229,7 @@ describe('Le Core n’importe jamais Builder', () => {
   const SPEC = /(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+|\brequire\s*\(\s*)['"]([^'"]+)['"]/gm;
 
   it('les paquets Builder sont bien reconnus', () => {
-    expect([...builderNames].sort()).toEqual(['@eco/ai-agents', '@eco/architect', '@eco/characters', '@eco/code-studio', '@eco/engine', '@eco/forge', '@eco/visual-studio']);
+    expect([...builderNames].sort()).toEqual(['@boreal/characters-core', '@eco/ai-agents', '@eco/architect', '@eco/code-studio', '@eco/engine', '@eco/forge', '@eco/visual-studio']);
     expect(coreDirs).toEqual(expect.arrayContaining(['core', 'packages/control', 'packages/evolution', 'sync', 'runtime/host', 'intelligence/hub']));
   });
 
