@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
+import { borealPack, packEnabled } from './boreal-pack.ts';
 import { forBrowser, offline } from './offline.ts';
 
 /**
@@ -62,6 +63,7 @@ export default defineConfig({
   plugins: [
     react(),
     frozenPrototype(),
+    borealPack(),
     webAppBox({
       // La fenêtre à part des jeux web, dans Forge installé (15-1).
       window: fileURLToPath(new URL('./src/views/webgame/window.ts', import.meta.url)),
@@ -71,7 +73,7 @@ export default defineConfig({
     }),
     ...(forBrowser() ? [offline()] : []),
   ],
-  define: { __FORGE_COMMIT__: JSON.stringify(buildCommit()), __FORGE_OFFLINE__: JSON.stringify(forBrowser()) },
+  define: { __FORGE_COMMIT__: JSON.stringify(buildCommit()), __FORGE_OFFLINE__: JSON.stringify(forBrowser()), __BOREAL_PACK__: JSON.stringify(packEnabled()) },
   server: { port: 3001, host: '0.0.0.0' },
   optimizeDeps: {
     esbuildOptions: {

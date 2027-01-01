@@ -14,7 +14,7 @@ export const HUMAN_GAME = 'La balade';
 export const HUMAN_END = `forge-lecteur: partie : ${HUMAN_PLAY.counters.map((c, i) => `${c.name}=${HUMAN_COUNTS[i]}`).join(' ')} · fin : gagné (Fin) · empreinte ${HUMAN_PRINT}`;
 export { HUMAN_COUNTS, HUMAN_PRINT };
 
-export const LEA = new URL('../../apps/forge-web/src/views/engine/humans/lea.glb', import.meta.url);
+export const LEA = new URL('../../boreal/characters/core/ready/lea.glb', import.meta.url);
 export const MANNEQUIN = new URL('../../engine/crates/engine-assets/tests/data/mannequin.glb', import.meta.url);
 
 export function humanGame(): Uint8Array {

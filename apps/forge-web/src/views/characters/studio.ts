@@ -3,25 +3,24 @@
  * installée), les images, et le fichier d'un personnage.
  */
 import { buildBody, openLibrary, pictureOf, skinKey, writeGlb, type Body, type Library, type Part, type Picture, type Recipe } from '@boreal/characters-core';
-import corps from '@boreal/characters-core/data/corps.bin?url';
 import type { AssetFile } from '@eco/engine';
+import { PACK_MISSING, packAvailable, packUrl } from './pack.ts';
 import { QUALITIES, qualityNow } from './quality.ts';
 import type { Character } from './shelf.ts';
 import { filesOf } from './skin-maker.ts';
 import { skinService } from './skin-service.ts';
 import { longestPause, measureSkin, type SkinSpeed } from './skin-speed.ts';
 
-const images = import.meta.glob<string>('../../../../../boreal/characters/core/data/images/*', { query: '?url', import: 'default', eager: true });
-const urls = new Map(Object.entries(images).map(([path, url]) => [path.slice(path.lastIndexOf('/') + 1), url]));
+const imageUrl = (name: string): string => packUrl(`images/${name}`);
 
-const presets = import.meta.glob<string>('../../../../../boreal/characters/core/data/presets/*.jpg', { query: '?url', import: 'default', eager: true });
 /** La photo d'un départ (« Inès »). */
-export const presetPhoto = (name: string): string | undefined => presets[`../../../../../boreal/characters/core/data/presets/${name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()}.jpg`];
+export const presetPhoto = (name: string): string | undefined => (packAvailable() ? packUrl(`presets/${name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()}.jpg`) : undefined);
 
 const LOST = 'Une partie de l’atelier des personnages n’a pas pu être lue : recharge la page, ou vérifie la connexion.';
 
-async function read(url: string | undefined): Promise<Uint8Array<ArrayBuffer>> {
-  const response = url === undefined ? undefined : await fetch(url).catch(() => undefined);
+async function read(url: string): Promise<Uint8Array<ArrayBuffer>> {
+  if (!packAvailable()) throw new Error(PACK_MISSING);
+  const response = await fetch(url).catch(() => undefined);
   if (!response?.ok) throw new Error(LOST);
   return new Uint8Array(await response.arrayBuffer());
 }
@@ -44,12 +43,12 @@ function once<K, V, Extra extends unknown[]>(limit: number, make: (key: K, ...ex
   return Object.assign(get, { forget: () => known.clear() });
 }
 
-const library = once(1, async (_: 'corps') => openLibrary(await read(corps)));
+const library = once(1, async (_: 'corps') => openLibrary(await read(packUrl('corps.bin'))));
 /** Le corps, les vêtements et les réglages. */
 export const characterLibrary = (): Promise<Library> => library('corps');
 
 const typeOf = (name: string): Picture['type'] => (name.endsWith('.png') ? 'image/png' : 'image/jpeg');
-const file = once(40, async (name: string): Promise<Picture> => ({ key: name, type: typeOf(name), bytes: await read(urls.get(name)) }));
+const file = once(40, async (name: string): Promise<Picture> => ({ key: name, type: typeOf(name), bytes: await read(imageUrl(name)) }));
 /** Ce que porte un morceau : sa couleur et, pour la peau, son relief. */
 export interface Look {
   color: Picture;
