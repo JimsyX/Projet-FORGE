@@ -33,6 +33,8 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 pub const BRAND: &str = "forge";
 const MAX_SECRET_BYTES: usize = 16 * 1024;
 const MAX_EXPORT_BYTES: usize = 64 * 1024 * 1024;
+/// Un fichier binaire enregistré tel quel : assez pour un installateur Forge (plus de 64 Mo).
+const MAX_BINARY_EXPORT_BYTES: usize = 160 * 1024 * 1024;
 
 pub struct Backend {
     pub store: Arc<Store>,
@@ -384,7 +386,7 @@ async fn export_binary_file(
         .and_then(percent_decode)
         .ok_or_else(|| Refusal::Invalid("nom de fichier absent".into()))?;
     let name = safe_file_name(&name)?;
-    if data.len() > MAX_EXPORT_BYTES {
+    if data.len() > MAX_BINARY_EXPORT_BYTES {
         return Err(Refusal::Invalid("fichier trop volumineux".into()));
     }
     let b = state.inner().clone();
