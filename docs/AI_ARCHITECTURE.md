@@ -182,6 +182,10 @@ Hope utilise aujourd'hui Gemini directement depuis le navigateur (faille S1 dans
 |---|---|---|---|---|
 | `qwen3.5:4b` | 3,3 Go | 3,95 Go | Apache 2.0 | 6 à 40 s par réponse selon sa longueur, premier mot en 1 à 7 s |
 | `qwen3:1.7b` | 1,4 Go | 2,45 Go | Apache 2.0 | 1 à 13 s par réponse selon sa longueur, premier mot en 0,3 à 3,5 s ; plus d'erreurs |
+| `qwen2.5-coder:14b` | 9,0 Go | 11 Go (estimée) | Apache 2.0 | pas encore essayé |
+| `qwen3-coder:30b` | 18,6 Go (19 affichés) | 22 Go (estimée) | Apache 2.0 | pas encore essayé |
+
+- **« Forge propose »** (page « Améliorer Forge », `apps/forge-web/src/suggest.ts`) : au plus cinq idées, tirées de ce que le navigateur et les moteurs locaux disent de l'appareil. Rien n'est envoyé, et un téléchargement passe par la même demande d'accord qu'ailleurs. Chaque modèle a un niveau (`tier` : `light`, `balanced`, `strong`). Forge ne sait pas encore si l'IA dispose d'une carte graphique : il ne le devine pas, et ne propose donc jamais le niveau `strong` dans cette carte ; ce modèle reste dans la liste de Forge AI.
 
 - Un modèle « cloud » d'Ollama (`:cloud`, `remote_host`) passe par le moteur de l'appareil mais calcule sur Internet : il n'est jamais montré ni appelé.
 - **L'ambiance animée s'arrête pendant que l'IA de l'appareil calcule** : sans carte graphique, elle prenait un cœur entier, et le modèle n'avait écrit que 38 jetons en une minute ; ambiance arrêtée, des réponses entières arrivent en 17 à 33 s.
