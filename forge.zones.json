@@ -18,7 +18,7 @@
     "engine/",
     "packages/engine/",
     "packages/architect/",
-    "packages/characters/",
+    "boreal/characters/",
     "apps/forge-web/src/engine.ts",
     "docs/ARCHITECTURE.md",
     "docs/ENGINE.md",

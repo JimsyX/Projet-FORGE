@@ -1,4 +1,4 @@
-import type { Recipe } from '@eco/characters';
+import type { Recipe } from '@boreal/characters-core';
 import { useEffect, useRef, useState } from 'react';
 import { QUALITIES, type Quality } from './quality.ts';
 import { adviseQuality, type SkinSpeed } from './skin-speed.ts';

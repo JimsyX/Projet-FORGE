@@ -1,11 +1,12 @@
 {
-  "name": "@eco/characters",
+  "name": "@boreal/characters-core",
   "version": "0.1.0",
   "description": "Le créateur de personnages : corps adultes, morphologies et vêtements configurables, exportés en .glb. Hors ligne, sans IA, sans dépendance.",
   "type": "module",
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./recipe": "./src/recipe.ts",
     "./data/*": "./data/*"
   },
   "license": "UNLICENSED"

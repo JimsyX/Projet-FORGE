@@ -16,7 +16,7 @@ export const FACE_GAME = 'La rencontre';
 export const FACE_END = `forge-lecteur: partie : ${FACE_PLAY.counters.map((c, i) => `${c.name}=${FACE_COUNTS[i]}`).join(' ')} · fin : gagné (Fin) · empreinte ${FACE_PRINT}`;
 export { FACE_COUNTS, FACE_PRINT };
 
-export const MALIK = new URL('../../apps/forge-web/src/views/engine/humans/malik.glb', import.meta.url);
+export const MALIK = new URL('../../boreal/characters/core/ready/malik.glb', import.meta.url);
 
 /** « Ah ah ah ! » : une note qui enfle et se tait trois fois. La bouche s'ouvre avec elle. */
 export function laughter(): Uint8Array {

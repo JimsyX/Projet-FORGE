@@ -5,6 +5,7 @@ export default defineConfig({
     include: [
       'core/test/**/*.test.ts',
       'packages/*/test/**/*.test.ts',
+      'boreal/characters/*/test/**/*.test.ts',
       'intelligence/*/test/**/*.test.ts',
       'studio/*/test/**/*.test.ts',
       'runtime/host/test/**/*.test.ts',

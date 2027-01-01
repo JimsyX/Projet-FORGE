@@ -1,5 +1,5 @@
 /** La vitesse de la peau, mesurée sur l'appareil de l'utilisateur : le seul endroit où elle compte. */
-import type { Recipe } from '@eco/characters';
+import type { Recipe } from '@boreal/characters-core';
 import type { MadeSkin, SkinJob } from './skin-maker.ts';
 import { QUALITIES, type Quality } from './quality.ts';
 

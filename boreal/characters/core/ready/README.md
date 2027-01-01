@@ -11,4 +11,6 @@
 
 Aucun mouvement du corps n'est dans ces fichiers : Forge les fait marcher, courir et saluer. Un projet garde le personnage qu'il a reçu : la première Léa (sans visage) reste dans les projets qui l'ont déjà.
 
-Le fichier n'est chargé que si l'on s'en sert, et un jeu ne le contient que s'il y est placé.
+Ce dossier fait partie du paquet de données BoréalFX (`BOREAL_PACK=0` à la construction l’en retire).
+
+Le fichier n’est chargé que si l'on s'en sert, et un jeu ne le contient que s'il y est placé.

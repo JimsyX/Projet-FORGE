@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
-import { BASE, PRESETS, printOf, readLibrary, type Library, type Recipe } from '@eco/characters';
+import { BASE, PRESETS, printOf, readLibrary, type Library, type Recipe } from '@boreal/characters-core';
 import { AssetLoadError, contentKey, EDITOR_LIMITS, memoryStore, type AssetFile, type EditorObject } from '@eco/engine';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { canPull, FACE_ZONES, metres, pulled, wordOf } from '../src/views/characters/choices.ts';
@@ -245,7 +245,7 @@ describe('un personnage et les jeux où il est', () => {
 describe('le personnage montré pendant qu’on le crée', () => {
   let library: Library;
   beforeAll(async () => {
-    const raw = gunzipSync(await readFile(new URL('../../../packages/characters/data/corps.bin', import.meta.url)));
+    const raw = gunzipSync(await readFile(new URL('../../../boreal/characters/core/data/corps.bin', import.meta.url)));
     library = readLibrary(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
   });
 

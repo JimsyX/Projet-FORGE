@@ -1,5 +1,5 @@
 /**
- * @eco/characters — le créateur de personnages de Forge (14q-3b, ADR-162).
+ * @boreal/characters-core — le créateur de personnages de Forge (14q-3b, ADR-162).
  *
  * Des réglages simples ({@link Recipe}) deviennent un corps adulte, nu ou habillé ({@link buildBody}), puis un fichier
  * .glb avec squelette et visage ({@link writeGlb}). Sans réseau, sans IA, sans dépendance. L'écran est dans Forge

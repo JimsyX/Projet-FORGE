@@ -259,7 +259,7 @@ fn the_browser_tests_use_this_mannequin() {
 /// Les personnages rangés dans Forge se chargent, tiennent debout, et leur visage sait tout faire.
 #[test]
 fn the_ready_humans_load() {
-    let folder = "/../../../apps/forge-web/src/views/engine/humans/";
+    let folder = "/../../../boreal/characters/core/ready/";
     for (name, tall) in [("lea", 1.5..1.7), ("malik", 1.7..1.9)] {
         let path = format!("{}{folder}{name}.glb", env!("CARGO_MANIFEST_DIR"));
         let model = load(&std::fs::read(path).unwrap());

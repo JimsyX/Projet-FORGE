@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseBackend, effectiveProfile, loadRenderer, pickLod, validateManifest, type CharacterManifest } from '../src/index.ts';
+import { chooseBackend, licenseCoverage, effectiveProfile, loadRenderer, pickLod, validateManifest, type CharacterManifest } from '../src/index.ts';
 
 const profile = { wasm: 'auto', hairStrands: false, ssao: false, sss: false } as const;
 const manifest = (): CharacterManifest => ({
@@ -90,5 +90,13 @@ describe('choix du moteur et du niveau', () => {
     await loadRenderer('three', { hasGpu: true, lowEnd: false }, { three: fake('three'), wgpu: fake('wgpu') }, {} as never);
     expect(loaded).toBe('three');
     await expect(loadRenderer('wgpu', { hasGpu: true, lowEnd: false }, { three: fake('three') }, {} as never)).rejects.toThrow(/wgpu/);
+  });
+});
+
+describe('couverture des licences', () => {
+  const entry = (asset: string) => ({ asset, spdx: 'CC0-1.0', source: 'x', attributionRequired: false, commercialSafe: true });
+  it('signale un fichier sans licence et un motif inutile', () => {
+    const got = licenseCoverage([entry('data/images/peau-*'), entry('ready/*.glb')], ['data/images/peau-a.jpg', 'data/images/nouveau.png', 'data/x/peau-b.jpg']);
+    expect(got).toEqual({ uncovered: ['data/images/nouveau.png', 'data/x/peau-b.jpg'], unused: ['ready/*.glb'] });
   });
 });

@@ -1,6 +1,6 @@
 """Fabrique la bibliothèque du créateur de personnages (14q-3b) : corps, réglages, vêtements, os, mouvements du visage.
 
-    python3 -I packages/characters/tools/library.py <dossier « assets » d'ara3d-data> packages/characters/data [corps|images]
+    python3 -I boreal/characters/core/tools/library.py <dossier « assets » d'ara3d-data> boreal/characters/core/data [corps|images]
 
 Méthodes classiques seulement (numpy, Pillow), aucune IA. Adultes seulement : les cibles d'enfant ne sont pas lues.
 Les données viennent de MakeHuman (CC0) ; celles de sa communauté ne sont pas utilisées. Voir ../data/README.md.
