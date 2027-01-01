@@ -77,13 +77,15 @@ export interface ProposedModel {
   memoryGb: number;
   licence: string;
   hint: string;
+  /** Pour quel appareil : `light` (8 Go de mémoire), `balanced` (16 Go), `strong` (32 Go ou carte graphique). */
+  tier?: 'light' | 'balanced' | 'strong';
 }
 
 /**
  * La liste est la même pour le backend de l'application (il refuse tout autre téléchargement) :
  * `models.json`. Le premier donne les meilleures réponses, les suivants sont plus légers.
  */
-export const PROPOSED_MODELS: readonly ProposedModel[] = proposed;
+export const PROPOSED_MODELS: readonly ProposedModel[] = proposed as readonly ProposedModel[];
 
 /** Pour Forge sur Android (ADR-171) : `phone-models.json`, lu aussi par le backend, avec l'adresse et l'empreinte. */
 export const PHONE_MODELS: readonly ProposedModel[] = phone;
