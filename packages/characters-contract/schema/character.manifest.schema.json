@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "character.manifest.schema.json",
+  "title": "character.manifest.json (v1)",
+  "type": "object",
+  "required": ["schemaVersion", "id", "name", "adult", "renderer", "gltf", "profile", "profiles", "anatomyOverlay", "budgets", "licenses"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "name": { "type": "string", "minLength": 1 },
+    "adult": { "const": true },
+    "renderer": { "enum": ["auto", "three", "wgpu"] },
+    "profile": { "enum": ["mobile-low", "balanced", "high"] },
+    "gltf": {
+      "type": "object",
+      "required": ["lods", "textures"],
+      "properties": {
+        "lods": { "type": "array", "minItems": 1, "items": { "type": "object", "required": ["level", "path", "maxTriangles"], "properties": { "level": { "type": "integer", "minimum": 0 }, "path": { "type": "string", "pattern": "\\.glb$" }, "maxTriangles": { "type": "integer", "minimum": 1 } } } },
+        "textures": { "type": "object", "required": ["format"], "properties": { "format": { "enum": ["ktx2", "webp", "png"] }, "fallback": { "enum": ["webp", "png"] } } }
+      }
+    },
+    "profiles": { "type": "object", "required": ["mobile-low", "balanced", "high"], "additionalProperties": { "type": "object", "required": ["lod", "wasm", "hairStrands", "ssao", "sss"] } },
+    "simulation": { "type": "object" },
+    "anatomyOverlay": { "oneOf": [{ "type": "null" }, { "type": "object", "required": ["path", "spdx"] }] },
+    "budgets": { "type": "object", "required": ["cpuMsPerFrame", "effortEstimatorMs"], "properties": { "effortEstimatorMs": { "type": "number", "maximum": 0.2 } } },
+    "licenses": { "type": "array", "minItems": 1, "items": { "type": "object", "required": ["asset", "spdx", "source", "attributionRequired", "commercialSafe"] } }
+  }
+}

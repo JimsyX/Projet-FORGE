@@ -1,0 +1,12 @@
+{
+  "name": "@eco/characters-contract",
+  "version": "0.1.0",
+  "description": "Le contrat léger des personnages 3D : manifeste JSON, types et chargement à la demande. Aucune génération, aucun shader, aucun WASM : tout cela vit dans BoréalFX (boreal/characters).",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./schema/character.manifest.schema.json"
+  },
+  "license": "UNLICENSED"
+}
