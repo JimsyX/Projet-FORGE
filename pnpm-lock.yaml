@@ -357,6 +357,8 @@ importers:
 
   packages/characters: {}
 
+  packages/characters-contract: {}
+
   packages/contracts:
     dependencies:
       '@eco/core':
