@@ -59,8 +59,10 @@ test('un modèle ne se télécharge qu’avec ton accord, en annonçant son poid
   await page.goto('/#/assistant');
   await expect(where(page)).toContainText('Sans IA');
   const list = page.getByRole('list', { name: 'Modèles proposés' });
-  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await expect(list.getByRole('listitem')).toHaveCount(4);
   await expect(list).toContainText('Téléchargement : 3,3 Go · mémoire utilisée : 4 Go · licence Apache 2.0, usage commercial permis');
+  await expect(list.getByRole('listitem').filter({ hasText: 'Qwen 2.5 Coder · 14 milliards' })).toContainText('Téléchargement : 9 Go · mémoire utilisée : 11 Go · licence Apache 2.0, usage commercial permis');
+  await expect(list.getByRole('listitem').filter({ hasText: 'Qwen 3 Coder · 30 milliards' })).toContainText('Téléchargement : 19 Go · mémoire utilisée : 22 Go · licence Apache 2.0, usage commercial permis');
 
   const button = list.getByRole('button', { name: 'Télécharger (1,4 Go)' });
   const dialog = page.getByRole('alertdialog');
