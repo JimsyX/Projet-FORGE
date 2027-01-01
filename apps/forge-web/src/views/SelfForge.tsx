@@ -10,6 +10,7 @@ import { loadDesktop, saveFile } from '../platform.ts';
 import { selfProject } from '../self.ts';
 import { SELF_ID, SELF_REF, SELF_REPO, zoneOfPath, type LabExport, type LabRecord, type SelfSource } from '../self-project.ts';
 import { Studio } from './CodeStudio.tsx';
+import Suggestions from './Suggestions.tsx';
 
 const date = (iso: string) => (iso ? new Date(iso).toLocaleString('fr-CA', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
 const locked = (path: string) => zoneOfPath(path) !== 'builder';
@@ -56,6 +57,8 @@ export default function SelfForge() {
           </p>
         </div>
       </header>
+
+      <Suggestions />
 
       <Card
         title="Code source"

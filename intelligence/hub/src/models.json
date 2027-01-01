@@ -5,7 +5,8 @@
     "sizeGb": 3.3,
     "memoryGb": 4,
     "licence": "Apache 2.0",
-    "hint": "Le meilleur français de nos essais, et le plus honnête sur ce qu’il ne sait pas. Sans carte graphique : 6 à 40 secondes par réponse sur notre ordinateur d’essai."
+    "hint": "Le meilleur français de nos essais, et le plus honnête sur ce qu’il ne sait pas. Sans carte graphique : 6 à 40 secondes par réponse sur notre ordinateur d’essai.",
+    "tier": "light"
   },
   {
     "name": "qwen3:1.7b",
@@ -13,6 +14,25 @@
     "sizeGb": 1.4,
     "memoryGb": 2.5,
     "licence": "Apache 2.0",
-    "hint": "Plus léger et plus rapide, pour un ordinateur modeste. Il se trompe plus souvent : vérifie ce qu’il affirme."
+    "hint": "Plus léger et plus rapide, pour un ordinateur modeste. Il se trompe plus souvent : vérifie ce qu’il affirme.",
+    "tier": "light"
+  },
+  {
+    "name": "qwen2.5-coder:14b",
+    "label": "Qwen 2.5 Coder · 14 milliards",
+    "sizeGb": 9,
+    "memoryGb": 11,
+    "licence": "Apache 2.0",
+    "tier": "balanced",
+    "hint": "Spécialisé en code : écrire, relire et expliquer du code et des journaux système. Demande environ 16 Go de mémoire ; plus lent sans carte graphique. Taille annoncée par Ollama, non mesurée par nous."
+  },
+  {
+    "name": "qwen3-coder:30b",
+    "label": "Qwen 3 Coder · 30 milliards",
+    "sizeGb": 19,
+    "memoryGb": 22,
+    "licence": "Apache 2.0",
+    "tier": "strong",
+    "hint": "Le plus capable en code et en analyse de projet. Pour un ordinateur avec 32 Go de mémoire ou une bonne carte graphique. Taille annoncée par Ollama, non mesurée par nous."
   }
 ]

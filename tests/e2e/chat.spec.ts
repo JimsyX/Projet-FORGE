@@ -59,8 +59,10 @@ test('un modèle ne se télécharge qu’avec ton accord, en annonçant son poid
   await page.goto('/#/assistant');
   await expect(where(page)).toContainText('Sans IA');
   const list = page.getByRole('list', { name: 'Modèles proposés' });
-  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await expect(list.getByRole('listitem')).toHaveCount(4);
   await expect(list).toContainText('Téléchargement : 3,3 Go · mémoire utilisée : 4 Go · licence Apache 2.0, usage commercial permis');
+  await expect(list.getByRole('listitem').filter({ hasText: 'Qwen 2.5 Coder · 14 milliards' })).toContainText('Téléchargement : 9 Go · mémoire utilisée : 11 Go · licence Apache 2.0, usage commercial permis');
+  await expect(list.getByRole('listitem').filter({ hasText: 'Qwen 3 Coder · 30 milliards' })).toContainText('Téléchargement : 19 Go · mémoire utilisée : 22 Go · licence Apache 2.0, usage commercial permis');
 
   const button = list.getByRole('button', { name: 'Télécharger (1,4 Go)' });
   const dialog = page.getByRole('alertdialog');
@@ -77,6 +79,36 @@ test('un modèle ne se télécharge qu’avec ton accord, en annonçant son poid
   await expect(where(page)).toContainText('qwen3:1.7b');
   expect(engine.pulled).toEqual(['qwen3:1.7b']);
   expect(errors).toEqual([]);
+});
+
+test('Forge propose Ollama quand seul un autre moteur local répond', async ({ page }) => {
+  await page.route('http://127.0.0.1:11434/**', (route) => route.abort('connectionrefused'));
+  await page.route('http://127.0.0.1:8080/**', (route) => route.fulfill({
+    contentType: 'application/json',
+    headers: { 'access-control-allow-origin': '*' },
+    body: JSON.stringify({ data: [{ id: 'qwen3.5:4b' }] }),
+  }));
+  await page.goto('/#/forge');
+  const suggestion = page.getByTestId('suggestion-engine');
+  await expect(suggestion).toContainText('Un autre moteur local répond');
+  await expect(suggestion.getByRole('link', { name: 'Voir comment l’installer' })).toBeVisible();
+  await expect(page.getByTestId('suggestion-model-balanced')).toHaveCount(0);
+});
+
+test('Forge actualise ses propositions au début et à la fin du téléchargement, pas à chaque progrès', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'deviceMemory', { value: 8, configurable: true }));
+  await fakeOllama(page, () => 'Bonjour', { models: [] });
+  await page.goto('/#/forge');
+  const light = page.getByTestId('suggestion-model-light');
+  await expect(light).toBeVisible();
+  const probes: string[] = [];
+  page.on('request', (request) => {
+    if (request.url() === 'http://127.0.0.1:11434/api/version') probes.push(request.url());
+  });
+  await light.getByRole('button', { name: 'Télécharger' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Approuver' }).click();
+  await expect(page.getByTestId('suggestion-model-balanced')).toBeVisible();
+  expect(probes.length).toBeLessThanOrEqual(3);
 });
 
 test('une conversation : au fil de l’eau, « Arrêter », gardée sur l’appareil, effacée sur demande', async ({ page }) => {
