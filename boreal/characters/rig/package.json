@@ -1,0 +1,9 @@
+{
+  "name": "@boreal/characters-rig",
+  "version": "0.1.0",
+  "description": "Rig temps réel BoréalFX : IK des jambes, verrouillage des pieds, bassin, marche/course. TypeScript pur, sans dépendance.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": { ".": "./src/index.ts" },
+  "license": "UNLICENSED"
+}

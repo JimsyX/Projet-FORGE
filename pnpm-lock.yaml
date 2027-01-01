@@ -204,6 +204,8 @@ importers:
         specifier: workspace:^
         version: link:../../../packages/characters-contract
 
+  boreal/characters/rig: {}
+
   brands/boreal/apps/boreal-home:
     dependencies:
       '@eco/core':

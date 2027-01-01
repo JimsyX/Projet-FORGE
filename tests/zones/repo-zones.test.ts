@@ -229,7 +229,7 @@ describe('Le Core n’importe jamais Builder', () => {
   const SPEC = /(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+|\brequire\s*\(\s*)['"]([^'"]+)['"]/gm;
 
   it('les paquets Builder sont bien reconnus', () => {
-    expect([...builderNames].sort()).toEqual(['@boreal/characters-core', '@boreal/characters-import', '@boreal/characters-three', '@eco/ai-agents', '@eco/architect', '@eco/code-studio', '@eco/engine', '@eco/forge', '@eco/visual-studio']);
+    expect([...builderNames].sort()).toEqual(['@boreal/characters-core', '@boreal/characters-import', '@boreal/characters-rig', '@boreal/characters-three', '@eco/ai-agents', '@eco/architect', '@eco/code-studio', '@eco/engine', '@eco/forge', '@eco/visual-studio']);
     expect(coreDirs).toEqual(expect.arrayContaining(['core', 'packages/control', 'packages/evolution', 'sync', 'runtime/host', 'intelligence/hub']));
   });
 
