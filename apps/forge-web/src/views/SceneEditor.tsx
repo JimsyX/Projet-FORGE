@@ -63,7 +63,7 @@ import { Badge } from '../components/ui.tsx';
 import { saveBytes } from '../platform.ts';
 import { href } from '../router.ts';
 import { conceptionLibrary } from './conception/library.ts';
-import { characterFile } from './characters/studio.ts';
+import { generateCharacterFile } from './characters/generate.ts';
 import { loadCharacters, stampOf, takeCharacter, type Character } from './characters/shelf.ts';
 import { glbFile, rememberSceneModel, sceneModelPlan, takePlacement } from './conception/scene-link.ts';
 import { coverFromPhoto, exportGame, importGame, soundLabel, type OpenedGame } from './engine/game-export.ts';
@@ -1053,7 +1053,7 @@ export default function SceneEditor({
   const placeCharacter = async (character: Character) => {
     setNote({ ok: true, text: `« ${character.name} » s’habille : il sera posé dès qu’il sera prêt.` });
     try {
-      const file = await characterFile(character);
+      const file = await generateCharacterFile(character);
       const { id, print } = stampOf(character, [1, 1, 1]);
       if (mounted.current) placeModel(loadWithSource(engine, { files: [file], character: { id, print } }));
     } catch (e) {

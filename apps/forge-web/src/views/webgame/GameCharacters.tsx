@@ -1,11 +1,11 @@
-import { checkRecipe, printOf } from '@eco/characters';
+import { checkRecipe, printOf } from '@eco/characters/recipe';
 import { characterSlots, withCharacter, type CharacterSlot, type WebApp } from '@eco/web-app';
 import { use, useState } from 'react';
 import { Card } from '../../components/ui.tsx';
 import { useAsync } from '../../forge.ts';
 import { href } from '../../router.ts';
 import { addCharacter, charactersReady, loadCharacters, type Character } from '../characters/shelf.ts';
-import { characterFile } from '../characters/studio.ts';
+import { generateCharacterFile } from '../characters/generate.ts';
 import { webGames } from './shelf.ts';
 
 /**
@@ -31,7 +31,7 @@ export default function GameCharacters({ project, print, onChange }: { project: 
     try {
       const app = await webGames().get(project);
       if (app?.print !== print) throw new Error('Les fichiers de ce jeu ne sont plus sur cet appareil.');
-      const choice = chosen && { character: { id: chosen.id, name: chosen.name, print: printOf(chosen.recipe) }, model: (await characterFile(chosen)).bytes };
+      const choice = chosen && { character: { id: chosen.id, name: chosen.name, print: printOf(chosen.recipe) }, model: (await generateCharacterFile(chosen)).bytes };
       await onChange(await withCharacter(app, slot, choice), chosen ? `${before.name} devient ${chosen.name}` : `${before.name} redevient celui du jeu`);
       return true;
     } catch (e) {

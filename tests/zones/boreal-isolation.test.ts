@@ -12,14 +12,15 @@ const SOURCE = /\.(ts|tsx|mts|js|mjs|jsx)$/;
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 const importsOf = (src: string) => [...src.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)].map((m) => m[1]!);
 
+/** Les imports statiques qui s'exécutent : `import type` n'en est pas un. */
+const staticImportsOf = (src: string) =>
+  [...src.matchAll(/(?:^|\n)\s*(?:import|export)\s+(?!type\s)[^;'"]*?from\s*['"]([^'"]+)['"]|(?:^|\n)\s*import\s*['"]([^'"]+)['"]/g)].map((m) => m[1] ?? m[2]!);
+
 /**
- * Importeurs historiques de @eco/characters dans Forge. Cette liste ne doit que rétrécir : la PR 2 du plan
- * de migration la vide, la PR 3 supprime la dépendance.
+ * Le côté 3D de Forge, qui peut importer le générateur : l'écran « Mes personnages » et son dossier. Le reste de
+ * Forge passe par `@eco/characters/recipe` (données pures) ou par `views/characters/generate.ts` (import dynamique).
  */
-const LEGACY_CHARACTERS_IMPORTERS = new Set([
-  'apps/forge-web/src/views/Characters.tsx',
-  'apps/forge-web/src/views/webgame/GameCharacters.tsx',
-]);
+const IS_3D_SIDE = (f: string) => f === 'apps/forge-web/src/views/Characters.tsx' || f.startsWith('apps/forge-web/src/views/characters/');
 
 const sources = FILES.filter((f) => SOURCE.test(f) && !f.startsWith('boreal/') && !f.startsWith('packages/characters/') && !/(^|\/)(test|tests)\//.test(f));
 
@@ -34,10 +35,14 @@ describe('Forge Core / BoréalFX', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('@eco/characters n\'a pas de nouvel importeur', () => {
-    const importers = sources.filter((f) => importsOf(read(f)).includes('@eco/characters'));
-    const fresh = importers.filter((f) => !LEGACY_CHARACTERS_IMPORTERS.has(f) && !f.includes('/test/') && !f.startsWith('apps/forge-web/src/views/characters/'));
-    expect(fresh).toEqual([]);
+  it('hors de l\'écran 3D, @eco/characters ne s\'importe que par sa porte « recipe »', () => {
+    const offenders = sources.filter((f) => !IS_3D_SIDE(f) && staticImportsOf(read(f)).some((i) => i === '@eco/characters' || i.startsWith('@eco/characters/data')));
+    expect(offenders).toEqual([]);
+  });
+
+  it('hors de l\'écran 3D, le générateur (studio.ts) ne s\'importe qu\'à la demande', () => {
+    const offenders = sources.filter((f) => !IS_3D_SIDE(f) && staticImportsOf(read(f)).some((i) => /characters\/(studio|stage|skin-[a-z]+|Editor)(\.tsx?)?$/.test(i)));
+    expect(offenders).toEqual([]);
   });
 
   it('le contrat léger n\'a aucune dépendance ni import externe', () => {
