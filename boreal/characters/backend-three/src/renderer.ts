@@ -1,8 +1,11 @@
 import type { CameraPreset, CharacterManifest, CharacterRenderer, QualityProfileName, RenderStats } from '@eco/characters-contract';
 import { effectiveProfile, pickLod } from '@eco/characters-contract';
-import { Box3, Color, DirectionalLight, HemisphereLight, Mesh, MeshPhysicalMaterial, MeshSSSNodeMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, ShadowMaterial, Scene, SRGBColorSpace, Vector3, WebGPURenderer, GPUTimer, type Object3D } from 'three/webgpu';
+import { Box3, Color, DoubleSide, RenderPipeline, DirectionalLight, HemisphereLight, Mesh, MeshPhysicalMaterial, MeshSSSNodeMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, ShadowMaterial, Scene, SRGBColorSpace, Vector3, WebGPURenderer, GPUTimer, type Object3D } from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mrt, normalView, pass, builtinAOContext, screenUV } from 'three/tsl';
+import { ssao } from 'three/addons/tsl/display/SSAONode.js';
 import { cameraFor } from './camera.ts';
+import { classify } from './materials.ts';
 import { renderSettings, type RenderSettings } from './profile.ts';
 import { FrameMeter } from './stats.ts';
 
@@ -54,7 +57,22 @@ export async function createThreeRenderer(canvas: HTMLCanvasElement): Promise<Ch
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   };
-  const isSkin = (mesh: Mesh) => /skin|peau|body/i.test(`${mesh.name} ${(mesh.material as { name?: string }).name ?? ''}`);
+  const kindOf = (mesh: Mesh) => classify(`${mesh.name} ${(mesh.material as { name?: string }).name ?? ''}`);
+
+  let pipeline: RenderPipeline | undefined;
+  const setSsao = (on: boolean) => {
+    pipeline = undefined;
+    if (!on) return;
+    // Passe de profondeur/normales, puis la scène dont l'éclairage ambiant est atténué par l'occlusion.
+    const prePass = pass(scene, camera);
+    prePass.transparent = false;
+    prePass.setMRT(mrt({ output: normalView }));
+    const ao = ssao(prePass.getTextureNode('depth'), prePass.getTextureNode(), camera);
+    const scenePass = pass(scene, camera);
+    scenePass.contextNode = builtinAOContext(ao.getTextureNode().sample(screenUV).r);
+    pipeline = new RenderPipeline(renderer);
+    pipeline.outputNode = scenePass;
+  };
 
   const apply = () => {
     if (!manifest) return;
@@ -65,7 +83,23 @@ export async function createThreeRenderer(canvas: HTMLCanvasElement): Promise<Ch
       const mesh = o as Mesh;
       if (!mesh.isMesh) return;
       mesh.castShadow = true;
-      if (!isSkin(mesh)) return;
+      const kind = kindOf(mesh);
+      const material = mesh.material as MeshPhysicalMaterial;
+      if (kind === 'cloth') {
+        // Duvet de tissu : un reflet « sheen » bon marché, sans shader lourd.
+        material.sheen = settings.skinSss ? 1 : 0.6;
+        material.sheenRoughness = 0.5;
+        material.sheenColor.set(0xffffff);
+      } else if (kind === 'hair') {
+        // Cartes de cheveux (les brins GPU viendront avec le module WASM/compute) : découpe alpha, deux faces.
+        if (settings.hair === 'none') mesh.visible = false;
+        else {
+          mesh.visible = true;
+          material.alphaTest = 0.4;
+          material.side = DoubleSide;
+        }
+      }
+      if (kind !== 'skin') return;
       const original = skinOriginals.get(mesh) ?? mesh.material;
       skinOriginals.set(mesh, original);
       if (!settings.skinSss) {
@@ -81,6 +115,7 @@ export async function createThreeRenderer(canvas: HTMLCanvasElement): Promise<Ch
       sss.thicknessColorNode = null;
       mesh.material = sss;
     });
+    setSsao(settings.ssao);
     resize();
   };
 
@@ -88,7 +123,8 @@ export async function createThreeRenderer(canvas: HTMLCanvasElement): Promise<Ch
     if (!running) return;
     const start = performance.now();
     timer.begin();
-    renderer.render(scene, camera);
+    if (pipeline) pipeline.render();
+    else renderer.render(scene, camera);
     const cpu = performance.now() - start;
     void Promise.resolve(timer.end()).then((t) => meter.frame(performance.now(), cpu, t ? t.delta : null), () => meter.frame(performance.now(), cpu));
   };

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { classify } from '../src/materials.ts';
 import { CAMERA_PRESETS, cameraFor, FrameMeter, renderSettings } from '../src/index.ts';
 
 const all = { lod: 0, wasm: true, hairStrands: true, ssao: true, sss: true, hairCards: true } as never;
@@ -35,5 +36,15 @@ describe('FrameMeter', () => {
     const s = m.stats();
     expect(s.fps).toBeCloseTo(60, 0);
     expect(s.gpuMs).toBeNull();
+  });
+});
+
+describe('matériaux', () => {
+  it('range par nom, cheveux avant peau', () => {
+    expect(classify('Body_skin')).toBe('skin');
+    expect(classify('hair_cards')).toBe('hair');
+    expect(classify('Eyelash')).toBe('hair');
+    expect(classify('shirt_cloth')).toBe('cloth');
+    expect(classify('metal')).toBe('other');
   });
 });

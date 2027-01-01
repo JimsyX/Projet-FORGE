@@ -691,7 +691,7 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 - **Quatre ingrédients**, ceux du style « Réaliste » : la lumière **hémisphérique** (ciel bleuté au-dessus, sol plus chaud dessous), un **soleil** avec son ombre, la **courbe de film** (`toneMapping` : le clair ne brûle pas, la peau garde sa teinte) et les **creux** assombris. Le moteur les avait déjà ; le créateur ne les allumait pas.
 - **Ombre au bord doux** (`Environment.soft`, en mètres) : 12 lectures en spirale, tournées à chaque point. L'image d'ombre se resserre sur le personnage au lieu de couvrir tout le sol : elle est plus fine à taille égale. À 0, l'ancienne ombre, au point près : les scènes et les jeux déjà faits gardent la leur.
 - **Tourner autour ne recalcule pas l'ombre** : elle n'est refaite que si le personnage, la lumière ou ses images changent.
-- **Pas de Three.js** : c'est un autre moteur, écrit pour le même travail. Le nôtre dessine déjà avec WebGPU, ou WebGL2 à défaut. Les deux ensemble feraient deux fois le poids sans rien ajouter.
+- **Three.js, seulement en option** (révisé, pipeline personnages BoréalFX) : pour les appareils sans carte graphique, un second moteur de rendu, `@boreal/characters-three`, vit dans `boreal/characters/backend-three`. Il n'est chargé que par `import()` à la demande (`renderer: 'auto'` le choisit sans GPU ; le moteur Rust/wgpu reste l'autre choix). Forge Core et les jeux n'en importent rien : `tests/zones/boreal-isolation.test.ts` l'impose.
 
 | Ce qui dessine | Points par point d'écran | Bords lissés | Image d'ombre | Ombre |
 |---|---|---|---|---|
