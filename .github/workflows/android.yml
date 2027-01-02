@@ -325,6 +325,10 @@ jobs:
           for reader in modele.apk google.bin windows.bin linux.bin; do
             grep -a -q -F "lecteur/lecteur-$reader" "$RUNNER_TEMP/forge.so" || { echo "Forge n'emporte pas lecteur-$reader"; exit 1; }
           done
+          # ADR-193 : sans ces données, « Mes personnages » est vide.
+          for data in corps.bin presets/ines.jpg images/yeux-blue.png ready/lea.glb; do
+            grep -a -q -F "boreal/characters/$data" "$RUNNER_TEMP/forge.so" || { echo "Forge n'emporte pas les personnages ($data)"; exit 1; }
+          done
           # ADR-178 : un seul éditeur de code, le léger, partout le même.
           grep -a -q -F "assets/codemirror-" "$RUNNER_TEMP/forge.so" || { echo "Forge n'emporte pas son éditeur de code"; exit 1; }
           dex="$RUNNER_TEMP/forge-dex"
@@ -417,8 +421,6 @@ jobs:
       BUILD_TOOLS_VERSION: 36.0.0
       PLATFORM: android-37.0
       NODE_OPTIONS: --max-old-space-size=6144
-      # Version d'essai : garde le créateur de personnages complet. Les versions publiées n'ont pas le paquet 3D.
-      BOREAL_PACK: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -697,6 +699,10 @@ jobs:
           dpkg-deb --fsys-tarfile dist/forge-ubuntu.deb | tar xO usr/bin/forge-desktop > "$RUNNER_TEMP/forge"
           for reader in modele.apk google.bin windows.bin linux.bin; do
             grep -a -q -F "lecteur/lecteur-$reader" "$RUNNER_TEMP/forge" || { echo "Forge n'emporte pas lecteur-$reader"; exit 1; }
+          done
+          # ADR-193 : sans ces données, « Mes personnages » est vide.
+          for data in corps.bin presets/ines.jpg images/yeux-blue.png ready/lea.glb; do
+            grep -a -q -F "boreal/characters/$data" "$RUNNER_TEMP/forge" || { echo "Forge n'emporte pas les personnages ($data)"; exit 1; }
           done
           {
             echo "## Forge pour Ubuntu"

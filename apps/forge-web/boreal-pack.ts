@@ -5,8 +5,8 @@ import type { Plugin } from 'vite';
 
 /**
  * Le paquet de données des personnages BoréalFX (`boreal/characters/core`) : rangé à côté du programme, sous
- * `boreal/characters/`, jamais dans ses modules. Un build sans 3D (par défaut, sans `BOREAL_PACK=1`, ex. jeux non-3D ou mobile léger)
- * ne l'embarque pas du tout ; l'écran des personnages dit alors que le paquet manque.
+ * `boreal/characters/`, jamais dans ses modules. Il est toujours construit : sans lui, « Mes personnages »
+ * est vide (ADR-193). Seul `BOREAL_PACK=0`, écrit exprès, le retire ; l'écran dit alors qu'il manque.
  */
 export const PACK_PREFIX = 'boreal/characters/';
 const CORE = fileURLToPath(new URL('../../boreal/characters/core/', import.meta.url));
@@ -18,7 +18,7 @@ const SOURCES: readonly { from: string; to: string; only?: RegExp }[] = [
 ];
 const TYPES: Record<string, string> = { '.bin': 'application/octet-stream', '.glb': 'model/gltf-binary', '.jpg': 'image/jpeg', '.png': 'image/png' };
 
-export const packEnabled = (env: Record<string, string | undefined> = process.env): boolean => env.BOREAL_PACK === '1';
+export const packEnabled = (env: Record<string, string | undefined> = process.env): boolean => env.BOREAL_PACK !== '0';
 
 /** Les fichiers du paquet : chemin dans le paquet → chemin sur le disque. */
 export async function packFiles(root = CORE): Promise<Map<string, string>> {

@@ -1,6 +1,6 @@
 /**
  * Où lire le paquet de données des personnages (BoréalFX). Jamais importé par un module : toujours une adresse,
- * lue au moment d'en avoir besoin. Un build sans paquet (par défaut ; `BOREAL_PACK=1` l'ajoute) le dit clairement.
+ * lue au moment d'en avoir besoin. Un build sans paquet (`BOREAL_PACK=0`) le dit clairement.
  */
 declare const __BOREAL_PACK__: boolean | undefined;
 

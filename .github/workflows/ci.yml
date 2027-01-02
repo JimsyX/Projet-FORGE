@@ -50,8 +50,6 @@ jobs:
       # Comme pour « Desktop » plus bas : la page de Forge a demandé jusqu'à 2,2 Go, un peu plus que
       # la limite par défaut de Node sur cette machine. Les parcours la construisent aussi.
       NODE_OPTIONS: --max-old-space-size=6144
-      # Les parcours essaient le créateur de personnages : ils ont besoin du paquet 3D (absent par défaut).
-      BOREAL_PACK: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

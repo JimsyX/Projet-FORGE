@@ -62,7 +62,7 @@ function buildCommit(): string {
 /** Numéro de cette construction (« 0.0.N »), donné par GitHub à l'installateur ; 0 ailleurs. */
 const buildNumber = (): number => (/^[1-9]\d{0,8}$/.test(process.env.VERSION_CODE ?? '') ? Number(process.env.VERSION_CODE) : 0);
 
-// Le paquet 3D n'est construit que sur demande (BOREAL_PACK=1) ; le serveur de développement le sert toujours.
+// Le paquet 3D est toujours là, sauf demande contraire (BOREAL_PACK=0) ; le serveur de développement le sert toujours.
 const packFor = (command: string): boolean => command === 'serve' || packEnabled();
 
 export default defineConfig(({ command }) => ({
