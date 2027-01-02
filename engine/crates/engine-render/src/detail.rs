@@ -81,8 +81,8 @@ impl Levels {
                 })
                 .collect();
             let start = indices.len();
-            for t in whole.chunks_exact(3) {
-                let t = [t[0], t[1], t[2]].map(|v| chosen[&places[v as usize]].0);
+            for t in whole.as_chunks::<3>().0 {
+                let t = t.map(|v| chosen[&places[v as usize]].0);
                 let at = t.map(|v| positions[v as usize]);
                 if at[0] != at[1] && at[1] != at[2] && at[2] != at[0] {
                     indices.extend(t);
@@ -129,7 +129,7 @@ fn parts(count: usize, indices: &[u32]) -> Vec<u32> {
         v
     }
     let mut of: Vec<u32> = (0..count as u32).collect();
-    for t in indices.chunks_exact(3) {
+    for t in indices.as_chunks::<3>().0 {
         let a = root(&mut of, t[0]);
         for &v in &t[1..] {
             let b = root(&mut of, v);
@@ -140,9 +140,9 @@ fn parts(count: usize, indices: &[u32]) -> Vec<u32> {
 }
 
 fn surface(positions: &[[f32; 3]], indices: &[u32]) -> f32 {
-    (indices.chunks_exact(3))
+    (indices.as_chunks::<3>().0.iter())
         .map(|t| {
-            let [a, b, c] = [t[0], t[1], t[2]].map(|v| Vec3::from(positions[v as usize]));
+            let [a, b, c] = t.map(|v| Vec3::from(positions[v as usize]));
             (b - a).cross(c - a).length()
         })
         .sum()
@@ -195,8 +195,8 @@ mod tests {
         for k in 1..levels.of.len() as u8 {
             let r = levels.range(k);
             let mut wrong = 0;
-            for t in indices[r.start as usize..r.end as usize].chunks_exact(3) {
-                let [a, b, c] = [t[0], t[1], t[2]].map(|v| Vec3::from(positions[v as usize]));
+            for t in indices[r.start as usize..r.end as usize].as_chunks::<3>().0 {
+                let [a, b, c] = t.map(|v| Vec3::from(positions[v as usize]));
                 wrong += usize::from((b - a).cross(c - a).dot(a + b + c) < 0.0);
             }
             assert!(
