@@ -20,6 +20,7 @@ fn object(id: u32, kind: ObjectKind, x: i32, z: i32, group: &str) -> Object {
         life: None,
         mood: None,
         alive: false,
+        set: 0,
     }
 }
 

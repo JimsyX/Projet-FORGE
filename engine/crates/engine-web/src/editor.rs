@@ -11,6 +11,7 @@ use engine_core::face::{Face, Mood};
 use engine_core::glam::{IVec3, Vec2, Vec3};
 use engine_core::matter::{Matter, MatterKind};
 use engine_core::recipe::{MAX_NODES, MAX_RECIPES, Node, NodeKind, Recipe, RecipeProblem};
+use engine_map::Map;
 use engine_render::UploadedModel;
 use engine_scene::editor::{
     AssetRig, AssetShape, AssetSource, BodyKind, DocError, Editor, Life, MAX_SIZE_MM, MIN_SIZE_MM,
@@ -20,6 +21,7 @@ use engine_scene::{Angle, MAX_AIM, SceneCamera, demo, show_width};
 use js_sys::{Array, Float32Array, Object as JsObject, Reflect};
 use wasm_bindgen::prelude::*;
 
+use crate::map::map_bytes;
 use crate::{Engine, fail, set};
 
 /// Taille (plus grande mesure) d'un modèle importé ajouté à la scène, en millimètres.
@@ -93,7 +95,7 @@ fn doc_error(e: DocError) -> JsError {
     fail(e.code(), e)
 }
 
-fn hex(color: [u8; 3]) -> String {
+pub(crate) fn hex(color: [u8; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", color[0], color[1], color[2])
 }
 
@@ -155,6 +157,9 @@ pub fn object_to_js(o: &Object) -> JsValue {
     }
     if o.alive {
         set(&js, "alive", true);
+    }
+    if o.set != 0 {
+        set(&js, "set", o.set);
     }
     js.into()
 }
@@ -345,6 +350,10 @@ pub fn object_from_js(js: &JsValue) -> Result<Object, JsError> {
         v if v.is_undefined() => false,
         v => v.as_bool().ok_or_else(|| bad("alive"))?,
     };
+    let set = match field(js, "set")? {
+        v if v.is_undefined() => 0,
+        v => u32::try_from(int(&v, "set")?).map_err(|_| bad("set"))?,
+    };
     let object = Object {
         id: ObjectId(id),
         name,
@@ -360,6 +369,7 @@ pub fn object_from_js(js: &JsValue) -> Result<Object, JsError> {
         life,
         mood,
         alive,
+        set,
     };
     object.validate().map_err(doc_error)?;
     Ok(object)
@@ -718,6 +728,7 @@ impl Engine {
                 life,
                 mood: None,
                 alive,
+                set: 0,
             })
             .map_err(doc_error)?;
         self.refresh_editor(false);
@@ -784,11 +795,20 @@ impl Engine {
             Some(id) => set(&o, "selection", id.0),
             None => set(&o, "selection", JsValue::NULL),
         }
+        let chosen: Array = (self.editor.chosen().iter())
+            .map(|id| JsValue::from(id.0))
+            .collect();
+        set(&o, "chosen", chosen);
+        set(&o, "map", map_bytes(self.editor.doc().map()));
         set(&o, "canUndo", self.editor.can_undo());
         set(&o, "canRedo", self.editor.can_redo());
         set(&o, "snap", self.editor.snap());
         set(&o, "revision", self.editor.revision() as f64);
-        set(&o, "gesture", self.editor.in_gesture());
+        set(
+            &o,
+            "gesture",
+            self.editor.in_gesture() || self.editor.drawing_map(),
+        );
         let missing: Array = self
             .editor
             .doc()
@@ -805,10 +825,43 @@ impl Engine {
         o.into()
     }
 
-    /// Remplace tout le document (fichier ouvert, scène retrouvée sur l'appareil). Tout est
+    /// Ajoute un objet (et son ensemble) à ceux déjà choisis, ou l'en retire.
+    #[wasm_bindgen(js_name = editorToggle)]
+    pub fn editor_toggle(&mut self, id: u32) -> bool {
+        let ok = self.editor.toggle(ObjectId(id));
+        self.refresh_editor(false);
+        ok
+    }
+
+    /// Lie les objets choisis en un ensemble (`true`), ou les sépare.
+    #[wasm_bindgen(js_name = editorBind)]
+    pub fn editor_bind(&mut self, on: bool) -> bool {
+        let done = self.editor.bind(on);
+        self.refresh_editor(false);
+        done
+    }
+
+    /// Retire tous les objets choisis.
+    #[wasm_bindgen(js_name = editorRemoveChosen)]
+    pub fn editor_remove_chosen(&mut self) -> bool {
+        let done = self.editor.remove_chosen();
+        self.refresh_editor(false);
+        done
+    }
+
+    /// Copie tous les objets choisis, un peu à côté.
+    #[wasm_bindgen(js_name = editorDuplicateChosen)]
+    pub fn editor_duplicate_chosen(&mut self) -> Result<bool, JsError> {
+        let done = self.editor.duplicate_chosen().map_err(doc_error)?;
+        self.refresh_editor(false);
+        Ok(done)
+    }
+
+    /// Remplace tout le document (fichier ouvert, scène retrouvée sur l'appareil), avec sa carte s'il en a
+    /// une. Tout est
     /// vérifié : un seul objet invalide, et rien n'est changé.
     #[wasm_bindgen(js_name = editorLoad)]
-    pub fn editor_load(&mut self, objects: Array) -> Result<u32, JsError> {
+    pub fn editor_load(&mut self, objects: Array, map: Option<Vec<u8>>) -> Result<u32, JsError> {
         if objects.length() as usize > engine_scene::editor::MAX_OBJECTS {
             return Err(doc_error(DocError::TooManyObjects));
         }
@@ -816,7 +869,12 @@ impl Engine {
             .iter()
             .map(|o| object_from_js(&o))
             .collect::<Result<Vec<_>, _>>()?;
-        let doc = SceneDoc::from_objects(objects).map_err(doc_error)?;
+        let map = map
+            .map(|bytes| Map::from_bytes(&bytes).map_err(|e| fail(e.code(), e)))
+            .transpose()?;
+        let doc = SceneDoc::from_objects(objects)
+            .map_err(doc_error)?
+            .with_map(map);
         let count = doc.len() as u32;
         self.editor.load(doc);
         self.refresh_editor(false);

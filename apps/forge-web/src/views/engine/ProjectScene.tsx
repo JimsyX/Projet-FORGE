@@ -153,7 +153,7 @@ export default function ProjectScene({ engine, canvas, assets, game, level, onAd
     },
     openGame: (opened) => act(async (now) => {
       const first = now.levels.length === 1 ? await shelf.scene(project, now.open).catch(() => null) : null;
-      const empty = first?.objects.length === 0 && !first.play;
+      const empty = first?.objects.length === 0 && !first.play && !first.map;
       const joined = joinLevels(now, opened.game, empty);
       const { name, scenes } = opened.game;
       if (!joined) return setNote({ ok: false, text: `« ${name} » a ${scenes.length} niveaux : avec ceux du projet, cela ferait plus de ${MAX_LEVELS}, le maximum.` });

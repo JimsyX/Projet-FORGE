@@ -11,7 +11,7 @@
  *
  * 14n-2 : le record choisi dans le projet part avec le jeu, si un niveau a encore son compteur.
  */
-import { GameFileError, hasPlay, playProblems, playSoundKeys, readGame, writeGame, type EditorObject, type Game, type GameAsset, type GameFlow, type GameRecord, type GameScene, type PlaySetup, type Recipe, type SceneData, type SceneLook } from '@eco/engine';
+import { GameFileError, hasPlay, playProblems, playSoundKeys, readGame, writeGame, type EditorObject, type Game, type GameAsset, type GameFlow, type GameRecord, type GameScene, type MapData, type PlaySetup, type Recipe, type SceneData, type SceneLook } from '@eco/engine';
 import { MAIN_SCENE } from './levels.ts';
 import { modelShelf, type KeptModel, type ModelShelf } from './models.ts';
 
@@ -30,6 +30,8 @@ export interface GameSource extends GameInfo {
   look?: SceneLook;
   /** Ses matières faites soi-même (14k-3b). */
   matters?: readonly Recipe[];
+  /** Sa carte. */
+  map?: MapData;
 }
 
 /** Un jeu de plusieurs niveaux (14n-1), dans l'ordre. */
@@ -46,8 +48,8 @@ export function rulesToFix({ objects, play }: Pick<GameScene, 'objects' | 'play'
 }
 
 /** Pourquoi ce niveau ne peut pas être joué ; `null` s'il est prêt. */
-export function levelProblem(level: Pick<GameScene, 'objects' | 'play'>): string | null {
-  if (level.objects.length === 0) return 'la scène est vide';
+export function levelProblem(level: Pick<GameScene, 'objects' | 'play' | 'map'>): string | null {
+  if (level.objects.length === 0 && !level.map) return 'la scène est vide';
   const rules = rulesToFix(level);
   return rules && `règles à reprendre (${rules})`;
 }
@@ -56,8 +58,8 @@ export function levelProblem(level: Pick<GameScene, 'objects' | 'play'>): string
 export const soundLabel = (fileName: string) => fileName.replace(/\.(wav|ogg)$/i, '') || fileName;
 
 /** Le jeu décrit par une scène (sans l'écrire) ; lève {@link GameFileError} si un modèle ou un son manque. */
-export async function gameFromScene({ objects, play, look, matters, ...info }: GameSource, shelf?: Pick<ModelShelf, 'get'>): Promise<Game> {
-  return gameFromLevels({ ...info, levels: [{ ...MAIN_SCENE, objects: [...objects], ...(play ? { play } : {}), ...(look ? { look } : {}), ...(matters ? { matters: [...matters] } : {}) }] }, shelf);
+export async function gameFromScene({ objects, play, look, matters, map, ...info }: GameSource, shelf?: Pick<ModelShelf, 'get'>): Promise<Game> {
+  return gameFromLevels({ ...info, levels: [{ ...MAIN_SCENE, objects: [...objects], ...(play ? { play } : {}), ...(look ? { look } : {}), ...(matters ? { matters: [...matters] } : {}), ...(map ? { map } : {}) }] }, shelf);
 }
 
 /**
@@ -113,7 +115,7 @@ export async function gameFromLevels(source: LevelsSource, shelf: Pick<ModelShel
     version: source.version,
     madeWith: 'Forge',
     entry: levels[0]!.id,
-    scenes: levels.map(({ id, name, objects: own, play, look, matters }) => ({ id, name, objects: own, ...(hasPlay(play) ? { play } : {}), ...(look ? { look } : {}), ...(matters?.length ? { matters } : {}) })),
+    scenes: levels.map(({ id, name, objects: own, play, look, matters, map }) => ({ id, name, objects: own, ...(hasPlay(play) ? { play } : {}), ...(look ? { look } : {}), ...(matters?.length ? { matters } : {}), ...(map ? { map } : {}) })),
     ...(several && source.flow ? { flow: { ...source.flow, carry: source.flow.carry.filter((n) => counters.has(n)) } } : {}),
     ...(source.record && counters.has(source.record.counter) ? { record: source.record } : {}),
     assets,
@@ -150,7 +152,7 @@ export async function importGame(bytes: Uint8Array, shelf: Pick<ModelShelf, 'kee
     if (result === 'kept' || result === 'already') kept++;
     else refused++;
   }
-  return { game, objects: scene.objects, ...(scene.play ? { play: scene.play } : {}), ...(scene.look ? { look: scene.look } : {}), ...(scene.matters ? { matters: scene.matters } : {}), kept, refused };
+  return { game, objects: scene.objects, ...(scene.play ? { play: scene.play } : {}), ...(scene.look ? { look: scene.look } : {}), ...(scene.matters ? { matters: scene.matters } : {}), ...(scene.map ? { map: scene.map } : {}), kept, refused };
 }
 
 /** Une image PNG de la scène (pour la carte du jeu dans Boreal), à partir d'une photo du moteur. */

@@ -474,6 +474,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine-map"
+version = "0.1.0"
+
+[[package]]
 name = "engine-render"
 version = "0.1.0"
 dependencies = [
@@ -495,6 +499,7 @@ dependencies = [
  "bevy_ecs",
  "engine-assets",
  "engine-core",
+ "engine-map",
  "glam 0.34.3",
  "rapier3d",
 ]
@@ -505,6 +510,7 @@ version = "0.1.0"
 dependencies = [
  "engine-assets",
  "engine-core",
+ "engine-map",
  "engine-render",
  "engine-scene",
  "js-sys",

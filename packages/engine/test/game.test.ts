@@ -137,7 +137,7 @@ describe('jeu .forgejeu (format v2)', () => {
     expect(() => readGame(rezip(entries.filter((e) => e.path !== 'cover.png')))).toThrow(/introuvable/);
     // Un champ inconnu dans la fiche, une autre version, un autre format.
     expect(() => readGame(editManifest((m) => (m.run = 'code')))).toThrow(/champ inconnu/);
-    expect(() => readGame(editManifest((m) => (m.version = 17)))).toThrow(/format 17/);
+    expect(() => readGame(editManifest((m) => (m.version = 18)))).toThrow(/format 18/);
     expect(() => readGame(editManifest((m) => (m.format = 'autre')))).toThrow(/format inconnu/);
     // Un objet de la scène désigne un modèle qui n'est pas dans le jeu.
     const scene = JSON.parse(dec.decode(entries.find((e) => e.path === 'scenes/main.forge-scene.json')!.bytes));
@@ -240,8 +240,8 @@ describe('jeu .forgejeu v5 (14k-2) : le style graphique voyage avec le jeu', () 
     const m = JSON.parse(dec.decode(entries[0]!.bytes));
     m.version = 4;
     expect(() => readGame(writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], zipLimits))).toThrow(/trop récente/);
-    m.version = 17;
-    expect(() => readGame(writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], zipLimits))).toThrow(/attendu de 2 à 16/);
+    m.version = 18;
+    expect(() => readGame(writeZip([{ path: 'game.json', bytes: enc.encode(JSON.stringify(m)) }, ...entries.slice(1)], zipLimits))).toThrow(/attendu de 2 à 17/);
     const wrong = { style: 'neon', intensity: 70 } as never;
     expect(() => writeGame({ ...STYLED, scenes: STYLED.scenes.map((s) => ({ ...s, look: wrong })) })).toThrow(/style de la scène/);
   });
@@ -344,7 +344,7 @@ describe('jeux à plusieurs niveaux (14n-1, version 8)', () => {
     }
     expect(() => readGame(withVersion(7))).toThrow(/fichier inattendu : flow\.json/);
     // Un format à venir le dit clairement, même avec des champs encore inconnus.
-    expect(() => readGame(withVersion(17, { nouveau: 1 }))).toThrow(/attendu de 2 à 16\) : il vient d’une version plus récente, mets l’application à jour/);
+    expect(() => readGame(withVersion(18, { nouveau: 1 }))).toThrow(/attendu de 2 à 17\) : il vient d’une version plus récente, mets l’application à jour/);
   });
 });
 

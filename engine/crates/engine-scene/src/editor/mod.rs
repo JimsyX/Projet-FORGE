@@ -25,7 +25,8 @@ pub use view::{AssetRig, AssetShape, AssetSource, EditorView, NoAssets};
 pub(crate) use view::{Look, Paint, Placed, despawn, object_entities, pieces_of, treads};
 
 use engine_core::camera::Ray;
-use glam::{IVec3, Vec3};
+use engine_map::{Map, MapError, MapOp};
+use glam::{IVec3, Quat, Vec3};
 
 /// Pas de la grille d'aimantation, en millimètres.
 pub const GRID_MM: i32 = 100;
@@ -73,15 +74,30 @@ impl Tool {
     }
 }
 
-/// Une étape de l'historique : pour chaque objet touché, son état avant et après.
-#[derive(Debug, Clone, PartialEq)]
-struct Change(Vec<(ObjectId, Option<Object>, Option<Object>)>);
+/// Une étape de l'historique : pour chaque objet touché, son état avant et après ; de même pour la carte.
+#[derive(Debug, Clone, PartialEq, Default)]
+struct Change {
+    objects: Vec<(ObjectId, Option<Object>, Option<Object>)>,
+    map: Option<(Option<Map>, Option<Map>)>,
+}
+
+impl Change {
+    fn objects(objects: Vec<(ObjectId, Option<Object>, Option<Object>)>) -> Self {
+        Self { objects, map: None }
+    }
+
+    fn is_nothing(&self) -> bool {
+        self.objects.iter().all(|(_, a, b)| a == b) && self.map.as_ref().is_none_or(|(a, b)| a == b)
+    }
+}
 
 /// Un geste en cours sur un objet.
 #[derive(Debug, Clone)]
 struct Gesture {
     tool: Tool,
     start: Object,
+    /// Les autres objets choisis, tels qu'ils étaient : ils suivent celui que l'on tient.
+    others: Vec<Object>,
     /// Le point de la scène saisi au début (sur le plan du geste).
     anchor: Option<Vec3>,
     /// Le plan vertical du geste « hauteur » (perpendiculaire au regard).
@@ -94,11 +110,16 @@ struct Gesture {
 #[derive(Debug, Clone, Default)]
 pub struct Editor {
     doc: SceneDoc,
+    /// L'objet touché en dernier, dont on voit les propriétés.
     selection: Option<ObjectId>,
+    /// Tous les objets choisis, lui compris, rangés par numéro.
+    chosen: Vec<ObjectId>,
     snap: bool,
     undo: Vec<Change>,
     redo: Vec<Change>,
     gesture: Option<Gesture>,
+    /// La carte d'avant le tracé en cours.
+    drawing: Option<Option<Map>>,
     revision: u64,
     upright: bool,
 }
@@ -173,11 +194,185 @@ impl Editor {
         self.selection
     }
 
-    /// Choisit un objet (ou plus rien). Un identifiant inconnu ne choisit rien.
+    /// Tous les objets choisis, rangés par numéro.
+    pub fn chosen(&self) -> &[ObjectId] {
+        &self.chosen
+    }
+
+    /// Cet objet et, s'il fait partie d'un ensemble, tous les autres.
+    fn together(&self, id: ObjectId) -> Vec<ObjectId> {
+        let set = self.doc.get(id).map_or(0, |o| o.set);
+        (self.doc.objects().iter())
+            .filter(|o| o.id == id || (set != 0 && o.set == set))
+            .map(|o| o.id)
+            .collect()
+    }
+
+    /// Choisit un objet et son ensemble (ou plus rien). Un identifiant inconnu ne choisit rien.
     pub fn select(&mut self, id: Option<ObjectId>) -> bool {
         self.finish();
         self.selection = id.filter(|id| self.doc.get(*id).is_some());
+        self.chosen = self.selection.map_or(Vec::new(), |id| self.together(id));
         self.selection == id
+    }
+
+    /// Ajoute un objet et son ensemble à ceux déjà choisis, ou les en retire.
+    pub fn toggle(&mut self, id: ObjectId) -> bool {
+        self.finish();
+        let family = self.together(id);
+        if family.is_empty() {
+            return false;
+        }
+        if self.chosen.contains(&id) {
+            self.chosen.retain(|c| !family.contains(c));
+            self.selection = self.chosen.last().copied();
+        } else {
+            self.chosen.extend(family);
+            self.chosen.sort_unstable();
+            self.chosen.dedup();
+            self.selection = Some(id);
+        }
+        true
+    }
+
+    /// Lie les objets choisis en un ensemble, ou les sépare. Une seule étape de l'historique.
+    pub fn bind(&mut self, on: bool) -> bool {
+        self.finish();
+        if on && self.chosen.len() < 2 {
+            return false;
+        }
+        let set = if on { self.new_set() } else { 0 };
+        let changes = (self.chosen.iter())
+            .filter_map(|id| self.doc.get(*id))
+            .map(|o| (o.id, Some(o.clone()), Some(Object { set, ..o.clone() })))
+            .collect();
+        self.record(Change::objects(changes))
+    }
+
+    /// Un numéro d'ensemble qui ne sert pas encore.
+    fn new_set(&self) -> u32 {
+        let last = self.doc.objects().iter().map(|o| o.set).max();
+        last.unwrap_or(0).saturating_add(1)
+    }
+
+    /// Retire tous les objets choisis. Une seule étape de l'historique.
+    pub fn remove_chosen(&mut self) -> bool {
+        self.finish();
+        let gone = (self.chosen.iter())
+            .map(|id| (*id, self.doc.get(*id).cloned(), None))
+            .collect();
+        self.record(Change::objects(gone))
+    }
+
+    /// Copie tous les objets choisis, un peu à côté ; les copies d'un ensemble en forment un autre. Elles
+    /// sont choisies à leur place. Une seule étape de l'historique.
+    pub fn duplicate_chosen(&mut self) -> Result<bool, DocError> {
+        self.finish();
+        if self.doc.len() + self.chosen.len() > MAX_OBJECTS {
+            return Err(DocError::TooManyObjects);
+        }
+        let originals: Vec<Object> = (self.chosen.iter())
+            .filter_map(|id| self.doc.get(*id).cloned())
+            .collect();
+        let right = originals
+            .iter()
+            .all(|o| o.position.x + DUPLICATE_OFFSET_MM <= MAX_POSITION_MM);
+        let by = if right { 1 } else { -1 } * DUPLICATE_OFFSET_MM;
+        let free = self.new_set();
+        let mut sets: Vec<u32> = Vec::new();
+        let mut changes = Vec::new();
+        let mut held = None;
+        for mut copy in originals {
+            let id = self.doc.allocate().ok_or(DocError::TooManyObjects)?;
+            if Some(copy.id) == self.selection {
+                held = Some(id);
+            }
+            if copy.set != 0 {
+                let n = (sets.iter().position(|s| *s == copy.set)).unwrap_or_else(|| {
+                    sets.push(copy.set);
+                    sets.len() - 1
+                });
+                copy.set = free.saturating_add(n as u32);
+            }
+            copy.id = id;
+            copy.position.x += by;
+            copy.validate()?;
+            changes.push((id, None, Some(copy)));
+        }
+        let copies = changes.iter().map(|(id, ..)| *id).collect();
+        let done = self.record(Change::objects(changes));
+        if done {
+            (self.selection, self.chosen) = (held, copies);
+        }
+        Ok(done)
+    }
+
+    /// Applique un ordre à la carte. Tant que `more`, c'est un tracé en cours : le prochain ordre part de la
+    /// carte d'avant lui, et l'ensemble ne fera qu'une étape de l'historique.
+    pub fn draw_map(&mut self, op: MapOp, more: bool) -> Result<bool, MapError> {
+        self.end();
+        let before = match &self.drawing {
+            Some(map) => map.clone(),
+            None => self.doc.map().cloned(),
+        };
+        let next = match before.clone().unwrap_or_default().with(op) {
+            Ok(next) => Some(next).filter(|m| !m.is_empty()),
+            Err(e) => {
+                // Un tracé refusé à la fin du geste ne laisse rien derrière lui.
+                if !more {
+                    self.cancel_map();
+                }
+                return Err(e);
+            }
+        };
+        Ok(self.show_map(before, next, more))
+    }
+
+    /// Remplace toute la carte (une carte prête, ou aucune). Une étape de l'historique.
+    pub fn set_map(&mut self, map: Option<Map>) -> bool {
+        self.finish();
+        let before = self.doc.map().cloned();
+        self.show_map(before, map.filter(|m| !m.is_empty()), false)
+    }
+
+    fn show_map(&mut self, before: Option<Map>, next: Option<Map>, more: bool) -> bool {
+        let moved = self.doc.map() != next.as_ref();
+        if more {
+            self.drawing = Some(before);
+            if moved {
+                self.doc.put_map(next);
+                self.revision += 1;
+            }
+            return moved;
+        }
+        self.drawing = None;
+        // Le même plan qu'avant le tracé : la vue doit y revenir, sans étape en plus.
+        if before == next {
+            if moved {
+                self.doc.put_map(next);
+                self.revision += 1;
+            }
+            return false;
+        }
+        self.record(Change {
+            objects: Vec::new(),
+            map: Some((before, next)),
+        })
+    }
+
+    /// Un tracé de la carte est-il en cours ?
+    pub fn drawing_map(&self) -> bool {
+        self.drawing.is_some()
+    }
+
+    /// Abandonne le tracé en cours.
+    pub fn cancel_map(&mut self) -> bool {
+        let Some(before) = self.drawing.take() else {
+            return false;
+        };
+        self.doc.put_map(before);
+        self.revision += 1;
+        true
     }
 
     pub fn snap(&self) -> bool {
@@ -199,29 +394,42 @@ impl Editor {
     /// Remplace tout le document (fichier ouvert, scène retrouvée) : l'historique repart à zéro.
     pub fn load(&mut self, doc: SceneDoc) {
         self.gesture = None;
+        self.drawing = None;
         self.doc = doc;
         self.selection = None;
+        self.chosen.clear();
         self.undo.clear();
         self.redo.clear();
         self.revision += 1;
     }
 
     fn apply(&mut self, change: &Change, forward: bool) {
-        for (id, before, after) in &change.0 {
+        for (id, before, after) in &change.objects {
             let state = if forward { after } else { before };
             self.doc.put(*id, state.clone());
         }
+        if let Some((before, after)) = &change.map {
+            let state = if forward { after } else { before };
+            self.doc.put_map(state.clone());
+        }
         self.revision += 1;
+        self.chosen.retain(|id| self.doc.get(*id).is_some());
         if self.selection.is_some_and(|id| self.doc.get(id).is_none()) {
-            self.selection = None;
+            self.selection = self.chosen.last().copied();
         }
     }
 
-    fn record(&mut self, change: Change) {
-        if change.0.iter().all(|(_, before, after)| before == after) {
-            return;
+    fn record(&mut self, change: Change) -> bool {
+        if change.is_nothing() {
+            return false;
         }
         self.apply(&change, true);
+        self.note(change);
+        true
+    }
+
+    /// Note une étape déjà faite.
+    fn note(&mut self, change: Change) {
         self.undo.push(change);
         if self.undo.len() > MAX_HISTORY {
             self.undo.remove(0);
@@ -287,6 +495,7 @@ impl Editor {
             life: None,
             mood: None,
             alive: false,
+            set: 0,
         })
     }
 
@@ -303,8 +512,8 @@ impl Editor {
         object.validate()?;
         object.id = self.doc.allocate().ok_or(DocError::TooManyObjects)?;
         let id = object.id;
-        self.record(Change(vec![(id, None, Some(object))]));
-        self.selection = Some(id);
+        self.record(Change::objects(vec![(id, None, Some(object))]));
+        (self.selection, self.chosen) = (Some(id), vec![id]);
         Ok(id)
     }
 
@@ -318,7 +527,11 @@ impl Editor {
             .cloned()
             .ok_or(DocError::UnknownObject)?;
         object.validate()?;
-        self.record(Change(vec![(object.id, Some(before), Some(object))]));
+        self.record(Change::objects(vec![(
+            object.id,
+            Some(before),
+            Some(object),
+        )]));
         Ok(())
     }
 
@@ -326,7 +539,7 @@ impl Editor {
     pub fn remove(&mut self, id: ObjectId) -> Result<(), DocError> {
         self.finish();
         let before = self.doc.get(id).cloned().ok_or(DocError::UnknownObject)?;
-        self.record(Change(vec![(id, Some(before), None)]));
+        self.record(Change::objects(vec![(id, Some(before), None)]));
         Ok(())
     }
 
@@ -338,6 +551,7 @@ impl Editor {
             x = copy.position.x - DUPLICATE_OFFSET_MM;
         }
         copy.position.x = x;
+        copy.set = 0;
         self.add_object(copy)
     }
 
@@ -356,8 +570,17 @@ impl Editor {
         let Some(start) = self.doc.get(id).cloned() else {
             return false;
         };
+        // Un objet déjà choisi emmène tous les autres ; sinon, il est choisi avec son ensemble.
+        if !self.chosen.contains(&id) {
+            self.chosen = self.together(id);
+        }
         self.selection = Some(id);
+        let others = (self.chosen.iter())
+            .filter(|c| **c != id)
+            .filter_map(|c| self.doc.get(*c).cloned())
+            .collect();
         let mut gesture = Gesture {
+            others,
             tool,
             anchor: None,
             lift_normal: Vec3::new(-ray.direction.x, 0.0, -ray.direction.z)
@@ -476,7 +699,7 @@ impl Editor {
                 return self.preview_resize(gesture, factor);
             }
         }
-        self.preview(next)
+        self.preview(gesture, next, 1.0)
     }
 
     /// Agrandit l'objet du geste en cours d'un facteur (pincement à deux doigts, molette).
@@ -506,15 +729,38 @@ impl Editor {
             .round()
             .as_ivec3()
             .clamp(IVec3::splat(MIN_SIZE_MM), IVec3::splat(MAX_SIZE_MM));
-        self.preview(next)
+        self.preview(gesture, next, factor)
     }
 
-    /// Montre l'objet à sa place provisoire (sans encore le noter dans l'historique).
-    fn preview(&mut self, next: Object) -> bool {
+    /// Montre l'objet à sa place provisoire (sans encore le noter dans l'historique). Les autres objets
+    /// choisis le suivent comme s'ils étaient collés à lui ; si l'un d'eux ne peut pas, rien ne bouge.
+    fn preview(&mut self, gesture: &Gesture, next: Object, factor: f32) -> bool {
         if next.validate().is_err() || self.doc.get(next.id) == Some(&next) {
             return false;
         }
-        self.doc.put(next.id, Some(next));
+        let from = gesture.start.position;
+        let turn = next.yaw - gesture.start.yaw;
+        let rotation = Quat::from_rotation_y((turn as f32).to_radians());
+        let mut moved = Vec::with_capacity(gesture.others.len());
+        for other in &gesture.others {
+            let mut o = other.clone();
+            let mut away = other.position - from;
+            if turn != 0 || factor != 1.0 {
+                away = (rotation * (away.as_vec3() * factor)).round().as_ivec3();
+            }
+            o.position = next.position + away;
+            o.yaw = (other.yaw + turn).rem_euclid(360);
+            if factor != 1.0 {
+                o.size = (other.size.as_vec3() * factor).round().as_ivec3();
+            }
+            if o.validate().is_err() {
+                return false;
+            }
+            moved.push(o);
+        }
+        for o in moved.into_iter().chain([next]) {
+            self.doc.put(o.id, Some(o));
+        }
         self.revision += 1;
         true
     }
@@ -524,18 +770,21 @@ impl Editor {
         let Some(gesture) = self.gesture.take() else {
             return false;
         };
-        let id = gesture.start.id;
-        let after = self.doc.get(id).cloned();
-        if after.as_ref() == Some(&gesture.start) {
+        let changes = (gesture.others.into_iter().chain([gesture.start]))
+            .map(|start| {
+                (
+                    start.id,
+                    Some(start.clone()),
+                    self.doc.get(start.id).cloned(),
+                )
+            })
+            .collect();
+        let change = Change::objects(changes);
+        if change.is_nothing() {
             return false;
         }
-        // L'objet est déjà à sa nouvelle place : on note l'étape sans la rejouer.
-        self.undo
-            .push(Change(vec![(id, Some(gesture.start), after)]));
-        if self.undo.len() > MAX_HISTORY {
-            self.undo.remove(0);
-        }
-        self.redo.clear();
+        // Les objets sont déjà à leur nouvelle place : on note l'étape sans la rejouer.
+        self.note(change);
         true
     }
 
@@ -544,9 +793,10 @@ impl Editor {
         let Some(gesture) = self.gesture.take() else {
             return false;
         };
-        let id = gesture.start.id;
-        if self.doc.get(id) != Some(&gesture.start) {
-            self.doc.put(id, Some(gesture.start));
+        if self.doc.get(gesture.start.id) != Some(&gesture.start) {
+            for start in gesture.others.into_iter().chain([gesture.start]) {
+                self.doc.put(start.id, Some(start));
+            }
             self.revision += 1;
         }
         true
@@ -559,6 +809,7 @@ impl Editor {
     /// Tout autre ordre termine d'abord le geste en cours.
     fn finish(&mut self) {
         self.end();
+        self.cancel_map();
     }
 
     /// Le premier objet sous le rayon.
@@ -664,5 +915,7 @@ impl Editor {
     }
 }
 
+#[cfg(test)]
+mod group_tests;
 #[cfg(test)]
 mod tests;

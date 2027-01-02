@@ -75,11 +75,13 @@ import { modelShelf } from './engine/models.ts';
 import { motionChoices, motionHint, withAlive, withMood, withMotion } from './engine/motion.ts';
 import { loadWithSource, sourceOf } from './engine/sources.ts';
 import RulesEditor from './engine/RulesEditor.tsx';
-import { EMPTY_PLAY, movesLike, NEW_PLAY, sceneGroups, type SoundChoice } from './engine/rules.ts';
+import { DEFAULT_AROUND, DEFAULT_HERO_SPEED, EARTH, EMPTY_PLAY, movesLike, NEW_PLAY, sceneGroups, type SoundChoice } from './engine/rules.ts';
 import { EDITOR_VIEWS, editorAim, fillsView } from './engine/view.ts';
+import { cellMiddle, startCell } from './map/plan.ts';
 import { setMode, useMode } from './project/mode.ts';
 
 const MatterGraph = lazy(() => import('./engine/MatterGraph.tsx'));
+const MapPanel = lazy(() => import('./map/MapPanel.tsx'));
 
 type Note = { ok: boolean; text: string };
 /** Un modèle à placer dès qu'il sera prêt ; `plan` : un objet de la Conception 3D, posé à sa vraie taille. */
@@ -107,7 +109,7 @@ export interface SceneKeeper {
 }
 const LAB_SCENE: SceneKeeper = {
   load: () => loadLocalSceneData(),
-  save: ({ objects, play, look, matters }) => saveLocalScene(objects, undefined, SCENE_STORAGE_KEY, play, look, matters),
+  save: ({ objects, play, look, matters, map }) => saveLocalScene(objects, undefined, SCENE_STORAGE_KEY, play, look, matters, map),
 };
 
 /** Ce que la scène demande au projet dont elle est un niveau (14n-1, voir ProjectScene). */
@@ -655,6 +657,11 @@ export default function SceneEditor({
   const [workshop, setWorkshop] = useState<number>();
   const toolRef = useRef(tool);
   toolRef.current = tool;
+  /** « Plusieurs » : chaque toucher ajoute un objet au choix, ou l'en retire. */
+  const [several, setSeveral] = useState(false);
+  const severalRef = useRef(several);
+  severalRef.current = several;
+  const [mapping, setMapping] = useState(false);
   const [view, setView] = useState<ViewAngle>(engine.view);
   const savedRevision = useRef<number>(-1);
   const pendingModel = useRef<Placing>(undefined);
@@ -674,15 +681,15 @@ export default function SceneEditor({
 
   /** Garde la scène, ses règles, son style et ses matières sur l'appareil. */
   const keepScene = useCallback(
-    (objects: readonly EditorObject[], rules: PlaySetup) => {
+    (objects: readonly EditorObject[], rules: PlaySetup, map = editor.state().map) => {
       // Un autre niveau est ouvert (14n-1) : ce qui est dans le moteur n'est plus cette scène.
       if (!mounted.current) return;
-      const scene = { objects: [...objects], play: rules, ...(lookRef.current ? { look: lookRef.current } : {}), ...(mattersRef.current.length ? { matters: [...mattersRef.current] } : {}) };
+      const scene = { objects: [...objects], play: rules, ...(lookRef.current ? { look: lookRef.current } : {}), ...(mattersRef.current.length ? { matters: [...mattersRef.current] } : {}), ...(map ? { map } : {}) };
       void Promise.resolve(keeper.save(scene)).then((kept) => {
         if (!kept && mounted.current) setNote({ ok: false, text: 'La scène n’a pas pu être gardée sur cet appareil (stockage plein ou refusé). Enregistre-la dans un fichier.' });
       });
     },
-    [keeper],
+    [keeper, editor],
   );
 
   /** Relit l'état du moteur et garde la scène sur l'appareil si elle a changé. */
@@ -691,7 +698,7 @@ export default function SceneEditor({
     setState(next);
     if (!next.gesture && next.revision !== savedRevision.current) {
       savedRevision.current = next.revision;
-      keepScene(next.objects, playRef.current);
+      keepScene(next.objects, playRef.current, next.map);
     }
   }, [editor, keepScene]);
 
@@ -787,12 +794,13 @@ export default function SceneEditor({
       setLook(saved.look, false);
       setMatters(saved.matters ?? [], false);
       // Le moteur peut encore montrer un autre niveau (14n-1) : même vide, la scène gardée le remplace.
-      if (editor.state().objects.length || saved.objects.length) editor.load(saved.objects);
+      const showing = editor.state();
+      if (showing.objects.length || showing.map || saved.objects.length || saved.map) editor.load(saved.objects, saved.map);
       setPlay(saved.play ?? newPlay, false);
     } catch (e) {
       setLook(undefined, false);
       setMatters([], false);
-      if (editor.state().objects.length) editor.load([]);
+      if (editor.state().objects.length || editor.state().map) editor.load([]);
       setNote({ ok: false, text: `La scène gardée n’a pas pu être rouverte : ${toEditorError(e).message}` });
     }
     const library = conceptionLibrary();
@@ -866,7 +874,7 @@ export default function SceneEditor({
       };
     const safe: GestureTarget = {
       pick: guard(editor.pick, null),
-      select: guard(editor.select, undefined),
+      select: guard((id) => void (severalRef.current || shift ? id !== null && editor.toggle(id) : editor.select(id)), undefined),
       // De côté et de dessus (14p-3), glisser sur un décor qui remplit le fond fait glisser la vue.
       begin: guard((id, tool, p) => {
         const backdrop = engine.view !== 'slant' && editor.selection() !== id && editor.state().objects.find((o) => o.id === id);
@@ -881,12 +889,15 @@ export default function SceneEditor({
       selection: guard(editor.selection, null),
     };
     const gestures = new EditorGestures(safe, () => ({ width: target.clientWidth, height: target.clientHeight }), () => toolRef.current);
+    /** Maj à la souris : comme « Plusieurs », le temps d'un clic. */
+    let shift = false;
     const input = (e: PointerEvent): PointerInput => {
       const box = target.getBoundingClientRect();
       return { id: e.pointerId, x: e.clientX - box.left, y: e.clientY - box.top, button: e.button };
     };
     const down = (e: PointerEvent) => {
       target.setPointerCapture?.(e.pointerId);
+      shift = e.shiftKey;
       gestures.down(input(e));
     };
     const move = (e: PointerEvent) => gestures.move(input(e));
@@ -935,8 +946,11 @@ export default function SceneEditor({
   };
   const problems = useMemo(() => playProblems(play, state.objects), [play, state.objects]);
 
-  const remove = () => selected && act(() => editor.remove(selected.id));
-  const duplicate = () => selected && act(() => editor.duplicate(selected.id));
+  const remove = () => selected && act(() => editor.removeChosen());
+  const duplicate = () => selected && act(() => editor.duplicateChosen());
+  const chosen = state.objects.filter((o) => state.chosen.includes(o.id));
+  const bound = chosen.some((o) => o.set !== undefined);
+  const oneSet = bound && chosen.every((o) => o.set === chosen[0]!.set);
 
   // Clavier : annuler, rétablir, supprimer, dupliquer, ne plus rien choisir.
   useEffect(() => {
@@ -947,12 +961,10 @@ export default function SceneEditor({
       if (mod && k === 'z' && !e.shiftKey) act(() => editor.undo());
       else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) act(() => editor.redo());
       else if (mod && k === 'd') {
-        const id = editor.selection();
-        if (id !== null) act(() => editor.duplicate(id));
+        if (editor.selection() !== null) act(() => editor.duplicateChosen());
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
-        const id = editor.selection();
-        if (id === null) return;
-        act(() => editor.remove(id));
+        if (editor.selection() === null) return;
+        act(() => editor.removeChosen());
       } else if (e.key === 'Escape') act(() => (editor.state().gesture ? editor.cancel() : editor.select(null)));
       else return;
       e.preventDefault();
@@ -1144,12 +1156,12 @@ export default function SceneEditor({
 
   // Ouvrir ou vider remplace la scène et son historique : on demande d'abord.
   const confirmReplace = (what: string) =>
-    (state.objects.length === 0 && !hasPlay(play) && matters.length === 0) || window.confirm(`${what} ${levels?.several ? 'Le contenu de ce niveau' : 'La scène actuelle'} (${state.objects.length} objet(s)${hasPlay(play) ? `, ${play.rules.length} règle(s)` : ''}) sera ${levels?.several ? 'remplacé' : 'remplacée'}, et l’historique effacé.`);
+    (state.objects.length === 0 && !state.map && !hasPlay(play) && matters.length === 0) || window.confirm(`${what} ${levels?.several ? 'Le contenu de ce niveau' : 'La scène actuelle'} (${state.objects.length} objet(s)${state.map ? ', une carte' : ''}${hasPlay(play) ? `, ${play.rules.length} règle(s)` : ''}) sera ${levels?.several ? 'remplacé' : 'remplacée'}, et l’historique effacé.`);
 
   const saveFile = async () => {
     const name = `scene${SCENE_FILE_EXTENSION}`;
     try {
-      if (await saveBytes(name, writeSceneFile(state.objects, play, look, matters), 'application/json')) setNote({ ok: true, text: `Scène enregistrée dans le fichier ${name}${hasPlay(play) ? ', avec ses règles' : ''}.` });
+      if (await saveBytes(name, writeSceneFile(state.objects, play, look, matters, state.map ?? undefined), 'application/json')) setNote({ ok: true, text: `Scène enregistrée dans le fichier ${name}${hasPlay(play) ? ', avec ses règles' : ''}.` });
     } catch (e) {
       setNote({ ok: false, text: `La scène n’a pas pu être enregistrée : ${e instanceof Error ? e.message : String(e)}` });
     }
@@ -1163,7 +1175,8 @@ export default function SceneEditor({
       .then(coverFromPhoto)
       .catch(() => undefined);
     if (levels) return levels.makeGame(version, cover);
-    return exportGame({ name: game.name, version, objects: editor.state().objects, ...(hasPlay(playRef.current) ? { play: playRef.current } : {}), ...(lookRef.current ? { look: lookRef.current } : {}), ...(mattersRef.current.length ? { matters: mattersRef.current } : {}), ...(cover ? { cover } : {}) });
+    const { objects, map } = editor.state();
+    return exportGame({ name: game.name, version, objects, ...(map ? { map } : {}), ...(hasPlay(playRef.current) ? { play: playRef.current } : {}), ...(lookRef.current ? { look: lookRef.current } : {}), ...(mattersRef.current.length ? { matters: mattersRef.current } : {}), ...(cover ? { cover } : {}) });
   };
 
   /** La vue actuelle en grand, sans rien de choisi : pour l'icône et la bannière de la fiche (14l-3b). */
@@ -1218,7 +1231,7 @@ export default function SceneEditor({
         // Le modèle refusé par le moteur reste en boîte grise ; le message « introuvable » le dit.
       }
     }
-    const n = act(() => editor.load(opened.objects));
+    const n = act(() => editor.load(opened.objects, opened.map));
     if (n === undefined) return;
     setLook(opened.look, false);
     replaceMatters(opened.matters ?? []);
@@ -1240,7 +1253,7 @@ export default function SceneEditor({
       setNote({ ok: false, text: 'Ce fichier est trop lourd pour être une scène.' });
       return;
     }
-    let opened: { objects: EditorObject[]; play?: PlaySetup; look?: SceneLook; matters?: Recipe[] };
+    let opened: LevelScene;
     try {
       opened = readScene(await file.text(), { strict: false });
     } catch (e) {
@@ -1248,7 +1261,7 @@ export default function SceneEditor({
       return;
     }
     if (!confirmReplace('Ouvrir ce fichier ?')) return;
-    const n = act(() => editor.load(opened.objects));
+    const n = act(() => editor.load(opened.objects, opened.map));
     if (n === undefined) return;
     setLook(opened.look, false);
     replaceMatters(opened.matters ?? []);
@@ -1280,6 +1293,7 @@ export default function SceneEditor({
     setNote({ ok: true, text: n ? `${n} modèle(s) ou son(s) retiré(s) de l’appareil.` : 'Tous les modèles et sons gardés servent encore.' });
   };
 
+  const mapDone = useCallback(() => void act(() => undefined), [act]);
   const commit = useCallback((next: EditorObject) => act(() => editor.update(next)), [act, editor]);
 
   const own: OwnMatters = {
@@ -1315,15 +1329,31 @@ export default function SceneEditor({
   const listKey = (e: ReactKeyboardEvent, id: number) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      act(() => editor.select(id));
+      act(() => (several ? editor.toggle(id) : editor.select(id)));
     }
   };
 
   /** Rien à jouer ici ; avec plusieurs niveaux, les autres peuvent suffire (sinon le message dit lequel est vide). */
-  const nothing = state.objects.length === 0 && !levels?.several;
+  const nothing = state.objects.length === 0 && !state.map && !levels?.several;
+  /** Un héros tout simple au milieu de la première pièce, qui marche et que les murs arrêtent. */
+  const addHero = () => {
+    const plan = editor.map.plan();
+    const cell = plan && startCell(plan);
+    onAdd?.();
+    const id = act(() => {
+      const made = editor.add('cylinder');
+      const object = editor.state().objects.find((o) => o.id === made)!;
+      editor.update({ ...object, name: 'Héros', position: cell ? cellMiddle(cell) : object.position, size: [500, 1600, 500], color: '#ff8a3d' });
+      return made;
+    });
+    if (id === undefined) return;
+    const now = playRef.current;
+    setPlay({ ...now, hero: { object: id, speed: DEFAULT_HERO_SPEED, turn: true }, ...(now.view === undefined ? { around: now.around ?? DEFAULT_AROUND } : {}), physics: now.physics ?? EARTH });
+    setNote({ ok: true, text: 'Ton héros est dans la carte : ▶ Jouer pour t’y promener. Tu peux le remplacer par un de tes personnages dans les règles du jeu.' });
+  };
   const toolHint = EDITOR_TOOLS.find((t) => t.id === tool)?.hint;
   return (
-    <div className="editor" aria-label="Éditeur de scène" data-testid="editor" data-editor-objects={state.objects.length} data-editor-selection={state.selection ?? ''} data-editor-revision={state.revision}>
+    <div className="editor" aria-label="Éditeur de scène" data-testid="editor" data-editor-objects={state.objects.length} data-editor-selection={state.selection ?? ''} data-editor-revision={state.revision} data-editor-chosen={state.chosen.length}>
       <div className="editor-bar" role="toolbar" aria-label="Outils">
         <div className="editor-tools" role="group" aria-label="Glisser un objet pour…">
           {EDITOR_TOOLS.map((t) => (
@@ -1352,6 +1382,14 @@ export default function SceneEditor({
           <button className="btn btn-small" onClick={remove} disabled={!selected} title="Supprimer (Suppr)" data-testid="editor-delete">
             Supprimer
           </button>
+          <button className={several ? 'btn btn-small btn-primary' : 'btn btn-small'} aria-pressed={several} onClick={() => setSeveral(!several)} title="Toucher plusieurs objets pour les choisir ensemble (ou Maj + clic)" data-testid="editor-several">
+            Plusieurs
+          </button>
+          {(chosen.length > 1 || bound) && (
+            <button className="btn btn-small" onClick={() => act(() => editor.bind(!oneSet))} title={oneSet ? 'Chaque objet redevient libre' : 'Ils bougeront toujours ensemble'} data-testid="editor-bind">
+              {oneSet ? 'Séparer' : `🔗 Grouper (${chosen.length})`}
+            </button>
+          )}
           <label className="check editor-snap">
             <input type="checkbox" checked={state.snap} onChange={(e) => act(() => editor.setSnap(e.target.checked))} data-testid="editor-snap" />
             <span>Aimantation <small className="muted">(10 cm, 15°)</small></span>
@@ -1366,6 +1404,9 @@ export default function SceneEditor({
 
       <div className="editor-add" role="group" aria-label="Ajouter">
         <span className="muted">Ajouter :</span>
+        <button className={mapping ? 'btn btn-small btn-primary' : 'btn btn-small'} aria-pressed={mapping} onClick={() => (onAdd?.(), setMapping(!mapping))} title="Dessiner des pièces et des arènes sur un plan" data-testid="editor-map">
+          🗺️ {state.map ? 'Modifier la carte' : 'Une carte'}
+        </button>
         {EDITOR_SHAPES.map((s) => (
           <button key={s.id} className="btn btn-small" onClick={() => (onAdd?.(), act(() => editor.add(s.id)))} data-testid={`editor-add-${s.id}`}>
             {KIND_ICONS[s.id]} {s.label}
@@ -1422,6 +1463,12 @@ export default function SceneEditor({
         <input ref={modelInput} type="file" multiple accept={ASSET_ACCEPT} hidden onChange={(e) => void importModel(e.target.files)} data-testid="editor-model-input" />
       </div>
 
+      {mapping && (
+        <Suspense fallback={<p className="muted">Ouverture du plan…</p>}>
+          <MapPanel engine={engine} map={state.map} gravity={Boolean(play.physics?.gravity)} hero={state.objects.some((o) => o.id === play.hero?.object)} onGravity={() => setPlay({ ...play, physics: EARTH })} onHero={addHero} onProblem={(text) => setNote({ ok: false, text })} onDone={mapDone} onClose={() => setMapping(false)} {...(playHref ? { playHref } : {})} />
+        </Suspense>
+      )}
+
       <LookPanel look={look} onChange={setLook} />
 
       {opened && (
@@ -1460,8 +1507,9 @@ export default function SceneEditor({
           ) : (
             <ul role="listbox" aria-label="Objets" data-testid="editor-objects">
               {state.objects.map((o) => (
-                <li key={o.id} role="option" tabIndex={0} aria-selected={o.id === state.selection} data-object-id={o.id} onClick={() => act(() => editor.select(o.id))} onKeyDown={(e) => listKey(e, o.id)}>
+                <li key={o.id} role="option" tabIndex={0} aria-selected={state.chosen.includes(o.id)} data-object-id={o.id} onClick={(e) => act(() => (several || e.shiftKey ? editor.toggle(o.id) : editor.select(o.id)))} onKeyDown={(e) => listKey(e, o.id)}>
                   <span aria-hidden="true">{iconOf(o)}</span> {o.name}
+                  {o.set !== undefined && <small className="muted"> 🔗</small>}
                 </li>
               ))}
             </ul>
@@ -1486,7 +1534,7 @@ export default function SceneEditor({
             {levels?.several ? '▶ Jouer tout le jeu' : '▶ Jouer'}
           </a>
         )}
-        {levels?.several && state.objects.length > 0 && (
+        {levels?.several && (state.objects.length > 0 || state.map) && (
           <a className="btn btn-small" href={levels.playHref} onClick={() => act(() => editor.select(null))} data-testid="editor-play-level">
             ▶ Jouer ce niveau
           </a>
@@ -1499,13 +1547,13 @@ export default function SceneEditor({
             🚀 Publier
           </button>
         )}
-        <button className="btn btn-small" onClick={() => void saveFile()} disabled={state.objects.length === 0} data-testid="editor-save">
+        <button className="btn btn-small" onClick={() => void saveFile()} disabled={state.objects.length === 0 && !state.map} data-testid="editor-save">
           💾 Enregistrer
         </button>
         <button className="btn btn-small" onClick={() => sceneInput.current?.click()} data-testid="editor-open">
           📂 Ouvrir
         </button>
-        <button className="btn btn-small" onClick={clear} disabled={state.objects.length === 0 && !hasPlay(play) && !look && matters.length === 0} data-testid="editor-new">
+        <button className="btn btn-small" onClick={clear} disabled={state.objects.length === 0 && !state.map && !hasPlay(play) && !look && matters.length === 0} data-testid="editor-new">
           {levels?.several ? 'Vider ce niveau' : 'Nouvelle scène'}
         </button>
         <input ref={sceneInput} type="file" accept={`${SCENE_FILE_EXTENSION},.json,application/json,${GAME_EXTENSION}`} hidden onChange={(e) => void openFile(e.target.files)} data-testid="editor-open-input" />

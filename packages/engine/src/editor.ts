@@ -9,6 +9,7 @@
  * la souris, sur un téléphone comme sur un grand écran.
  */
 import { checkLook, type SceneLook } from './look.ts';
+import { checkMap, type MapData } from './map.ts';
 import { checkMatter, type Matter } from './matter.ts';
 import { checkRecipes, type Recipe } from './recipe.ts';
 import { checkPlay, cleanName, hasPlay, isMood, playSoundKeys, usesAppearing, usesFaces, usesGait, usesLife, usesPhysicsOrSound, usesSteering, usesViews, type CheckPlayOptions, type PlayMood, type PlaySetup } from './play.ts';
@@ -73,6 +74,8 @@ export interface EditorObject {
   mood?: PlayMood;
   /** Son visage vit tout seul (14q-2) : il cligne des yeux, respire et regarde le héros tout proche ; absent : non. */
   alive?: true;
+  /** L'ensemble dont il fait partie : le toucher choisit tout l'ensemble ; absent : aucun. */
+  set?: number;
 }
 
 /**
@@ -96,6 +99,10 @@ export function checkMotion(value: unknown): EditorMotion | null {
 export interface EditorState {
   objects: EditorObject[];
   selection: number | null;
+  /** Tous les objets choisis, `selection` compris. */
+  chosen: number[];
+  /** La carte de la scène ; `null` : il n'y en a pas. */
+  map: MapData | null;
   canUndo: boolean;
   canRedo: boolean;
   snap: boolean;
@@ -130,6 +137,13 @@ export const EDITOR_MESSAGES: Record<string, string> = {
   'invalid-bounce': 'Le rebond va de 0 à 100 %.',
   'invalid-matter': 'La matière est inconnue ou un de ses réglages sort de 0 à 100 %.',
   'invalid-motion': 'Le mouvement choisi n’est pas valable pour cet objet.',
+  'map-out-of-bounds': 'La carte s’arrête ici : elle fait 64 m de côté au plus.',
+  'map-too-many-rooms': 'La carte a déjà 62 pièces, le maximum.',
+  'map-no-wall': 'Il n’y a pas de mur ici : touche la ligne entre deux cases.',
+  'map-too-complex': 'La carte a trop de murs : dessine des pièces plus simples.',
+  'map-damaged': 'La carte de cette scène est abîmée.',
+  'map-too-new': 'Cette carte vient d’une version plus récente de Forge : mets Forge à jour.',
+  'invalid-map': 'Cet ordre sur la carte est illisible.',
   'duplicate-id': 'Deux objets ont le même numéro.',
   'unknown-object': 'Cet objet n’existe plus.',
   'invalid-object': 'Un objet de la scène est illisible.',
@@ -169,13 +183,14 @@ export function toEditorError(error: unknown): EditorError {
  * tout seuls (poursuivre, fuir, aller-retour), et se tourner vers où l'on va. Version 8 (14p-2) : les
  * apparitions et le hasard. Version 9 (14p-3) : les vues de côté et de dessus. Version 10 (14p-4) : les
  * personnages qui bougent et leurs gestes. Version 11 (14q) : les personnages à squelette. Version 12 (14q-2) :
- * leur visage. Une scène s'écrit toujours dans la plus petite version qui lui suffit (une version plus ancienne de Forge ou de Boreal la lit encore).
+ * leur visage. Version 13 (14q-4) : marcher juste, la pente et l'escalier. Version 14 : la carte (pièces et arènes)
+ * et les ensembles d'objets. Une scène s'écrit toujours dans la plus petite version qui lui suffit (une version plus ancienne de Forge ou de Boreal la lit encore).
  */
 export const SCENE_FILE_FORMAT = 'forge-scene';
 /** Toutes les versions lues. */
-export const SCENE_FILE_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] as const;
+export const SCENE_FILE_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] as const;
 export type SceneFileVersion = (typeof SCENE_FILE_VERSIONS)[number];
-export const SCENE_FILE_VERSION: SceneFileVersion = 13;
+export const SCENE_FILE_VERSION: SceneFileVersion = 14;
 export const SCENE_FILE_EXTENSION = '.forge-scene.json';
 /** Où la scène est gardée sur l'appareil (jamais synchronisée). */
 export const SCENE_STORAGE_KEY = 'forge.engine.scene.v1';
@@ -189,6 +204,7 @@ export interface SceneFile {
   play?: PlaySetup;
   look?: SceneLook;
   matters?: Recipe[];
+  map?: MapData;
 }
 
 /** Une scène lue : ses objets, ses règles, son style et ses matières (s'il y en a) et la version de son fichier. */
@@ -199,6 +215,8 @@ export interface SceneData {
   look?: SceneLook;
   /** Ses matières faites soi-même (14k-3b), que les objets désignent par leur numéro. */
   matters?: Recipe[];
+  /** Sa carte : pièces, murs, portes et fenêtres. */
+  map?: MapData;
   version: SceneFileVersion;
 }
 
@@ -214,7 +232,7 @@ const isTriple = (v: unknown, min: number, max: number): v is [number, number, n
  * Vérifie un objet comme le moteur le fera (le moteur revérifie quand même tout). `version` : celle
  * du fichier (le groupe vient en version 2, le corps et le rebond en version 3, la matière en version 5, une
  * matière faite soi-même en version 6, ce qui fait bouger un squelette en version 11, son visage en version 12, la
- * pente et l'escalier en version 13).
+ * pente et l'escalier en version 13, l'ensemble en version 14).
  */
 export function checkObject(value: unknown, version: SceneFileVersion = SCENE_FILE_VERSION): EditorObject | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
@@ -244,6 +262,7 @@ export function checkObject(value: unknown, version: SceneFileVersion = SCENE_FI
   if (o.motion !== undefined && (version < 11 || o.kind !== 'asset' || !motion)) return null;
   if (o.mood !== undefined && (version < 12 || !motion || !isMood(o.mood))) return null;
   if (o.alive !== undefined && (version < 12 || !motion || typeof o.alive !== 'boolean')) return null;
+  if (o.set !== undefined && (version < 14 || !isInt(o.set, 1, 0xffff_ffff))) return null;
   const object: EditorObject = {
     id: o.id,
     name: o.name,
@@ -262,6 +281,7 @@ export function checkObject(value: unknown, version: SceneFileVersion = SCENE_FI
   if (motion) object.motion = motion;
   if (isMood(o.mood)) object.mood = o.mood;
   if (o.alive === true) object.alive = true;
+  if (typeof o.set === 'number') object.set = o.set;
   return object;
 }
 
@@ -281,14 +301,15 @@ export function withKnownMatters(objects: readonly EditorObject[], matters: read
 }
 
 /**
- * La version de fichier qu'il faut pour cette scène : 13 si l'on y marche juste, ou s'il y a une pente ou un escalier, 12 si un visage vit, exprime quelque chose ou parle, 11 si un personnage à squelette bouge, 10 si ses personnages bougent ou font des gestes, 9 si elle se joue de côté ou de dessus, ou si une règle dit
+ * La version de fichier qu'il faut pour cette scène : 14 si elle a une carte ou un ensemble d'objets, 13 si l'on y marche juste, ou s'il y a une pente ou un escalier, 12 si un visage vit, exprime quelque chose ou parle, 11 si un personnage à squelette bouge, 10 si ses personnages bougent ou font des gestes, 9 si elle se joue de côté ou de dessus, ou si une règle dit
  * « tomber sur » ou « reprendre d'ici », 8 si des objets apparaissent, si le hasard s'en mêle ou
  * si la caméra reste fixe, 7 si un objet se
  * conduit tout seul, 6 avec une matière faite soi-même, 5 avec une matière vivante, 4 avec un style
  * graphique, 3 avec de la physique (gravité, corps ou rebond) ou des actions de 14j (sauter, jouer un
  * son, musique), 2 avec des groupes ou des règles, 1 sinon.
  */
-export function sceneFileVersion(objects: readonly EditorObject[], play?: PlaySetup, look?: SceneLook, matters?: readonly Recipe[]): SceneFileVersion {
+export function sceneFileVersion(objects: readonly EditorObject[], play?: PlaySetup, look?: SceneLook, matters?: readonly Recipe[], map?: MapData): SceneFileVersion {
+  if (map || objects.some((o) => o.set !== undefined)) return 14;
   if (usesGait(keptPlay(play)) || objects.some((o) => isClimb(o.kind))) return 13;
   if (usesFaces(keptPlay(play)) || objects.some((o) => o.mood !== undefined || o.alive)) return 12;
   if (objects.some((o) => o.motion !== undefined)) return 11;
@@ -305,21 +326,22 @@ export function sceneFileVersion(objects: readonly EditorObject[], play?: PlaySe
 }
 
 /** Le texte d'un fichier de scène (objets rangés par numéro : le même document donne le même texte). */
-export function writeSceneFile(objects: readonly EditorObject[], play?: PlaySetup, look?: SceneLook, matters?: readonly Recipe[]): string {
+export function writeSceneFile(objects: readonly EditorObject[], play?: PlaySetup, look?: SceneLook, matters?: readonly Recipe[], map?: MapData): string {
   const kept = keptPlay(play);
   const file: SceneFile = {
     format: SCENE_FILE_FORMAT,
-    version: sceneFileVersion(objects, play, look, matters),
+    version: sceneFileVersion(objects, play, look, matters, map),
     objects: withKnownMatters(objects, matters).sort((a, b) => a.id - b.id),
     ...(kept ? { play: kept } : {}),
     ...(look ? { look: { style: look.style, intensity: look.intensity } } : {}),
     ...(matters?.length ? { matters: [...matters].sort((a, b) => a.id - b.id) } : {}),
+    ...(map ? { map } : {}),
   };
   return JSON.stringify(file, null, 2) + '\n';
 }
 
 /**
- * Lit un fichier de scène (version 1 à 13) : tout est vérifié, règles, style et matières compris, ou rien
+ * Lit un fichier de scène (version 1 à 14) : tout est vérifié, règles, style, matières et carte compris, ou rien
  * n'est pris. `strict: false` : les règles sont lues comme un brouillon (voir {@link CheckPlayOptions}), pour
  * l'éditeur, qui montre ce qu'il faut y reprendre au lieu de refuser toute la scène ; un style
  * illisible y laisse l'image normale, et des matières illisibles la couleur des objets.
@@ -349,7 +371,7 @@ export function readScene(text: string, options: CheckPlayOptions = {}): SceneDa
     ids.add(object.id);
     objects.push(object);
   }
-  let styled: { look?: SceneLook; matters?: Recipe[] } = {};
+  let styled: Pick<SceneData, 'look' | 'matters' | 'map'> = {};
   if (file.look !== undefined) {
     if (version < 4) throw bad(`un style graphique dans un fichier de version ${version}`);
     const look = checkLook(file.look);
@@ -369,6 +391,13 @@ export function readScene(text: string, options: CheckPlayOptions = {}): SceneDa
   if (options.strict !== false && known.some((o, n) => o !== objects[n])) throw bad('un objet désigne une matière absente');
   objects = known;
   if (matters.length) styled.matters = matters;
+  if (file.map !== undefined) {
+    if (version < 14) throw bad(`une carte dans un fichier de version ${version}`);
+    const map = checkMap(file.map);
+    // Même dans un brouillon : la perdre sans rien dire effacerait le travail au prochain enregistrement.
+    if (!map) throw bad('carte illisible');
+    styled.map = map;
+  }
   if (file.play === undefined) return { objects, version, ...styled };
   if (version < 2) throw bad('des règles dans un fichier de version 1');
   if (version < 3 && isPhysicsIn(file.play)) throw bad('de la physique dans un fichier de version 2');
@@ -388,7 +417,7 @@ export function readScene(text: string, options: CheckPlayOptions = {}): SceneDa
   return { objects, version, ...(hasPlay(play) ? { play } : {}), ...styled };
 }
 
-/** Lit les objets d’un fichier de scène (version 1 à 12) ; voir {@link readScene}. */
+/** Lit les objets d’un fichier de scène (version 1 à 14) ; voir {@link readScene}. */
 export function readSceneFile(text: string): EditorObject[] {
   return readScene(text).objects;
 }
@@ -400,10 +429,10 @@ export const projectSceneKey = (projectId: string) => `${SCENE_STORAGE_KEY}:${pr
  * Garde la scène sur l'appareil (sous `key`), avec ses règles (14i), son style (14k-2) et ses matières
  * (14k-3b). Renvoie `false` si le stockage est plein ou refusé.
  */
-export function saveLocalScene(objects: readonly EditorObject[], storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined = globalThis.localStorage, key: string = SCENE_STORAGE_KEY, play?: PlaySetup, look?: SceneLook, matters?: readonly Recipe[]): boolean {
+export function saveLocalScene(objects: readonly EditorObject[], storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined = globalThis.localStorage, key: string = SCENE_STORAGE_KEY, play?: PlaySetup, look?: SceneLook, matters?: readonly Recipe[], map?: MapData): boolean {
   try {
-    if (objects.length === 0 && !hasPlay(play) && !look && !matters?.length) storage?.removeItem(key);
-    else storage?.setItem(key, writeSceneFile(objects, play, look, matters));
+    if (objects.length === 0 && !hasPlay(play) && !look && !matters?.length && !map) storage?.removeItem(key);
+    else storage?.setItem(key, writeSceneFile(objects, play, look, matters, map));
     return storage !== undefined;
   } catch {
     return false;

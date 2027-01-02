@@ -125,6 +125,9 @@ export const DEFAULT_RHYTHM = 2000;
 export const DEFAULT_JUMP = 1000;
 
 /** La physique du jeu (14j) : sans (les objets ne tombent pas, comme en 14i), ou une gravité. */
+/** La gravité de la Terre : ce que « Allumer la gravité » choisit. */
+export const EARTH = { gravity: GRAVITIES.find((g) => g.id === 'earth')!.gravity };
+
 export const GRAVITY_CHOICES: readonly Choice<string>[] = [{ id: 'off', label: 'Sans physique : rien ne tombe' }, ...GRAVITIES.map((g) => ({ id: String(g.gravity), label: g.label }))];
 
 /** Le choix de gravité d'un jeu (« off » : sans physique ; une valeur à part est gardée telle quelle). */

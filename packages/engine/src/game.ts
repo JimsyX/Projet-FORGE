@@ -1,5 +1,5 @@
 /**
- * Le format des jeux (v2 en 14g, v3 en 14i, v4 en 14j, v5 en 14k-2, v6 et v7 en 14k-3, v8 en 14n-1, v9 en 14n-2, v10 en 14p, v11 en 14p-2, v12 en 14p-3, v13 en 14p-4, v14 en 14q, v15 en 14q-2) : un seul fichier `.forgejeu`, lu par le
+ * Le format des jeux (v2 en 14g, v3 en 14i, v4 en 14j, v5 en 14k-2, v6 et v7 en 14k-3, v8 en 14n-1, v9 en 14n-2, v10 en 14p, v11 en 14p-2, v12 en 14p-3, v13 en 14p-4, v14 en 14q, v15 en 14q-2, v16 en 14q-4, v17 avec les cartes) : un seul fichier `.forgejeu`, lu par le
  * lecteur universel (Forge, Boreal et les APK de 14h). La version 3 ajoute les règles du jeu et les
  * groupes d'objets, la version 4 la physique et les sons des règles, la version 5 le style graphique
  * de chaque scène, la version 6 les matières vivantes des objets, la version 7 les matières faites
@@ -8,7 +8,7 @@
  * les objets qui se conduisent tout seuls (poursuivre, fuir, aller-retour), la version 11 les apparitions et le hasard, la version 12
  * les vues de côté et de dessus, « tomber sur » et « reprendre d'ici », la version 13 les personnages qui bougent et leurs gestes,
  * la version 14 les personnages à squelette, la version 15 leur visage, la version 16 les escaliers, les pentes et
- * la marche qui prend son élan. Un jeu s'écrit toujours dans la plus petite version qui lui suffit (une version plus ancienne de Forge ou de Boreal le lit encore).
+ * la marche qui prend son élan, la version 17 les cartes (pièces, murs, portes) et les ensembles d'objets. Un jeu s'écrit toujours dans la plus petite version qui lui suffit (une version plus ancienne de Forge ou de Boreal le lit encore).
  *
  * En clair : c'est une boîte (un ZIP sans compression, voir `zip.ts`) qui contient
  * - `game.json` : la fiche du jeu (nom, version, scène de départ, liste de tout ce qu'il y a dedans) ;
@@ -25,6 +25,7 @@
 import { checkFlow, DEFAULT_FLOW, type GameFlow } from './flow.ts';
 import { readScene, SCENE_FILE_MAX_BYTES, sceneFileVersion, writeSceneFile, type EditorObject, type SceneFileVersion } from './editor.ts';
 import { checkLook, type SceneLook } from './look.ts';
+import { checkMap, type MapData } from './map.ts';
 import { checkPlay, playSoundKeys, type PlaySetup } from './play.ts';
 import { checkRecipes, type Recipe } from './recipe.ts';
 import { checkRecord, type GameRecord } from './record.ts';
@@ -32,8 +33,10 @@ import { sha256Hex } from './sha256.ts';
 import { isSafePath, readZip, writeZip, ZipError, type ZipEntry } from './zip.ts';
 
 export const GAME_FORMAT = 'forge-game';
-/** La version la plus récente : un jeu où l'on marche juste, ou qui a une pente ou un escalier (14q-4), avec ou sans record, d'un ou plusieurs niveaux. */
-export const GAME_VERSION = 16;
+/** La version la plus récente : un jeu qui a une carte ou un ensemble d'objets, avec ou sans record, d'un ou plusieurs niveaux. */
+export const GAME_VERSION = 17;
+/** La version d'un jeu où l'on marche juste, ou qui a une pente ou un escalier (14q-4), avec ou sans record, d'un ou plusieurs niveaux, toujours lue. */
+export const GAME_VERSION_GAIT = 16;
 /** La version d'un jeu où un visage vit, exprime quelque chose ou parle (14q-2), avec ou sans record, d'un ou plusieurs niveaux, toujours lue. */
 export const GAME_VERSION_FACES = 15;
 /** La version d'un jeu avec un personnage à squelette qui bouge (14q), avec ou sans record, d'un ou plusieurs niveaux, toujours lue. */
@@ -63,15 +66,15 @@ export const GAME_VERSION_RULES = 3;
 /** La version d'un jeu sans règle ni groupe (14g), toujours lue. */
 export const GAME_VERSION_PLAIN = 2;
 /** Les versions lues, et la plus récente version de scène que chacune peut contenir. */
-const SCENES_IN_GAME: Record<number, SceneFileVersion> = { [GAME_VERSION_PLAIN]: 1, [GAME_VERSION_RULES]: 2, [GAME_VERSION_PHYSICS]: 3, [GAME_VERSION_LOOK]: 4, [GAME_VERSION_MATTER]: 5, [GAME_VERSION_RECIPE]: 6, [GAME_VERSION_LEVELS]: 6, [GAME_VERSION_RECORD]: 6, [GAME_VERSION_STEERING]: 7, [GAME_VERSION_APPEARING]: 8, [GAME_VERSION_VIEWS]: 9, [GAME_VERSION_LIVELY]: 10, [GAME_VERSION_RIGGED]: 11, [GAME_VERSION_FACES]: 12, [GAME_VERSION]: 13 };
+const SCENES_IN_GAME: Record<number, SceneFileVersion> = { [GAME_VERSION_PLAIN]: 1, [GAME_VERSION_RULES]: 2, [GAME_VERSION_PHYSICS]: 3, [GAME_VERSION_LOOK]: 4, [GAME_VERSION_MATTER]: 5, [GAME_VERSION_RECIPE]: 6, [GAME_VERSION_LEVELS]: 6, [GAME_VERSION_RECORD]: 6, [GAME_VERSION_STEERING]: 7, [GAME_VERSION_APPEARING]: 8, [GAME_VERSION_VIEWS]: 9, [GAME_VERSION_LIVELY]: 10, [GAME_VERSION_RIGGED]: 11, [GAME_VERSION_FACES]: 12, [GAME_VERSION_GAIT]: 13, [GAME_VERSION]: 14 };
 /** Dans l'autre sens : la version de jeu qu'il faut pour chaque version de scène. */
-const GAME_FOR_SCENE: Record<SceneFileVersion, number> = { 1: GAME_VERSION_PLAIN, 2: GAME_VERSION_RULES, 3: GAME_VERSION_PHYSICS, 4: GAME_VERSION_LOOK, 5: GAME_VERSION_MATTER, 6: GAME_VERSION_RECIPE, 7: GAME_VERSION_STEERING, 8: GAME_VERSION_APPEARING, 9: GAME_VERSION_VIEWS, 10: GAME_VERSION_LIVELY, 11: GAME_VERSION_RIGGED, 12: GAME_VERSION_FACES, 13: GAME_VERSION };
+const GAME_FOR_SCENE: Record<SceneFileVersion, number> = { 1: GAME_VERSION_PLAIN, 2: GAME_VERSION_RULES, 3: GAME_VERSION_PHYSICS, 4: GAME_VERSION_LOOK, 5: GAME_VERSION_MATTER, 6: GAME_VERSION_RECIPE, 7: GAME_VERSION_STEERING, 8: GAME_VERSION_APPEARING, 9: GAME_VERSION_VIEWS, 10: GAME_VERSION_LIVELY, 11: GAME_VERSION_RIGGED, 12: GAME_VERSION_FACES, 13: GAME_VERSION_GAIT, 14: GAME_VERSION };
 /** Celles qui peuvent avoir un record, et un ou plusieurs niveaux. */
 const withRecord = (version: unknown) => typeof version === 'number' && version >= GAME_VERSION_RECORD && version <= GAME_VERSION;
 
 /** La version de jeu qu'il faut pour ces scènes, avec ou sans record. */
-export function gameVersion(scenes: readonly Pick<GameScene, 'objects' | 'play' | 'look' | 'matters'>[], record?: GameRecord): number {
-  const forScenes = Math.max(GAME_VERSION_PLAIN, ...scenes.map((s) => GAME_FOR_SCENE[sceneFileVersion(s.objects, s.play, s.look, s.matters)]));
+export function gameVersion(scenes: readonly Pick<GameScene, 'objects' | 'play' | 'look' | 'matters' | 'map'>[], record?: GameRecord): number {
+  const forScenes = Math.max(GAME_VERSION_PLAIN, ...scenes.map((s) => GAME_FOR_SCENE[sceneFileVersion(s.objects, s.play, s.look, s.matters, s.map)]));
   if (forScenes >= GAME_VERSION_STEERING) return forScenes;
   if (record) return GAME_VERSION_RECORD;
   return scenes.length > 1 ? GAME_VERSION_LEVELS : forScenes;
@@ -131,6 +134,8 @@ export interface GameScene {
   look?: SceneLook;
   /** Ses matières faites soi-même (14k-3b). */
   matters?: Recipe[];
+  /** Sa carte : pièces, murs, portes et fenêtres. */
+  map?: MapData;
 }
 
 export interface Game {
@@ -238,6 +243,7 @@ function checkGame(game: Game): void {
         throw fail(`les matières de la scène « ${s.name} » : ${e instanceof Error ? e.message : String(e)}`);
       }
     }
+    if (s.map !== undefined && !checkMap(s.map)) throw fail(`la carte de la scène « ${s.name} » est illisible`);
     ids.add(s.id);
   }
   if (!ids.has(game.entry)) throw fail('la scène de départ n’existe pas');
@@ -297,7 +303,7 @@ export function writeGame(game: Game): Uint8Array {
   // À part de la fiche : une version plus ancienne dit alors que le format est trop récent pour elle,
   // au lieu de buter sur un champ qu'elle ne connaît pas.
   if (scenes.length > 1) entries.push({ path: FLOW_PATH, bytes: encoder.encode(JSON.stringify(checkFlow(game.flow ?? DEFAULT_FLOW), null, 2) + '\n') });
-  for (const s of scenes) entries.push({ path: scenePath(s.id), bytes: encoder.encode(writeSceneFile(s.objects, s.play, s.look, s.matters)) });
+  for (const s of scenes) entries.push({ path: scenePath(s.id), bytes: encoder.encode(writeSceneFile(s.objects, s.play, s.look, s.matters, s.map)) });
   for (const a of assets) for (const f of a.files) entries.push({ path: `assets/${a.key}/${f.name}`, bytes: f.bytes });
   for (const a of assets) {
     if (a.plan === undefined) continue;
@@ -403,7 +409,7 @@ export function readGame(bytes: Uint8Array): Game {
     // un jeu de version 4 pas le style graphique, un jeu de version 6 pas les matières faites soi-même,
     // un jeu de version 9 pas les objets qui se conduisent tout seuls.
     if (scene.version > newestScene) throw bad(`la scène « ${raw.name} » est trop récente pour ce format de jeu`);
-    scenes.push({ id: raw.id, name: raw.name, objects: scene.objects, ...(scene.play ? { play: scene.play } : {}), ...(scene.look ? { look: scene.look } : {}), ...(scene.matters ? { matters: scene.matters } : {}) });
+    scenes.push({ id: raw.id, name: raw.name, objects: scene.objects, ...(scene.play ? { play: scene.play } : {}), ...(scene.look ? { look: scene.look } : {}), ...(scene.matters ? { matters: scene.matters } : {}), ...(scene.map ? { map: scene.map } : {}) });
   }
   if (!scenes.some((s) => s.id === m.entry)) throw bad('la scène de départ n’existe pas');
   if (record && !recordCounts(record, scenes)) throw bad('le record parle d’un compteur qui n’existe pas');

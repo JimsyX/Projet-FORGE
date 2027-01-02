@@ -160,6 +160,7 @@ mod tests {
             life: None,
             mood: None,
             alive: false,
+            set: 0,
         }
     }
 

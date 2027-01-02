@@ -123,7 +123,7 @@ function EnginePlay({ project, level: start }: { project?: string; level?: strin
       const stops = wanted ? faults.filter((f) => f.id === wanted) : faults;
       if (stops.length) {
         const [first] = stops;
-        if (!several) return fixScene(levels[0]!.objects.length === 0 ? 'La scène est vide : place d’abord des objets, puis reviens jouer.' : `Les règles du jeu sont à reprendre avant de jouer : ${rulesToFix(levels[0]!)}`);
+        if (!several) return fixScene(levels[0]!.objects.length === 0 && !levels[0]!.map ? 'La scène est vide : place d’abord des objets, puis reviens jouer.' : `Les règles du jeu sont à reprendre avant de jouer : ${rulesToFix(levels[0]!)}`);
         return fixScene(`${stops.length === 1 ? 'Un niveau n’est pas prêt' : `${stops.length} niveaux ne sont pas prêts`} : ${stops.map((f) => `« ${f.name} », ${f.why}`).join('. ')}.`, first!.id);
       }
       const ready = levels.filter((l) => !faults.some((f) => f.id === l.id));

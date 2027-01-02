@@ -8,8 +8,8 @@ describe('paquet de données des personnages BoréalFX', () => {
     expect(files.some((f) => f.endsWith('README.md'))).toBe(false);
   });
 
-  it('le paquet n’est construit qu’avec BOREAL_PACK=1', async () => {
-    expect(packEnabled({})).toBe(false);
+  it('le paquet est construit, sauf avec BOREAL_PACK=0', async () => {
+    expect(packEnabled({})).toBe(true);
     expect(packEnabled({ BOREAL_PACK: '0' })).toBe(false);
     expect(packEnabled({ BOREAL_PACK: '1' })).toBe(true);
     const emitted: string[] = [];

@@ -47,6 +47,8 @@ mod gait_tests;
 mod human_tests;
 #[cfg(test)]
 mod lively_tests;
+#[cfg(test)]
+mod map_tests;
 mod physics;
 #[cfg(test)]
 mod physics_tests;
@@ -418,6 +420,8 @@ struct Tables {
     families: Vec<Vec<usize>>,
     /// Les copies viennent après tous les objets de la scène.
     first_copy: usize,
+    /// Le premier mur de la carte ; ils vont jusqu'à la première copie.
+    walls: usize,
     /// La hauteur de l'objet le plus bas, au départ.
     floor: i64,
     /// Les règles tirent-elles au sort ?
@@ -637,7 +641,9 @@ impl Play {
         luck: u64,
     ) -> Result<Self, RuleError> {
         setup.validate(doc)?;
-        let objects = doc.objects();
+        // Les sols et les murs de la carte arrêtent et portent comme des objets fixes.
+        let walls = doc.len();
+        let objects = &doc.whole()[..];
         let names: BTreeMap<&str, u16> = objects
             .iter()
             .filter(|o| !o.group.is_empty())
@@ -897,6 +903,7 @@ impl Play {
             gait: setup.gait,
             sounds,
             first_copy,
+            walls,
             floor: 0,
             lucky,
             seed: setup.seed,
@@ -1012,7 +1019,7 @@ impl Play {
             .bodies
             .iter()
             .enumerate()
-            .filter(|(_, b)| b.visible)
+            .filter(|(i, b)| b.visible && !self.is_wall(*i))
             .filter_map(|(i, b)| hit_placed(&b.object.kind, b.placement(), ray).map(|t| (i, t)))
             .min_by(|a, b| a.1.total_cmp(&b.1))?;
         if self.taps.len() < MAX_QUEUED {
@@ -1579,6 +1586,12 @@ impl Play {
         let goes = t.hero == Some(i) || t.walkers[i] || b.object.life.is_some();
         // Avec la physique mais sans gravité, il vole : il ne pose pas ses pieds.
         goes && b.visible && !b.idle && b.tilt.is_none() && t.gravity != Some(0)
+    }
+
+    /// Le corps n° `i` est-il un sol ou un mur de la carte ? Le doigt passe au travers, et la carte se
+    /// dessine à part ([`crate::MapView`]).
+    pub(crate) fn is_wall(&self, i: usize) -> bool {
+        (self.tables.walls..self.tables.first_copy).contains(&i)
     }
 
     /// Y a-t-il une physique, donc un sol à chercher ?
