@@ -539,7 +539,7 @@ for (const [where, size] of [['téléphone', { width: 390, height: 844 }], ['ord
     await expect(open).toBeFocused();
     await expect(open).toHaveAttribute('aria-expanded', 'false');
 
-    const pages = ['Créer', 'Projets', 'Conception 3D', 'Mes personnages', 'BoréalFX', 'Réglages de l’IA', 'Contrôle', 'Mises à jour', 'Synchronisation', 'Améliorer Forge', 'Coulisses', 'Documentation', 'Prochaines sorties'];
+    const pages = ['Créer', 'Projets', 'Conception 3D', 'Mes personnages', 'BoréalFX', 'Ludothèque', 'Réglages de l’IA', 'Contrôle', 'Mises à jour', 'Synchronisation', 'Améliorer Forge', 'Coulisses', 'Documentation', 'Prochaines sorties'];
     for (const name of pages) {
       await open.click();
       const link = menu.getByRole('link', { name, exact: true });
