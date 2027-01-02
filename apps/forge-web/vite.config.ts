@@ -59,6 +59,9 @@ function buildCommit(): string {
   }
 }
 
+/** Numéro de cette construction (« 0.0.N »), donné par GitHub à l'installateur ; 0 ailleurs. */
+const buildNumber = (): number => (/^[1-9]\d{0,8}$/.test(process.env.VERSION_CODE ?? '') ? Number(process.env.VERSION_CODE) : 0);
+
 // Le paquet 3D n'est construit que sur demande (BOREAL_PACK=1) ; le serveur de développement le sert toujours.
 const packFor = (command: string): boolean => command === 'serve' || packEnabled();
 
@@ -76,7 +79,7 @@ export default defineConfig(({ command }) => ({
     }),
     ...(forBrowser() ? [offline()] : []),
   ],
-  define: { __FORGE_COMMIT__: JSON.stringify(buildCommit()), __FORGE_OFFLINE__: JSON.stringify(forBrowser()), __BOREAL_PACK__: JSON.stringify(packFor(command)) },
+  define: { __FORGE_COMMIT__: JSON.stringify(buildCommit()), __FORGE_BUILD__: JSON.stringify(buildNumber()), __FORGE_OFFLINE__: JSON.stringify(forBrowser()), __BOREAL_PACK__: JSON.stringify(packFor(command)) },
   server: { port: 3001, host: '0.0.0.0' },
   optimizeDeps: {
     esbuildOptions: {

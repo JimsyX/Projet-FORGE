@@ -105,6 +105,8 @@ processeurs, permissions) et le dépose dans **Actions → la construction → A
 Sur `main`, une fois la clé permanente configurée, l'APK est aussi publié en **lien direct**, à
 ouvrir depuis le téléphone (sans compte GitHub, sans fichier .zip) :
 <https://github.com/JimsyX/Projet-FORGE/releases/download/android-latest/forge-android.apk>.
+Le même fichier y est aussi sous un nom qui porte sa version (`forge-android-0.0.N.apk`), et la page de la publication commence
+par ce lien. Si la clé permanente disparaît des secrets, la construction de `main` échoue et l'explique (ADR-184).
 Le numéro de version Android augmente à chaque construction (numéro de la construction + 1000) :
 le téléphone installe chaque nouvelle version par-dessus la précédente, sans perdre les données.
 Sur une demande de fusion, la même tâche vérifie ce qui sera publié (« Lien de téléchargement prêt »), sans rien
