@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { GateRefusedError, MemoryStorage, parseZoneMap } from '@eco/core';
+import { canonicalJson, GateRefusedError, MemoryStorage, parseZoneMap, sha256 } from '@eco/core';
 import { Control, LOCAL_USER } from '@eco/control';
 import type { Actor } from '@eco/contracts';
 import { blueprintChecks, ConflictError, coreTestsCheck, zonesCheck, diffLines, Evolution, MemoryRepository, requiredKinds, diffTrees, type Repository } from '../src/index.ts';
@@ -166,7 +166,92 @@ describe('Evolution — outils', () => {
     const raw = JSON.parse((await storage.get(`evo.commit.${id}`))!) as { tree: Record<string, string> };
     raw.tree['a.txt'] = 'falsifié';
     await storage.set(`evo.commit.${id}`, JSON.stringify(raw));
-    await expect(repo.readTree(id)).rejects.toThrow(/altéré/);
+    // Encore ouverte : la vraie version, jamais la fausse. Rouverte : refusée.
+    expect(await repo.readTree(id)).toEqual({ 'a.txt': 'vrai' });
+    await expect(new MemoryRepository(storage).readTree(id)).rejects.toThrow(/altéré/);
+  });
+});
+
+describe('Dépôt en base : on ne range que ce qui change', () => {
+  const at = '2027-01-02T00:00:00.000Z';
+  const KEY = 'evo.commit.';
+  const project = (n = 300) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`src/f${i}.ts`, `export const x${i} = 1;\n`.repeat(100)]));
+  const sizes = async (s: MemoryStorage) => Promise.all((await s.keys(KEY)).map(async (k) => (await s.get(k))!.length));
+  /** L'identifiant d'une version, calculé comme toujours : sur la version entière. */
+  const idOf = (c: object) => sha256(canonicalJson(c));
+
+  it('garde-fou : changer une ligne n’écrit pas tout le projet', async () => {
+    const storage = new MemoryStorage();
+    const repo = new MemoryRepository(storage);
+    const tree = project();
+    const first = await repo.commit({ parent: null, tree, message: 'un', author: 'x', at });
+    const whole = (await storage.get(KEY + first))!.length;
+    const second = await repo.commit({ parent: first, tree: { ...tree, 'src/f1.ts': 'changé' }, message: 'deux', author: 'x', at });
+    expect((await storage.get(KEY + second))!.length).toBeLessThan(whole / 1000);
+  });
+
+  it('les mêmes identifiants et le même contenu qu’avant, même rouvert, avec fichiers ajoutés, retirés et vides', async () => {
+    const storage = new MemoryStorage();
+    const repo = new MemoryRepository(storage);
+    const trees = [project(5), { ...project(5), neuf: '' }, { autre: 'é\u2028😀' }, {}, project(5)];
+    let parent: string | null = null;
+    const ids: string[] = [];
+    for (const [i, tree] of trees.entries()) {
+      const c = { parent, tree, message: `v${i}`, author: 'x', at };
+      ids.push((parent = await repo.commit(c)));
+      expect(parent).toBe(idOf(c));
+    }
+    for (const [i, id] of ids.entries()) expect(await new MemoryRepository(storage).readTree(id)).toEqual(trees[i]);
+    expect((await new MemoryRepository(storage).log(ids.at(-1)!)).map((c) => c.message)).toEqual(['v4', 'v3', 'v2', 'v1', 'v0']);
+  });
+
+  it('une longue suite reste lisible : une version entière revient de temps en temps', async () => {
+    const storage = new MemoryStorage();
+    const repo = new MemoryRepository(storage);
+    const tree: Record<string, string> = project();
+    let parent: string | null = null;
+    for (let i = 0; i < 230; i++) {
+      tree['src/f1.ts'] = `version ${i}`;
+      parent = await repo.commit({ parent, tree, message: `v${i}`, author: 'x', at });
+    }
+    expect(await new MemoryRepository(storage).readTree(parent!)).toEqual(tree);
+    const all = await sizes(storage);
+    expect(all.filter((n) => n > Math.max(...all) / 2)).toHaveLength(3);
+  });
+
+  it('les versions déjà enregistrées par un ancien Forge se lisent, et la suite s’appuie dessus', async () => {
+    const storage = new MemoryStorage();
+    const old = { parent: null, tree: project(20), message: 'ancienne', author: 'x', at };
+    const id = idOf(old);
+    await storage.set(KEY + id, JSON.stringify(old));
+    const repo = new MemoryRepository(storage);
+    const next = await repo.commit({ parent: id, tree: { ...old.tree, b: '2' }, message: 'nouvelle', author: 'x', at });
+    expect(await new MemoryRepository(storage).readTree(next)).toEqual({ ...old.tree, b: '2' });
+    expect(JSON.parse((await storage.get(KEY + id))!)).toEqual(old); // jamais réécrite
+  });
+
+  it('abîmer une version plus ancienne se voit aussi dans celles qui s’appuient dessus', async () => {
+    const storage = new MemoryStorage();
+    const repo = new MemoryRepository(storage);
+    const a = await repo.commit({ parent: null, tree: { x: '1', y: '1' }, message: 'a', author: 'x', at });
+    const b = await repo.commit({ parent: a, tree: { x: '1', y: '2' }, message: 'b', author: 'x', at });
+    await storage.set(KEY + a, (await storage.get(KEY + a))!.replace('"x":"1"', '"x":"9"'));
+    await expect(new MemoryRepository(storage).readTree(b)).rejects.toThrow(/altéré/);
+  });
+
+  it('synchronisation : envoyées entières, rangées légères, dans n’importe quel ordre ; une fausse est refusée', async () => {
+    const from = new MemoryRepository(new MemoryStorage());
+    const tree = project();
+    const a = await from.commit({ parent: null, tree, message: 'a', author: 'x', at });
+    const b = await from.commit({ parent: a, tree: { ...tree, z: '1' }, message: 'b', author: 'x', at });
+    const sent = await from.exportCommits();
+    expect(sent[b]).toEqual({ parent: a, tree: { ...tree, z: '1' }, message: 'b', author: 'x', at });
+    const storage = new MemoryStorage();
+    const to = new MemoryRepository(storage);
+    await to.importCommits({ [b]: sent[b]!, [a]: sent[a]! });
+    expect(await new MemoryRepository(storage).exportCommits()).toEqual(sent);
+    expect((await storage.get(KEY + b))!.length).toBeLessThan(1000);
+    await expect(new MemoryRepository(new MemoryStorage()).importCommits({ [a]: { ...sent[a]!, message: 'faux' } })).rejects.toThrow(/altéré/);
   });
 });
 

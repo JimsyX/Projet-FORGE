@@ -36,7 +36,6 @@ export const KEYS = {
   draft: 'brouillon',
   aiPolicy: 'ai.policy',
   evolutionRefs: 'evo.refs',
-  evolutionCommit: 'evo.commit.',
 } as const;
 
 /**
