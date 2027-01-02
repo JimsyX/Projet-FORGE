@@ -80,6 +80,7 @@
     "apps/forge-web/src/components/ApprovalDialog.tsx",
     "apps/forge-web/src/components/Diff.tsx",
     "apps/forge-web/src/views/Control.tsx",
+    "apps/forge-web/src/views/assistant/Actions.tsx",
     "apps/forge-web/src/views/ControlDesktop.tsx",
     "apps/forge-web/src/views/HubPanel.tsx",
     "apps/forge-web/src/views/PublishApk.tsx",

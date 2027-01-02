@@ -10,7 +10,7 @@
     "description": "Plateforme modulaire de création (Forge), de bien-être (Hope) et de divertissement (BoréalFX : moteur graphique et ludothèque), sur un cerveau commun.",
     "license": "UNLICENSED"
   },
-  "version": "0.79.0",
+  "version": "0.80.0",
   "goals": [
     { "id": "g.create", "text": "Créer tout type de projet sans avoir besoin de coder" },
     { "id": "g.safe", "text": "Aucune action sensible sans approbation humaine, tout est journalisé" },
@@ -49,7 +49,7 @@
       { "id": "l.services", "name": "Services", "components": ["c.forge-domain", "c.control", "c.blueprint", "c.evolution", "c.lab", "c.runtime", "c.sync", "c.desktop-app", "c.web-app", "c.site"] },
       { "id": "l.studios", "name": "Studios", "components": ["c.code-studio", "c.visual-studio"] },
       { "id": "l.engine", "name": "Moteur graphique", "components": ["c.engine", "c.engine-ts", "c.forge-apk"] },
-      { "id": "l.intelligence", "name": "Intelligence", "components": ["c.ai-hub", "c.ai-providers", "c.ai-chat", "c.ai-agents"] },
+      { "id": "l.intelligence", "name": "Intelligence", "components": ["c.ai-hub", "c.ai-providers", "c.ai-chat", "c.ai-conductor", "c.ai-agents"] },
       { "id": "l.foundations", "name": "Fondations", "components": ["c.core", "c.contracts"] }
     ],
     "components": [
@@ -68,6 +68,7 @@
       { "id": "c.ai-hub", "name": "Intelligence Hub (@eco/ai-hub)", "paths": ["intelligence/hub/src/**"] },
       { "id": "c.ai-providers", "name": "Moteurs d'IA : Ollama, llama.cpp, compatibles OpenAI (@eco/ai-providers)", "paths": ["intelligence/providers/src/**"] },
       { "id": "c.ai-chat", "name": "Conversation de Forge AI, gardée sur l'appareil (@eco/ai-chat)", "paths": ["intelligence/chat/src/**"] },
+      { "id": "c.ai-conductor", "name": "Chef d'orchestre de l'IA : plan, accord, journal, annulation (@eco/ai-conductor)", "paths": ["intelligence/conductor/src/**"] },
       { "id": "c.ai-agents", "name": "Agents spécialisés (@eco/ai-agents)", "paths": ["intelligence/agents/src/**"] },
       { "id": "c.forge-domain", "name": "Modules de Forge (@eco/forge)", "paths": ["packages/forge-domain/src/**"] },
       { "id": "c.forge-web", "name": "Interface web de Forge", "paths": ["apps/forge-web/src/**"] },
@@ -155,12 +156,14 @@
     { "from": "c.ai-hub", "to": "c.core", "kind": "depends-on" },
     { "from": "c.ai-providers", "to": "c.ai-hub", "kind": "depends-on" },
     { "from": "c.ai-chat", "to": "c.ai-hub", "kind": "depends-on" },
+    { "from": "c.ai-conductor", "to": "c.core", "kind": "depends-on" },
     { "from": "c.ai-agents", "to": "c.ai-hub", "kind": "depends-on" },
     { "from": "c.ai-agents", "to": "c.evolution", "kind": "depends-on" },
     { "from": "c.ai-agents", "to": "c.blueprint", "kind": "depends-on" },
     { "from": "c.forge-web", "to": "c.ai-agents", "kind": "uses" },
     { "from": "c.forge-web", "to": "c.ai-providers", "kind": "uses" },
     { "from": "c.forge-web", "to": "c.ai-chat", "kind": "uses" },
+    { "from": "c.forge-web", "to": "c.ai-conductor", "kind": "uses" },
     { "from": "c.forge-desktop", "to": "c.forge-web", "kind": "uses" },
     { "from": "c.code-studio", "to": "c.evolution", "kind": "depends-on" },
     { "from": "c.code-studio", "to": "c.blueprint", "kind": "depends-on" },
@@ -208,6 +211,7 @@
       { "id": "t.ai-hub", "kind": "unit", "paths": ["intelligence/hub/test/**/*.test.ts"], "covers": ["f.ai-hub"] },
       { "id": "t.ai-providers", "kind": "unit", "paths": ["intelligence/providers/test/**/*.test.ts"], "covers": ["f.ai-hub"] },
       { "id": "t.ai-chat", "kind": "unit", "paths": ["intelligence/chat/test/**/*.test.ts"], "covers": ["f.ai-hub"] },
+      { "id": "t.ai-conductor", "kind": "unit", "paths": ["intelligence/conductor/test/**/*.test.ts"], "covers": ["f.ai-hub"] },
       { "id": "t.ai-agents", "kind": "unit", "paths": ["intelligence/agents/test/**/*.test.ts"], "covers": ["f.agents"] },
       { "id": "t.hope", "kind": "unit", "paths": ["brands/hope/apps/hope-home/test/**/*.test.ts"], "covers": ["f.hope-relay", "f.hope-local"] },
       { "id": "t.code-studio", "kind": "unit", "paths": ["studio/code/test/**/*.test.ts"], "covers": ["f.code-studio"] },

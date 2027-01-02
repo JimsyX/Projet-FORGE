@@ -233,3 +233,39 @@ test('dans l’application : l’IA distante est éteinte, et seule la fenêtre 
   expect((await asked(page, 'ai_cloud_enable'))!.args).toMatchObject({ on: false });
   expect(errors).toEqual([]);
 });
+
+test('une action : le plan d’abord, puis l’accord ; tout est noté et s’annule (ADR-186)', async ({ page }) => {
+  const errors = watch(page);
+  await page.route(LOCAL_AI, (route) => route.abort('connectionrefused'));
+  await page.goto('/#/assistant');
+  const plan = page.getByRole('article', { name: 'Plan proposé' });
+  const report = page.getByRole('article', { name: 'Ce que l’IA a fait' });
+
+  // Refusé : rien n'est créé.
+  await say(page, 'Crée un site pour mon restaurant');
+  await expect(plan.getByRole('listitem')).toHaveCount(1);
+  await plan.getByRole('button', { name: 'Non' }).click();
+  await expect(plan).toHaveCount(0);
+  await page.goto('/#/projets');
+  await expect(page.getByText('Chez Élise')).toHaveCount(0);
+
+  // Accepté : trois modules travaillent à la suite.
+  await page.goto('/#/assistant');
+  await say(page, 'Crée un jeu de plateforme, puis renomme-le en Le grand saut et joue');
+  await expect(plan.getByRole('listitem')).toHaveCount(3);
+  await plan.getByRole('button', { name: 'D’accord, fais-le' }).click();
+  await expect(report).toContainText('s’appelle maintenant « Le grand saut »');
+  await report.getByRole('button', { name: 'Annuler' }).click();
+  await expect(report).toContainText('Annulé.');
+  await report.getByRole('link', { name: 'Y aller' }).click();
+  await expect(page).toHaveURL(/#\/jouer\/prj/);
+
+  // Le journal reste, même après avoir rouvert Forge.
+  await page.goto('/#/assistant');
+  await page.reload();
+  await page.getByText('Ce que l’IA a fait, et ses règles').click();
+  const log = page.getByRole('list', { name: 'Journal de l’IA' });
+  await expect(log.getByRole('listitem')).toHaveCount(3);
+  await expect(log).toContainText('annulé');
+  expect(errors).toEqual([]);
+});

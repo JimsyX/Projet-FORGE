@@ -1,11 +1,14 @@
 import { rememberedFrom, type Conversation } from '@eco/ai-chat';
+import type { Plan } from '@eco/ai-conductor';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { answerAgain, conversations, MEMORY, send, useChat, useWhere, type Where } from '../chat.ts';
+import { theConductor } from '../abilities.ts';
 import { Icon } from '../components/Icon.tsx';
 import { Badge, Card } from '../components/ui.tsx';
 import { forge, useAsync, useForgeTick } from '../forge.ts';
 import { useIntelligence } from '../intelligence.ts';
-import { IDEAS, QUICK } from './assistant/facts.ts';
+import { ACTIONS, IDEAS, QUICK } from './assistant/facts.ts';
+import { ActionPlan, ActionReport, Journal, type Acted } from './assistant/Actions.tsx';
 import { Bubble, Writing } from './assistant/Exchange.tsx';
 import { isPhone, ModelGuide } from './assistant/ModelGuide.tsx';
 import HubPanel from './HubPanel.tsx';
@@ -24,6 +27,9 @@ export default function Assistant() {
   const [about, setAbout] = useState('');
   const [text, setText] = useState('');
   const [error, setError] = useState<string>();
+  /** Une demande d'action : son plan à approuver, ou ce qui a été fait. Elle n'entre pas dans la conversation. */
+  const [plan, setPlan] = useState<{ text: string; plan: Plan } | null>(null);
+  const [acted, setActed] = useState<Acted | null>(null);
   const end = useRef<HTMLDivElement>(null);
 
   const current: Conversation | undefined = chosen === null ? undefined : (list?.find((c) => c.id === chosen) ?? (chosen === undefined ? list?.[0] : undefined));
@@ -43,6 +49,9 @@ export default function Assistant() {
   useEffect(() => {
     if (size && follow.current) end.current?.scrollIntoView({ block: 'end' });
   }, [size, current?.id]);
+  useEffect(() => {
+    if (plan || acted) end.current?.scrollIntoView({ block: 'end' });
+  }, [plan, acted]);
 
   const run = async (action: () => Promise<Conversation>) => {
     setError(undefined);
@@ -66,8 +75,27 @@ export default function Assistant() {
         },
       }),
     );
+  /** Une action d'abord, si c'en est une : Forge montre ce qu'il ferait. Sinon, la conversation répond. */
+  const submit = async () => {
+    const said = text;
+    setError(undefined);
+    setActed(null);
+    setPlan(null);
+    try {
+      const name = projectId && projects?.find((p) => p.id === projectId)?.name;
+      const read = await theConductor().read(said, { projects: projects ?? [], ...(name && { current: { id: projectId, name } }) });
+      if (!read) return void ask(said);
+      if ('unclear' in read) return setError(read.unclear);
+      setPlan({ text: said, plan: read.plan });
+      setText((t) => (t === said ? '' : t));
+    } catch (e) {
+      setError(why(e));
+    }
+  };
   const fresh = () => {
     setChosen(null);
+    setPlan(null);
+    setActed(null);
     setError(undefined);
   };
   const erase = async (c?: Conversation) => {
@@ -128,8 +156,10 @@ export default function Assistant() {
             {current && last?.role === 'user' && !writing && (
               <p className="muted chat-note">Ce message n’a pas eu de réponse. <button className="link" disabled={!!live} onClick={() => void run(() => answerAgain(current.id))}>Réessayer</button></p>
             )}
-            {!current && !writing && (
+            {!current && !writing && !plan && !acted && (
               <div className="chat-empty">
+                <p className="muted">Demande à Forge de faire quelque chose. Il te montre son plan, et attend ton accord :</p>
+                <div className="chips">{ACTIONS.map((q) => <button key={q} className="chip" onClick={() => setText(q)}>{q}</button>)}</div>
                 <p className="muted">Forge répond tout de suite à ces questions, sans IA :</p>
                 <div className="chips">{quick.map((q) => <button key={q} className="chip" disabled={!!live} onClick={() => void ask(q, 'forge')}>{q}</button>)}</div>
                 {where && where.kind !== 'none' && (
@@ -140,12 +170,22 @@ export default function Assistant() {
                 )}
               </div>
             )}
+            {plan && (
+              <ActionPlan
+                key={plan.plan.id}
+                {...plan}
+                onDone={(a) => (setPlan(null), setActed(a))}
+                onRefuse={() => setPlan(null)}
+                onTalk={() => (setPlan(null), void ask(plan.text))}
+              />
+            )}
+            {acted && <ActionReport acted={acted} />}
           </section>
 
           <Composer
             text={text}
             onText={setText}
-            onSend={() => void ask(text)}
+            onSend={() => void submit()}
             {...(writing && { onStop: writing.stop })}
             busy={live && !writing ? 'Une réponse s’écrit dans une autre conversation.' : undefined}
             error={error}
@@ -169,6 +209,7 @@ export default function Assistant() {
         </div>
       </div>
 
+      <Journal />
       <details className="chat-settings">
         <summary>Réglages de l’IA</summary>
         {intel ? <HubPanel intel={intel} /> : <p className="empty">Chargement des réglages…</p>}

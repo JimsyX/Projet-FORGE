@@ -88,6 +88,9 @@ importers:
       '@eco/ai-chat':
         specifier: workspace:^
         version: link:../../intelligence/chat
+      '@eco/ai-conductor':
+        specifier: workspace:^
+        version: link:../../intelligence/conductor
       '@eco/ai-hub':
         specifier: workspace:^
         version: link:../../intelligence/hub
@@ -333,6 +336,12 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+
+  intelligence/conductor:
+    dependencies:
+      '@eco/core':
+        specifier: workspace:^
+        version: link:../../core
 
   intelligence/hub:
     dependencies:
@@ -596,6 +605,9 @@ importers:
       '@eco/ai-chat':
         specifier: workspace:^
         version: link:../../intelligence/chat
+      '@eco/ai-conductor':
+        specifier: workspace:^
+        version: link:../../intelligence/conductor
       '@eco/ai-hub':
         specifier: workspace:^
         version: link:../../intelligence/hub

@@ -1,0 +1,14 @@
+{
+  "name": "@eco/ai-conductor",
+  "version": "0.1.0",
+  "description": "Le chef d’orchestre de l’IA de Forge : comprend une demande, montre son plan, agit après accord, note tout et annule. Sans modèle.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@eco/core": "workspace:^"
+  },
+  "license": "UNLICENSED"
+}

@@ -1081,6 +1081,9 @@ input[aria-invalid='true'] { border-color: var(--danger); }
 .chat-main { min-width: 0; }
 .chat-log { display: grid; gap: 0.8rem; margin-bottom: 1rem; }
 .chat-note { margin: 0; font-size: 0.85rem; text-align: center; }
+.action-plan ol, .action-report ul, .action-log { margin: 0.5rem 0; padding-left: 1.3rem; }
+.action-plan li, .action-report li, .action-log li { margin: 0.35rem 0; }
+.action-log { max-height: 40svh; overflow: auto; }
 .chat-empty { display: grid; gap: 0.5rem; padding: 0.5rem 0; }
 .chat-empty p { margin: 0.3rem 0 0; }
 .chat-empty .chip { min-height: 40px; }

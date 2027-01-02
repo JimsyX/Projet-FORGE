@@ -209,3 +209,16 @@ page → Hub → ollama.ts → backend Rust (phone.rs, mots d'Ollama) → greffo
 **Mesuré ici** (ordinateur, 4 cœurs, sans carte graphique, le même `Brain.kt` et le vrai modèle, consignes de Forge comprises) : chargement 2,4 s, premier mot 0,8 à 1 s, 32 jetons écrits par seconde ; la suite d'une conversation commence en 0,3 s. Mémoire au plus haut : 1,7 Go, dont 1,3 Go du fichier du modèle, que le système peut reprendre. Fichiers préparés : 0,8 Go.
 
 **Pas mesuré** : la vitesse, la chaleur et la puce graphique d'un Pixel 6 ou d'un S25 Ultra. « Mesurer la vitesse » le fait sur le téléphone, et « Copier » donne des chiffres à partager, sans aucun texte personnel.
+
+## 13. Le chef d'orchestre (ADR-186)
+
+`intelligence/conductor` (`@eco/ai-conductor`) fait le pont entre les modules, sans modèle et sans réseau.
+
+```
+demande → étapes → capacités des modules → plan → ton accord → noter → agir → annuler si tu veux
+```
+
+- **Comprendre** (`phrase.ts`) : une demande courte qui commence par un verbe connu. Une question, une histoire ou une étape incomprise vont à la conversation : rien n'est fait à moitié.
+- **Une capacité** (`ability.ts`) a un effet parmi trois : montrer, créer, modifier. Modifier oblige à préparer le retour en arrière **avant** d'agir. Elles sont dans `apps/forge-web/src/abilities.ts`, copiées et figées au démarrage.
+- **Les six règles** (`rules.ts`) : chacune a son test dans `intelligence/conductor/test`.
+- **Le journal** (`eco:forge:conductor`, 200 actions) reste sur l'appareil et n'est jamais synchronisé. Les autorisations habituelles de Forge Control s'appliquent en plus.
