@@ -47,6 +47,14 @@ export function sha256(text: string): string {
   return Array.from(h, (x) => x.toString(16).padStart(8, '0')).join('');
 }
 
+/** La même empreinte, calculée par l'appareil quand il sait le faire (bien plus vite sur un grand texte), sinon par nous. */
+export async function sha256Fast(text: string): Promise<string> {
+  const subtle = (globalThis as { crypto?: Crypto }).crypto?.subtle;
+  if (!subtle) return sha256(text);
+  const digest = new Uint8Array(await subtle.digest('SHA-256', new TextEncoder().encode(text)));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 /** JSON à clés triées : la même donnée produit toujours la même empreinte. */
 export function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';

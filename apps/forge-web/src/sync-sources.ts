@@ -1,5 +1,6 @@
 import { namespaced, type StorageAdapter } from '@eco/core';
 import type { Sensitivity } from '@eco/contracts';
+import { MemoryRepository } from '@eco/evolution';
 import { MAX_FILE_BYTES, MAX_FILES, pathProblem } from '@eco/code-studio';
 import { validateProject, type ForgeCoreAPI, type Project } from '@eco/forge';
 import type { HistoryContent, SyncSource } from '@eco/sync';
@@ -76,8 +77,7 @@ export function forgeSyncSources({ storage, core, forget, sync }: ForgeSyncDeps)
         const repo = evo(p.id);
         const refsRaw = await repo.get(KEYS.evolutionRefs);
         if (!refsRaw) continue;
-        const commits: Record<string, unknown> = {};
-        for (const key of await repo.keys(KEYS.evolutionCommit)) commits[key.slice(KEYS.evolutionCommit.length)] = JSON.parse((await repo.get(key))!);
+        const commits = await new MemoryRepository(repo).exportCommits();
         out.push({ id: `history:${p.id}`, label: `Historique de « ${p.name} »`, content: { refs: JSON.parse(refsRaw), commits }, sensitivity: level(p.id) });
       }
       return out;
@@ -88,12 +88,10 @@ export function forgeSyncSources({ storage, core, forget, sync }: ForgeSyncDeps)
     },
     async write(itemId, content) {
       const id = idOf(itemId);
-      const { refs, commits } = content as { refs: Record<string, string>; commits: Record<string, unknown> };
+      const { refs, commits } = content as { refs: Record<string, string>; commits: HistoryContent['commits'] };
       const repo = evo(id);
       // Les versions d'abord (immuables), les références ensuite : jamais de référence vers une version absente.
-      for (const [hash, commit] of Object.entries(commits)) {
-        if (!(await repo.get(`${KEYS.evolutionCommit}${hash}`))) await repo.set(`${KEYS.evolutionCommit}${hash}`, JSON.stringify(commit));
-      }
+      await new MemoryRepository(repo).importCommits(commits);
       await repo.set(KEYS.evolutionRefs, JSON.stringify(refs));
       forget(id);
     },
