@@ -209,3 +209,15 @@ Un jeu web, lui, **exécute du code écrit ailleurs**. La règle : on ne trie pa
 - **Les photos** sont redessinées sur l'appareil : la position GPS, la date et le modèle du téléphone n'y sont plus. Elles ne sont ni envoyées, ni synchronisées, ni journalisées.
 - **Ce qui devient public** : ce que l'humain écrit (nom, téléphone, adresse) est destiné à l'être ; Forge le rappelle avant de publier. Rien n'est mis en ligne par Forge : l'humain donne lui-même le fichier à son hébergeur.
 - **Vérifié** (`tests/e2e/site.spec.ts`, `site-pages.spec.ts`, `site.browsers.spec.ts`) : un site piégé reste du texte dans l'éditeur ; le nom d'appareil caché dans une photo ne se retrouve ni sur l'appareil, ni dans les fichiers publiés ; la page s'ouvre hors ligne sans rien demander.
+
+## 16. Prisme, Shield et Hope sur Android (ADR-189)
+
+| Risque | Réponse |
+|---|---|
+| Une fausse mise à jour | Empreinte, identifiant et clé de signature vérifiés avant de la proposer ; une version plus ancienne est refusée ; Android demande ton accord |
+| Une application qui se fait passer pour une autre | Shield lit le nom et la signature donnés par Android, pas ce que l'application dit d'elle-même |
+| Un téléphone prêté ou volé | Verrou du téléphone **et** code à six chiffres ; attente de plus en plus longue après des erreurs ; un code ne sert qu'une fois |
+| La clé du compte copiée | Chiffrée par le coffre du téléphone (Android Keystore), jamais sauvegardée ailleurs, écrans de Shield non photographiables |
+| Une application qui en sait trop | Hope n'a aucune permission ; une application connectée ne reçoit que le nom du compte, et se déconnecte d'un toucher |
+
+Pas couvert : un téléphone déjà piraté (« root »), et la perte du téléphone sans codes de secours. Rien n'est envoyé : il n'y a pas de serveur.

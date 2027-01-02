@@ -7,3 +7,4 @@ export * from './ability.ts';
 export * from './phrase.ts';
 export * from './projects.ts';
 export * from './conductor.ts';
+export * from './ecosystem.ts';

@@ -1,13 +1,16 @@
 import { toBlueprintV1, type Project } from '@eco/forge';
 import { namespaced } from '@eco/core';
 import { CodeWorkspace } from '@eco/code-studio';
-import { BLUEPRINT_FILE, blueprintChecks, Evolution, MemoryRepository } from '@eco/evolution';
+import { BLUEPRINT_FILE, blueprintChecks, Evolution, MemoryRepository, type FileTree } from '@eco/evolution';
 import { localUserGate } from './control.ts';
 import { appStorage } from './platform.ts';
 import { clearProjectSpaces, SPACES } from './project-spaces.ts';
 
 export const HUMAN_AUTHOR = 'humain:local';
 export const blueprintJson = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+
+/** Ce que contient un projet avant toute modification. */
+export const firstFiles = (project: Project): FileTree => ({ [BLUEPRINT_FILE]: blueprintJson(toBlueprintV1(project)) });
 
 /**
  * Un dépôt de versions par projet (chargé à la demande), partagé par l'onglet Blueprint
@@ -25,7 +28,7 @@ export function evolutionFor(project: Project): Promise<Evolution> {
         label: `Blueprint de « ${project.name} »`,
         checks: blueprintChecks(),
       });
-      await e.init({ [BLUEPRINT_FILE]: blueprintJson(toBlueprintV1(project)) }, HUMAN_AUTHOR);
+      await e.init(firstFiles(project), HUMAN_AUTHOR);
       return e;
     })();
     evolutions.set(project.id, evo);

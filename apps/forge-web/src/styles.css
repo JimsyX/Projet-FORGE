@@ -1087,3 +1087,11 @@ input[aria-invalid='true'] { border-color: var(--danger); }
 .engines summary { cursor: pointer; font-weight: 600; }
 .models-progress { display: flex; align-items: center; gap: 0.6rem; }
 .models-progress progress { width: 9rem; accent-color: var(--accent); }
+
+/* Les choix d'une demande courte, et ce que la recherche trouve (ADR-188) */
+.offer ol, .findings ul { list-style: none; margin: 0.6rem 0; padding: 0; display: grid; gap: 0.5rem; }
+.offer li button { display: flex; align-items: center; gap: 0.7rem; width: 100%; min-height: 48px; padding: 0.6rem 0.9rem; text-align: left; color: inherit; font: inherit; background: transparent; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; }
+.offer li button:hover { border-color: var(--accent); }
+.offer li em { font-style: normal; color: var(--muted); }
+.findings li { overflow-wrap: anywhere; }
+.findings code { display: block; margin-top: 0.15rem; white-space: pre-wrap; }

@@ -1,11 +1,11 @@
 # Écosystème Forge · Hope · BoréalFX
 
-Trois applications, **un seul cerveau** :
+L'ensemble s'appelle **Prisme** (carte courte : [PRISME_ECOSYSTEM.md](PRISME_ECOSYSTEM.md)). Trois applications, **un seul cerveau** :
 
 | Application | Rôle | État |
 |---|---|---|
 | **Forge** (`apps/forge-web`, `apps/forge-desktop`) | Outils de création : musique, vidéo, 3D, jeux, moteurs graphiques, applications, sites, publication | En construction : socle complet, 17 modules, Control, Blueprint, Evolution ; web et ordinateur (Tauri 2) |
-| **Hope** (`brands/hope`) | Bien-être et maison (inventaire, recettes, ménage gamifié) | Application existante, à brancher sur le cerveau |
+| **Hope** (`brands/hope`) | Bien-être et maison (inventaire, recettes, ménage gamifié) | Application existante, à brancher sur le cerveau ; sur Android : calendrier, tâches et épicerie |
 | **BoréalFX** (`engine`, `brands/boreal`) | Le moteur graphique, et la ludothèque où l'on joue | En place : le moteur, dans Forge ; la **ludothèque** (web et Android) des jeux de Forge, et des jeux web, Flash, LÖVE et Scratch ; hors ligne, partie gardée |
 
 Le cerveau, `@eco/core` (`core/`), contient tout ce qui sert aux trois : modules versionnés, mises à jour avec retour arrière, événements, stockage, questionnaires, règles et IA de dernier recours.
@@ -57,6 +57,7 @@ intelligence/
 apps/
   forge-web/                 interface web de Forge (React + Vite)
   forge-desktop/             Forge pour ordinateur et Android (Tauri 2 + Rust : SQLite, coffre-fort, Control)
+  prisme-android/            Prisme, Shield et Hope pour Android (Java, sans bibliothèque)
 brands/
   hope/apps/hope-home/       application Hope (maison et bien-être), données dans l'espace HOPE
   boreal/apps/boreal-home/   BoréalFX · Ludothèque (jeux de Forge, web, Flash, LÖVE, Scratch)

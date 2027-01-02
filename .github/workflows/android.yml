@@ -157,9 +157,8 @@ jobs:
         env:
           VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
-          version="$(node -p "require('../../brands/boreal/apps/boreal-home/package.json').version")"
           ./gradlew --no-daemon assembleRelease -Plecteur.id=app.ecosysteme.boreal -Plecteur.nom=BoréalFX \
-            -Plecteur.versionCode="$VERSION_CODE" -Plecteur.versionName="$version"
+            -Plecteur.versionCode="$VERSION_CODE" -Plecteur.versionName="0.0.$VERSION_CODE"
           cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/lecteur/boreal-non-signe.apk"
           unzip -l "$RUNNER_TEMP/lecteur/boreal-non-signe.apk" | grep 'assets/web/lecteurs/'
 
@@ -861,6 +860,128 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
             --title "Forge 0.0.$VERSION_CODE pour Ubuntu, avec la ludothèque (dernière version)" --notes-file notes.md
 
+  # ADR-189 : Prisme, Shield et Hope, trois petites applications Android (apps/prisme-android), sans code natif.
+  prisme:
+    name: Prisme, Shield et Hope (APK)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BUILD_TOOLS_VERSION: 36.0.0
+    steps:
+      # Tout l'historique : leur numéro de version compte leurs changements. Elles ne se « mettent à jour » que
+      # si elles ont changé, pas à chaque fusion de Forge.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+          cache-dependency-path: apps/prisme-android/**/*.gradle*
+      - name: Outils Android (build-tools, plateforme)
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" --install "build-tools;$BUILD_TOOLS_VERSION" "platforms;android-37.0" > /dev/null
+          echo "ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION" >> "$GITHUB_ENV"
+      - name: Construction et essais du code
+        working-directory: apps/prisme-android
+        run: |
+          code="$((1000 + $(git rev-list --count HEAD -- .)))"
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --parallel assembleRelease testShieldDebugUnitTest testHopeDebugUnitTest -Pprisme.versionCode="$code"; then break; fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            echo "::warning::Essai $attempt échoué ; nouvel essai dans 60 s."
+            sleep 60
+          done
+      # Un seul appel : la même clé pour les trois, qui se reconnaissent à elle.
+      - name: Signature
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          built=apps/prisme-android/app/build/outputs/apk
+          bash apps/forge-desktop/scripts/sign-android.sh \
+            "$built/prisme/release/app-prisme-release-unsigned.apk" dist/prisme-android.apk \
+            "$built/shield/release/app-shield-release-unsigned.apk" dist/shield-android.apk \
+            "$built/hope/release/app-hope-release-unsigned.apk" dist/hope-android.apk
+      - name: Vérification de ce que chacune demande au téléphone
+        run: |
+          for app in prisme shield hope; do
+            apk="dist/$app-android.apk"
+            badging="$("$ANDROID_BUILD_TOOLS/aapt2" dump badging "$apk")"
+            echo "$badging" | head -3
+            echo "$badging" | grep -E "^package: name='app.ecosysteme.$app' "
+            asked="$(echo "$badging" | sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" | sort | paste -sd ' ')"
+            # Hope : rien. Prisme et Shield : Internet, et proposer une installation (Android demande toujours ton accord).
+            wanted="android.permission.INTERNET android.permission.REQUEST_INSTALL_PACKAGES"
+            if [ "$app" = hope ]; then wanted=""; fi
+            [ "$asked" = "$wanted" ] || { echo "::error::$app demande « $asked », attendu « $wanted »."; exit 1; }
+            if echo "$badging" | grep -E '^native-code:'; then exit 1; fi
+            # Jamais d'Internet en clair : ce n'est permis qu'à la version de l'essai.
+            if "$ANDROID_BUILD_TOOLS/aapt2" dump xmltree --file AndroidManifest.xml "$apk" | grep -E "usesCleartextTraffic.*=true"; then exit 1; fi
+            (cd dist && sha256sum "$app-android.apk" > "$app-android.apk.sha256")
+          done
+          echo "- **Prisme, Shield, Hope** : $(du -ch dist/*.apk | tail -1 | cut -f1) en tout." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prisme-android
+          path: dist
+          retention-days: 30
+          if-no-files-found: error
+
+  # Les mêmes, au doigt, sur un téléphone simulé : compte, connexion, calendrier, listes, mise à jour (tests/android/prisme.ts).
+  prisme-essai:
+    name: Prisme, Shield et Hope sur un téléphone simulé
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BUILD_TOOLS_VERSION: 36.0.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+          cache-dependency-path: apps/prisme-android/**/*.gradle*
+      - name: Accélération de l'émulateur (KVM)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Versions d'essai (clés jetables)
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" --install "build-tools;$BUILD_TOOLS_VERSION" "platforms;android-37.0" > /dev/null
+          ANDROID_BUILD_TOOLS="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION" bash tests/android/prisme-apks.sh "$RUNNER_TEMP/essai"
+      # Comme plus haut : l'émulateur demande 7,4 Go libres d'un coup, et aucun code natif n'est compilé ici.
+      - name: Place pour l'émulateur
+        run: sudo rm -rf "${ANDROID_HOME:?}/ndk"
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          disable-animations: true
+          script: node --experimental-transform-types tests/android/prisme.ts "$RUNNER_TEMP/essai" "$RUNNER_TEMP/captures"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prisme-captures
+          path: ${{ runner.temp }}/captures
+          retention-days: 7
+          if-no-files-found: warn
+
   # Lien de téléchargement direct. Tâche séparée : c'est la seule qui peut écrire dans le dépôt,
   # et elle n'exécute aucun code du projet. Jamais un APK signé avec une clé temporaire (il ne
   # pourrait pas être mis à jour).
@@ -868,7 +989,7 @@ jobs:
   # qui sera publié, et s'arrête là. Le lien public ne montre donc que des versions acceptées.
   publish:
     name: ${{ github.ref == 'refs/heads/main' && 'Publier le lien de téléchargement' || 'Lien de téléchargement prêt (publié après la fusion)' }}
-    needs: apk
+    needs: [apk, prisme, prisme-essai]
     if: needs.apk.outputs.mode == 'permanente'
     runs-on: ubuntu-24.04
     permissions:
@@ -883,14 +1004,28 @@ jobs:
         with:
           name: boreal-android
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: prisme-android
+          path: dist
       - name: Vérification de ce qui sera publié
         env:
           VERSION_CODE: ${{ needs.apk.outputs.version-code }}
         run: |
-          (cd dist && sha256sum --check --strict forge-android.apk.sha256 boreal-android.apk.sha256)
+          (cd dist && sha256sum --check --strict ./*.apk.sha256)
           [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] || { echo "Numéro de version absent."; exit 1; }
           printf '{"system":"android","version":"0.0.%s","build":%s,"commit":"%s","file":"forge-android.apk","sha256":"%s","bytes":%s}\n' \
             "$VERSION_CODE" "$VERSION_CODE" "$GITHUB_SHA" "$(cut -d' ' -f1 dist/forge-android.apk.sha256)" "$(stat -c %s dist/forge-android.apk)" > dist/forge-update.json
+          # La liste que Prisme et Shield lisent (apps/prisme-android, Release.java) : chaque application, sa version, son empreinte.
+          aapt2="$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)"
+          for app in forge boreal prisme shield hope; do
+            file="$app-android.apk"
+            read -r id build version < <("$aapt2" dump badging "dist/$file" | sed -n "s/^package: name='\([^']*\)' versionCode='\([0-9]*\)' versionName='\([0-9.]*\)'.*/\1 \2 \3/p")
+            [ "$id" = "app.ecosysteme.$app" ] && [ -n "$version" ] || { echo "Version illisible : $file"; exit 1; }
+            jq -n --arg id "$id" --arg version "$version" --argjson build "$build" --arg file "$file" \
+              --arg sha256 "$(cut -d' ' -f1 "dist/$file.sha256")" --argjson bytes "$(stat -c %s "dist/$file")" '$ARGS.named'
+          done | jq -s '{format: 1, apps: .}' > dist/prisme-update.json
+          [ "$(jq '.apps | length' dist/prisme-update.json)" = 5 ]
           sha="$(cut -d' ' -f1 dist/forge-android.apk.sha256)"
           # Un nom qui porte la version, pour ne pas ouvrir un ancien fichier (le nom fixe reste aussi).
           cp dist/forge-android.apk "dist/forge-android-0.0.$VERSION_CODE.apk"
@@ -913,12 +1048,19 @@ jobs:
 
           **BoréalFX · Ludothèque pour Android** ([\`boreal-android-0.0.$VERSION_CODE.apk\`]($files/boreal-android-0.0.$VERSION_CODE.apk)) : la ludothèque des jeux créés avec Forge.
           Aucune permission demandée. Empreinte SHA-256 : \`$(cut -d' ' -f1 dist/boreal-android.apk.sha256)\`
+
+          ## Prisme, Shield et Hope
+
+          Commence par **[Prisme]($files/prisme-android.apk)** : elle installe toutes les autres et les garde à jour.
+
+          - **[Shield]($files/shield-android.apk)** : ton compte Prisme, la sécurité, la réparation.
+          - **[Hope]($files/hope-android.apk)** : calendrier, tâches et liste d'épicerie. Aucune permission demandée.
           NOTES
           if [ "$GITHUB_REF" = refs/heads/main ]; then exit 0; fi
           {
             echo "## Lien de téléchargement : prêt"
             echo
-            echo "Les deux APK sont là, entiers, avec leurs empreintes. **Rien n'est publié depuis une demande de fusion** : le lien sera mis à jour tout seul après la fusion."
+            echo "Les cinq APK sont là, entiers, avec leurs empreintes. **Rien n'est publié depuis une demande de fusion** : le lien sera mis à jour tout seul après la fusion."
             echo
             cat notes.md
           } >> "$GITHUB_STEP_SUMMARY"
@@ -945,7 +1087,8 @@ jobs:
         run: |
           gh release delete android-latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create android-latest dist/forge-android.apk dist/forge-android.apk.sha256 \
-            dist/boreal-android.apk dist/boreal-android.apk.sha256 dist/forge-update.json \
+            dist/boreal-android.apk dist/boreal-android.apk.sha256 dist/forge-update.json dist/prisme-update.json \
+            dist/prisme-android.apk dist/shield-android.apk dist/hope-android.apk \
             "dist/forge-android-0.0.$VERSION_CODE.apk" "dist/boreal-android-0.0.$VERSION_CODE.apk" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "Forge 0.0.$VERSION_CODE pour Android (dernière version)" --notes-file notes.md

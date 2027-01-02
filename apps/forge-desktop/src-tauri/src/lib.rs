@@ -4,6 +4,7 @@
 
 pub mod ai;
 pub mod control;
+pub mod finder;
 pub mod forge_source;
 pub mod game_update;
 pub mod github;
@@ -95,6 +96,42 @@ fn storage_delete(state: State<'_, Shared>, key: String) -> CmdResult<()> {
 #[tauri::command]
 fn storage_keys(state: State<'_, Shared>, prefix: String) -> CmdResult<Vec<String>> {
     state.store.keys(&prefix).map_err(internal)
+}
+
+// ---------------------------------------------------------------- Recherche dans les projets
+
+type Index = Arc<finder::Finder>;
+
+#[tauri::command]
+fn finder_versions(
+    index: State<'_, Index>,
+) -> CmdResult<std::collections::HashMap<String, String>> {
+    index.versions().map_err(internal)
+}
+
+#[tauri::command]
+async fn finder_put(
+    index: State<'_, Index>,
+    source: String,
+    version: String,
+    files: Vec<finder::File>,
+) -> CmdResult<()> {
+    let index = index.inner().clone();
+    blocking(move || index.put(&source, &version, &files).map_err(internal)).await
+}
+
+#[tauri::command]
+fn finder_drop(index: State<'_, Index>, source: String) -> CmdResult<()> {
+    index.drop_source(&source).map_err(internal)
+}
+
+#[tauri::command]
+fn finder_search(
+    index: State<'_, Index>,
+    query: String,
+    limit: usize,
+) -> CmdResult<Vec<finder::Hit>> {
+    index.search(&query, limit).map_err(internal)
 }
 
 // ---------------------------------------------------------------- Forge Control
@@ -1125,6 +1162,9 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             let store = Arc::new(Store::open(&dir.join("forge.sqlite"))?);
+            app.manage::<Index>(Arc::new(finder::Finder::open(
+                &dir.join("recherche.sqlite"),
+            )?));
             let control = Arc::new(Control::new(
                 store.clone(),
                 Box::new(DialogApprover {
@@ -1153,6 +1193,10 @@ pub fn run() {
             storage_set,
             storage_delete,
             storage_keys,
+            finder_versions,
+            finder_put,
+            finder_drop,
+            finder_search,
             control_authorize,
             control_grant,
             control_policy,

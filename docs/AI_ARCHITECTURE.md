@@ -222,3 +222,13 @@ demande → étapes → capacités des modules → plan → ton accord → noter
 - **Une capacité** (`ability.ts`) a un effet parmi trois : montrer, créer, modifier. Modifier oblige à préparer le retour en arrière **avant** d'agir. Elles sont dans `apps/forge-web/src/abilities.ts`, copiées et figées au démarrage.
 - **Les six règles** (`rules.ts`) : chacune a son test dans `intelligence/conductor/test`.
 - **Le journal** (`eco:forge:conductor`, 200 actions) reste sur l'appareil et n'est jamais synchronisé. Les autorisations habituelles de Forge Control s'appliquent en plus.
+
+## 14. Connaître Prisme (ADR-188)
+
+Trois étages, du plus léger au plus lourd. Forge s'arrête au premier qui répond.
+
+1. **La carte** : `PRISME_ECOSYSTEM.md`, lue par `ecosystem.ts`. Quelques lignes par application.
+2. **L'index** : `finder.rs` dans l'application (SQLite FTS5, sans copie du texte), `apps/forge-web/src/finder.ts` pour relire les seuls fichiers trouvés. Sans l'application, un projet à la fois est lu puis oublié.
+3. **La conversation** : seulement si tu la demandes, avec l'IA de ton choix.
+
+Une demande courte passe par `apps/forge-web/src/choices.ts` : deux ou trois choix, le recommandé d'abord. Un choix qui agit devient un plan, qui attend ton accord comme les autres (§13).

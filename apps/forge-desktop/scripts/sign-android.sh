@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Aligne et signe l'APK produit par « tauri android build » (version « release », non signée).
+# Aligne et signe des APK (version « release », non signée).
 #
-#   sign-android.sh <apk-non-signé> <apk-signé>
+#   sign-android.sh <apk-non-signé> <apk-signé> [<apk-non-signé> <apk-signé>…]
+#
+# Plusieurs APK en un seul appel ont la même clé, même temporaire : Prisme, Shield et Hope se reconnaissent à elle.
 #
 # Variables attendues :
 #   ANDROID_BUILD_TOOLS        dossier des build-tools (zipalign, apksigner)
@@ -15,15 +17,12 @@
 # Aucun secret n'est jamais affiché : les mots de passe passent par des variables d'environnement.
 set -euo pipefail
 
-unsigned="${1:?APK non signé attendu}"
-out="${2:?chemin de sortie attendu}"
+: "${1:?APK non signé attendu}" "${2:?chemin de sortie attendu}"
+[ $(($# % 2)) = 0 ] || { echo "Chaque APK non signé a besoin d'un chemin de sortie."; exit 2; }
 bt="${ANDROID_BUILD_TOOLS:?ANDROID_BUILD_TOOLS doit désigner le dossier des build-tools}"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-
-# Alignement sur 16 Ko : exigé pour les bibliothèques natives des appareils récents (Android 15+).
-"$bt/zipalign" -P 16 -f 4 "$unsigned" "$work/aligned.apk"
 
 if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
   : "${ANDROID_KEYSTORE_PASSWORD:?ANDROID_KEYSTORE_PASSWORD manquant}"
@@ -62,14 +61,19 @@ else
   mode="temporaire"
 fi
 
-mkdir -p "$(dirname "$out")"
-"$bt/apksigner" sign --ks "$keystore" --ks-key-alias "$alias" \
-  --ks-pass env:SIGN_STORE_PASS --key-pass env:SIGN_KEY_PASS \
-  --out "$out" "$work/aligned.apk"
-rm -f "$out.idsig"
-
-"$bt/apksigner" verify --verbose "$out" | grep -E '^Verified using v[0-9]' || true
-"$bt/zipalign" -c -P 16 4 "$out"
+while [ $# -gt 0 ]; do
+  unsigned="$1" out="$2"
+  shift 2
+  mkdir -p "$(dirname "$out")"
+  # Alignement sur 16 Ko : exigé pour les bibliothèques natives des appareils récents (Android 15+).
+  "$bt/zipalign" -P 16 -f 4 "$unsigned" "$work/aligned.apk"
+  "$bt/apksigner" sign --ks "$keystore" --ks-key-alias "$alias" \
+    --ks-pass env:SIGN_STORE_PASS --key-pass env:SIGN_KEY_PASS \
+    --out "$out" "$work/aligned.apk"
+  rm -f "$out.idsig"
+  "$bt/apksigner" verify --verbose "$out" | grep -E '^Verified using v[0-9]' || true
+  "$bt/zipalign" -c -P 16 4 "$out"
+done
 
 echo "Signature : clé $mode"
 if [ -n "${GITHUB_OUTPUT:-}" ]; then

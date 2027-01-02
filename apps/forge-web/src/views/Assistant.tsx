@@ -7,6 +7,7 @@ import { forge, useAsync, useForgeTick } from '../forge.ts';
 import { useIntelligence } from '../intelligence.ts';
 import { navigate } from '../router.ts';
 import { ACTIONS, IDEAS, QUICK } from './assistant/facts.ts';
+import type { Choice, Choices } from '../choices.ts';
 import type { Acted } from './assistant/Actions.tsx';
 import { Bubble, Writing } from './assistant/Exchange.tsx';
 import { WhereBadge } from './assistant/Where.tsx';
@@ -15,6 +16,9 @@ import { WhereBadge } from './assistant/Where.tsx';
 const theConductor = () => import('../abilities.ts').then((m) => m.theConductor());
 const ActionPlan = lazy(() => import('./assistant/Actions.tsx').then((m) => ({ default: m.ActionPlan })));
 const ActionReport = lazy(() => import('./assistant/Actions.tsx').then((m) => ({ default: m.ActionReport })));
+
+const Offer = lazy(() => import('./assistant/Offer.tsx').then((m) => ({ default: m.Offer })));
+const Findings = lazy(() => import('./assistant/Offer.tsx').then((m) => ({ default: m.Findings })));
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const touch = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
@@ -36,6 +40,16 @@ export default function Assistant({ fresh, id }: { fresh?: boolean; id?: string 
   /** Une demande d'action : son plan à approuver, ou ce qui a été fait. Elle n'entre pas dans la conversation. */
   const [plan, setPlan] = useState<{ text: string; plan: Plan } | null>(null);
   const [acted, setActed] = useState<Acted | null>(null);
+  /** Une demande trop courte : deux ou trois choix. Une recherche : les mots, à chercher sur cet appareil. */
+  const [offer, setOffer] = useState<{ text: string; choices: Choices } | null>(null);
+  const [look, setLook] = useState<{ text: string; words: string } | null>(null);
+  const clear = () => {
+    setError(undefined);
+    setPlan(null);
+    setActed(null);
+    setOffer(null);
+    setLook(null);
+  };
   const end = useRef<HTMLDivElement>(null);
 
   // L'adresse suit la conversation, et la conversation suit l'adresse : recharger ou revenir en arrière la retrouve.
@@ -45,9 +59,7 @@ export default function Assistant({ fresh, id }: { fresh?: boolean; id?: string 
   useEffect(() => {
     if (chosen === (fresh ? null : id)) return;
     setChosen(fresh ? null : id);
-    setPlan(null);
-    setActed(null);
-    setError(undefined);
+    clear();
   }, [fresh, id]);
 
   const current: Conversation | undefined = chosen === null ? undefined : (list?.find((c) => c.id === chosen) ?? (chosen === undefined ? list?.[0] : undefined));
@@ -68,8 +80,8 @@ export default function Assistant({ fresh, id }: { fresh?: boolean; id?: string 
     if (size && follow.current) end.current?.scrollIntoView({ block: 'end' });
   }, [size, current?.id]);
   useEffect(() => {
-    if (plan || acted) end.current?.scrollIntoView({ block: 'end' });
-  }, [plan, acted]);
+    if (plan || acted || offer || look) end.current?.scrollIntoView({ block: 'end' });
+  }, [plan, acted, offer, look]);
 
   const run = async (action: () => Promise<Conversation>) => {
     setError(undefined);
@@ -93,18 +105,25 @@ export default function Assistant({ fresh, id }: { fresh?: boolean; id?: string 
         },
       }),
     );
-  /** Une action d'abord, si c'en est une : Forge montre ce qu'il ferait. Sinon, la conversation répond. */
+  const pick = (c: Choice) => (c.open ? (clear(), (location.href = c.open)) : void submit(c.say));
+  /** Une action d'abord, si c'en est une : Forge montre ce qu'il ferait. Puis une recherche, puis des choix. Sinon, la conversation répond. */
   const submit = async (said = text) => {
-    setError(undefined);
-    setActed(null);
-    setPlan(null);
+    const choice = offer && /^[1-9]$/.test(said.trim()) ? offer.choices.list[Number(said) - 1] : undefined;
+    const taken = () => setText((t) => (t === said ? '' : t));
+    if (choice) return (taken(), pick(choice));
+    clear();
     try {
+      const scope = { projects: projects ?? [] };
       const name = projectId && projects?.find((p) => p.id === projectId)?.name;
-      const read = await (await theConductor()).read(said, { projects: projects ?? [], ...(name && { current: { id: projectId, name } }) });
-      if (!read) return void ask(said);
-      if ('unclear' in read) return setError(read.unclear);
-      setPlan({ text: said, plan: read.plan });
-      setText((t) => (t === said ? '' : t));
+      const read = await (await theConductor()).read(said, { ...scope, ...(name && { current: { id: projectId, name } }) });
+      if (read && 'plan' in read) return (setPlan({ text: said, plan: read.plan }), taken());
+      const { choicesFor, searchWords } = await import('../choices.ts');
+      const words = !read && searchWords(said);
+      if (words) return (setLook({ text: said, words }), taken());
+      const choices = choicesFor(said, scope);
+      if (choices) return (setOffer({ text: said, choices }), taken());
+      if (read) return setError(read.unclear);
+      void ask(said);
     } catch (e) {
       setError(why(e));
     }
@@ -113,7 +132,7 @@ export default function Assistant({ fresh, id }: { fresh?: boolean; id?: string 
   const forgotten = current ? rememberedFrom(current.messages, MEMORY) : 0;
   const quick = projectId ? QUICK.project : QUICK.general;
 
-  const home = !current && !writing && !plan && !acted && (chosen === null || !!list);
+  const home = !current && !writing && !plan && !acted && !offer && !look && (chosen === null || !!list);
   const composer = (
     <Composer
       text={text}
@@ -192,6 +211,8 @@ export default function Assistant({ fresh, id }: { fresh?: boolean; id?: string 
           />
         )}
         {acted && <ActionReport acted={acted} />}
+        {offer && <Offer {...offer} onPick={pick} onTalk={() => (setOffer(null), void ask(offer.text))} />}
+        {look && <Findings key={look.words} {...look} projects={projects ?? []} onTalk={() => (setLook(null), void ask(look.text))} />}
         </Suspense>
       </section>
       {composer}

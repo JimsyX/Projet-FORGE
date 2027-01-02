@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shield garde le compte Prisme. Internet ne sert qu'à lire la liste des versions et à télécharger une réparation. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <application>
+        <!-- Ouverte aux applications, mais elle ne répond qu'à celles signées avec la clé de Prisme et que tu as acceptées. -->
+        <provider
+            android:name=".AccountProvider"
+            android:authorities="app.ecosysteme.shield.compte"
+            android:exported="true" />
+        <activity
+            android:name=".Connect"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode|fontScale"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="app.ecosysteme.prisme.CONNEXION" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <receiver android:name=".Updates$Answer" android:exported="false" />
+    </application>
+</manifest>

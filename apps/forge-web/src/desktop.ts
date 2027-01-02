@@ -1,3 +1,4 @@
+import type { FileIndex } from './finder.ts';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { GateRefusedError, type Gate, type GateRequest, type StorageAdapter } from '@eco/core';
 import type { Actor, AuditEntry, Decision, PermissionKind } from '@eco/contracts';
@@ -30,6 +31,14 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
     throw new Error(errorText(e));
   }
 }
+
+/** L'index des projets, tenu par le backend dans un petit fichier à part (ADR-188). */
+export const fileIndex: FileIndex = {
+  versions: () => invoke('finder_versions'),
+  put: (source, version, files) => invoke('finder_put', { source, version, files }),
+  drop: (source) => invoke('finder_drop', { source }),
+  search: (query, limit) => invoke('finder_search', { query, limit }),
+};
 
 export const tauriStorage: StorageAdapter = {
   get: (key) => call<string | null>('storage_get', { key }),

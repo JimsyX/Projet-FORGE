@@ -306,3 +306,43 @@ test('une action : le plan d’abord, puis l’accord ; tout est noté et s’an
   await expect(log).toContainText('annulé');
   expect(errors).toEqual([]);
 });
+
+test('une demande courte donne des choix, et « cherche » lit les fichiers de l’appareil (ADR-188)', async ({ page }, info) => {
+  const errors = watch(page);
+  await page.route(LOCAL_AI, (route) => route.abort('connectionrefused'));
+  const { name } = await createGameProject(page);
+  await page.goto('/#/');
+  const offer = page.getByRole('article', { name: 'Choix proposés' });
+  const plan = page.getByRole('article', { name: 'Plan proposé' });
+  const findings = page.getByRole('article', { name: 'Résultats de la recherche' });
+
+  // « un jeu » : trois choix, le recommandé d'abord. Écrire « 1 » suffit, et rien n'est fait sans ton accord.
+  await say(page, 'Un jeu');
+  await expect(offer.getByRole('listitem')).toHaveCount(3);
+  await expect(offer.getByRole('listitem').first()).toContainText('Recommandé');
+  await info.attach('choix', { body: await page.screenshot(), contentType: 'image/png' });
+  await say(page, '1');
+  await expect(plan.getByRole('listitem')).toHaveCount(1);
+  await expect(offer).toHaveCount(0);
+  await plan.getByRole('button', { name: 'Non merci' }).click();
+
+  // Le nom d'un projet, ou d'une application de Prisme.
+  await say(page, name);
+  await offer.getByRole('button', { name: /L’ouvrir/ }).click();
+  await expect(plan).toContainText(name);
+  await plan.getByRole('button', { name: 'Non merci' }).click();
+  await say(page, 'Hope');
+  await expect(offer).toContainText('calendrier');
+
+  // Chercher : dans le projet et dans la carte de Prisme, avec la ligne, sans rien envoyer.
+  await offer.getByRole('button', { name: /Chercher « Hope »/ }).click();
+  await expect(findings).toContainText('PRISME_ECOSYSTEM.md, ligne');
+  await say(page, `cherche ${name}`);
+  await expect(findings.getByRole('link', { name }).first()).toHaveAttribute('href', /#\/projet\/prj/);
+  await info.attach('recherche', { body: await page.screenshot(), contentType: 'image/png' });
+  await say(page, 'cherche zzqqxx');
+  await expect(findings).toContainText('Je n’ai rien trouvé');
+  await findings.getByRole('button', { name: 'Demander plutôt à Forge AI' }).click();
+  await expect(answers(page)).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
