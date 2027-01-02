@@ -22,7 +22,8 @@ function watch(page: Page) {
 const playing = (page: Page) => expect(page.getByTestId('player')).toHaveAttribute('data-player-state', 'ready', { timeout: 20_000 });
 /** Le milieu de l'image : ses coins arrondis laissent voir la page, qui défile. */
 async function photo(canvas: Locator): Promise<Buffer> {
-  await canvas.scrollIntoViewIfNeeded();
+  // Toujours au milieu de l'écran : la barre du haut, collée et un peu transparente, passerait sinon dessus (ADR-187).
+  await canvas.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }));
   const box = (await canvas.boundingBox())!;
   return canvas.page().screenshot({ clip: { x: Math.ceil(box.x) + 20, y: Math.ceil(box.y) + 20, width: Math.floor(box.width) - 42, height: Math.floor(box.height) - 42 } });
 }
