@@ -216,8 +216,9 @@ Un jeu web, lui, **exécute du code écrit ailleurs**. La règle : on ne trie pa
 |---|---|
 | Une fausse mise à jour | Empreinte, identifiant et clé de signature vérifiés avant de la proposer ; une version plus ancienne est refusée ; Android demande ton accord |
 | Une application qui se fait passer pour une autre | Shield lit le nom et la signature donnés par Android, pas ce que l'application dit d'elle-même |
-| Un téléphone prêté ou volé | Verrou du téléphone **et** code à six chiffres ; attente de plus en plus longue après des erreurs ; un code ne sert qu'une fois |
+| Un téléphone prêté ou volé | Verrou du téléphone **et** code Shield (6 à 12 chiffres, les plus faciles sont refusés) ; attente de plus en plus longue après des erreurs ; un code de secours ne sert qu'une fois |
 | La clé du compte copiée | Chiffrée par le coffre du téléphone (Android Keystore), jamais sauvegardée ailleurs, écrans de Shield non photographiables |
+| Le code Shield retrouvé dans un fichier | Il n'est jamais écrit : Shield ne garde qu'une empreinte lente (PBKDF2, 100 000 tours, avec du sel), elle-même chiffrée (ADR-191) |
 | Une application qui en sait trop | Hope n'a aucune permission ; une application connectée ne reçoit que le nom du compte, et se déconnecte d'un toucher |
 
 Pas couvert : un téléphone déjà piraté (« root »), et la perte du téléphone sans codes de secours. Rien n'est envoyé : il n'y a pas de serveur.

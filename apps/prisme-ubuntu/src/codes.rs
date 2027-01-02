@@ -72,8 +72,31 @@ pub fn print(id: &str, recovery: &str) -> String {
     base32(&Sha256::digest(format!("{id}:{clean}")))
 }
 
-fn same(a: &str, b: &str) -> bool {
+pub fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |d, (x, y)| d | (x ^ y)) == 0
+}
+
+/// Ce qui ne va pas dans le code que tu choisis.
+pub fn weak(code: &str) -> Option<&'static str> {
+    let d = code.as_bytes();
+    if !(6..=12).contains(&d.len()) || !d.iter().all(u8::is_ascii_digit) {
+        return Some("Ton code Shield : entre 6 et 12 chiffres.");
+    }
+    // 000000, 123456, 987654 : les premiers qu'on essaie.
+    let step = i16::from(d[1]) - i16::from(d[0]);
+    let regular = d
+        .windows(2)
+        .all(|w| i16::from(w[1]) - i16::from(w[0]) == step);
+    (regular && step.abs() <= 1).then_some("Ce code est trop facile à deviner.")
+}
+
+/// L'empreinte de ton code : lente exprès, et différente pour chaque compte.
+pub fn pin(code: &str, salt: &[u8]) -> String {
+    base32(&pbkdf2::pbkdf2_hmac_array::<Sha256, 32>(
+        code.as_bytes(),
+        salt,
+        100_000,
+    ))
 }
 
 pub fn encrypt(key: &[u8; 32], plain: &[u8], aad: &[u8]) -> Vec<u8> {
@@ -146,6 +169,19 @@ mod tests {
         assert_eq!(matching(&secret, &typed, 3000, 100), None);
         assert_eq!(matching(&secret, &typed, 3000 + 90, 0), None);
         assert_eq!(matching(&secret, "", 3000, 0), None);
+    }
+
+    /// La même empreinte que dans `Codes.java`.
+    #[test]
+    fn a_chosen_code_has_the_same_print_everywhere() {
+        assert_eq!(
+            pin("271828", b"0123456789abcdef"),
+            "V3Q6CNMPHXZXZ2QU4WVVENNSSKFXKPCXZKJ3TRBD4YKBVIJN6NOA"
+        );
+        for bad in ["", "12345", "1234567890123", "000000", "123456", "987654"] {
+            assert!(weak(bad).is_some(), "{bad}");
+        }
+        assert!(weak("271828").is_none() && weak("112233").is_none());
     }
 
     /// Faite par `Codes.java` (Android) ; celle d'ici s'ouvre là-bas (`CodesTest.java`).

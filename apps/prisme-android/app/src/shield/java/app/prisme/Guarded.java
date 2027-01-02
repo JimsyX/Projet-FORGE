@@ -13,6 +13,7 @@ import android.widget.TextView;
 abstract class Guarded extends Screen {
     private static final Look LOOK = new Look(false, 0xFF0B1220, 0xFF162135, 0xFFF1F5FB, 0xFFA9B6CB, 0xFF5FB4FF, 0xFF04182B, 0xFFFFB45C);
     private static final int LOCK = 41;
+    static final int CODE = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD;
     private Runnable afterLock;
     private Runnable onRefuse;
 
@@ -32,9 +33,9 @@ abstract class Guarded extends Screen {
         return getSystemService(KeyguardManager.class).isDeviceSecure();
     }
 
-    /** Première sécurité : le verrou du téléphone. Deuxième : le code de ton application d'authentification. */
+    /** Première sécurité : le verrou du téléphone. Deuxième : ton code Shield (ou, pour un compte plus ancien, celui de ton application). */
     void both(String why, Runnable then, Runnable refuse) {
-        lock(why, () -> code(why, then, refuse, null), refuse);
+        lock(why, () -> code(why, then, refuse, null, false), refuse);
     }
 
     void lock(String why, Runnable then, Runnable refuse) {
@@ -51,11 +52,13 @@ abstract class Guarded extends Screen {
         startActivityForResult(ask, LOCK);
     }
 
-    private void code(String why, Runnable then, Runnable refuse, String error) {
+    /** `spare` : tu as oublié ton code, tu en donnes un de secours. */
+    private void code(String why, Runnable then, Runnable refuse, String error, boolean spare) {
         Vault vault = Vault.of(this);
-        page("Ton code", refuse);
+        page(spare ? "Un code de secours" : "Ton code", refuse);
         add(para(why));
-        EditText typed = field("Code à 6 chiffres, ou code de secours", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        EditText typed = spare ? field("Code de secours", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+            : vault.ownCode() ? field("Ton code Shield", CODE) : field("Code à 6 chiffres", InputType.TYPE_CLASS_NUMBER);
         add(typed);
         long wait = vault.wait_();
         String say = wait > 0 ? "Trop d'erreurs. Réessaie dans " + (wait < 60 ? wait + " s." : (wait + 59) / 60 + " min.") : error;
@@ -67,12 +70,13 @@ abstract class Guarded extends Screen {
         add(button("Valider", () -> {
             try {
                 if (vault.second(typed.getText().toString())) then.run();
-                else code(why, then, refuse, "Ce code n'est pas le bon. Attends le suivant, et vérifie que l'heure de ton téléphone est automatique.");
+                else code(why, then, refuse, "Ce code n'est pas le bon." + (spare || vault.ownCode() ? "" : " Attends le suivant, et vérifie que l'heure de ton téléphone est automatique."), spare);
             } catch (Exception e) {
-                code(why, then, refuse, why(e));
+                code(why, then, refuse, why(e), spare);
             }
         }));
-        add(soft("Ouvre ton application d'authentification et recopie le code « Prisme »."));
+        if (!spare && !vault.ownCode()) add(soft("Ouvre ton application d'authentification et recopie le code « Prisme »."));
+        add(link(spare ? "J'ai retrouvé mon code" : "J'ai oublié mon code", () -> code(why, then, refuse, null, !spare)));
     }
 
     @Override

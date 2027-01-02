@@ -277,11 +277,18 @@ impl Work {
                     .map(|(ok, says, fix)| json!({"ok": ok, "says": says, "fix": fix}))
                     .collect())
             }
-            "commencer" => {
-                shield::ask_ubuntu()?;
-                v().start(text("nom"))
+            // Un code trop facile se dit avant de déranger Ubuntu.
+            "creer" | "changer" if codes::weak(text("nouveau")).is_some() => {
+                Err(codes::weak(text("nouveau")).unwrap_or_default().into())
             }
-            "creer" => v().create(text("code")).map(Value::from),
+            "creer" => {
+                shield::ask_ubuntu()?;
+                v().create(text("nom"), text("nouveau")).map(Value::from)
+            }
+            "changer" => {
+                both()?;
+                v().change(text("nouveau")).map(|()| Value::Null)
+            }
             "codes" => {
                 both()?;
                 v().new_recovery().map(Value::from)

@@ -74,8 +74,8 @@ final class Copies {
         on.add(two);
         on.add(on.button("Choisir où la ranger", () -> {
             String p = one.getText().toString();
-            if (p.length() < 12) one.setError("Au moins 12 caractères");
-            else if (!p.equals(two.getText().toString())) two.setError("Ce n'est pas la même");
+            if (p.length() < 12) on.wrong(one, "Au moins 12 caractères");
+            else if (!p.equals(two.getText().toString())) on.wrong(two, "Ce n'est pas la même");
             else work("Je ferme la copie…", () -> Codes.seal(copy.plain(), p.toCharArray()), sealed -> {
                 toSave = sealed;
                 on.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream")

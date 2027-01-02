@@ -91,8 +91,6 @@ pub struct Vault {
     account: Option<Value>,
     /// Le fichier existe, mais ne s'ouvre pas : on le dit, et on n'écrit jamais par-dessus.
     pub broken: Option<String>,
-    /// Le compte en préparation : son nom, et le secret que l'application d'authentification reçoit.
-    new: Option<(String, [u8; 20])>,
 }
 
 impl Vault {
@@ -107,7 +105,6 @@ impl Vault {
             key: None,
             account: None,
             broken: None,
-            new: None,
         };
         vault.key = key.as_ref().ok().copied().flatten();
         let path = vault.path();
@@ -167,7 +164,8 @@ impl Vault {
         }
     }
 
-    pub fn start(&mut self, name: &str) -> Result<Value, String> {
+    /// Crée le compte, avec le code que tu as choisi. Rend les codes de secours.
+    pub fn create(&mut self, name: &str, code: &str) -> Result<Vec<String>, String> {
         if self.account.is_some() || self.broken.is_some() {
             return Err("Il y a déjà un compte ici.".into());
         }
@@ -175,39 +173,27 @@ impl Vault {
         if name.is_empty() || name.chars().count() > 40 {
             return Err("Ton nom : entre 1 et 40 lettres.".into());
         }
-        let secret = codes::random::<20>();
-        let key = codes::base32(&secret);
-        let safe: String = name.bytes().map(|b| format!("%{b:02X}")).collect();
-        let link = format!("otpauth://totp/Prisme:{safe}?secret={key}&issuer=Prisme");
-        let image = qrcode::QrCode::new(link)
-            .map_err(|e| e.to_string())?
-            .render::<qrcode::render::svg::Color>()
-            .min_dimensions(240, 240)
-            .build();
-        self.new = Some((name, secret));
-        Ok(json!({"key": key, "image": format!("data:image/svg+xml;base64,{}", B64.encode(image))}))
-    }
-
-    /// Le compte n'existe qu'une fois que l'application d'authentification a prouvé qu'elle marche.
-    pub fn create(&mut self, typed: &str) -> Result<Vec<String>, String> {
-        let (name, secret) = self.new.clone().ok_or("Recommence depuis le début.")?;
-        let last = codes::matching(&secret, typed, kept::now(), 0)
-            .ok_or("Ce code n’est pas le bon. Attends le suivant, et vérifie que l’heure de ton téléphone et de cet ordinateur est automatique.")?;
         let mut a = json!({
-            "format": 1,
             "id": codes::base32(&codes::random::<15>()),
             "name": name,
-            "totp": B64.encode(secret),
             // Servira à chiffrer ce que tes appareils s'échangeront. Elle ne sort que dans la copie de secours.
             "key": B64.encode(codes::random::<32>()),
-            "last": last,
             "apps": [],
         });
+        lock_with(&mut a, code)?;
         let list = recovery(&mut a);
         self.save(a)?;
-        self.new = None;
         self.note(&format!("Compte « {name} » créé"));
         Ok(list)
+    }
+
+    pub fn change(&mut self, code: &str) -> Result<(), String> {
+        let mut a = self.here()?;
+        lock_with(&mut a, code)?;
+        a["backup"] = json!(0);
+        self.save(a)?;
+        self.note("Nouveau code Shield ; refais une copie de secours");
+        Ok(())
     }
 
     pub fn wait(&self) -> u64 {
@@ -219,22 +205,25 @@ impl Vault {
         until.saturating_sub(kept::now())
     }
 
-    /// La deuxième sécurité : le code à six chiffres, ou un code de secours (qui ne sert qu'une fois).
+    /// La deuxième sécurité : ton code, ou un code de secours (qui ne sert qu'une fois).
     pub fn second(&mut self, typed: &str) -> Result<(), String> {
         let mut a = self.here()?;
         let wait = self.wait();
         if wait > 0 {
             return Err(format!("Trop d’erreurs. Réessaie dans {wait} secondes."));
         }
-        let secret = B64
-            .decode(a["totp"].as_str().unwrap_or(""))
-            .unwrap_or_default();
-        let last = a["last"].as_u64().unwrap_or(0);
         let mut ok = false;
-        if let Some(step) = codes::matching(&secret, typed, kept::now(), last) {
-            a["last"] = json!(step);
-            ok = true;
+        if let Some(pin) = a["pin"].as_str() {
+            ok = codes::same(&codes::pin(typed.trim(), &bytes(&a["salt"])), pin);
         } else {
+            // Un compte plus ancien attend encore le code d'une application d'authentification.
+            let last = a["last"].as_u64().unwrap_or(0);
+            if let Some(step) = codes::matching(&bytes(&a["totp"]), typed, kept::now(), last) {
+                a["last"] = json!(step);
+                ok = true;
+            }
+        }
+        if !ok {
             let print = codes::print(a["id"].as_str().unwrap_or(""), typed);
             if let Some(list) = a["recovery"].as_array_mut() {
                 if let Some(at) = list.iter().position(|p| *p == print) {
@@ -262,7 +251,7 @@ impl Vault {
             return Ok(());
         }
         self.note("Code refusé");
-        Err("Ce code n’est pas le bon, ou il a déjà servi. Attends le suivant.".into())
+        Err("Ce code n’est pas le bon, ou il a déjà servi.".into())
     }
 
     pub fn new_recovery(&mut self) -> Result<Vec<String>, String> {
@@ -319,14 +308,17 @@ impl Vault {
         if a["app"] == "hope" {
             return Err("C’est la copie de Hope : ouvre-la dans Hope, pas ici.".into());
         }
-        let secret = B64
-            .decode(a["totp"].as_str().unwrap_or(""))
-            .unwrap_or_default();
-        let whole = a["format"] == 1
+        let locked = match a["format"].as_u64() {
+            Some(1) => bytes(&a["totp"]).len() >= 16,
+            Some(2) => {
+                a["pin"].as_str().is_some_and(|s| !s.is_empty()) && bytes(&a["salt"]).len() == 16
+            }
+            _ => false,
+        };
+        let whole = locked
             && a["id"].as_str().is_some_and(|s| !s.is_empty())
             && a["name"].is_string()
-            && a["recovery"].is_array()
-            && secret.len() >= 16;
+            && a["recovery"].is_array();
         if !whole {
             return Err("Cette copie de secours n’est pas complète.".into());
         }
@@ -390,12 +382,32 @@ impl Vault {
                 "name": a["name"],
                 "recovery": a["recovery"].as_array().map_or(0, Vec::len),
                 "apps": a["apps"],
+                "pin": a["pin"].is_string(),
                 "backup": a["backup"].as_u64().unwrap_or(0),
             })),
             "broken": self.broken,
             "journal": self.notes(),
         })
     }
+}
+
+fn bytes(v: &Value) -> Vec<u8> {
+    B64.decode(v.as_str().unwrap_or("")).unwrap_or_default()
+}
+
+/// On ne garde que l'empreinte de ton code. Le format 2 dit aux versions plus anciennes qu'elles ne savent pas le lire.
+fn lock_with(a: &mut Value, code: &str) -> Result<(), String> {
+    if let Some(why) = codes::weak(code) {
+        return Err(why.into());
+    }
+    let salt = codes::random::<16>();
+    let o = a.as_object_mut().ok_or("Ce compte est abîmé.")?;
+    o.remove("totp");
+    o.remove("last");
+    o.insert("format".into(), json!(2));
+    o.insert("salt".into(), json!(B64.encode(salt)));
+    o.insert("pin".into(), json!(codes::pin(code, &salt)));
+    Ok(())
 }
 
 fn recovery(a: &mut Value) -> Vec<String> {
@@ -430,18 +442,12 @@ mod tests {
         Vault::with(folder.into(), folder.join("carte.json"), Ok(Some(key)))
     }
 
-    fn code(v: &Vault) -> String {
-        let a = v.account.as_ref().unwrap();
-        let secret = B64.decode(a["totp"].as_str().unwrap()).unwrap();
-        codes::code(&secret, a["last"].as_u64().unwrap() + 1)
-    }
+    const CODE: &str = "271828";
 
     fn made(folder: &Path, key: [u8; 32]) -> (Vault, Vec<String>) {
         let mut v = open(folder, key);
-        v.start(" Léa ").unwrap();
-        let secret = v.new.clone().unwrap().1;
-        assert!(v.create("000000x").is_err());
-        let list = v.create(&codes::code(&secret, kept::now() / 30)).unwrap();
+        assert!(v.create("Léa", "123456").is_err());
+        let list = v.create(" Léa ", CODE).unwrap();
         (v, list)
     }
 
@@ -454,7 +460,7 @@ mod tests {
         assert_eq!(connected(&card, "prisme-hope").as_deref(), Some("Léa"));
         assert_eq!(connected(&card, "forge"), None);
         // Ni le fichier, ni la carte, ni l'écran ne montrent le secret.
-        let totp = v.account.as_ref().unwrap()["totp"]
+        let secret = v.account.as_ref().unwrap()["pin"]
             .as_str()
             .unwrap()
             .to_owned();
@@ -464,10 +470,11 @@ mod tests {
             fs::read(&card).unwrap(),
             v.view().to_string().into_bytes(),
         ] {
-            assert!(!String::from_utf8_lossy(&seen).contains(&totp));
+            assert!(!String::from_utf8_lossy(&seen).contains(&secret));
         }
         assert!(v.forget().is_err());
-        v.second(&code(&v)).unwrap();
+        v.second(CODE).unwrap();
+        assert!(v.second("271829").is_err());
         // Un code de secours ne sert qu'une fois.
         v.second(&list[0].to_lowercase()).unwrap();
         assert!(v.second(&list[0]).is_err());
@@ -481,6 +488,31 @@ mod tests {
         again.restore(&plain).unwrap();
         assert_eq!(again.view()["account"]["name"], "Léa");
         assert_eq!(again.view()["account"]["recovery"], 7);
+        again.second(CODE).unwrap();
+        // Un nouveau code remplace l'ancien, et demande une nouvelle copie.
+        again.change("141421").unwrap();
+        assert!(again.second(CODE).is_err());
+        again.second("141421").unwrap();
+        assert!(!again.backed_up());
+    }
+
+    /// Un compte créé avec une application d'authentification (format 1) marche toujours, et peut s'en passer.
+    #[test]
+    fn an_older_account_still_opens_then_takes_its_own_code() {
+        let secret = codes::random::<20>();
+        let old = json!({"format": 1, "id": "ABC", "name": "Léa", "totp": B64.encode(secret), "key": "", "last": 0, "recovery": []});
+        let mut v = open(&place("ancien"), codes::random());
+        v.restore(old.to_string().as_bytes()).unwrap();
+        assert_eq!(v.view()["account"]["pin"], false);
+        assert!(v.second(CODE).is_err());
+        let now = codes::code(&secret, kept::now() / 30);
+        v.second(&now).unwrap();
+        assert!(v.second(&now).is_err());
+        v.change(CODE).unwrap();
+        v.second(CODE).unwrap();
+        assert!(!String::from_utf8(v.plain().unwrap())
+            .unwrap()
+            .contains("totp"));
     }
 
     #[test]
@@ -490,7 +522,7 @@ mod tests {
         let plain = v.plain().unwrap();
         let mut other = open(&folder, codes::random());
         assert!(other.broken.is_some());
-        assert!(other.start("Moi").is_err());
+        assert!(other.create("Moi", CODE).is_err());
         other.restore(&plain).unwrap();
         let aside = fs::read_dir(&folder).unwrap().filter(|f| {
             f.as_ref()
@@ -511,7 +543,6 @@ mod tests {
             assert!(v.second("AAAAA-AAAAA").is_err());
         }
         assert!(v.wait() > 20);
-        let good = code(&v);
-        assert!(v.second(&good).unwrap_err().contains("Réessaie"));
+        assert!(v.second(CODE).unwrap_err().contains("Réessaie"));
     }
 }

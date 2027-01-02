@@ -1,10 +1,11 @@
 'use strict';
 // Shield : ton compte Prisme, la santé de l'écosystème, et la réparation.
 let state = null, health = null, home = false;
-const TWICE = 'Deux sécurités : ton mot de passe d’Ubuntu, puis le code de ton application d’authentification.';
+const sure = () => `Deux sécurités : ton mot de passe d’Ubuntu, puis ${state.account.pin ? 'ton code Shield' : 'le code de ton application d’authentification'}.`;
 const LINKS = ['prisme-hope'];
 const nameOf = (id) => store.apps.find((a) => a.id === id)?.name ?? id;
-const code = () => field('Code à 6 chiffres, ou un code de secours', { inputmode: 'numeric' });
+const secret = (label) => field(label, { type: 'password', inputmode: 'numeric' });
+const code = () => field(state.account.pin ? 'Ton code Shield, ou un code de secours' : 'Code à 6 chiffres, ou un code de secours', { type: 'password' });
 
 store.redraw = () => home && draw();
 
@@ -12,38 +13,52 @@ function account() {
   if (state.broken) return card(warn(state.broken), soft('Rien n’a été effacé. Retrouve ton compte avec ta copie de secours.'), button('Ouvrir ma copie de secours', restore));
   const a = state.account;
   if (!a) return card(para('Un seul compte pour Prisme, Hope et la suite. Il reste sur cet ordinateur, chiffré : aucun serveur, aucun paiement.'), button('Créer mon compte', name), quiet('J’ai une copie de secours', restore));
-  return card(para(`Connecté : ${a.name}`), soft(TWICE),
+  return card(para(`Connecté : ${a.name}`), soft(sure()),
     LINKS.filter((id) => store.apps.find((x) => x.id === id)?.version || a.apps.includes(id)).map((id) => a.apps.includes(id)
       ? link(`Déconnecter ${nameOf(id)}`, () => ask('relier', { app: id, oui: false }).then(load, (e) => say(e.message)))
       : quiet(`Relier ${nameOf(id)}`, () => both(`Relier ${nameOf(id)}`, `${nameOf(id)} verra ton nom, rien d’autre.`, 'Relier', (c) => ask('relier', { app: id, oui: true, code: c }).then(load)))),
     quiet('Copie de secours', copy),
     quiet(`Nouveaux codes de secours (${a.recovery} restants)`, () => both('Remplacer tes codes de secours', 'Les anciens ne marcheront plus.', 'Remplacer', async (c) => codes(await ask('codes', { code: c }), 'Les anciens codes ne marchent plus.'))),
+    quiet(a.pin ? 'Changer mon code Shield' : 'Choisir un code Shield (sans autre application)', change),
     link('Retirer le compte de cet ordinateur', forget));
 }
 
 const both = (title, says, yes, go) => {
   home = false;
-  form(title, { says: [para(says), soft(TWICE)], fields: [code()], yes, busy: 'Ubuntu te demande ton mot de passe…', go, back: draw });
+  form(title, { says: [para(says), soft(sure())], fields: [code()], yes, busy: 'Ubuntu te demande ton mot de passe…', go, back: draw });
 };
+
+const chosen = () => [secret('Ton code Shield, de 6 à 12 chiffres'), secret('Le même, encore une fois')];
+const twice = (one, two) => {
+  if (one !== two) throw new Error('Les deux codes ne sont pas pareils.');
+};
+const ANOTHER = 'Prends-en un autre que ton mot de passe d’Ubuntu : ce sont deux sécurités différentes.';
 
 function name() {
   home = false;
   form('Ton compte Prisme', {
-    says: [para('Comment veux-tu t’appeler ? Un prénom ou un surnom suffit : ni courriel, ni numéro.')],
-    fields: [field('Ton nom')], yes: 'Continuer', busy: 'Ubuntu te demande ton mot de passe…', back: draw,
-    go: async (nom) => second(await ask('commencer', { nom })),
+    says: [para('Comment veux-tu t’appeler ? Un prénom ou un surnom suffit : ni courriel, ni numéro.'),
+      para('Choisis aussi ton code Shield. Il te sera demandé après ton mot de passe d’Ubuntu, pour chaque geste important.'), soft(ANOTHER)],
+    fields: [field('Ton nom'), ...chosen()], yes: 'Créer mon compte', busy: 'Ubuntu te demande ton mot de passe…', back: draw,
+    async go(nom, one, two) {
+      twice(one, two);
+      codes(await ask('creer', { nom, nouveau: one }), 'Ton compte est créé.');
+    },
   });
 }
 
-function second({ key, image }) {
-  form('La deuxième sécurité', {
-    says: [para('Il te faut une application d’authentification gratuite sur ton téléphone (par exemple Aegis ou Google Authenticator).'),
-      card(el('h3', {}, '1. Photographie ce carré avec elle'), el('img', { class: 'photo', src: image, alt: 'Carré à photographier' }), soft('Ou recopie cette clé à la main :'), el('p', { class: 'key' }, key.replace(/(.{4})(?=.)/g, '$1 '))),
-      el('h3', {}, '2. Recopie le code qu’elle affiche')],
-    fields: [field('Code à 6 chiffres', { inputmode: 'numeric' })], yes: 'Créer mon compte', back: draw,
-    go: async (c) => codes(await ask('creer', { code: c }), 'Ton compte est créé.'),
+function change() {
+  home = false;
+  form(state.account.pin ? 'Changer mon code Shield' : 'Choisir un code Shield', {
+    says: [para(state.account.pin ? 'D’abord ton code actuel, puis le nouveau.' : 'D’abord le code de ton application, une dernière fois, puis celui que tu choisis.'), soft(ANOTHER)],
+    fields: [code(), ...chosen()], yes: 'Garder ce code', busy: 'Ubuntu te demande ton mot de passe…', back: draw,
+    async go(c, one, two) {
+      twice(one, two);
+      await ask('changer', { code: c, nouveau: one });
+      await load();
+      say('C’est ton nouveau code Shield. Refais une copie de secours.');
+    },
   });
-  scrollTo(0, 0);
 }
 
 function codes(list, done) {
@@ -51,7 +66,7 @@ function codes(list, done) {
   const kept = el('input', { type: 'checkbox' });
   const end = button('Terminer', () => (kept.checked ? load() : say('Note-les d’abord.')));
   page('Tes codes de secours',
-    para(`${done} Si tu perds ton application d’authentification, un de ces codes la remplace, une seule fois chacun. Écris-les sur papier : ils ne seront plus jamais affichés.`),
+    para(`${done} Si tu n’as plus ton code, un de ceux-ci le remplace, une seule fois chacun. Écris-les sur papier : ils ne seront plus jamais affichés.`),
     card(el('div', { class: 'codes' }, list.map((c) => el('div', {}, c)))),
     el('label', { class: 'line' }, kept, 'Je les ai notés'), end);
 }
@@ -59,7 +74,7 @@ function codes(list, done) {
 function copy() {
   home = false;
   form('Copie de secours', {
-    says: [para('Ton compte, dans un fichier fermé. Il s’ouvre aussi dans Shield sur Android. Range-le ailleurs qu’ici : une clé USB, par exemple.'), para(PHRASE), soft(TWICE)],
+    says: [para('Ton compte, dans un fichier fermé. Il s’ouvre aussi dans Shield sur Android. Range-le ailleurs qu’ici : une clé USB, par exemple.'), para(PHRASE), soft(sure())],
     fields: [...phrases(), code()], yes: 'Choisir où la ranger', busy: 'Ubuntu te demande ton mot de passe…', back: draw,
     async go(one, two, c) {
       same(one, two);

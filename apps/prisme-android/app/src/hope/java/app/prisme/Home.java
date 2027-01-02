@@ -367,7 +367,7 @@ public final class Home extends Screen implements Copies.Keeper {
         add(button("Enregistrer", () -> {
             String t = title.getText().toString().trim();
             if (t.isEmpty()) {
-                title.setError("Écris au moins un mot");
+                wrong(title, "Écris au moins un mot");
                 return;
             }
             String n = note.getText().toString().trim();
@@ -379,7 +379,7 @@ public final class Home extends Screen implements Copies.Keeper {
                 removed = old;
                 draw();
             } catch (IOException e) {
-                title.setError(why(e));
+                wrong(title, why(e));
             }
         }));
     }

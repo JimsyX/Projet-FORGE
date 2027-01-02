@@ -8,7 +8,7 @@
  * retirer, le retrouver ; abîmer une application et la réparer ; mettre Prisme à jour ; désinstaller sans rien perdre.
  */
 import assert from 'node:assert/strict';
-import { createHash, createHmac } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -157,25 +157,13 @@ await shows(page, 'Créer mon compte');
 await shows(page, 'Hope est intacte');
 assert.ok(!(await text(page)).includes('[object'));
 await press(page, 'Créer mon compte');
-await fill(page, 'Camille');
-done = await password('prisme-shield');
-await press(page, 'Continuer');
-await shows(page, 'Photographie ce carré', 60_000);
-const key = (await page.read<string>(`document.querySelector('.key').textContent`)).replaceAll(' ', '');
-photo('shield-deuxieme-securite');
-/** L'application d'authentification du téléphone (RFC 6238). */
-const code = () => {
-  const bits = [...key].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('');
-  const secret = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
-  const step = Buffer.alloc(8);
-  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
-  const h = createHmac('sha1', secret).update(step).digest();
-  return String((h.readUInt32BE(h[19]! & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0');
-};
-await fill(page, '12345');
+const CODE = '271828';
+await fill(page, 'Camille', '123456', '123456');
 await press(page, 'Créer mon compte');
-await shows(page, 'Ce code n’est pas le bon');
-await fill(page, code());
+await shows(page, 'trop facile à deviner');
+await fill(page, 'Camille', CODE, CODE);
+photo('shield-code');
+done = await password('prisme-shield');
 await press(page, 'Créer mon compte');
 await shows(page, 'Tes codes de secours');
 const codes = (await page.read<string>(`document.querySelector('.codes').innerText`)).split('\n').filter(Boolean);
@@ -188,14 +176,14 @@ await fill(page, codes[0]!);
 await press(page, 'Relier');
 await shows(page, 'Déconnecter Hope', 60_000);
 await press(page, 'Copie de secours');
-await fill(page, PHRASE, PHRASE, codes[1]!);
+await fill(page, PHRASE, PHRASE, CODE);
 await press(page, 'Choisir où la ranger');
 await choose('/home/camille/compte.prisme', true);
 await shows(page, 'relue et vérifiée');
 await shows(page, 'Ton compte a une copie de secours');
 await until('Shield dessinée', async () => inside('shield') > 40);
 // Ni le secret, ni sa clé ne sont lisibles dans les fichiers.
-assert.equal(camille(`grep -r -l -e '${key}' .local/share/prisme .local/share/prisme-shield compte.prisme || true`), '');
+assert.equal(camille(`grep -r -l -e '${CODE}' .local/share/prisme .local/share/prisme-shield compte.prisme || true`), '');
 await press(page, 'Retirer le compte');
 await fill(page, codes[0]!);
 await press(page, 'Retirer');
@@ -208,7 +196,7 @@ await choose('/home/camille/compte.prisme');
 await fill(page, PHRASE);
 await press(page, 'Retrouver mon compte');
 await shows(page, 'Connecté : Camille', 60_000);
-await shows(page, '6 restants');
+await shows(page, '7 restants');
 say('Shield : compte créé, relié, copié, retiré, retrouvé, avec les deux sécurités');
 
 // Une application abîmée se voit, et se répare.

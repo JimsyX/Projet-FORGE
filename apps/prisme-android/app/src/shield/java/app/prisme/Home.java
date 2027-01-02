@@ -1,11 +1,9 @@
 package app.prisme;
 
-import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Intent;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PersistableBundle;
@@ -48,19 +46,11 @@ public final class Home extends Guarded implements Copies.Keeper {
         if (home) home();
     }
 
-    private void go(String title, Runnable back) {
+    /** Toute autre page remplace l'accueil : il ne doit plus se redessiner par-dessus, même au retour du verrou du téléphone. */
+    @Override
+    void page(String title, Runnable back) {
         home = false;
-        page(title, back);
-    }
-
-    private void saveCopy() {
-        home = false;
-        copies.save();
-    }
-
-    private void openCopy() {
-        home = false;
-        copies.open();
+        super.page(title, back);
     }
 
     @Override
@@ -88,11 +78,11 @@ public final class Home extends Guarded implements Copies.Keeper {
     private LinearLayout account() {
         Vault vault = Vault.of(this);
         if (vault.broken != null)
-            return card(para(vault.broken), soft("Rien n'a été effacé. Retrouve ton compte avec ta copie de secours."), button("Ouvrir ma copie de secours", this::openCopy));
+            return card(para(vault.broken), soft("Rien n'a été effacé. Retrouve ton compte avec ta copie de secours."), button("Ouvrir ma copie de secours", copies::open));
         if (!vault.exists())
             return card(para("Un seul compte pour Prisme, Hope et la suite. Il reste sur ce téléphone, chiffré : aucun serveur, aucun paiement."),
-                button("Créer mon compte", () -> lock("Créer ton compte Prisme", this::name, this::home)), quiet("J'ai une copie de secours", this::openCopy));
-        LinearLayout c = card(para("Connecté : " + vault.me().name()), soft("Deux sécurités : le verrou du téléphone, puis le code de ton application d'authentification."));
+                button("Créer mon compte", () -> lock("Créer ton compte Prisme", this::name, this::home)), quiet("J'ai une copie de secours", copies::open));
+        LinearLayout c = card(para("Connecté : " + vault.me().name()), soft("Deux sécurités : le verrou du téléphone, puis " + (vault.ownCode() ? "ton code Shield." : "le code de ton application d'authentification.")));
         for (String id : vault.apps()) {
             Apps.App a = Apps.find(id);
             if (a == null) continue;
@@ -100,7 +90,7 @@ public final class Home extends Guarded implements Copies.Keeper {
                 attempt(() -> vault.allow(id, false));
             }));
         }
-        c.addView(quiet("Copie de secours", () -> both("Enregistrer une copie de secours de ton compte", this::saveCopy, this::home)), wide(0, 6, 0, 4));
+        c.addView(quiet("Copie de secours", () -> both("Enregistrer une copie de secours de ton compte", copies::save, this::home)), wide(0, 6, 0, 4));
         c.addView(quiet("Nouveaux codes de secours (" + vault.recoveryLeft() + " restants)", () -> both("Remplacer tes codes de secours", () -> {
             try {
                 codes(vault.newRecovery(), "Les anciens codes ne marchent plus.");
@@ -108,42 +98,45 @@ public final class Home extends Guarded implements Copies.Keeper {
                 oops(e);
             }
         }, this::home)), wide(0, 4, 0, 4));
+        c.addView(quiet(vault.ownCode() ? "Changer mon code Shield" : "Choisir un code Shield (sans autre application)", () -> both("Changer ton code", () -> choose("Garder ce code", code -> {
+            Vault.of(this).change(code);
+            home();
+            say("C'est ton nouveau code Shield");
+        }), this::home)), wide(0, 4, 0, 4));
         c.addView(link("Retirer le compte de ce téléphone", this::forget));
         return c;
     }
 
     private void name() {
-        go("Ton compte Prisme", this::home);
+        page("Ton compte Prisme", this::home);
         add(para("Comment veux-tu t'appeler ? Un prénom ou un surnom suffit : ni courriel, ni numéro."));
         EditText name = field("Ton nom", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         add(name);
         add(button("Continuer", () -> {
             String n = name.getText().toString().trim().replaceAll("\\p{Cntrl}", "");
-            if (n.isEmpty() || n.length() > 40) name.setError("Entre 1 et 40 lettres");
-            else second(n, Codes.random(20), null);
+            if (n.isEmpty() || n.length() > 40) wrong(name, "Entre 1 et 40 lettres");
+            else choose("Créer mon compte", code -> codes(Vault.of(this).create(n, code), "Ton compte est créé."));
         }));
     }
 
-    private void second(String name, byte[] secret, String error) {
-        go("La deuxième sécurité", this::home);
-        String key = Codes.base32(secret);
-        add(para("Il te faut une application d'authentification gratuite (par exemple Aegis ou Google Authenticator)."));
-        add(card(section("1. Ajoute « Prisme » dedans"), button("Ouvrir mon application", () -> {
-            Uri uri = Uri.parse("otpauth://totp/Prisme:" + Uri.encode(name) + "?secret=" + key + "&issuer=Prisme");
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, uri));
-            } catch (ActivityNotFoundException e) {
-                second(name, secret, "Aucune application d'authentification sur ce téléphone. Installes-en une, puis reviens ici.");
-            }
-        }), soft("Ou recopie cette clé à la main :"), para(key.replaceAll("(.{4})(?=.)", "$1 ")), link("Copier la clé", () -> copy("Clé Prisme", key))));
-        EditText typed = field("Code à 6 chiffres", InputType.TYPE_CLASS_NUMBER);
-        add(card(section("2. Recopie le code qu'elle affiche"), typed));
-        if (error != null) add(warn(error));
-        add(button("Créer mon compte", () -> {
-            try {
-                List<String> codes = Vault.of(this).create(name, secret, typed.getText().toString());
-                if (codes == null) second(name, secret, "Ce code n'est pas le bon. Attends le suivant, et vérifie que l'heure de ton téléphone est automatique.");
-                else codes(codes, "Ton compte est créé.");
+    private interface Chosen {
+        void with(String code) throws Exception;
+    }
+
+    /** Le code Shield : tu le choisis, deux fois pour éviter une faute de frappe. */
+    private void choose(String yes, Chosen then) {
+        page("Ton code Shield", this::home);
+        add(para("Choisis un code de 6 à 12 chiffres. Shield te le demandera après le verrou du téléphone, pour chaque geste important."));
+        add(soft("Prends-en un autre que celui de ton téléphone : ce sont deux sécurités différentes."));
+        EditText one = field("Ton code Shield", CODE), two = field("Le même, encore une fois", CODE);
+        add(one);
+        add(two);
+        add(button(yes, () -> {
+            String code = one.getText().toString(), problem = Codes.weak(code);
+            if (problem != null) wrong(one, problem);
+            else if (!code.equals(two.getText().toString())) wrong(two, "Ce n'est pas le même");
+            else try {
+                then.with(code);
             } catch (Exception e) {
                 oops(e);
             }
@@ -152,8 +145,8 @@ public final class Home extends Guarded implements Copies.Keeper {
 
     private void codes(List<String> codes, String done) {
         // Pas de « retour » ici : ces codes ne sont montrés qu'une fois.
-        go("Tes codes de secours", () -> {});
-        add(para(done + " Si tu perds ton application d'authentification, un de ces codes la remplace, une seule fois chacun. Écris-les sur papier : ils ne seront plus jamais affichés."));
+        page("Tes codes de secours", () -> {});
+        add(para(done + " Si tu n'as plus ton code, un de ceux-ci le remplace, une seule fois chacun. Écris-les sur papier : ils ne seront plus jamais affichés."));
         add(card(text(String.join("\n", codes), 20, look().text()), link("Copier les codes", () -> copy("Codes de secours Prisme", String.join("\n", codes)))));
         CheckBox kept = new CheckBox(this);
         kept.setText("Je les ai notés");
@@ -163,7 +156,7 @@ public final class Home extends Guarded implements Copies.Keeper {
         add(kept);
         add(button("Terminer", () -> {
             if (kept.isChecked()) home();
-            else kept.setError("Note-les d'abord");
+            else say("Note-les d'abord");
         }));
     }
 
@@ -175,6 +168,7 @@ public final class Home extends Guarded implements Copies.Keeper {
     @Override
     public void copied() throws Exception {
         Vault.of(this).backupDone();
+        say("Copie enregistrée, relue et vérifiée");
     }
 
     @Override
@@ -195,9 +189,9 @@ public final class Home extends Guarded implements Copies.Keeper {
     private void forget() {
         Vault vault = Vault.of(this);
         if (!vault.backedUp()) {
-            go("D'abord une copie de secours", this::home);
+            page("D'abord une copie de secours", this::home);
             add(para("Sans copie de secours, ton compte serait perdu pour toujours. Fais-en une, puis reviens ici."));
-            add(button("Faire la copie", () -> both("Enregistrer une copie de secours de ton compte", this::saveCopy, this::home)));
+            add(button("Faire la copie", () -> both("Enregistrer une copie de secours de ton compte", copies::save, this::home)));
             return;
         }
         both("Retirer ton compte de ce téléphone", () -> {
@@ -300,7 +294,7 @@ public final class Home extends Guarded implements Copies.Keeper {
     }
 
     private void oops(Exception e) {
-        go("Ça n'a pas marché", this::home);
+        page("Ça n'a pas marché", this::home);
         add(para(why(e)));
         add(button("D'accord", this::home));
     }
@@ -317,6 +311,6 @@ public final class Home extends Guarded implements Copies.Keeper {
         hidden.putBoolean(Build.VERSION.SDK_INT >= 33 ? ClipDescription.EXTRA_IS_SENSITIVE : "android.content.extra.IS_SENSITIVE", true);
         clip.getDescription().setExtras(hidden);
         getSystemService(ClipboardManager.class).setPrimaryClip(clip);
-        android.widget.Toast.makeText(this, "Copié", android.widget.Toast.LENGTH_SHORT).show();
+        say("Copié");
     }
 }

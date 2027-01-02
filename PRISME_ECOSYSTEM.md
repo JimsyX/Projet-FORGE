@@ -13,7 +13,7 @@ garde les titres `##` et les lignes « - **Mot** : ». Un test vérifie que chaq
 ## Shield
 - **Rôle** : garde le compte Prisme sur l'appareil, vérifie la sécurité et répare les applications.
 - **État** : Android, Ubuntu.
-- **Technique** : Java et coffre du téléphone (Android Keystore) ; Rust et trousseau d'Ubuntu ; codes d'authentification (RFC 6238).
+- **Technique** : Java et coffre du téléphone (Android Keystore) ; Rust et trousseau d'Ubuntu ; un code choisi par toi, sans autre application.
 - **Entrées** : `apps/prisme-android/app/src/shield/`, `apps/prisme-ubuntu/src/shield.rs`
 - **Aussi appelé** : bouclier, compte prisme
 

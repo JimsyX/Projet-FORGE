@@ -20,6 +20,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
@@ -210,6 +211,16 @@ abstract class Screen extends Activity {
         // Ce que tu écris ici n'est pas proposé par le gestionnaire de mots de passe d'une autre entreprise.
         e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         return e;
+    }
+
+    /** Dit ce qui ne va pas dans un champ. Android ne montre le message que si ce champ est choisi : on y amène donc. */
+    void wrong(EditText field, String why) {
+        field.setError(why);
+        field.requestFocus();
+    }
+
+    void say(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_LONG).show();
     }
 
     static String why(Throwable e) {
