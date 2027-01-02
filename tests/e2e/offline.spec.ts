@@ -15,7 +15,9 @@ const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javas
 /** Un petit site : un dossier, la même politique que l'application. `down` : il ne répond plus. */
 async function site(folder: string) {
   const conf = JSON.parse(await readFile('apps/forge-desktop/src-tauri/tauri.conf.json', 'utf8')) as { app: { security: { csp: Record<string, string> } } };
-  const policy = Object.entries(conf.app.security.csp).map(([k, v]) => `${k} ${v}`).join('; ');
+  // Dans un navigateur, l'accueil demande lui-même si une IA locale répond ; l'application installée passe par Rust.
+  const local = ' http://127.0.0.1:11434 http://127.0.0.1:8080';
+  const policy = Object.entries(conf.app.security.csp).map(([k, v]) => `${k} ${v}${k === 'connect-src' ? local : ''}`).join('; ');
   const asked: string[] = [];
   const state = { down: false };
   const server: Server = createServer((q, r) => {
@@ -54,7 +56,7 @@ function watch(page: Page) {
   page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
   return errors;
 }
-const home = (page: Page) => expect(page.getByRole('heading', { name: /Que veux-tu forger/ })).toBeVisible({ timeout: 20_000 });
+const home = (page: Page) => expect(page.getByRole('heading', { name: /Que veux-tu créer/ })).toBeVisible({ timeout: 20_000 });
 
 test('Forge s’ouvre sans connexion, et une nouvelle version s’ouvre dès qu’elle est publiée', async ({ page }) => {
   test.setTimeout(120_000);

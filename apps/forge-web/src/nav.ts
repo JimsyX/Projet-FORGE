@@ -2,39 +2,31 @@ import type { IconName } from './components/Icon.tsx';
 import type { Route } from './router.ts';
 
 /**
- * Navigation de Forge (phase 13a). Cinq destinations principales, toujours visibles (dont la
- * Conception 3D, 14f) ; sur téléphone, les quatre premières sont dans la barre d'onglets. Les autres
- * sont rangées dans « Plus » (téléphone) ou sous un séparateur (ordinateur), et toutes sont
- * accessibles depuis la palette d'actions (Ctrl K).
+ * Toutes les pages de Forge. Chacune est dans le menu caché (ADR-187) et dans la palette d'actions (Ctrl K).
  */
 export interface Destination {
   route: Route;
   label: string;
   icon: IconName;
-  /** Nom court pour la barre d'onglets du téléphone (sinon `label`). */
-  short?: string;
-  /** Une phrase simple, montrée dans la palette et la feuille « Plus ». */
+  /** Une phrase simple, montrée dans la palette. */
   hint: string;
   /** Mots qu'un débutant pourrait taper pour la trouver. */
   keywords?: string[];
 }
 
-export const PRIMARY: readonly Destination[] = [
-  { route: { name: 'creer' }, label: 'Créer', icon: 'create', hint: 'Lancer un nouveau projet', keywords: ['nouveau', 'projet', 'commencer', 'idée', 'accueil', 'modèle'] },
+export const ALL: readonly Destination[] = [
+  { route: { name: 'creer' }, label: 'Créer', icon: 'create', hint: 'Lancer un nouveau projet', keywords: ['nouveau', 'projet', 'commencer', 'idée', 'modèle'] },
   {
     route: { name: 'conception' },
     label: 'Conception 3D',
-    short: 'Concevoir',
     icon: 'design',
     hint: 'Décrire un objet : Forge le dessine en 3D, à ses vraies dimensions',
     keywords: ['3d', 'objet', 'meuble', 'modèle', 'architecte', 'chaise', 'table', 'maison', 'glb', 'ia'],
   },
   { route: { name: 'projets' }, label: 'Projets', icon: 'projects', hint: 'Retrouver et ouvrir tes projets', keywords: ['mes projets', 'ouvrir', 'liste'] },
-  { route: { name: 'assistant' }, label: 'Forge AI', icon: 'ai', hint: 'Poser une question à l’assistant', keywords: ['ia', 'aide', 'question', 'assistant'] },
+  { route: { name: 'accueil' }, label: 'Forge AI', icon: 'ai', hint: 'Demander une action ou poser une question', keywords: ['ia', 'aide', 'question', 'assistant', 'accueil', 'conversation'] },
+  { route: { name: 'ia' }, label: 'Réglages de l’IA', icon: 'backstage', hint: 'Modèles, confidentialité, règles et journal de l’IA', keywords: ['modèle', 'ollama', 'confidentialité', 'règles', 'journal', 'intelligence'] },
   { route: { name: 'coulisses' }, label: 'Coulisses', icon: 'backstage', hint: 'Modules, outils et état de Forge', keywords: ['atelier', 'modules', 'outils', 'état'] },
-];
-
-export const SECONDARY: readonly Destination[] = [
   { route: { name: 'personnages' }, label: 'Mes personnages', icon: 'person', hint: 'Créer un personnage réaliste et le mettre dans tes jeux', keywords: ['personnage', 'héros', 'humain', 'avatar', 'visage', 'corps', 'cheveux', 'habits', 'squelette'] },
   { route: { name: 'mises-a-jour' }, label: 'Mises à jour', icon: 'updates', hint: 'Installer ou annuler des mises à jour', keywords: ['update', 'version', 'retour arrière'] },
   { route: { name: 'prochaines-sorties' }, label: 'Prochaines sorties', icon: 'upcoming', hint: 'Ce qui se prépare dans Forge', keywords: ['nouveautés', 'bientôt', 'à venir', 'feuille de route', 'appli', 'application', 'musique', 'vidéo', 'podcast'] },
@@ -45,11 +37,9 @@ export const SECONDARY: readonly Destination[] = [
   { route: { name: 'documentation' }, label: 'Documentation', icon: 'docs', hint: 'Comprendre chaque module et chaque outil', keywords: ['aide', 'guide', 'manuel'] },
 ];
 
-export const ALL: readonly Destination[] = [...PRIMARY, ...SECONDARY];
-
 /**
- * Le menu rangé par thème : tout ce qui touche à la 3D (objets, personnages, moteur) au même endroit, et ainsi
- * de suite. Chaque destination apparaît dans un seul groupe ; l'ordre des groupes est celui du menu.
+ * Le menu caché (ADR-187) : ce qu'on fait soi-même, puis l'IA et la sécurité, puis le reste. Chaque destination
+ * apparaît dans un seul groupe ; l'accueil (Forge AI) s'ouvre par « Nouvelle conversation ».
  */
 export interface NavGroup {
   id: string;
@@ -58,25 +48,22 @@ export interface NavGroup {
 }
 
 export const GROUPS: readonly NavGroup[] = [
-  { id: 'creer', label: 'Créer', routes: ['creer', 'projets'] },
-  { id: '3d', label: '3D et jeux', routes: ['conception', 'personnages', 'moteur'] },
-  { id: 'ia', label: 'Intelligence artificielle', routes: ['assistant'] },
-  { id: 'forge', label: 'Forge', routes: ['mises-a-jour', 'synchronisation', 'forge', 'controle', 'coulisses'] },
-  { id: 'aide', label: 'Aide', routes: ['documentation', 'prochaines-sorties'] },
+  { id: 'own', label: 'Faire moi-même', routes: ['creer', 'projets', 'conception', 'personnages', 'moteur'] },
+  { id: 'foot', label: 'IA et sécurité', routes: ['ia', 'controle'] },
+  { id: 'rest', label: 'Tout le reste de Forge', routes: ['mises-a-jour', 'synchronisation', 'forge', 'coulisses', 'documentation', 'prochaines-sorties'] },
 ];
 
 export interface ResolvedGroup extends Omit<NavGroup, 'routes'> {
   items: Destination[];
 }
 
-/** Les groupes avec leurs destinations ; `skip` retire celles déjà montrées ailleurs (la barre d'onglets). */
-export function groupedDestinations(skip: readonly Destination[] = []): ResolvedGroup[] {
-  return GROUPS.map(({ routes, ...g }) => ({ ...g, items: routes.map((r) => ALL.find((d) => d.route.name === r)!).filter((d) => !skip.includes(d)) })).filter((g) => g.items.length > 0);
-}
+/** Les groupes avec leurs destinations. */
+export const groupedDestinations = (): ResolvedGroup[] =>
+  GROUPS.map(({ routes, ...g }) => ({ ...g, items: routes.map((r) => ALL.find((d) => d.route.name === r)!) }));
 
 /** La destination dont la page est affichée (un projet ouvert, ou son site, compte comme « Projets », le questionnaire complet comme « Créer »). */
 export function isCurrent(d: Destination, current: Route): boolean {
-  return d.route.name === current.name || (d.route.name === 'projets' && (current.name === 'projet' || current.name === 'site')) || (d.route.name === 'creer' && current.name === 'questions') || (d.route.name === 'conception' && current.name === 'formes');
+  return d.route.name === current.name || (d.route.name === 'accueil' && current.name === 'assistant') || (d.route.name === 'projets' && (current.name === 'projet' || current.name === 'site')) || (d.route.name === 'creer' && current.name === 'questions') || (d.route.name === 'conception' && current.name === 'formes');
 }
 
 /** Minuscules, sans accents ni espaces superflus : « Éditeur » et « editeur » se retrouvent. */

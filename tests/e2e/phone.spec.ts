@@ -29,7 +29,7 @@ function watch(page: Page): string[] {
 test('de « sans IA » à une conversation dans le téléphone : accord, coupure, reprise, arrêt', async ({ page }) => {
   const errors = watch(page);
   await insideTheApp(page, { phone: { name: NAME } });
-  await page.goto('/#/assistant');
+  await page.goto('/#/ia');
   await expect(where(page)).toContainText('Sans IA');
   const list = page.getByRole('list', { name: 'Modèles proposés' });
   await expect(list.getByRole('listitem')).toHaveCount(1);
@@ -57,6 +57,7 @@ test('de « sans IA » à une conversation dans le téléphone : accord, coupure
   await expect(where(page)).toContainText('Sur ton appareil');
   await expect(where(page)).toContainText(NAME);
 
+  await page.goto('/#/assistant');
   await page.getByLabel('Ton message').fill('Raconte-moi une histoire assez longue pour mon jeu');
   await page.getByRole('button', { name: 'Envoyer' }).click();
   await expect(page.getByRole('article', { name: 'Réponse en cours' })).toContainText('Voici une réponse');
@@ -74,9 +75,8 @@ test('mesurer la vitesse, essayer la puce graphique, supprimer le modèle', asyn
   const errors = watch(page);
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await insideTheApp(page, { phone: { name: NAME, ready: true, gpu: 'rapide' } });
-  await page.goto('/#/assistant');
+  await page.goto('/#/ia');
   await expect(where(page)).toContainText(NAME);
-  await page.getByText('Réglages de l’IA').click();
   const card = page.getByRole('region', { name: `Vitesse de ${NAME}` });
   await expect(card.getByRole('button', { name: 'Essayer la puce graphique' })).toHaveCount(0);
 
@@ -111,8 +111,7 @@ test('mesurer la vitesse, essayer la puce graphique, supprimer le modèle', asyn
 
 test('une puce graphique qui se trompe n’est plus proposée ; un téléphone trop juste le sait avant de télécharger', async ({ page, browser }) => {
   await insideTheApp(page, { phone: { name: NAME, ready: true, gpu: 'fausse' } });
-  await page.goto('/#/assistant');
-  await page.getByText('Réglages de l’IA').click();
+  await page.goto('/#/ia');
   const card = page.getByRole('region', { name: `Vitesse de ${NAME}` });
   await card.getByRole('button', { name: 'Mesurer la vitesse' }).click();
   await card.getByRole('button', { name: 'Essayer la puce graphique' }).click();
@@ -121,16 +120,18 @@ test('une puce graphique qui se trompe n’est plus proposée ; un téléphone t
 
   const small = await browser.newPage({ userAgent: await page.evaluate(() => navigator.userAgent) });
   await insideTheApp(small, { phone: { name: NAME, problem: 'Ce modèle demande un téléphone avec 8 Go de mémoire ou plus.' } });
-  await small.goto('/#/assistant');
+  await small.goto('/#/ia');
   await expect(small.getByText('Ce modèle demande un téléphone avec 8 Go')).toBeVisible();
   await expect(small.getByRole('button', { name: /Télécharger/ })).toHaveCount(0);
+  await small.goto('/#/');
+  await small.getByText('Plus d’idées').click();
   await small.getByRole('button', { name: 'Conception 3D', exact: true }).click();
   await expect(answers(small)).toContainText('Forge, sans IA');
   await small.close();
 });
 
 test('dans un navigateur de téléphone : l’IA est dans l’application, et Forge le dit', async ({ page }) => {
-  await page.goto('/#/assistant');
+  await page.goto('/#/ia');
   await expect(page.getByText('dans l’application Forge pour Android')).toBeVisible();
   await expect(page.getByRole('button', { name: /Télécharger/ })).toHaveCount(0);
 });

@@ -1,18 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { motionMode } from '../src/motion.ts';
-import { ALL, destinationCommands, groupedDestinations, isCurrent, normalize, PRIMARY, searchCommands, SECONDARY } from '../src/nav.ts';
+import { ALL, destinationCommands, groupedDestinations, isCurrent, normalize, searchCommands } from '../src/nav.ts';
 import { href, parse } from '../src/router.ts';
 
 describe('adresses (phase 13a)', () => {
-  it('l’accueil est « Créer » ; les anciennes adresses mènent toujours au bon endroit', () => {
-    expect(parse('')).toEqual({ name: 'creer' });
-    expect(parse('#/')).toEqual({ name: 'creer' });
+  it('l’accueil est une conversation neuve ; les anciennes adresses mènent toujours au bon endroit', () => {
+    for (const hash of ['', '#/', '#/inconnu']) expect(parse(hash)).toEqual({ name: 'accueil' });
+    expect(href({ name: 'accueil' })).toBe('#/');
+    expect(parse('#/assistant')).toEqual({ name: 'assistant' });
+    expect(parse(href({ name: 'assistant', id: 'a b' }))).toEqual({ name: 'assistant', id: 'a b' });
     expect(parse('#/nouveau')).toEqual({ name: 'questions' });
     expect(parse('#/questions')).toEqual({ name: 'questions' });
     expect(href({ name: 'questions' })).toBe('#/questions');
     expect(parse('#/atelier')).toEqual({ name: 'coulisses' });
     expect(parse('#/coulisses')).toEqual({ name: 'coulisses' });
-    expect(href({ name: 'creer' })).toBe('#/');
+    expect(href({ name: 'creer' })).toBe('#/creer');
     expect(href({ name: 'coulisses' })).toBe('#/coulisses');
   });
   it('chaque destination a une adresse qui revient sur elle-même', () => {
@@ -21,40 +23,37 @@ describe('adresses (phase 13a)', () => {
 });
 
 describe('navigation', () => {
-  it('cinq destinations principales (dont la Conception 3D), les autres rangées à part, aucune en double', () => {
-    expect(PRIMARY.map((d) => d.label)).toEqual(['Créer', 'Conception 3D', 'Projets', 'Forge AI', 'Coulisses']);
-    // Sur la barre d'onglets du téléphone, un nom court qui tient dans la place.
-    expect(PRIMARY[1]!.short).toBe('Concevoir');
-    expect(SECONDARY.map((d) => d.label)).toContain('Contrôle');
-    expect(new Set(ALL.map((d) => d.route.name)).size).toBe(ALL.length);
+  const at = (name: string) => ALL.find((d) => d.route.name === name)!;
+  it('le menu mène à toutes les pages, chacune une seule fois ; l’accueil s’ouvre par « Nouvelle conversation »', () => {
+    const routes = groupedDestinations().flatMap((g) => g.items.map((d) => d.route.name));
+    expect(['accueil', ...routes].sort()).toEqual(ALL.map((d) => d.route.name).sort());
+    expect(new Set(routes).size).toBe(routes.length);
+    expect(groupedDestinations().map((g) => g.label)).toEqual(['Faire moi-même', 'IA et sécurité', 'Tout le reste de Forge']);
   });
-  it('le menu est rangé par thème : la 3D au même endroit, chaque destination une seule fois', () => {
-    const groups = groupedDestinations();
-    const routes = (id: string) => groups.find((g) => g.id === id)!.items.map((d) => d.route.name);
-    expect(routes('3d')).toEqual(['conception', 'personnages', 'moteur']);
-    expect(groups.flatMap((g) => g.items.map((d) => d.route.name)).sort()).toEqual(ALL.map((d) => d.route.name).sort());
-    expect(groupedDestinations(PRIMARY.slice(0, 4)).some((g) => g.items.some((d) => d.route.name === 'creer'))).toBe(false);
+  it('une conversation ouverte compte comme « Forge AI »', () => {
+    expect(isCurrent(at('accueil'), { name: 'assistant', id: 'c1' })).toBe(true);
+    expect(isCurrent(at('ia'), { name: 'assistant' })).toBe(false);
   });
   it('un projet ouvert compte comme « Projets »', () => {
-    const projets = PRIMARY[2]!;
+    const projets = at('projets');
     expect(isCurrent(projets, { name: 'projet', id: 'p1' })).toBe(true);
-    expect(isCurrent(PRIMARY[0]!, { name: 'projet', id: 'p1' })).toBe(false);
+    expect(isCurrent(at('creer'), { name: 'projet', id: 'p1' })).toBe(false);
   });
   it('le questionnaire complet compte comme « Créer »', () => {
-    expect(isCurrent(PRIMARY[0]!, { name: 'questions' })).toBe(true);
-    expect(isCurrent(PRIMARY[2]!, { name: 'questions' })).toBe(false);
+    expect(isCurrent(at('creer'), { name: 'questions' })).toBe(true);
+    expect(isCurrent(at('projets'), { name: 'questions' })).toBe(false);
   });
   it('une création ouverte garde son adresse (#/conception/…)', () => {
     expect(parse('#/conception')).toEqual({ name: 'conception' });
     expect(parse('#/conception/abc-1')).toEqual({ name: 'conception', id: 'abc-1' });
     expect(href({ name: 'conception', id: 'abc 1' })).toBe('#/conception/abc%201');
-    expect(isCurrent(PRIMARY[1]!, { name: 'conception', id: 'abc-1' })).toBe(true);
+    expect(isCurrent(at('conception'), { name: 'conception', id: 'abc-1' })).toBe(true);
     // La bibliothèque de formes (14f-3) reste dans l'onglet « Concevoir ».
     expect(parse('#/conception/formes')).toEqual({ name: 'formes' });
     expect(parse('#/conception/formes/chaise-de-bar')).toEqual({ name: 'formes', family: 'chaise-de-bar' });
     expect(href({ name: 'formes', family: 'ma chaise' })).toBe('#/conception/formes/ma%20chaise');
     expect(href({ name: 'formes' })).toBe('#/conception/formes');
-    expect(isCurrent(PRIMARY[1]!, { name: 'formes' })).toBe(true);
+    expect(isCurrent(at('conception'), { name: 'formes' })).toBe(true);
     // Une scène de BoréalFX s'ouvre directement (la prochaine étape d'un projet y mène).
     expect(parse('#/moteur')).toEqual({ name: 'moteur' });
     expect(parse('#/moteur/editeur')).toEqual({ name: 'moteur', scene: 'editeur' });

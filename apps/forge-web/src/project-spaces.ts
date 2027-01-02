@@ -15,6 +15,8 @@ export const SPACES = {
   ai: 'eco:forge:ai',
   /** Conversations avec Forge AI. Elles restent sur cet appareil : jamais synchronisées. */
   chat: 'eco:forge:chat',
+  /** Journal de ce que l'IA a fait (ADR-186). Reste sur cet appareil : jamais synchronisé. */
+  conductor: 'eco:forge:conductor',
   /** Moteur de synchronisation (appareil, horloges, journal, sauvegardes). */
   sync: 'eco:forge:sync',
   /** Journal des exécutions (Forge Runtime). */

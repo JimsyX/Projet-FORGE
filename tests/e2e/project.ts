@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 
 /** Crée un projet de jeu 3D (comme un débutant : l'idée, puis les choix proposés) ; renvoie son numéro et son nom. */
 export async function createGameProject(page: Page) {
-  await page.goto('/');
+  await page.goto('/#/creer');
   await page.getByLabel('Ton idée').fill('Un jeu 3D à jouer sur mon cellulaire Android');
   await page.keyboard.press('Enter');
   while (await page.getByText(/Question \d sur 3 au plus/).isVisible()) {

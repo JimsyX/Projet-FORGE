@@ -2,16 +2,13 @@ import { engineAddress, LOCAL_ENGINES, PROPOSED_MODELS, type ProposedModel } fro
 import { GateRefusedError } from '@eco/core';
 import { useState } from 'react';
 import { installModel, useChat } from '../../chat.ts';
-import { isAndroidApp, isDesktop } from '../../platform.ts';
+import { fromInternet, isAndroidApp } from '../../platform.ts';
 import { PhoneGuide } from './Phone.tsx';
 
 const go = (n: number) => `${n.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Go`;
 
 /** Téléphone ou tablette. L'IA y fonctionne dans Forge pour Android ; pas dans un navigateur, ni sur iPhone. */
 export const isPhone = typeof navigator !== 'undefined' && /Android|iPhone|iPad/i.test(navigator.userAgent);
-
-/** Une page ouverte depuis Internet ne peut pas joindre un moteur de cet appareil : Ollama le refuse. */
-const fromInternet = !isDesktop && typeof location !== 'undefined' && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 
 /** Comment avoir une IA ici : dit ce qui manque, ce que ça pèse, et ne télécharge rien sans accord. */
 export function ModelGuide({ engine, onCheck }: { engine: boolean; onCheck: () => void }) {
@@ -20,7 +17,7 @@ export function ModelGuide({ engine, onCheck }: { engine: boolean; onCheck: () =
     return (
       <p>
         Sur un téléphone, l’IA fonctionne dans l’application Forge pour Android, pas dans un navigateur. Ici, Forge répond sans IA aux
-        questions proposées ci-dessous.
+        questions proposées à l’accueil.
       </p>
     );
   }

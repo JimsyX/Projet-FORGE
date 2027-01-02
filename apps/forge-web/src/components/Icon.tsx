@@ -17,6 +17,10 @@ const PATHS = {
   control: 'M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6zM9 12l2 2 4-4',
   docs: 'M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2zM4 21a2 2 0 0 1 2-2h12v2zM8 7h6M8 11h6',
   upcoming: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3.5 2',
+  menu: 'M4 7h16M4 12h16M4 17h10',
+  plus: 'M12 5v14M5 12h14',
+  send: 'M12 19V5M6 11l6-6 6 6',
+  stop: 'M8 8h8v8H8z',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
   close: 'M6 6l12 12M18 6L6 18',
@@ -54,7 +58,7 @@ export function Icon({ name, size = 22, label }: { name: IconName; size?: number
 
 /** Marque de Forge : l'enclume « Vif », de l'orange au turquoise, sur sa tuile noire (voir brand.ts). */
 export function ForgeMark({ size = 40 }: { size?: number }) {
-  // Un identifiant de dégradé par marque affichée (la marque est à la fois dans le rail et la barre du haut).
+  // Un identifiant de dégradé par marque affichée (la marque est à la fois sur l'accueil et dans le menu).
   const gradient = `forge-anvil-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   return (
     <span className="forge-mark" style={{ width: size, height: size }} aria-hidden>

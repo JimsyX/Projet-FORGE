@@ -9,7 +9,7 @@ export const field = (page: Page, path: string) => siteFrame(page).locator(`[dat
 
 /** Crée un projet « Site web » depuis le modèle, comme un débutant, et ouvre son éditeur ; renvoie le numéro du projet. */
 export async function createSite(page: Page, name: string): Promise<string> {
-  await page.goto('/');
+  await page.goto('/#/creer');
   await page.getByRole('button', { name: /Vitrine élégante/ }).click();
   while (await page.getByText(/Question \d sur 3 au plus/).isVisible()) await page.locator('.question').getByRole('button', { name: /Continuer/ }).click();
   await page.getByLabel(/Nom du projet/).fill(name);

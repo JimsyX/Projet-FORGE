@@ -40,8 +40,8 @@ export default class PageGuard extends Component<{ children: ReactNode }, State>
           <button type="button" className="btn" onClick={() => location.reload()} data-testid="page-reload">
             Recharger
           </button>
-          <a className="btn" href={href({ name: 'creer' })}>
-            Retour à Créer
+          <a className="btn" href={href({ name: 'accueil' })}>
+            Retour à l’accueil
           </a>
         </div>
         <details>

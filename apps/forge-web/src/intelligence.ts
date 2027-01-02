@@ -6,12 +6,12 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { localUserGate } from './control.ts';
 import { whileStill } from './motion.ts';
 import { SPACES } from './project-spaces.ts';
-import { appStorage, isAndroidApp, isDesktop, loadDesktop } from './platform.ts';
+import { appStorage, fromInternet, isAndroidApp, isDesktop, loadDesktop } from './platform.ts';
 
 /**
  * L'Intelligence Hub côté interface (chargé à la demande, avec la conversation ou les agents).
  *
- * - Navigateur : Ollama et llama.cpp sur cette machine (localhost), joints directement.
+ * - Navigateur : Ollama et llama.cpp, joints directement, si la page vient aussi de cette machine (localhost).
  * - Ordinateur : tout passe par le backend Rust (adresses locales imposées, clés des IA
  *   distantes dans le trousseau, revérification de la confidentialité). L'interrupteur de l'IA
  *   distante est tenu par ce backend : la page ne peut pas l'allumer toute seule.
@@ -37,6 +37,8 @@ const notify = () => {
 const onDevice = (p: ProviderAdapter): ProviderAdapter => ({ ...p, complete: (...args) => whileStill(() => p.complete(...args)) });
 
 async function providers(): Promise<ProviderAdapter[]> {
+  // Le chercher quand même ferait demander par le navigateur l'accès au réseau local, pour rien.
+  if (fromInternet) return [];
   if (!isDesktop) return [ollama({ baseUrl: 'http://127.0.0.1:11434' }), llamaCpp({ baseUrl: 'http://127.0.0.1:8080' })].map(onDevice);
   const d = await loadDesktop();
   if (isAndroidApp) return [onDevice(ollama({ id: 'telephone', label: 'LiteRT-LM', transport: d.desktopLocalTransport('telephone') }))];

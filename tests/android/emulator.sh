@@ -618,7 +618,9 @@ adb shell am force-stop app.ecosysteme.boreal
 echo "== 5 ter. 15-1e : dans Forge installé, le même jeu web se joue dans son écran à part"
 adb install -r "$FORGE_APK" > /dev/null
 launch app.ecosysteme.forge
-for _ in $(seq 1 60); do if find_text "Forger" > /dev/null; then break; fi; sleep 1; done
+for _ in $(seq 1 60); do if find_text "Ouvrir le menu" > /dev/null; then break; fi; sleep 1; done
+tap_text "Ouvrir le menu"
+tap_text "Créer"
 scroll_and_tap "Choisir le fichier du jeu"
 pick_web_game "essai-web[.]zip" "Choisir le fichier du jeu"
 scroll_and_tap "Créer le projet"
@@ -637,7 +639,8 @@ adb logcat -d -s ForgeJeu:V | tr -d '\r' | tee "$OUT/journal-forge-web.txt"
 # Forge arrêté puis rouvert : le projet est toujours là, et le jeu retrouve ce qu'il avait gardé.
 adb shell am force-stop app.ecosysteme.forge
 launch app.ecosysteme.forge
-tap_text "Projets" 60
+tap_text "Ouvrir le menu" 60
+tap_text "Projets"
 scroll_and_tap "Essai &amp; compagnie"
 tap_text "▶ Jouer"
 wait_log "ouverture n° 2"
@@ -655,7 +658,8 @@ javac -encoding UTF-8 -source 11 -target 11 -classpath "$jar" -d "$receiver" tes
 keytool -genkeypair -keystore "$receiver/essai.keystore" -storepass android -keypass android -alias essai -keyalg RSA -validity 30 -dname CN=Essai 2> /dev/null
 "$ANDROID_BUILD_TOOLS/apksigner" sign --ks "$receiver/essai.keystore" --ks-pass pass:android "$receiver/aligne.apk"
 launch app.ecosysteme.forge
-tap_text "Projets" 60
+tap_text "Ouvrir le menu" 60
+tap_text "Projets"
 scroll_and_tap "Essai &amp; compagnie"
 # D'abord sans l'application : Forge le dit.
 scroll_and_tap "Envoyer mes réglages au jeu installé"
@@ -670,12 +674,12 @@ adb shell am force-stop app.ecosysteme.forge
 
 echo "== 5 ter bis. 14q-3b : dans Forge installé, un personnage se crée au doigt, et se retrouve"
 launch app.ecosysteme.forge
-for _ in $(seq 1 60); do if find_text "Forger" > /dev/null; then break; fi; sleep 1; done
+for _ in $(seq 1 60); do if find_text "Ouvrir le menu" > /dev/null; then break; fi; sleep 1; done
 node --experimental-transform-types tests/android/characters.ts creer | tee "$OUT/journal-personnages.txt"
 adb exec-out screencap -p > "$OUT/personnage.png"
 adb shell am force-stop app.ecosysteme.forge
 launch app.ecosysteme.forge
-for _ in $(seq 1 60); do if find_text "Forger" > /dev/null; then break; fi; sleep 1; done
+for _ in $(seq 1 60); do if find_text "Ouvrir le menu" > /dev/null; then break; fi; sleep 1; done
 node --experimental-transform-types tests/android/characters.ts retrouver | tee -a "$OUT/journal-personnages.txt"
 adb shell am force-stop app.ecosysteme.forge
 
@@ -683,7 +687,7 @@ echo "== 5 ter ter. ADR-171 : dans Forge installé, l'IA du téléphone, avec le
 phone_ai() { node --experimental-transform-types tests/android/phone-ai.ts "$1" | tee -a "$OUT/journal-ia-telephone.txt"; }
 open_forge() {
   launch app.ecosysteme.forge
-  for _ in $(seq 1 60); do if find_text "Forger" > /dev/null; then break; fi; sleep 1; done
+  for _ in $(seq 1 60); do if find_text "Ouvrir le menu" > /dev/null; then break; fi; sleep 1; done
 }
 # Le fichier du modèle est-il ouvert par Forge ? C'est ce qui occupe la mémoire du téléphone.
 model_in_memory() {

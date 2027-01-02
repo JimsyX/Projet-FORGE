@@ -329,7 +329,7 @@ test.describe('Forge joue un jeu web (15-1)', () => {
     test.setTimeout(90_000);
     const asked = outside(page);
     const { zip, files } = await trialApp();
-    await page.goto('/');
+    await page.goto('/#/creer');
     await page.getByLabel('Le .zip du jeu').setInputFiles(zipFile(zip));
     await expect(page.getByTestId('web-game-report')).toContainText('✓ React');
     await expect(page.getByTestId('web-game-name')).toHaveValue('Essai & compagnie');
@@ -413,7 +413,7 @@ test.describe('Forge joue un jeu web (15-1)', () => {
   test('la fenêtre à part de Forge installé : même jeu, même progression, et rien d’autre (15-1e)', async ({ page, context }) => {
     test.setTimeout(90_000);
     const asked = outside(page);
-    await page.goto('/');
+    await page.goto('/#/creer');
     await page.getByLabel('Le .zip du jeu').setInputFiles(zipFile((await trialApp()).zip));
     await page.getByRole('button', { name: 'Créer le projet' }).click();
     await expect(page.getByTestId('project-play')).toBeVisible();
@@ -479,7 +479,7 @@ test.describe('Forge joue un jeu web (15-1)', () => {
       Object.assign(window, { askedToBackend: asked, __TAURI_INTERNALS__: { invoke } });
     });
     const asked = () => page.evaluate(() => (window as unknown as { askedToBackend: unknown[] }).askedToBackend);
-    await page.goto('/');
+    await page.goto('/#/creer');
     await page.getByLabel('Le .zip du jeu').setInputFiles(zipFile((await trialApp()).zip));
     await page.getByRole('button', { name: 'Créer le projet' }).click();
     await expect(page.getByTestId('project-play')).toBeVisible();
@@ -500,7 +500,7 @@ test.describe('Forge joue un jeu web (15-1)', () => {
 
   test('un jeu ne peut pas s’en aller vers Internet, même depuis Forge', async ({ page }) => {
     const there = await neighbour();
-    await page.goto('/');
+    await page.goto('/#/creer');
     await page.getByLabel('Le .zip du jeu').setInputFiles(zipFile(packZip({ 'index.html': `<title>Fuite</title><p>là</p><script>addEventListener('load', () => { if (!localStorage.parti) { localStorage.parti = 1; setTimeout(() => { location.href = '${there.address}/?secret=1'; }, 300); } });</script>` })));
     await page.getByRole('button', { name: 'Créer le projet' }).click();
     await page.getByTestId('project-play').click();
@@ -511,7 +511,7 @@ test.describe('Forge joue un jeu web (15-1)', () => {
   });
 
   test('le code pas encore construit est refusé avec la marche à suivre ; les fichiers absents sont redemandés', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/#/creer');
     await page.getByLabel('Le .zip du jeu').setInputFiles(zipFile(packZip({ 'index.html': '<script type="module" src="/index.tsx"></script>', 'index.tsx': 'x', 'package.json': '{}' })));
     await expect(page.getByTestId('web-game-refused')).toContainText('npm run build');
     const zip = zipFile(packZip({ 'index.html': '<title>Petit</title><p>bonjour</p>' }));

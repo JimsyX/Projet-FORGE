@@ -232,10 +232,9 @@ test('15-3b · sur un téléphone : pages et réglages à portée du doigt', asy
   for (const name of ['Galerie', 'Services', 'À propos', 'Contact']) await addPage(page, name);
   // La page ouverte se voit dans la rangée, même quand elle déborde.
   await expect(tabs(page).getByRole('button', { name: 'Contact' })).toBeInViewport();
-  const nav = (await page.getByRole('navigation', { name: 'Navigation (téléphone)' }).boundingBox())!;
   const stage = (await page.getByTestId('site-stage').boundingBox())!;
   expect(stage.height).toBeGreaterThan(300);
-  expect(stage.y + stage.height).toBeLessThanOrEqual(nav.y);
+  expect(stage.y + stage.height).toBeLessThanOrEqual(844);
   // Le menu du site se déplie, comme il le fera sur le site publié, et mène aux pages.
   await siteFrame(page).locator('summary').tap();
   await siteFrame(page).locator('details').getByRole('button', { name: 'Services' }).tap();

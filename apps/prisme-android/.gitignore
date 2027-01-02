@@ -1,0 +1,10 @@
+# Produits de la construction (Gradle) : jamais dans le dépôt.
+.gradle
+build
+local.properties
+.kotlin
+*.iml
+.idea
+# Aucune clé de signature ici : le lecteur modèle n'est pas signé, Boreal est signé par la CI.
+*.jks
+*.keystore

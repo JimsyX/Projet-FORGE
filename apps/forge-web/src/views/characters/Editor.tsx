@@ -68,6 +68,8 @@ export default function CharacterEditor({ character }: { character: Character })
   const [skin, setSkin] = useState<SkinZone>('visage');
   const [wears, setWears] = useState<Wears>('slip');
   const [sliding, setSliding] = useState(false);
+  /** Un doigt tient le visage : même s'il s'arrête un instant, le geste n'est pas fini. */
+  const [held, setHeld] = useState(false);
   const [note, setNote] = useState<Note>();
   const [problem, setProblem] = useState(() => (engineBuilt ? '' : ENGINE_MESSAGES['not-built']));
   const [library, setLibrary] = useState<Library>();
@@ -125,13 +127,13 @@ export default function CharacterEditor({ character }: { character: Character })
   const latest = useRef(recipe);
   latest.current = recipe;
   useEffect(() => {
-    if (!sliding) return;
+    if (!sliding || held) return;
     const timer = setTimeout(() => {
       commit(checkRecipe(recipe, library?.sliders));
       setSliding(false);
     }, SETTLE_MS);
     return () => clearTimeout(timer);
-  }, [sliding, recipe, library, commit]);
+  }, [sliding, held, recipe, library, commit]);
   // Quitter l'écran pendant qu'un curseur glisse ne perd rien.
   useEffect(() => () => commit(checkRecipe(latest.current)), [commit]);
 
@@ -228,20 +230,26 @@ export default function CharacterEditor({ character }: { character: Character })
     if (!engine || !stage || !target) return;
     if (tab !== 'visage') return attachOrbit(engine, target);
     let from: { recipe: Recipe; zone: string; side: 1 | -1 } | null = null;
-    return attachFaceGestures(engine, target, {
+    const detach = attachFaceGestures(engine, target, {
       start: (x, y) => {
         const touched = stage.touch(x, y);
         if (!canPull(touched)) return false;
         from = { recipe: latest.current, zone: touched, side: x < 0 ? -1 : 1 };
         setZone(touched);
+        setHeld(true);
         return true;
       },
       pull: (dx, dy) => from && slideRef.current({ fine: pulled(from.recipe, from.zone, from.side, dx, dy).fine }),
       end: (undo) => {
         if (undo && from) slideRef.current({ fine: from.recipe.fine });
         from = null;
+        setHeld(false);
       },
     });
+    return () => {
+      detach();
+      setHeld(false);
+    };
   }, [engine, stage, tab]);
 
   /** Il marche, saute et salue ; puis la vue revient. */

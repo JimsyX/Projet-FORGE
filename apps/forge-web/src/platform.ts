@@ -18,6 +18,9 @@ export const isMobileApp: boolean = isDesktop && typeof navigator !== 'undefined
 /** Forge installé sur Android : l'IA y tourne dans le téléphone (ADR-171). */
 export const isAndroidApp: boolean = isMobileApp && /Android/i.test(navigator.userAgent);
 
+/** Une page ouverte depuis Internet ne peut pas joindre un moteur de cet appareil : Ollama le refuse. */
+export const fromInternet = !isDesktop && typeof location !== 'undefined' && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+
 type DesktopModule = typeof import('./desktop.ts');
 let desktopModule: Promise<DesktopModule> | null = null;
 export function loadDesktop(): Promise<DesktopModule> {

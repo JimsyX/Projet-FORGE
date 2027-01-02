@@ -24,7 +24,7 @@ for (const size of ['32x32', '128x128', '256x256@2']) root(`test -s /usr/share/i
 async function forge(simple = false) {
   const start = Date.now();
   const page = await open(simple);
-  await page.see('Forge à l’écran', 'nav');
+  await page.see('Forge à l’écran', '.composer textarea');
   say(`ouvert en ${((Date.now() - start) / 1000).toFixed(1)} s${simple ? ', en affichage simple' : ''}`);
   return page;
 }
@@ -45,8 +45,10 @@ async function play(page: Page, project: string, name: string) {
 
 let page = await forge();
 assert.equal(await page.read('Object.isFrozen(Object.prototype)'), true);
-await until('l’accueil dessiné', async () => photo('accueil') > 60);
+photo('accueil');
+// La preuve que la fenêtre dessine vraiment se prend ici : l'accueil, volontairement presque vide, n'a que 10 à 20 couleurs.
 await go(page, '#/creer');
+await until('les créations dessinées', async () => photo('creer') > 60);
 await page.click('un jeu prêt', '[data-ready="chasse-au-tresor"] [data-testid="ready-create"]');
 await page.see('le jeu dans l’éditeur', '[data-testid="editor"][data-editor-objects="29"]');
 const project = decodeURIComponent(/#\/moteur\/editeur\/([^/]+)/.exec(await page.read<string>('location.hash'))![1]!);

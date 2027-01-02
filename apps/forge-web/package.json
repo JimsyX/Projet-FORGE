@@ -27,6 +27,7 @@
     "@codemirror/view": "6.44.3",
     "@eco/ai-agents": "workspace:^",
     "@eco/ai-chat": "workspace:^",
+    "@eco/ai-conductor": "workspace:^",
     "@eco/ai-hub": "workspace:^",
     "@eco/ai-providers": "workspace:^",
     "@eco/architect": "workspace:^",

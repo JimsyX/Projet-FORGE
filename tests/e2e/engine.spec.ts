@@ -322,7 +322,7 @@ test('Ressources : import d’une grande image sans figer l’image, refus clair
 
 test('BoréalFX se trouve dans la navigation et la palette d’actions', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: /Que veux-tu forger/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Que veux-tu créer/ })).toBeVisible();
   await page.keyboard.press('Control+k');
   const palette = page.getByRole('dialog', { name: 'Palette d’actions' });
   await expect(palette).toBeVisible();

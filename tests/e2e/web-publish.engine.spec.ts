@@ -21,7 +21,7 @@ const needReaders = () => test.skip(!process.env.CI && missing.length > 0, `lect
 
 /** Apporte le jeu à Forge, puis ouvre « 🚀 Publier ». */
 async function bring(page: Page, zip: Uint8Array, name: string): Promise<string> {
-  await page.goto('/');
+  await page.goto('/#/creer');
   await page.getByLabel('Le .zip du jeu').setInputFiles(zipFile(zip));
   await page.getByTestId('web-game-name').fill(name);
   await page.getByRole('button', { name: 'Créer le projet' }).click();

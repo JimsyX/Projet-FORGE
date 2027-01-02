@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Prisme</string>
+    <color name="fond">#0E0B16</color>
+    <style name="Prisme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fond</item>
+        <item name="android:colorAccent">#45E0D0</item>
+    </style>
+</resources>

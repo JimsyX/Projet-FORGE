@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hope ne demande rien au téléphone : ni Internet, ni ton agenda Google, ni tes contacts. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" />

@@ -59,7 +59,7 @@ export default function Suggestions() {
                 Télécharger
               </button>
             )}
-            {s.action?.kind === 'open-engine' && <a className="btn btn-small" href="#/assistant">Voir comment l’installer</a>}
+            {s.action?.kind === 'open-engine' && <a className="btn btn-small" href="#/ia">Voir comment l’installer</a>}
             {s.action?.kind === 'update' && isDesktop && <a className="btn btn-small" href="#/mises-a-jour">Mettre à jour</a>}
           </li>
         ))}

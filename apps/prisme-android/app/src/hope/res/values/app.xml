@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hope</string>
+    <color name="fond">#F6FBF7</color>
+    <style name="Prisme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/fond</item>
+        <item name="android:colorAccent">#1F7A4D</item>
+    </style>
+</resources>
