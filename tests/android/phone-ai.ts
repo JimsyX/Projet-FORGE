@@ -76,7 +76,9 @@ if (step === 'sans-modele') {
   check(textOf(again).length > 0, `Pas de réponse au retour : ${JSON.stringify(again)}`);
   console.log('forge: de retour, le téléphone répond à nouveau');
   // La fenêtre d'accord est celle du système : c'est emulator.sh qui y répond, au doigt.
-  await read(`document.querySelector('details.chat-settings').open = true`);
+  const settings = `[...document.querySelectorAll('details.chat-settings')].find((d) => d.querySelector('summary')?.innerText === 'Réglages de l’IA')`;
+  await until('les réglages de l’IA', settings);
+  await read(`${settings}.open = true`);
   await press('Supprimer le modèle');
 } else if (step === 'supprimer') {
   await until('sans IA', `document.querySelector('.where')?.innerText.startsWith('Sans IA')`);
