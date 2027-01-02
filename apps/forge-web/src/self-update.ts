@@ -62,11 +62,21 @@ export function systemOf(userAgent: string): ForgeSystem | null {
 }
 
 /**
- * Une version plus récente est-elle publiée ? Le commit installé fait foi s'il est connu : la même construction
- * n'est pas proposée deux fois ; sans lui, on propose la publication.
+ * Une version plus récente est-elle publiée ? Le numéro installé fait foi s'il est connu : une publication restée
+ * en arrière n'est jamais proposée. Sinon le commit : la même construction n'est pas proposée deux fois.
  */
-export function isNewer(manifest: ForgeManifest, installedCommit: string): boolean {
-  return !installedCommit || manifest.commit !== installedCommit;
+export function isNewer(manifest: ForgeManifest, installed: { commit: string; build: number }): boolean {
+  if (installed.build > 0) return manifest.build > installed.build;
+  return !installed.commit || manifest.commit !== installed.commit;
+}
+
+/**
+ * Le nom du fichier enregistré porte la version : « forge-ubuntu-0.0.1276.deb ». Sans elle, l'ordinateur garde
+ * l'ancien « forge-ubuntu.deb », nomme le nouveau « forge-ubuntu (1).deb », et on réinstalle l'ancien.
+ */
+export function savedName(manifest: ForgeManifest): string {
+  const dot = manifest.file.lastIndexOf('.');
+  return `${manifest.file.slice(0, dot)}-${manifest.version}${manifest.file.slice(dot)}`;
 }
 
 /** L'installateur reçu est-il bien celui que la fiche annonce ? */

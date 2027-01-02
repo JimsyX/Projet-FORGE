@@ -1,7 +1,7 @@
 import { PROPOSED_MODELS } from '@eco/ai-hub';
 import { GateRefusedError } from '@eco/core';
 import { useEffect, useState } from 'react';
-import { BUILD_COMMIT } from '../build-info.ts';
+import { BUILD_LABEL } from '../build-info.ts';
 import { installModel, useChat } from '../chat.ts';
 import { Badge, Card } from '../components/ui.tsx';
 import { useIntelligence } from '../intelligence.ts';
@@ -65,7 +65,7 @@ export default function Suggestions() {
         ))}
       </ul>
       {note && <p className="status-warn" role="alert">⚠ {note}</p>}
-      <small className="muted">Version {BUILD_COMMIT.slice(0, 7)}.</small>
+      <small className="muted">Version {BUILD_LABEL}.</small>
     </Card>
   );
 }
