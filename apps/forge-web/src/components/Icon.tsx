@@ -28,6 +28,8 @@ const PATHS = {
   /** Une chaise de face : la Conception 3D. */
   design: 'M8 3h8a1 1 0 0 1 1 1v7H7V4a1 1 0 0 1 1-1zM5 11h14v3H5zM7 14v7M17 14v7',
   person: 'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4.5 21c0-4.4 3.3-7 7.5-7s7.5 2.6 7.5 7',
+  /** Une manette : la ludothèque. */
+  play: 'M7 7h10a5 5 0 0 1 4.8 6.4l-.8 2.8a2.4 2.4 0 0 1-4.2.8L15 15H9l-1.8 2a2.4 2.4 0 0 1-4.2-.8l-.8-2.8A5 5 0 0 1 7 7zM8 9.5v3M6.5 11h3M15.5 10h.01M17.5 12h.01',
   back: 'M19 12H5M11 6l-6 6 6 6',
   undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',
   redo: 'M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3',

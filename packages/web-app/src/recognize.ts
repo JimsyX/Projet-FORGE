@@ -80,16 +80,16 @@ export function refusalOf(kind: FileKind): string | undefined {
     case 'programs':
       return `C’est un programme pour ordinateur (Windows, Mac ou Linux) : il ne s’ouvre pas ici. ${WEB_VERSION}`;
     case 'flash':
-      return 'C’est un jeu Flash (.swf), pas un projet web : ajoute-le à la ludothèque BoréalFX pour y jouer.';
+      return 'C’est un jeu Flash (.swf), pas un projet web : ajoute-le à la ludothèque pour y jouer.';
     case 'love':
-      return 'C’est un jeu LÖVE (.love), pas un projet web : ajoute-le à la ludothèque BoréalFX pour y jouer.';
+      return 'C’est un jeu LÖVE (.love), pas un projet web : ajoute-le à la ludothèque pour y jouer.';
     case 'scratch':
     case 'old-scratch':
-      return 'C’est un jeu Scratch (.sb3), pas un projet web : ajoute-le à la ludothèque BoréalFX pour y jouer.';
+      return 'C’est un jeu Scratch (.sb3), pas un projet web : ajoute-le à la ludothèque pour y jouer.';
     case 'packed':
       return 'Ce fichier est compressé autrement qu’en .zip (.7z, .rar ou .gz). Décompresse-le, puis refais un .zip avec ce qu’il contient.';
     case 'forge':
-      return 'C’est un jeu fait avec Forge (.forgejeu), pas un projet web : ajoute-le à la ludothèque BoréalFX pour y jouer.';
+      return 'C’est un jeu fait avec Forge (.forgejeu), pas un projet web : ajoute-le à la ludothèque pour y jouer.';
     case 'json':
     case 'unknown':
       return 'Ce fichier ne peut pas être ouvert : ce n’est ni un .zip, ni une page .html.';

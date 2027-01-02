@@ -35,6 +35,7 @@ const Play = lazy(() => import('./views/Play.tsx'));
 const SiteStudio = lazy(() => import('./views/SiteStudio.tsx'));
 const Conception = lazy(() => import('./views/Conception.tsx'));
 const Characters = lazy(() => import('./views/Characters.tsx'));
+const LibraryView = lazy(() => import('./views/library/LibraryView.tsx'));
 const ShapeLibrary = lazy(() => import('./views/ShapeLibrary.tsx'));
 
 /** Clé d'une page : change quand on change de page (pas d'onglet), pour rejouer l'entrée en douceur. */
@@ -149,6 +150,7 @@ export default function App() {
               {route.name === 'site' && <SiteStudio id={route.project} />}
               {route.name === 'conception' && <Conception id={route.id} />}
               {route.name === 'personnages' && <Characters id={route.id} />}
+              {route.name === 'ludotheque' && <LibraryView />}
               {route.name === 'formes' && <ShapeLibrary family={route.family} />}
               </Suspense>
             </PageGuard>

@@ -43,6 +43,7 @@
     "@eco/forge": "workspace:^",
     "@eco/lab": "workspace:^",
     "@eco/runtime": "workspace:^",
+    "@eco/ludotheque": "workspace:^",
     "@eco/site": "workspace:^",
     "@eco/sync": "workspace:^",
     "@eco/visual-studio": "workspace:^",

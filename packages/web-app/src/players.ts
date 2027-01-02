@@ -259,19 +259,38 @@ addEventListener('gamepadconnected', () => looking || look());
 </script>`,
   );
 
-/** Les fichiers d'un jeu, avec son lecteur et la page qui le montre. `from` : l'adresse de l'application. */
-export async function withPlayer(files: readonly WebFile[], { kind, file }: NonNullable<WebApp['player']>, from: URL): Promise<WebFile[]> {
-  if (kind === 'flash' && !isRecent()) throw new Error('Ce navigateur est trop ancien pour les jeux Flash : mets-le à jour.');
-  const load = async (name: string): Promise<Blob> => {
+/** Ce qu'il faut de chaque lecteur pour jouer. */
+const NEEDED = { flash: ['ruffle.js', 'ruffle.wasm'], love: ['love.js', 'love.wasm', 'conf.lua'], scratch: ['scratch.js'] } as const satisfies Record<PlayerKind, readonly string[]>;
+/** Où prendre un fichier d'un lecteur. */
+export type PlayerSource = (kind: PlayerKind, name: string) => Promise<Blob>;
+
+/** À côté de l'application, là où vite.ts les range. `from` : l'adresse de l'application. */
+const beside =
+  (from: URL): PlayerSource =>
+  async (kind, name) => {
     const answer = await fetch(new URL(`${PLAYERS_FOLDER}/${kind}/${name}`, from)).catch(() => undefined);
     // Un hébergeur qui n'a pas ce fichier peut répondre par sa page d'accueil.
     if (!answer?.ok || /html/.test(answer.headers.get('content-type') ?? '')) throw new Error('Son lecteur ne se charge pas : vérifie ta connexion, puis réessaie.');
     return new Blob([await answer.arrayBuffer()], { type: typeOf(name) });
   };
+
+/**
+ * Un lecteur entier, pour le confier à une page qui ne peut rien charger elle-même : la fenêtre à part d'un jeu, dans
+ * Forge installé (window.ts). Par nom de fichier.
+ */
+export async function playerFiles(kind: PlayerKind, from: URL): Promise<Record<string, Blob>> {
+  return Object.fromEntries(await Promise.all(NEEDED[kind].map(async (name) => [name, await beside(from)(kind, name)] as const)));
+}
+
+/** Les fichiers d'un jeu, avec son lecteur et la page qui le montre. `from` : l'adresse de l'application, ou d'où viennent les lecteurs. */
+export async function withPlayer(files: readonly WebFile[], { kind, file }: NonNullable<WebApp['player']>, from: URL | PlayerSource): Promise<WebFile[]> {
+  if (kind === 'flash' && !isRecent()) throw new Error('Ce navigateur est trop ancien pour les jeux Flash : mets-le à jour.');
+  const source = from instanceof URL ? beside(from) : from;
+  const load = (name: string) => source(kind, name);
   const put = (path: string, blob: Blob): WebFile => ({ path, type: blob.type, blob });
   const page = (html: string) => put(PLAYER_PAGE, new Blob([html], { type: 'text/html' }));
   if (kind === 'love') {
-    const [program, wasm, conf] = await Promise.all(['love.js', 'love.wasm', 'conf.lua'].map(load));
+    const [program, wasm, conf] = await Promise.all(NEEDED.love.map(load));
     const start = new Uint8Array(await conf!.arrayBuffer());
     return [
       ...(await Promise.all(files.map(async (f) => (f.path === file ? { ...f, blob: await slipInto(f.blob, 'conf.lua', 'jeu0.lua', start) } : f)))),
@@ -281,7 +300,7 @@ export async function withPlayer(files: readonly WebFile[], { kind, file }: NonN
     ];
   }
   if (kind === 'scratch') return [...files, put(`${INSIDE}/scratch.js`, await load('scratch.js')), page(scratchPage(file))];
-  const [program, wasm] = await Promise.all(['ruffle.js', 'ruffle.wasm'].map(load));
+  const [program, wasm] = await Promise.all(NEEDED.flash.map(load));
   const name = RUFFLE_WASM.exec(await program!.text())?.[1];
   if (!name) throw new Error('Son lecteur n’est pas complet.');
   return [...files, put(`${INSIDE}/ruffle.js`, program!), put(`${INSIDE}/${name}`, wasm!), page(flashPage(file))];

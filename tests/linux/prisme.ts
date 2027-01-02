@@ -76,8 +76,8 @@ const password = async (program: string, typed = PASSWORD) => {
 const choose = async (path: string, saving = false) => {
   await until('la fenêtre pour choisir un fichier', async () => Number(camille('wmctrl -l | wc -l')) === 2, 40_000);
   await wait(1500);
-  // Le nom proposé est remplacé ; dans « Ouvrir », écrire un chemin suffit.
-  camille(`${saving ? 'xdotool key ctrl+a; ' : ''}xdotool type --delay 30 ${path}; sleep 0.6; xdotool key Return`);
+  // Le nom proposé est remplacé ; dans « Ouvrir », le premier « / » fait apparaître le champ : ce qui suit attend qu'il soit là.
+  camille(`${saving ? 'xdotool key ctrl+a; ' : ''}xdotool type /; sleep 0.8; xdotool type --delay 30 ${path.slice(1)}; sleep 0.6; xdotool key Return`);
   await until('le fichier choisi', async () => Number(camille('wmctrl -l | wc -l')) === 1, 15_000);
 };
 const store = (page: Page, id: string, button: string) => press(page, button, `main section[data-id="${id}"]`);

@@ -7,6 +7,9 @@ L'application où l'on joue (appelée « Boreal » avant l'ADR-172) : une **ludo
 > avec son image, et **▶ Jouer** le lance avec le même lecteur que Forge (la même image, au pixel près).
 > La ludothèque ne lit jamais les données de Forge ni de Hope : un jeu n'y entre que si vous lui donnez le fichier.
 
+> Son code est la brique commune [`@eco/ludotheque`](../../../../apps/ludotheque) : l'onglet « Ludothèque » de Forge
+> est le même programme, avec ses propres rangements (ADR-195). Ce dossier en garde l'habillage, et les jeux publiés seuls.
+
 ## Lancer
 
 ```bash
@@ -55,7 +58,7 @@ pnpm dev:boreal    # http://localhost:3100
   (`apps/player-android`), sans aucune permission ; « retour » ferme d'abord le jeu en cours, 📷 Photo
   range l'image dans « Images/BoréalFX ». Le **même lecteur**, avec un jeu rangé dedans, devient l'APK d'un
   jeu publié par Forge : la page lance alors ce jeu tout de suite, en plein écran, sans ludothèque
-  (`src/android.ts`).
+  (`apps/ludotheque/src/android.ts`).
 - **Jeu publié en page web** (phase 14l-1) : le même lecteur encore, dans un seul fichier `.html` avec le
   moteur et le jeu dedans, sans réseau. `pnpm --filter @eco/boreal build:web-page` prépare la page modèle
   que Forge remplit (`web-page.html`, `scripts/web-page.mjs`, `src/web-page.ts`).

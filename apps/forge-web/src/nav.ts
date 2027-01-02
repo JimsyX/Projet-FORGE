@@ -28,6 +28,7 @@ export const ALL: readonly Destination[] = [
   { route: { name: 'ia' }, label: 'Réglages de l’IA', icon: 'backstage', hint: 'Modèles, confidentialité, règles et journal de l’IA', keywords: ['modèle', 'ollama', 'confidentialité', 'règles', 'journal', 'intelligence'] },
   { route: { name: 'coulisses' }, label: 'Coulisses', icon: 'backstage', hint: 'Modules, outils et état de Forge', keywords: ['atelier', 'modules', 'outils', 'état'] },
   { route: { name: 'personnages' }, label: 'Mes personnages', icon: 'person', hint: 'Créer un personnage réaliste et le mettre dans tes jeux', keywords: ['personnage', 'héros', 'humain', 'avatar', 'visage', 'corps', 'cheveux', 'habits', 'squelette'] },
+  { route: { name: 'ludotheque' }, label: 'Ludothèque', icon: 'play', hint: 'Jouer à tes jeux et garder tes parties', keywords: ['jouer', 'jeux', 'bibliothèque', 'partie', 'record', 'flash', 'scratch', 'love', 'boréalfx'] },
   { route: { name: 'mises-a-jour' }, label: 'Mises à jour', icon: 'updates', hint: 'Installer ou annuler des mises à jour', keywords: ['update', 'version', 'retour arrière'] },
   { route: { name: 'prochaines-sorties' }, label: 'Prochaines sorties', icon: 'upcoming', hint: 'Ce qui se prépare dans Forge', keywords: ['nouveautés', 'bientôt', 'à venir', 'feuille de route', 'appli', 'application', 'musique', 'vidéo', 'podcast'] },
   { route: { name: 'synchronisation' }, label: 'Synchronisation', icon: 'sync', hint: 'Passer tes projets d’un appareil à l’autre', keywords: ['téléphone', 'ordinateur', 'sauvegarde', 'appareil'] },
@@ -48,7 +49,7 @@ export interface NavGroup {
 }
 
 export const GROUPS: readonly NavGroup[] = [
-  { id: 'own', label: 'Faire moi-même', routes: ['creer', 'projets', 'conception', 'personnages', 'moteur'] },
+  { id: 'own', label: 'Faire moi-même', routes: ['creer', 'projets', 'conception', 'personnages', 'moteur', 'ludotheque'] },
   { id: 'foot', label: 'IA et sécurité', routes: ['ia', 'controle'] },
   { id: 'rest', label: 'Tout le reste de Forge', routes: ['mises-a-jour', 'synchronisation', 'forge', 'coulisses', 'documentation', 'prochaines-sorties'] },
 ];

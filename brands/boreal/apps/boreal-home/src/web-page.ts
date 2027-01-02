@@ -4,9 +4,9 @@
  * données (voir `makeWebPage` dans `@eco/engine`) ; rien n'est demandé au réseau.
  */
 import { deviceStore, unpackBytes, WebPageError } from '@eco/engine';
-import { loadEngine } from './engine.ts';
-import { gameSaves, SINGLE_GAME_SAVE } from './saves.ts';
-import type { SingleGameSource } from './SingleGame.tsx';
+import { loadEngine } from '@eco/ludotheque/engine.ts';
+import { gameSaves, SINGLE_GAME_SAVE } from '@eco/ludotheque/saves.ts';
+import type { SingleGameSource } from '@eco/ludotheque/SingleGame.tsx';
 
 /** Les données de la page (voir web-page.html). */
 const data = (id: string): HTMLElement => {

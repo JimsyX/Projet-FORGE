@@ -553,7 +553,7 @@ function LookPanel({ look, onChange }: { look: SceneLook | undefined; onChange: 
         </label>
       )}
       <small className="muted" data-testid="editor-style-hint">
-        {EFFECTS.find((f) => f.id === style)?.hint} {look ? 'Gardé avec la scène : le même dans ▶ Jouer, dans la ludothèque BoréalFX et dans l’application Android.' : 'Choisis un style : il suivra ton jeu partout.'}
+        {EFFECTS.find((f) => f.id === style)?.hint} {look ? 'Gardé avec la scène : le même dans ▶ Jouer, dans la ludothèque et dans l’application Android.' : 'Choisis un style : il suivra ton jeu partout.'}
       </small>
     </section>
   );
@@ -1191,7 +1191,7 @@ export default function SceneEditor({
     try {
       const bytes = await gameBytes();
       const name = gameFileName(game.name);
-      if (await saveBytes(name, bytes, 'application/zip')) setNote({ ok: true, text: `Jeu enregistré dans ${name} (${mb(bytes.length)}). Ajoute ce fichier dans la ludothèque BoréalFX pour y jouer ; sa couverture est la vue actuelle de la scène.` });
+      if (await saveBytes(name, bytes, 'application/zip')) setNote({ ok: true, text: `Jeu enregistré dans ${name} (${mb(bytes.length)}). Ajoute ce fichier dans la ludothèque pour y jouer ; sa couverture est la vue actuelle de la scène.` });
     } catch (e) {
       setNote({ ok: false, text: e instanceof GameFileError ? e.message : `Le jeu n’a pas pu être fait : ${e instanceof Error ? e.message : String(e)}` });
     } finally {
@@ -1564,7 +1564,7 @@ export default function SceneEditor({
       <p className="muted">
         <small>
           La scène est gardée sur cet appareil à chaque étape, avec ses modèles, sans jamais être envoyée ailleurs. « Enregistrer » en fait un fichier pour la garder ou la passer à un autre appareil ; « Exporter le jeu » en fait un jeu
-          {` ${GAME_EXTENSION}`} qui se lance dans la ludothèque BoréalFX.
+          {` ${GAME_EXTENSION}`} qui se lance dans la ludothèque.
         </small>
       </p>
       <p className="muted editor-shelf" data-testid="editor-shelf" data-shelf-count={shelfUsage.count}>

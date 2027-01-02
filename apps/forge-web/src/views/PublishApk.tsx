@@ -67,7 +67,7 @@ export default function PublishApk(props: AndroidProps) {
       </p>
       <p className="muted">
         <small>
-          {props.web ? 'Ici, tu peux déjà l’enregistrer pour Windows et Linux, ou y jouer sur ton téléphone dans la ludothèque BoréalFX, avec son .zip.' : 'Ici, tu peux publier ton jeu en page web, ou l’exporter en fichier .forgejeu (« 🎮 Exporter le jeu ») pour y jouer dans la ludothèque BoréalFX.'}
+          {props.web ? 'Ici, tu peux déjà l’enregistrer pour Windows et Linux, ou y jouer sur ton téléphone dans la ludothèque, avec son .zip.' : 'Ici, tu peux publier ton jeu en page web, ou l’exporter en fichier .forgejeu (« 🎮 Exporter le jeu ») pour y jouer dans la ludothèque.'}
         </small>
       </p>
       <AndroidRule />

@@ -291,7 +291,10 @@ try {
 } catch (e) {
   console.error(e instanceof Error ? e.message : e);
   photo('echec');
-  writeFileSync(join(out, 'journal.txt'), shell('logcat -d -t 800'));
+  const log = shell('logcat -d -t 800');
+  writeFileSync(join(out, 'journal.txt'), log);
+  // Un toucher sans effet se comprend ici : quelle fenêtre était devant, et ce qu'Android a fait du geste.
+  console.error(log.split('\n').filter((l) => /InputDispatcher|ActivityTaskManager|WindowManager|AndroidRuntime/.test(l)).slice(-40).join('\n'));
   process.exitCode = 1;
 } finally {
   shell(`locksettings clear --old ${PIN} >/dev/null 2>&1 || true`);

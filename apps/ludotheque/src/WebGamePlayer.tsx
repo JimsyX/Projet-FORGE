@@ -1,5 +1,5 @@
 import { attachFill, type ScreenFill } from '@eco/engine';
-import { openWebApp, problem, remarks, type KeepPlace, type Pad, type PadWish, type WebApp, type WebAppPlayer, type WebAppState } from '@eco/web-app';
+import { onlyTouch, openWebApp, problem, remarks, touchable, type KeepPlace, type Pad, type PadWish, type WebApp, type WebAppPlayer, type WebAppState } from '@eco/web-app';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { android, logForAndroid } from './android.ts';
 import { KeysSheet } from './KeysSheet.tsx';
@@ -17,12 +17,6 @@ export interface WebGame {
   pad: GamePad;
   onPad: (pad: GamePad) => void;
 }
-
-/** Cet appareil se touche-t-il ? Et n'a-t-il que cela (un téléphone, une tablette) ? */
-// Un écran qui accepte aussi un stylet : les navigateurs Android d'avant l'été 2023 ne parlent que du stylet
-// (issues.chromium.org/40878325). Le nombre de doigts, lui, est juste ; et l'application Android est faite pour le doigt.
-const touchable = () => navigator.maxTouchPoints > 0 || matchMedia('(any-pointer: coarse)').matches;
-const onlyTouch = () => Boolean(android) || matchMedia('(pointer: coarse), (hover: none)').matches;
 
 /** Ce que l'appareil cache sur les bords du jeu, mesuré : la feuille de style le sait, la boîte non. */
 const edgesOf = (probe: Element): Pad['edges'] => {
@@ -47,7 +41,7 @@ export function WebGamePlayer({ app, keep, version, pad: before, onPad, onClose 
   const probe = useRef<HTMLElement>(null);
   const keys = game.chosen ?? game.keys;
   // Un jeu fait pour le clavier montre ses touches tout de suite, sur un appareil qui n'en a pas.
-  const shown = touchable() && (game.shown ?? (game.use === 'needed' && onlyTouch()));
+  const shown = touchable() && (game.shown ?? (game.use === 'needed' && (Boolean(android) || onlyTouch())));
   const pad = useRef<Omit<Pad, 'edges'>>(undefined);
   pad.current = { keys, shown, tab: game.use !== 'none' };
   const change = useRef<(what: Partial<GamePad>) => void>(undefined);

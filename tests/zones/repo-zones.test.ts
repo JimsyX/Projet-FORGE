@@ -123,7 +123,7 @@ describe('Carte des zones du dépôt', () => {
       // 14g : l'enregistrement d'un fichier binaire (bureau, Android), et Boreal qui lance les jeux.
       'apps/forge-desktop/src-tauri/capabilities/main.json',
       'apps/forge-web/src/platform.ts',
-      'brands/boreal/apps/boreal-home/src/GamePlayer.tsx',
+      'apps/ludotheque/src/GamePlayer.tsx',
       'brands/boreal/apps/boreal-home/vite.config.ts',
       // 14h : assembler et signer un APK reste Core (la signature est une affaire de sécurité).
       'apps/forge-desktop/src-tauri/forge-apk/Cargo.toml',
@@ -139,7 +139,7 @@ describe('Carte des zones du dépôt', () => {
       'apps/player-android/app/build.gradle.kts',
       'apps/player-android/app/src/main/java/app/forge/lecteur/MainActivity.java',
       'apps/player-android/app/src/main/AndroidManifest.xml',
-      'brands/boreal/apps/boreal-home/src/android.ts',
+      'apps/ludotheque/src/android.ts',
       'tests/android/shapes-game.ts',
       // 14l-2 : le programme donné aux joueurs (Windows, Linux) et ce qui y range un jeu.
       'apps/player-desktop/Cargo.toml',
@@ -164,7 +164,7 @@ describe('Carte des zones du dépôt', () => {
 
   it('le Core ouvert : ce que Forge peut proposer de modifier, sous le contrôle des tests', () => {
     for (const p of [
-      'brands/boreal/apps/boreal-home/src/library.ts',
+      'apps/ludotheque/src/library.ts',
       'core/src/cache.ts',
       'core/src/saves.ts',
       'intelligence/hub/src/catalog.ts',

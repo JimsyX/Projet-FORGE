@@ -77,6 +77,7 @@ forge/                         (racine du monorepo)
 ├─ apps/                       Coquilles : assemblent les systèmes, aucune logique métier
 │  ├─ forge-web/               ← apps/forge actuel (renommé)
 │  ├─ forge-desktop/           Tauri 2 : réutilise forge-web + src-tauri/ (Rust) ✅
+│  ├─ ludotheque/              ✅ @eco/ludotheque : ajouter un jeu, y jouer, garder les parties ; le même code dans l'onglet de Forge et dans l'application BoréalFX
 │  └─ (mobile)                 ✅ Android : même projet que forge-desktop (src-tauri/gen/android) ; iOS préparé, à construire sur un Mac
 ├─ core/                       @eco/core : noyau, événements, registre de modules, configuration
 ├─ packages/                   Briques partagées

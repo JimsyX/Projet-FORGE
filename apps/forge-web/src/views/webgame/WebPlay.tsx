@@ -128,7 +128,7 @@ function Box({ project, app, back }: { project: Project; app: WebApp; back: stri
             ← Retour au projet
           </a>
           <h1>▶ {project.name}</h1>
-          <p className="lead">Un jeu web, dans sa boîte fermée. La ludothèque BoréalFX le lancera exactement comme ici.</p>
+          <p className="lead">Un jeu web, dans sa boîte fermée. La ludothèque le lancera exactement comme ici.</p>
         </div>
         <Badge tone="info">jeu web · v{project.version}</Badge>
       </header>

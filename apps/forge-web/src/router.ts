@@ -23,7 +23,9 @@ export type Route =
   | { name: 'site'; project: string }
   | { name: 'conception'; id?: string }
   | { name: 'formes'; family?: string }
-  | { name: 'personnages'; id?: string };
+  | { name: 'personnages'; id?: string }
+  /** Jouer à ses jeux, garder ses parties : la ludothèque (échange BoréalFX ↔ ludothèque). */
+  | { name: 'ludotheque' };
 
 export function parse(hash: string): Route {
   const [, a, b, c, d] = hash.replace(/^#/, '').split('/');
@@ -75,6 +77,8 @@ export function parse(hash: string): Route {
     case 'personnages':
       // « Mes personnages » (14q-3b) : #/personnages, ou l'un d'eux.
       return b ? { name: 'personnages', id: decodeURIComponent(b) } : { name: 'personnages' };
+    case 'ludotheque':
+      return { name: 'ludotheque' };
     default:
       return { name: 'accueil' };
   }

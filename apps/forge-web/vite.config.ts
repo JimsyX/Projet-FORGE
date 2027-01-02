@@ -76,6 +76,8 @@ export default defineConfig(({ command }) => ({
       // Les pages que Forge range dans un jeu web publié (15-2). En « .txt » : Forge installé récrit les
       // « .html » de son interface, et celles-ci doivent rester telles quelles.
       alone: { page: 'lecteur/jeu-web.txt', box: 'lecteur/boite.txt' },
+      // La ludothèque de Forge ouvre aussi les jeux Flash, LÖVE et Scratch.
+      players: true,
     }),
     ...(forBrowser() ? [offline()] : []),
   ],
