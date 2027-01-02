@@ -1,0 +1,32 @@
+[package]
+name = "prisme-ubuntu"
+version = "1.0.0"
+description = "Prisme, Shield et Hope pour Ubuntu : un programme, trois paquets"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+# Seul dans son espace, avec les mêmes briques que la ludothèque (apps/library-desktop).
+[workspace]
+
+[dependencies]
+aes-gcm = "0.11"
+base64 = "0.23"
+getrandom = "0.4"
+gtk = "0.19"
+hmac = "0.13"
+libsecret = "0.9"
+pbkdf2 = { version = "0.13", features = ["hmac"] }
+serde_json = "1"
+sha1 = "0.11"
+sha2 = "0.11"
+soup3 = "0.9"
+tao = "0.38"
+wry = "0.58"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

@@ -6,8 +6,7 @@ use engine_core::frame::MeshKind;
 
 /// Un sommet : position, direction de la face (normale), couleur linéaire et coordonnées dans
 /// l'image posée sur la surface (0 à 1, origine en haut à gauche, comme glTF).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vertex {
     pub position: [f32; 3],
     pub normal: [f32; 3],
@@ -15,19 +14,68 @@ pub struct Vertex {
     pub uv: [f32; 2],
 }
 
-impl Vertex {
-    pub const ATTRIBUTES: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![
-        0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 9 => Float32x2
+/// Le même sommet, rangé serré pour la carte graphique (vertex.wgsl) : 24 octets au lieu de 44.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+pub struct Packed {
+    position: [f32; 3],
+    /// 14 bits et 14 bits : la normale, posée sur un octaèdre déplié (à moins de deux centièmes de degré
+    /// près) ; 4 bits : la couleur, 0 pour blanc.
+    bits: u32,
+    uv: [f32; 2],
+}
+
+/// La moitié de ce que 14 bits peuvent compter : 0 tombe juste.
+const HALF: f32 = 8191.0;
+
+impl From<Vertex> for Packed {
+    fn from(v: Vertex) -> Self {
+        let [x, y, z] = v.normal;
+        let size = x.abs() + y.abs() + z.abs();
+        let (x, y) = if size > 0.0 && size.is_finite() {
+            let (x, y) = (x / size, y / size);
+            if z >= 0.0 {
+                (x, y)
+            } else {
+                let fold = |a: f32, b: f32| (1.0 - b.abs()) * if a < 0.0 { -1.0 } else { 1.0 };
+                (fold(x, y), fold(y, x))
+            }
+        } else {
+            (0.0, 0.0)
+        };
+        let bits = |c: f32| (c * HALF + HALF).round() as u32;
+        let color = COLORS.iter().position(|c| *c == v.color);
+        Self {
+            position: v.position,
+            bits: bits(x) | bits(y) << 14 | color.map_or(0, |k| k as u32 + 1) << 28,
+            uv: v.uv,
+        }
+    }
+}
+
+impl Packed {
+    const ATTRIBUTES: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![
+        0 => Float32x3, 1 => Uint32, 9 => Float32x2
     ];
 
     pub fn layout() -> wgpu::VertexBufferLayout<'static> {
         wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<Vertex>() as wgpu::BufferAddress,
+            array_stride: std::mem::size_of::<Self>() as wgpu::BufferAddress,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &Self::ATTRIBUTES,
         }
     }
 }
+
+/// Les couleurs des six faces du cube d'essai ; les mêmes que dans vertex.wgsl.
+const COLORS: [[f32; 3]; 6] = [
+    [0.95, 0.40, 0.10],
+    [0.10, 0.45, 0.95],
+    [0.20, 0.80, 0.45],
+    [0.85, 0.20, 0.55],
+    [0.95, 0.80, 0.20],
+    [0.45, 0.30, 0.90],
+];
 
 /// Une face : normale, axe « droite », axe « haut », couleur.
 type Face = ([f32; 3], [f32; 3], [f32; 3], [f32; 3]);
@@ -55,14 +103,6 @@ pub fn build(kind: MeshKind) -> MeshData {
 
 /// Le cube d'essai des phases 14a et 14b, une couleur par face (couleurs de l'écosystème).
 pub fn color_cube() -> MeshData {
-    const COLORS: [[f32; 3]; 6] = [
-        [0.95, 0.40, 0.10],
-        [0.10, 0.45, 0.95],
-        [0.20, 0.80, 0.45],
-        [0.85, 0.20, 0.55],
-        [0.95, 0.80, 0.20],
-        [0.45, 0.30, 0.90],
-    ];
     box_with(|face| COLORS[face])
 }
 
@@ -386,7 +426,46 @@ mod tests {
 
     #[test]
     fn vertex_layout_matches_the_struct() {
-        assert_eq!(Vertex::layout().array_stride, 44);
+        assert_eq!(Packed::layout().array_stride, 24);
+        let shader = include_str!("vertex.wgsl");
+        for (k, [r, g, b]) in COLORS.iter().enumerate() {
+            let line = format!(
+                "case {}u: {{ return vec3<f32>({r:.2}, {g:.2}, {b:.2}); }}",
+                k + 1
+            );
+            assert!(shader.contains(&line), "{line}");
+        }
+    }
+
+    /// Comme `opened` dans vertex.wgsl.
+    fn normal_of(p: Packed) -> [f32; 3] {
+        let part = |shift: u32| ((p.bits >> shift) & 16383) as f32 / HALF - 1.0;
+        let (x, y) = (part(0), part(14));
+        let z = 1.0 - x.abs() - y.abs();
+        let fold = (-z).max(0.0);
+        let back = |c: f32| if c >= 0.0 { c - fold } else { c + fold };
+        let n = [back(x), back(y), z];
+        let size = dot(n, n).sqrt();
+        n.map(|c| c / size)
+    }
+
+    #[test]
+    fn a_packed_normal_points_the_same_way() {
+        let (round, _) = sphere(64, 40);
+        for v in &round {
+            let off = sub(normal_of((*v).into()), v.normal);
+            // Deux centièmes de degré.
+            assert!(dot(off, off).sqrt() < 3.5e-4, "{v:?}");
+        }
+        for axis in [[0.0, 1.0, 0.0], [0.0, 0.0, -1.0], [-1.0, 0.0, 0.0]] {
+            let normal = axis;
+            let v = Vertex { normal, ..round[0] };
+            assert_eq!(normal_of(v.into()), axis, "une face droite reste droite");
+        }
+        for normal in [[0.0; 3], [f32::NAN, 0.0, 1.0], [f32::INFINITY; 3]] {
+            let v = Vertex { normal, ..round[0] };
+            assert_eq!(normal_of(v.into()), [0.0, 0.0, 1.0]);
+        }
     }
 
     #[test]

@@ -13,8 +13,9 @@ struct VertexOut {
 };
 
 @vertex
-fn vs_main(v: VertexIn, i: InstanceIn) -> VertexOut {
+fn vs_main(raw: VertexIn, i: InstanceIn) -> VertexOut {
     var out: VertexOut;
+    let v = opened(raw);
     out.clip = style.sun_matrix * to_world(v, i);
     if (i.params.z > 0.5) {
         out.clip = vec4<f32>(0.0, 0.0, 2.0, 1.0);

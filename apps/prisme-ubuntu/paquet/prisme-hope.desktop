@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Hope
+Comment=Calendrier, tâches et épicerie
+Keywords=calendrier;agenda;tâches;épicerie;liste;
+Exec=prisme-hope
+Icon=prisme-hope
+StartupWMClass=prisme-hope
+Categories=Office;Calendar;
+Terminal=false
+StartupNotify=true
+Actions=simple;
+
+[Desktop Action simple]
+Name=Ouvrir en affichage simple (si la fenêtre reste blanche)
+Exec=env WEBKIT_DISABLE_DMABUF_RENDERER=1 prisme-hope

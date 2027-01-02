@@ -638,7 +638,7 @@ jobs:
   # publie donc aussi des APK. Construite sur l'Ubuntu le plus ancien pris en charge : un programme construit
   # sur un système plus récent refuserait de s'ouvrir sur celui-là.
   ubuntu:
-    name: Forge et la ludothèque pour Ubuntu (paquets .deb)
+    name: Forge, la ludothèque, Prisme, Shield et Hope pour Ubuntu (paquets .deb)
     needs: apk
     runs-on: ubuntu-22.04
     timeout-minutes: 45
@@ -657,6 +657,7 @@ jobs:
           workspaces: |
             apps/forge-desktop/src-tauri
             apps/library-desktop
+            apps/prisme-ubuntu
           key: ubuntu
       - uses: ./.github/actions/paquets-ubuntu
         with:
@@ -664,7 +665,7 @@ jobs:
       - name: Bibliothèques système
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libdbus-1-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libdbus-1-dev libsecret-1-dev
       - run: pnpm install --frozen-lockfile
       - uses: ./.github/actions/engine
       - uses: actions/download-artifact@v4
@@ -724,6 +725,22 @@ jobs:
             echo "- La ludothèque : **borealfx-ludotheque-ubuntu.deb** ($(du -h dist/borealfx-ludotheque-ubuntu.deb | cut -f1))."
             echo "- Empreinte SHA-256 : \`$(cut -d' ' -f1 dist/borealfx-ludotheque-ubuntu.deb.sha256)\`"
           } >> "$GITHUB_STEP_SUMMARY"
+      # ADR-190 : Prisme, Shield et Hope, un seul petit programme en trois paquets.
+      - name: Prisme, Shield et Hope (contrôles, programme et paquets)
+        working-directory: apps/prisme-ubuntu
+        env:
+          VERSION_CODE: ${{ needs.apk.outputs.version-code }}
+        run: |
+          cargo fmt --check
+          cargo clippy --release --locked -- -D warnings
+          cargo test --release --locked
+          cargo build --release --locked
+          bash paquet/faire.sh "0.0.$VERSION_CODE" ../../dist
+          cd ../../dist
+          for file in prisme*.deb; do
+            sha256sum "$file" > "$file.sha256"
+            echo "- **$file** ($(du -h "$file" | cut -f1)), empreinte SHA-256 : \`$(cut -d' ' -f1 "$file.sha256")\`" >> "$GITHUB_STEP_SUMMARY"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: forge-ubuntu
@@ -764,6 +781,8 @@ jobs:
       - run: node --experimental-transform-types tests/linux/essai.ts dist/forge-ubuntu.deb captures ${{ matrix.version }}
       - run: node --experimental-transform-types tests/linux/ludotheque.ts dist/borealfx-ludotheque-ubuntu.deb jeux captures/ludotheque ${{ matrix.version }}
         if: success() || failure()
+      - run: node --experimental-transform-types tests/linux/prisme.ts dist captures/prisme ${{ matrix.version }}
+        if: success() || failure()
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -790,7 +809,7 @@ jobs:
         env:
           VERSION_CODE: ${{ needs.apk.outputs.version-code }}
         run: |
-          (cd dist && sha256sum --check --strict forge-ubuntu.deb.sha256 borealfx-ludotheque-ubuntu.deb.sha256)
+          (cd dist && sha256sum --check --strict forge-ubuntu.deb.sha256 borealfx-ludotheque-ubuntu.deb.sha256 prisme-ubuntu.deb.sha256 prisme-shield-ubuntu.deb.sha256 prisme-hope-ubuntu.deb.sha256)
           [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] || { echo "Numéro de version absent."; exit 1; }
           # Le même fichier sous un nom qui porte sa version : sans elle, l'ordinateur nomme le nouveau
           # « forge-ubuntu (1).deb », et on réinstalle l'ancien. Le nom fixe reste, pour les Forge déjà installés.
@@ -800,6 +819,14 @@ jobs:
           # La fiche que Forge lit pour se mettre à jour lui-même (apps/forge-web/src/self-update.ts).
           printf '{"system":"ubuntu","version":"0.0.%s","build":%s,"commit":"%s","file":"forge-ubuntu.deb","sha256":"%s","bytes":%s}\n' \
             "$VERSION_CODE" "$VERSION_CODE" "$GITHUB_SHA" "$(cut -d' ' -f1 dist/forge-ubuntu.deb.sha256)" "$(stat -c %s dist/forge-ubuntu.deb)" > dist/forge-update.json
+          # La liste que lisent Prisme et Shield (apps/prisme-ubuntu/src/apps.rs), pour les cinq applications.
+          for id in prisme prisme-shield forge borealfx-ludotheque prisme-hope; do
+            file="$id-ubuntu.deb"
+            [ "$(dpkg-deb -f "dist/$file" Package Version | xargs)" = "Package: $id Version: 0.0.$VERSION_CODE" ] || { echo "Paquet inattendu : $file"; exit 1; }
+            jq -n --arg id "$id" --arg version "0.0.$VERSION_CODE" --arg file "$file" \
+              --arg sha256 "$(cut -d' ' -f1 "dist/$file.sha256")" --argjson bytes "$(stat -c %s "dist/$file")" '$ARGS.named'
+          done | jq -s '{format: 1, apps: .}' > dist/prisme-update.json
+          [ "$(jq '.apps | length' dist/prisme-update.json)" = 5 ]
           cat > notes.md <<NOTES
           Dernière version de **Forge pour Ubuntu**, avec le moteur graphique BoréalFX, construite automatiquement
           depuis \`main\` (${GITHUB_SHA::7}).
@@ -829,6 +856,19 @@ jobs:
           \`sudo apt remove borealfx-ludotheque\` (tes jeux et tes parties restent).
 
           - Empreinte SHA-256 : \`$(cut -d' ' -f1 dist/borealfx-ludotheque-ubuntu.deb.sha256)\`
+
+          ## Prisme, Shield et Hope
+
+          Le plus simple : installe seulement **Prisme** ([\`prisme-ubuntu.deb\`]($files/prisme-ubuntu.deb)). Il installe toutes les
+          autres et les garde à jour ; Ubuntu te demande ton mot de passe à chaque fois.
+
+          \`\`\`
+          cd ~/Téléchargements
+          sudo apt install ./prisme-ubuntu.deb
+          \`\`\`
+
+          - **[Shield]($files/prisme-shield-ubuntu.deb)** : ton compte Prisme, la sécurité, la réparation.
+          - **[Hope]($files/prisme-hope-ubuntu.deb)** : calendrier, tâches et épicerie, avec une copie de secours.
           NOTES
           if [ "$GITHUB_REF" = refs/heads/main ]; then exit 0; fi
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
@@ -856,6 +896,7 @@ jobs:
           gh release delete ubuntu-latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create ubuntu-latest dist/forge-ubuntu.deb dist/forge-ubuntu.deb.sha256 \
             dist/borealfx-ludotheque-ubuntu.deb dist/borealfx-ludotheque-ubuntu.deb.sha256 dist/forge-update.json \
+            dist/prisme-update.json dist/prisme-ubuntu.deb dist/prisme-shield-ubuntu.deb dist/prisme-hope-ubuntu.deb \
             "dist/forge-ubuntu-0.0.$VERSION_CODE.deb" "dist/borealfx-ludotheque-ubuntu-0.0.$VERSION_CODE.deb" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
             --title "Forge 0.0.$VERSION_CODE pour Ubuntu, avec la ludothèque (dernière version)" --notes-file notes.md

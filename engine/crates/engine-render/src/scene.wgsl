@@ -23,24 +23,6 @@ struct Globals {
 @group(1) @binding(0) var base_color: texture_2d<f32>;
 @group(1) @binding(1) var base_sampler: sampler;
 
-struct VertexIn {
-    @location(0) position: vec3<f32>,
-    @location(1) normal: vec3<f32>,
-    @location(2) color: vec3<f32>,
-    @location(9) uv: vec2<f32>,
-};
-
-struct InstanceIn {
-    @location(3) model_0: vec4<f32>,
-    @location(4) model_1: vec4<f32>,
-    @location(5) model_2: vec4<f32>,
-    @location(6) model_3: vec4<f32>,
-    // rgb : couleur, a : force des reflets.
-    @location(7) color: vec4<f32>,
-    // x : finesse des reflets, y : lumière propre, z : 1 = sans éclairage, 0,25 = de la peau.
-    @location(8) params: vec4<f32>,
-};
-
 struct VertexOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) world: vec3<f32>,
@@ -52,19 +34,14 @@ struct VertexOut {
 };
 
 @vertex
-fn vs_main(v: VertexIn, i: InstanceIn) -> VertexOut {
+fn vs_main(raw: VertexIn, i: InstanceIn) -> VertexOut {
     var out: VertexOut;
-    let model = mat4x4<f32>(i.model_0, i.model_1, i.model_2, i.model_3);
-    let world = model * vec4<f32>(v.position, 1.0);
+    let v = opened(raw);
+    let model = placed(i);
+    let world = vec4<f32>(model * vec4<f32>(v.position, 1.0), 1.0);
     out.clip = g.view_proj * world;
     out.world = world.xyz;
-    // Échelle différente selon les axes : la normale se divise par l'échelle au carré de chaque
-    // axe (sinon elle pencherait sur une forme étirée).
-    let c0 = i.model_0.xyz;
-    let c1 = i.model_1.xyz;
-    let c2 = i.model_2.xyz;
-    let n = v.normal / vec3<f32>(dot(c0, c0), dot(c1, c1), dot(c2, c2));
-    out.normal = mat3x3<f32>(c0, c1, c2) * n;
+    out.normal = turned_normal(v, model);
     out.color = vec4<f32>(v.color * i.color.rgb, i.params.w);
     out.material = vec4<f32>(i.color.a, i.params.x, i.params.y, i.params.z);
     out.uv = v.uv;

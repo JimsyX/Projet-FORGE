@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Shield
+Comment=Ton compte Prisme, la sécurité et la réparation
+Keywords=compte;sécurité;mot de passe;réparer;
+Exec=prisme-shield
+Icon=prisme-shield
+StartupWMClass=prisme-shield
+Categories=Utility;Security;
+Terminal=false
+StartupNotify=true
+Actions=simple;
+
+[Desktop Action simple]
+Name=Ouvrir en affichage simple (si la fenêtre reste blanche)
+Exec=env WEBKIT_DISABLE_DMABUF_RENDERER=1 prisme-shield

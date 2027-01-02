@@ -58,6 +58,7 @@ apps/
   forge-web/                 interface web de Forge (React + Vite)
   forge-desktop/             Forge pour ordinateur et Android (Tauri 2 + Rust : SQLite, coffre-fort, Control)
   prisme-android/            Prisme, Shield et Hope pour Android (Java, sans bibliothèque)
+  prisme-ubuntu/             Prisme, Shield et Hope pour Ubuntu (un petit programme Rust, trois paquets)
 brands/
   hope/apps/hope-home/       application Hope (maison et bien-être), données dans l'espace HOPE
   boreal/apps/boreal-home/   BoréalFX · Ludothèque (jeux de Forge, web, Flash, LÖVE, Scratch)

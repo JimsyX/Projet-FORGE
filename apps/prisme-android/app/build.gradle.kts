@@ -32,6 +32,9 @@ android {
         // Les mises à jour ne vont que dans Prisme et Shield : Hope n'a ni ce code, ni Internet.
         getByName("prisme").java.directories.add("src/maj/java")
         getByName("shield").java.directories.add("src/maj/java")
+        // La copie de secours, pour celles qui ont quelque chose à garder.
+        getByName("shield").java.directories.add("src/copie/java")
+        getByName("hope").java.directories.add("src/copie/java")
     }
     buildTypes {
         getByName("release") {

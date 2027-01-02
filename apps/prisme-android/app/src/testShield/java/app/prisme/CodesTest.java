@@ -47,6 +47,15 @@ public class CodesTest {
         assertNotEquals(Codes.print("a", c), Codes.print("b", c));
     }
 
+    /** La même empreinte que dans `codes.rs` : une copie faite sur l'un garde son code sur l'autre. */
+    @Test
+    public void tonCode() throws Exception {
+        byte[] salt = "0123456789abcdef".getBytes(StandardCharsets.US_ASCII);
+        assertEquals("V3Q6CNMPHXZXZ2QU4WVVENNSSKFXKPCXZKJ3TRBD4YKBVIJN6NOA", Codes.pin("271828", salt));
+        for (String bad : new String[] {"", "12345", "1234567890123", "000000", "123456", "987654", "12a456", "٢٧١٨٢٨"}) assertNotNull(bad, Codes.weak(bad));
+        for (String good : new String[] {"271828", "112233", "135790"}) assertNull(good, Codes.weak(good));
+    }
+
     @Test
     public void copieFermeePuisOuverte() throws Exception {
         byte[] sealed = Codes.seal(SECRET, "une phrase assez longue".toCharArray());
@@ -57,5 +66,12 @@ public class CodesTest {
         assertThrows(GeneralSecurityException.class, () -> Codes.unseal(changed, "une phrase assez longue".toCharArray()));
         assertThrows(GeneralSecurityException.class, () -> Codes.unseal(new byte[3], "x".toCharArray()));
         assertThrows(GeneralSecurityException.class, () -> Codes.unseal(new byte[80], "x".toCharArray()));
+    }
+
+    /** Faite par `codes.rs` (Ubuntu) ; celle d'ici s'ouvre là-bas. */
+    @Test
+    public void uneCopieFaiteSurUbuntuSOuvreIci() throws Exception {
+        byte[] sealed = java.util.Base64.getDecoder().decode("UFJJU01FMDFDj3xohDvVvdFzr3Vb2jt3txhBApwFGa3UouAVEt77eBvKesLMHHB+lT1BRnP1xC4sG7MDtJ2hASo2saxF");
+        assertEquals("Écrit sur Ubuntu", new String(Codes.unseal(sealed, "une phrase assez longue, été".toCharArray()), java.nio.charset.StandardCharsets.UTF_8));
     }
 }

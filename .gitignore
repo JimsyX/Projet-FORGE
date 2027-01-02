@@ -45,3 +45,4 @@ apps/forge-web/public/lecteur/
 # Lecteur pour ordinateur (14l-2) : compilation Rust
 apps/player-desktop/target/
 apps/library-desktop/target/
+apps/prisme-ubuntu/target/

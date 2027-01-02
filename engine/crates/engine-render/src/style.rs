@@ -604,7 +604,7 @@ impl StyleKit {
         encoder: &mut wgpu::CommandEncoder,
         (with_shadows, with_forms): (bool, bool),
         bent: Option<&StylePipelines>,
-        draw: impl Fn(&mut wgpu::RenderPass<'_>, bool),
+        draw: impl Fn(&mut wgpu::RenderPass<'_>, CutStep, bool),
         cut: impl Fn(&mut wgpu::RenderPass<'_>, CutStep),
     ) {
         let Some(images) = &self.images else {
@@ -629,10 +629,10 @@ impl StyleKit {
             });
             pass.set_bind_group(1, &self.uniforms_group, &[]);
             pass.set_pipeline(&self.plain.shadow);
-            draw(&mut pass, false);
+            draw(&mut pass, CutStep::Shadow, false);
             if let Some(bent) = bent {
                 pass.set_pipeline(&bent.shadow);
-                draw(&mut pass, true);
+                draw(&mut pass, CutStep::Shadow, true);
             }
             cut(&mut pass, CutStep::Shadow);
         }
@@ -663,10 +663,10 @@ impl StyleKit {
         });
         pass.set_bind_group(1, &self.uniforms_group, &[]);
         pass.set_pipeline(&self.plain.forms);
-        draw(&mut pass, false);
+        draw(&mut pass, CutStep::Forms, false);
         if let Some(bent) = bent {
             pass.set_pipeline(&bent.forms);
-            draw(&mut pass, true);
+            draw(&mut pass, CutStep::Forms, true);
         }
         cut(&mut pass, CutStep::Forms);
     }

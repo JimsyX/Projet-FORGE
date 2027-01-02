@@ -216,8 +216,21 @@ Un jeu web, lui, **exécute du code écrit ailleurs**. La règle : on ne trie pa
 |---|---|
 | Une fausse mise à jour | Empreinte, identifiant et clé de signature vérifiés avant de la proposer ; une version plus ancienne est refusée ; Android demande ton accord |
 | Une application qui se fait passer pour une autre | Shield lit le nom et la signature donnés par Android, pas ce que l'application dit d'elle-même |
-| Un téléphone prêté ou volé | Verrou du téléphone **et** code à six chiffres ; attente de plus en plus longue après des erreurs ; un code ne sert qu'une fois |
+| Un téléphone prêté ou volé | Verrou du téléphone **et** code Shield (6 à 12 chiffres, les plus faciles sont refusés) ; attente de plus en plus longue après des erreurs ; un code de secours ne sert qu'une fois |
 | La clé du compte copiée | Chiffrée par le coffre du téléphone (Android Keystore), jamais sauvegardée ailleurs, écrans de Shield non photographiables |
+| Le code Shield retrouvé dans un fichier | Il n'est jamais écrit : Shield ne garde qu'une empreinte lente (PBKDF2, 100 000 tours, avec du sel), elle-même chiffrée (ADR-191) |
 | Une application qui en sait trop | Hope n'a aucune permission ; une application connectée ne reçoit que le nom du compte, et se déconnecte d'un toucher |
 
 Pas couvert : un téléphone déjà piraté (« root »), et la perte du téléphone sans codes de secours. Rien n'est envoyé : il n'y a pas de serveur.
+
+### Sur Ubuntu (ADR-190)
+
+| Risque | Réponse |
+|---|---|
+| Un fichier changé entre sa vérification et son installation | La partie administrateur le recopie dans un dossier fermé, puis vérifie elle-même son empreinte, son nom et sa version |
+| Installer autre chose par ce chemin | Seuls les cinq paquets de Prisme sont acceptés, jamais une version plus ancienne, et Ubuntu demande ton mot de passe à chaque fois |
+| La clé du compte copiée | Elle est dans le trousseau d'Ubuntu, pas à côté du compte chiffré |
+| Une page qui sort de son rôle | Ni Internet, ni fichier, ni code venu d'ailleurs (`default-src 'none'`) ; le programme refuse toute demande non prévue pour son application |
+| Une copie de secours perdue ou volée | Fermée par ta phrase de passe (12 caractères au moins, 600 000 tours de PBKDF2, AES-256-GCM), puis relue aussitôt écrite |
+
+Pas couvert : un programme malveillant déjà ouvert dans ta session, qui peut lire tes fichiers et le trousseau ouvert. Les données de Hope ne sont pas chiffrées sur l'ordinateur (fichiers fermés aux autres comptes) ; sa copie l'est.

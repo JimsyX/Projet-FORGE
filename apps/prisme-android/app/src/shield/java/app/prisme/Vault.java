@@ -112,24 +112,39 @@ final class Vault {
         return account == null ? null : new Account(account.optString("id"), account.optString("name"));
     }
 
-    /** Crée le compte, une fois que l'application d'authentification a prouvé qu'elle marche. Rend les codes de secours. */
-    synchronized List<String> create(String name, byte[] secret, String typed) throws Exception {
+    /** Crée le compte, avec le code que tu as choisi. Rend les codes de secours. */
+    synchronized List<String> create(String name, String code) throws Exception {
         if (account != null || broken != null) throw new IOException("Il y a déjà un compte ici.");
-        long step = Codes.match(secret, typed, now(), 0);
-        if (step < 0) return null;
-        JSONObject a = new JSONObject()
-            .put("format", 1)
+        JSONObject a = lockWith(new JSONObject()
             .put("id", Codes.base32(Codes.random(15)))
             .put("name", name)
-            .put("totp", b64(secret))
             // Servira à chiffrer ce que tes appareils s'échangeront. Elle ne sort d'ici que dans la copie de secours.
             .put("key", b64(Codes.random(32)))
-            .put("last", step)
-            .put("apps", new JSONArray());
+            .put("apps", new JSONArray()), code);
         List<String> codes = recovery(a);
         save(a);
         note("Compte « " + name + " » créé");
         return codes;
+    }
+
+    /** On ne garde que l'empreinte de ton code. Le format 2 dit aux versions plus anciennes qu'elles ne savent pas le lire. */
+    private static JSONObject lockWith(JSONObject a, String code) throws Exception {
+        String weak = Codes.weak(code);
+        if (weak != null) throw new IOException(weak);
+        byte[] salt = Codes.random(16);
+        a.remove("totp");
+        a.remove("last");
+        return a.put("format", 2).put("salt", b64(salt)).put("pin", Codes.pin(code, salt));
+    }
+
+    /** Ton compte a son propre code ; sinon, il attend encore celui d'une application d'authentification. */
+    synchronized boolean ownCode() {
+        return account != null && account.has("pin");
+    }
+
+    synchronized void change(String code) throws Exception {
+        save(lockWith(copy(), code).put("backup", 0));
+        note("Nouveau code Shield ; refais une copie de secours");
     }
 
     private static List<String> recovery(JSONObject a) throws Exception {
@@ -149,14 +164,18 @@ final class Vault {
         return account == null ? 0 : Math.max(0, account.optLong("until") - now());
     }
 
-    /** La deuxième sécurité : le code à six chiffres, ou un code de secours (qui ne sert qu'une fois). */
+    /** La deuxième sécurité : ton code, ou un code de secours (qui ne sert qu'une fois). */
     synchronized boolean second(String typed) throws Exception {
         if (account == null || wait_() > 0) return false;
         JSONObject a = copy();
-        long step = Codes.match(Base64.getDecoder().decode(a.getString("totp")), typed, now(), a.optLong("last"));
-        boolean ok = step >= 0;
-        if (ok) a.put("last", step);
+        boolean ok;
+        if (a.has("pin")) ok = Codes.same(Codes.pin(typed.trim(), Base64.getDecoder().decode(a.getString("salt"))), a.getString("pin"));
         else {
+            long step = Codes.match(Base64.getDecoder().decode(a.getString("totp")), typed, now(), a.optLong("last"));
+            ok = step >= 0;
+            if (ok) a.put("last", step);
+        }
+        if (!ok) {
             JSONArray left = new JSONArray(), all = a.getJSONArray("recovery");
             String print = Codes.print(a.getString("id"), typed);
             for (int i = 0; i < all.length(); i++) {
@@ -206,8 +225,8 @@ final class Vault {
         return account != null && account.optLong("backup") > 0;
     }
 
-    /** La copie de secours, fermée par ta phrase de passe. Sans elle, personne ne peut l'ouvrir, moi compris. */
-    byte[] backup(char[] phrase) throws Exception {
+    /** Ce qui va dans la copie de secours, avant que ta phrase de passe la ferme. */
+    byte[] plain() throws Exception {
         JSONObject a;
         synchronized (this) {
             a = copy();
@@ -215,7 +234,7 @@ final class Vault {
         // Les accords donnés aux applications restent sur ce téléphone.
         a.put("apps", new JSONArray());
         for (String k : new String[] {"fails", "until", "backup"}) a.remove(k);
-        return Codes.seal(a.toString().getBytes(StandardCharsets.UTF_8), phrase);
+        return a.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     synchronized void backupDone() throws Exception {
@@ -223,10 +242,13 @@ final class Vault {
         note("Copie de secours enregistrée");
     }
 
-    synchronized void restore(byte[] sealed, char[] phrase) throws Exception {
+    synchronized void restore(byte[] plain) throws Exception {
         if (account != null) throw new IOException("Il y a déjà un compte ici.");
-        JSONObject a = new JSONObject(new String(Codes.unseal(sealed, phrase), StandardCharsets.UTF_8));
-        if (a.getInt("format") != 1 || a.getString("id").isEmpty() || Base64.getDecoder().decode(a.getString("totp")).length < 16) throw new IOException("Cette copie de secours n'est pas complète.");
+        JSONObject a = new JSONObject(new String(plain, StandardCharsets.UTF_8));
+        if (a.optString("app").equals("hope")) throw new IOException("C'est la copie de Hope : ouvre-la dans Hope, pas ici.");
+        boolean locked = a.getInt("format") == 2 ? !a.getString("pin").isEmpty() && Base64.getDecoder().decode(a.getString("salt")).length == 16
+            : a.getInt("format") == 1 && Base64.getDecoder().decode(a.getString("totp")).length >= 16;
+        if (!locked || a.getString("id").isEmpty()) throw new IOException("Cette copie de secours n'est pas complète.");
         a.getJSONArray("recovery");
         // Une copie qui ne s'ouvre plus est mise de côté, jamais effacée.
         if (file.getBaseFile().exists() && !file.getBaseFile().renameTo(new File(context.getFilesDir(), "compte-abime-" + now() + ".bin"))) throw new IOException("L'ancien fichier n'a pas pu être mis de côté.");

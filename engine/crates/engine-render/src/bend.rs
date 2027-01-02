@@ -35,14 +35,14 @@ pub(crate) fn layout() -> wgpu::VertexBufferLayout<'static> {
 
 /// Le même programme de dessin, qui reçoit des sommets pliés.
 pub(crate) fn bent(source: &str) -> String {
-    const START: &str = "fn vs_main(v: VertexIn, i: InstanceIn)";
-    let (before, after) = source.split_once(START).unwrap_or((source, ""));
-    let (result, body) = after.split_once('{').unwrap_or((after, ""));
-    format!(
-        "{before}fn vs_main(still: VertexIn, i: InstanceIn, skin: SkinIn){result}{{\n    \
-         let v = bend(still, skin);{body}{}",
-        include_str!("bend.wgsl")
-    )
+    let source = source
+        .replacen(
+            "fn vs_main(raw: VertexIn, i: InstanceIn)",
+            "fn vs_main(raw: VertexIn, i: InstanceIn, skin: SkinIn)",
+            1,
+        )
+        .replacen("= opened(raw);", "= bend(opened(raw), skin);", 1);
+    source + include_str!("bend.wgsl")
 }
 
 /// La peau d'une forme, envoyée une fois pour toutes.
@@ -241,9 +241,10 @@ mod tests {
     fn every_program_that_draws_objects_can_bend_them() {
         let drawn = (crate::SHADERS.iter()).filter(|(_, s)| s.contains("struct InstanceIn"));
         let mut count = 0;
-        for (name, source) in drawn.filter(|(_, s)| s.contains("fn vs_main(v: VertexIn")) {
+        for (name, source) in drawn.filter(|(_, s)| s.contains("fn vs_main(raw: VertexIn")) {
             count += 1;
             let bent = bent(source);
+            assert!(bent.contains("bend(opened(raw), skin)"), "{name}");
             let (module, _) = parse(name, &bent);
             let vertex = &module.entry_points[0];
             assert_eq!(

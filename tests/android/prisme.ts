@@ -7,7 +7,7 @@
  * ce qui vérifie aussi que tout y est nommé.
  */
 import { execFileSync } from 'node:child_process';
-import { createHash, createHmac } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
@@ -46,12 +46,19 @@ const words = (nodes: Node[]) => nodes.map((n) => n.text || n.says).filter(Boole
 async function see(what: string | RegExp, { seconds = 20, scroll = true } = {}): Promise<Node> {
   const end = Date.now() + seconds * 1000 * slow;
   let last: Node[] = [];
+  let down = true;
+  let moved = '';
   for (let turn = 0; Date.now() < end; turn++) {
     last = screen();
     const found = last.find((n) => has(n, what) && n.h > 0);
     if (found) return found;
-    // Deux regards sur place, puis un défilement : vers le bas d'abord, puis de nouveau vers le haut.
-    if (scroll && turn > 1) shell(turn % 8 > 5 ? 'input swipe 300 400 300 1400 200' : 'input swipe 300 1100 300 600 300');
+    // Deux regards sur place, puis un défilement : vers le bas d'abord, puis vers le haut dès que plus rien ne bouge.
+    if (scroll && turn > 1) {
+      const now = last.map((n) => `${n.text}${n.y}`).join('|');
+      if (now && now === moved) down = !down;
+      moved = now;
+      shell(down ? 'input swipe 300 1100 300 600 300' : 'input swipe 300 400 300 1400 200');
+    }
     await wait(400);
   }
   throw new Error(`✗ Pas trouvé : ${what}\n  À l'écran : ${words(last).slice(0, 1500)}`);
@@ -74,16 +81,9 @@ const capture = () => execFileSync('adb', ['exec-out', 'screencap', '-p'], { max
 const photo = (name: string) => writeFileSync(join(out, `${name}.png`), capture());
 const version = (app: string) => Number(/versionCode=(\d+)/.exec(shell(`dumpsys package app.ecosysteme.${app}`))?.[1] ?? 0);
 
-/** Le code à six chiffres, calculé ici comme le ferait une application d'authentification (RFC 6238). */
-function code(key: string): string {
-  const bits = [...key.replace(/\s/g, '')].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('');
-  const secret = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
-  const turn = Buffer.alloc(8);
-  turn.writeBigUInt64BE(BigInt(Math.floor(Number(shell('date +%s')) / 30)));
-  const mac = createHmac('sha1', secret).update(turn).digest();
-  return String((mac.readUInt32BE(mac[19]! & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0');
-}
 const PIN = '1234';
+/** Le code choisi dans Shield. */
+const SECRET = '271828';
 async function unlock() {
   // La fenêtre d'Android 14 ne nomme pas son champ : on la reconnaît à ce qui l'entoure.
   const LOCK = /PIN|cancel authentication/i;
@@ -157,19 +157,45 @@ async function main() {
   check(!screen().some((n) => n.text === 'lait'), 'les tâches et l’épicerie ne se mélangent pas');
   photo('hope-taches');
 
+  // Une copie de secours, puis tout est perdu, puis tout revient.
+  await tap('Calendrier');
+  await tap('Faire une copie');
+  await write('Phrase de passe', 'phrase de copie');
+  await write('La même, encore une fois', 'phrase de copie');
+  await tap('Choisir où la ranger');
+  await tap(/^(SAVE|ENREGISTRER)$/i, { scroll: false });
+  await see(/^La dernière/);
+  shell('pm clear app.ecosysteme.hope');
+  await open('hope');
+  await see('Rien de prévu.');
+  await tap('Ouvrir une copie');
+  await tap(/^hope-.*\.prisme$/, { scroll: false });
+  await write('Phrase de passe', 'phrase de copie');
+  await tap('Ouvrir la copie');
+  await see(/^Dentiste/);
+  await see('5 éléments retrouvés.');
+  check(true, 'la copie de secours rend le calendrier, les tâches et l’épicerie');
+
   console.log('\n3. Shield : le compte, avec ses deux sécurités.');
   await open('shield');
   await tap('Créer mon compte');
   await unlock();
   await write('Ton nom', 'Alex');
   await tap('Continuer');
-  const KEY = /^(?:[A-Z2-7]{4} ?){8}$/;
-  const key = (await see(KEY)).text;
-  await write('Code à 6 chiffres', '000000');
+  await write('Ton code Shield', '123456');
+  await write('Le même, encore une fois', '123456');
   await tap('Créer mon compte');
-  await see(/Ce code n'est pas le bon/);
-  check((await see(KEY)).text === key, 'un mauvais code est refusé, et la clé ne change pas');
-  await write('Code à 6 chiffres', code(key));
+  await see('Choisis ton code');
+  // Les deux champs sont bien remplis : c'est le code lui-même qui est refusé.
+  check(screen().filter((n) => /^[•\d]{6}$/.test(n.text)).length === 2, 'un code trop facile est refusé');
+  await open('shield'); // Revenir à Shield ne perd pas la fiche.
+  await tap('Retour');
+  await tap('Créer mon compte');
+  await unlock();
+  await write('Ton nom', 'Alex');
+  await tap('Continuer');
+  await write('Ton code Shield', SECRET);
+  await write('Le même, encore une fois', SECRET);
   await tap('Créer mon compte');
   const recovery = (await see(/\n/)).text.split('\n');
   check(recovery.length === 8, 'huit codes de secours sont donnés');
@@ -177,6 +203,33 @@ async function main() {
   await tap('Terminer');
   await see('Connecté : Alex');
   check(capture().length < 60_000, 'Shield ne se laisse pas photographier');
+
+  console.log('\n3 bis. La copie de secours du compte : faite, compte retiré, puis retrouvé.');
+  await see(/Ton compte n'a pas de copie de secours/); // « À faire : … » devant
+  await tap('Copie de secours');
+  await unlock();
+  await write('Ton code Shield', '314159');
+  await tap('Valider');
+  await see("Ce code n'est pas le bon.");
+  await write('Ton code Shield', SECRET);
+  await tap('Valider');
+  await write('Phrase de passe', 'phrase de copie');
+  await write('La même, encore une fois', 'phrase de copie');
+  await tap('Choisir où la ranger');
+  await tap(/^(SAVE|ENREGISTRER)$/i, { scroll: false });
+  await see(/Ton compte a une copie de secours/);
+  check(true, 'le bouton « Copie de secours » mène jusqu’au fichier, relu et vérifié');
+  await tap('Retirer le compte de ce téléphone');
+  await unlock();
+  await write('Ton code Shield', SECRET);
+  await tap('Valider');
+  await tap("J'ai une copie de secours");
+  await tap(/^compte-prisme-.*\.prisme$/, { scroll: false });
+  await write('Phrase de passe', 'phrase de copie');
+  await tap('Ouvrir la copie');
+  await unlock();
+  await see('Connecté : Alex');
+  check(true, 'le compte retiré revient avec sa copie de secours');
 
   console.log('\n4. Hope se connecte, seulement avec ton accord.');
   await open('hope');
@@ -187,8 +240,9 @@ async function main() {
   await tap('Me connecter avec mon compte Prisme');
   await tap('Accepter');
   await unlock();
-  // Un code de secours remplace l'application, une seule fois : le code à six chiffres vient déjà de servir.
-  await write(/^Code à 6 chiffres, ou/, recovery[0]!);
+  // Code oublié : un de secours le remplace, une seule fois.
+  await tap("J'ai oublié mon code");
+  await write('Code de secours', recovery[0]!);
   await tap('Valider');
   await see('Connecté à ton compte Prisme : Alex');
   check(true, 'Hope connaît le nom du compte, après les deux sécurités');

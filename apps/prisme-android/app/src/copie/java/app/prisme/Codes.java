@@ -80,8 +80,31 @@ final class Codes {
         return base32(MessageDigest.getInstance("SHA-256").digest((id + ":" + clean).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
 
-    private static boolean same(String a, String b) {
+    static boolean same(String a, String b) {
         return MessageDigest.isEqual(a.getBytes(), b.getBytes());
+    }
+
+    /** Ce qui ne va pas dans le code que tu choisis, ou `null`. */
+    static String weak(String code) {
+        if (!code.matches("[0-9]{6,12}")) return "Entre 6 et 12 chiffres";
+        // 000000, 123456, 987654 : les premiers qu'on essaie.
+        int step = code.charAt(1) - code.charAt(0);
+        for (int i = 1; i < code.length(); i++) if (code.charAt(i) - code.charAt(i - 1) != step) return null;
+        return Math.abs(step) <= 1 ? "Trop facile à deviner" : null;
+    }
+
+    /** L'empreinte de ton code : lente exprès, et différente pour chaque compte. */
+    static String pin(String code, byte[] salt) throws GeneralSecurityException {
+        return base32(slow(code.toCharArray(), salt, 100_000));
+    }
+
+    private static byte[] slow(char[] secret, byte[] salt, int rounds) throws GeneralSecurityException {
+        PBEKeySpec spec = new PBEKeySpec(secret, salt, rounds, 256);
+        try {
+            return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
+        } finally {
+            spec.clearPassword();
+        }
     }
 
     /** Ferme la copie de secours avec ta phrase de passe (PBKDF2, puis AES-256-GCM). */
@@ -98,9 +121,9 @@ final class Codes {
     static byte[] unseal(byte[] file, char[] phrase) throws GeneralSecurityException {
         ByteBuffer in = ByteBuffer.wrap(file);
         byte[] magic = new byte[8], salt = new byte[16], iv = new byte[12];
-        if (file.length < 52) throw new GeneralSecurityException("Ce fichier n'est pas une copie de secours de Shield.");
+        if (file.length < 52) throw new GeneralSecurityException("Ce fichier n'est pas une copie de secours de Prisme.");
         in.get(magic).get(salt).get(iv);
-        if (!MessageDigest.isEqual(magic, MAGIC)) throw new GeneralSecurityException("Ce fichier n'est pas une copie de secours de Shield.");
+        if (!MessageDigest.isEqual(magic, MAGIC)) throw new GeneralSecurityException("Ce fichier n'est pas une copie de secours de Prisme.");
         byte[] body = new byte[in.remaining()];
         in.get(body);
         try {
@@ -111,9 +134,7 @@ final class Codes {
     }
 
     private static byte[] aes(int mode, char[] phrase, byte[] salt, byte[] iv, byte[] data) throws GeneralSecurityException {
-        PBEKeySpec spec = new PBEKeySpec(phrase, salt, ROUNDS, 256);
-        byte[] key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
-        spec.clearPassword();
+        byte[] key = slow(phrase, salt, ROUNDS);
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
         c.init(mode, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, iv));
         c.updateAAD(MAGIC);
