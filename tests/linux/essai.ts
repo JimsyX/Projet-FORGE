@@ -45,8 +45,10 @@ async function play(page: Page, project: string, name: string) {
 
 let page = await forge();
 assert.equal(await page.read('Object.isFrozen(Object.prototype)'), true);
-await until('l’accueil dessiné', async () => photo('accueil') > 60);
+photo('accueil');
+// La preuve que la fenêtre dessine vraiment se prend ici : l'accueil, volontairement presque vide, n'a que 10 à 20 couleurs.
 await go(page, '#/creer');
+await until('les créations dessinées', async () => photo('creer') > 60);
 await page.click('un jeu prêt', '[data-ready="chasse-au-tresor"] [data-testid="ready-create"]');
 await page.see('le jeu dans l’éditeur', '[data-testid="editor"][data-editor-objects="29"]');
 const project = decodeURIComponent(/#\/moteur\/editeur\/([^/]+)/.exec(await page.read<string>('location.hash'))![1]!);
