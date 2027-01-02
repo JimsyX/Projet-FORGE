@@ -85,10 +85,14 @@ function code(key: string): string {
 }
 const PIN = '1234';
 async function unlock() {
-  await see(/PIN/i, { scroll: false });
+  // La fenêtre d'Android 14 ne nomme pas son champ : on la reconnaît à ce qui l'entoure.
+  const LOCK = /PIN|cancel authentication/i;
+  await see(LOCK, { scroll: false });
+  await wait(1000 * slow);
   shell(`input text ${PIN}`);
   shell('input keyevent 66');
-  await wait(1000 * slow);
+  for (let i = 0; i < 20 && screen().some((n) => has(n, LOCK)); i++) await wait(500 * slow);
+  check(!screen().some((n) => has(n, LOCK)), 'le verrou du téléphone est demandé, puis accepté');
 }
 
 // ------------------------------------------------------------------ Les versions publiées, servies d'ici

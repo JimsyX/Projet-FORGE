@@ -1016,6 +1016,20 @@ jobs:
           [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] || { echo "Numéro de version absent."; exit 1; }
           printf '{"system":"android","version":"0.0.%s","build":%s,"commit":"%s","file":"forge-android.apk","sha256":"%s","bytes":%s}\n' \
             "$VERSION_CODE" "$VERSION_CODE" "$GITHUB_SHA" "$(cut -d' ' -f1 dist/forge-android.apk.sha256)" "$(stat -c %s dist/forge-android.apk)" > dist/forge-update.json
+          # La même clé pour les cinq, et la même que la version déjà publiée : sinon Android refuserait la mise à jour.
+          signer="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          cert() { "$signer" verify --print-certs "$1" | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u; }
+          key="$(cert dist/forge-android.apk)"
+          [ -n "$key" ] || { echo "Signature illisible."; exit 1; }
+          for apk in dist/*.apk; do [ "$(cert "$apk")" = "$key" ] || { echo "::error::$apk n'a pas la même clé que Forge."; exit 1; }; done
+          link="https://github.com/$GITHUB_REPOSITORY/releases/download/android-latest/boreal-android.apk"
+          code="$(curl -sSL --retry 3 -o "$RUNNER_TEMP/publiee.apk" -w '%{http_code}' "$link")"
+          case "$code" in
+            200) [ "$(cert "$RUNNER_TEMP/publiee.apk")" = "$key" ] || { echo "::error::La clé n'est pas celle de la version déjà publiée : les applications installées ne pourraient pas se mettre à jour. Remets la clé d'origine dans les secrets."; exit 1; }
+                 echo "Clé : la même que la version déjà publiée." ;;
+            404) echo "Aucune version publiée à comparer." ;;
+            *) echo "::error::Version publiée illisible (HTTP $code)."; exit 1 ;;
+          esac
           # La liste que Prisme et Shield lisent (apps/prisme-android, Release.java) : chaque application, sa version, son empreinte.
           aapt2="$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)"
           for app in forge boreal prisme shield hope; do
