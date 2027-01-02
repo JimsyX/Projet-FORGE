@@ -125,7 +125,7 @@ public final class Home extends Guarded implements Copies.Keeper {
 
     /** Le code Shield : tu le choisis, deux fois pour éviter une faute de frappe. */
     private void choose(String yes, Chosen then) {
-        page("Ton code Shield", this::home);
+        page("Choisis ton code", this::home);
         add(para("Choisis un code de 6 à 12 chiffres. Shield te le demandera après le verrou du téléphone, pour chaque geste important."));
         add(soft("Prends-en un autre que celui de ton téléphone : ce sont deux sécurités différentes."));
         EditText one = field("Ton code Shield", CODE), two = field("Le même, encore une fois", CODE);

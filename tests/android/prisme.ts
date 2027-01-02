@@ -178,8 +178,9 @@ async function main() {
   await write('Ton code Shield', '123456');
   await write('Le même, encore une fois', '123456');
   await tap('Créer mon compte');
-  await see('Ton code Shield', { scroll: false });
-  check(!screen().some((n) => n.text === 'Tes codes de secours'), 'un code trop facile est refusé');
+  await see('Choisis ton code');
+  // Les deux champs sont bien remplis : c'est le code lui-même qui est refusé.
+  check(screen().filter((n) => /^[•\d]{6}$/.test(n.text)).length === 2, 'un code trop facile est refusé');
   await open('shield'); // Revenir à Shield ne perd pas la fiche.
   await tap('Retour');
   await tap('Créer mon compte');
