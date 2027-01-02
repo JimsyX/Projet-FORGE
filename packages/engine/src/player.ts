@@ -24,6 +24,7 @@ import { GameRun, type LevelChoice } from './flow.ts';
 import { EngineError, followPage, startEngine, type EditorApi, type EngineHandle, type EnginePhoto, type PlayApi, type StartOptions } from './index.ts';
 import { GameAudio, type GameAudioOptions } from './audio.ts';
 import { applyLook, type SceneLook } from './look.ts';
+import { mapExtent, type MapPlan } from './map.ts';
 import { attachControls, type PauseReason } from './controls.ts';
 import { gamepadHelp, isModel, playerHelp, playSoundKeys, shownAround, usesLuck, type PlaySetup, type PlayState } from './play.ts';
 import { attachLevelMenu, attachOpening, attachPause, attachPauseButton, attachPlayOverlay, type GameWait, type LevelControls, type LevelMenu, type PlayOverlay, type QuitChoice } from './play-ui.ts';
@@ -119,6 +120,23 @@ export function frameScene(camera: Pick<EditorApi, 'project' | 'zoom'>, objects:
     }
   }
   return steps;
+}
+
+/** La place qu'occupe une carte, comme une boîte : elle compte dans le cadrage autant qu'un objet. */
+export function mapBox(plan: Pick<MapPlan, 'bounds' | 'height' | 'side'>): EditorObject {
+  const { min, max } = mapExtent(plan);
+  const mm = (v: number) => Math.round(v * 1000);
+  return { id: 0, name: 'Carte', kind: 'cube', position: [mm((min[0] + max[0]) / 2), 0, mm((min[2] + max[2]) / 2)], yaw: 0, size: [mm(max[0] - min[0]), mm(max[1]), mm(max[2] - min[2])], color: '#888888' };
+}
+
+/** Dans l'éditeur : la caméra montre toute la carte (rien s'il n'y en a pas). */
+export function applyMapFrame(engine: Pick<EngineHandle, 'aim' | 'editor'>): void {
+  const plan = engine.editor.map.plan();
+  if (!plan) return;
+  const box = [mapBox(plan)];
+  const [x, , z] = sceneMiddle(box);
+  engine.aim(x, 0, z);
+  frameScene(engine.editor, box, FRAME_MARGIN, (all) => all.flatMap(boxCorners));
 }
 
 /** Le milieu de tout ce qu'on voit au départ, en mètres : ce que regarde une caméra fixe (14p-2). */
@@ -409,7 +427,7 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
       else sounds.push({ ...asset, key });
     }
 
-    engine.editor.load(scene.objects);
+    engine.editor.load(scene.objects, scene.map);
     engine.editor.select(null);
     // Ce que ce niveau n'utilise pas ne prend plus de mémoire.
     for (const [key, asset] of models) {
@@ -421,7 +439,8 @@ export async function startPlayer(canvas: HTMLCanvasElement, game: Game, options
     /** La caméra suit le héros de près (14p-3) : elle montre cette largeur, sur tous les écrans. */
     const around = shownAround(setup);
     // Ce qu'on verra au départ : un modèle (14p-2) ne se montre pas, seules ses copies arriveront.
-    const seen = scene.objects.filter((o) => !isModel(setup, o));
+    const plan = scene.map === undefined ? null : engine.editor.map.plan();
+    const seen = [...scene.objects.filter((o) => !isModel(setup, o)), ...(plan ? [mapBox(plan)] : [])];
     /** Sur un écran plus étroit, l'image s'ouvre en haut et en bas : aucun objet du départ n'est coupé. */
     const keepObjects = (frame?: () => void) => {
       engine.resize(FRAME_VIEW.width, FRAME_VIEW.height);

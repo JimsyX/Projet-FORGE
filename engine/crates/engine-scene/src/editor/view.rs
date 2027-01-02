@@ -67,7 +67,7 @@ struct Shown {
 pub struct EditorView {
     shown: BTreeMap<ObjectId, Shown>,
     revision: Option<u64>,
-    outlined: Option<ObjectId>,
+    outlined: Vec<ObjectId>,
 }
 
 /// Couleur des modèles en attente.
@@ -117,22 +117,20 @@ impl EditorView {
                     }
                     let shown = spawn(scene, object, assets);
                     self.shown.insert(object.id, shown);
-                    if self.outlined == Some(object.id) {
-                        self.outlined = None;
-                    }
+                    self.outlined.retain(|id| *id != object.id);
                 }
             }
         }
-        // Le contour suit l'objet choisi.
-        let wanted = editor.selection();
+        // Le contour suit les objets choisis.
+        let wanted = editor.chosen();
         if wanted != self.outlined {
-            for id in self.outlined.iter().chain(wanted.iter()) {
-                let on = Some(*id) == wanted;
+            for id in self.outlined.iter().chain(wanted) {
+                let on = wanted.contains(id);
                 for e in self.entities(*id).to_vec() {
                     scene.set_outlined(e, on);
                 }
             }
-            self.outlined = wanted;
+            self.outlined = wanted.to_vec();
         }
     }
 
@@ -142,7 +140,7 @@ impl EditorView {
             despawn(scene, &shown.entities);
         }
         self.revision = None;
-        self.outlined = None;
+        self.outlined.clear();
     }
 }
 

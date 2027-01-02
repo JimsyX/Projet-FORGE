@@ -13,6 +13,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 engine-assets.workspace = true
 engine-core.workspace = true
+engine-map.workspace = true
 engine-render.workspace = true
 engine-scene.workspace = true
 

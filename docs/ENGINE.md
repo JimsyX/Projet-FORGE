@@ -739,6 +739,20 @@ Tu veux créer et publier autant que possible depuis **toutes** les versions, An
 - **Limites** : un personnage qui joue **les mouvements de son propre fichier** garde ses pieds à lui ; seule sa hauteur est adoucie. En courant à 3,8 m/s dans un escalier raide, les pieds sont moins justes : un pied peut glisser de 24 cm, passer au-dessus d'une marche ou entrer de 9 cm dedans.
 - **La suite** (à présenter) : une démarche propre à chacun selon l'âge, le poids et l'humeur (14q-4b) ; ce qui ballotte, cheveux longs, gourde, bas de veste (14q-4c).
 
+## 6 vicies. Les cartes fermées (ADR-194)
+
+Dans l'éditeur, **« 🗺️ Une carte »** ouvre un plan vu de dessus. On y dessine au doigt des pièces, des blocs, des portes, des fenêtres et des passages ; la 3D suit pendant le geste, et ▶ Jouer s'y promène aussitôt. Quatre cartes prêtes : une pièce, un logement, une arène, des couloirs.
+
+- **Un plan, pas des murs** (`engine/crates/engine-map`). La carte est une grille de 64 × 64 cases de 1 m, centrée sur la scène : rien, une pièce (62 au plus) ou un bloc plein. Là où deux cases voisines diffèrent, il y a un mur. Les murs, leurs coins et leurs ouvertures sont **calculés**, jamais gardés : déplacer un mur, c'est repeindre des cases.
+- **Mesures** : murs de 20 cm d'épaisseur, 2,5 m de haut (de 0,5 à 6 m), portes de 2,1 m, appuis de fenêtre à 0,9 m. Au plus 1000 boîtes ; au-delà, le tracé est refusé, avec la raison.
+- **Dans la partie**, ces boîtes sont des corps fixes : elles arrêtent le héros et ce qui tombe, si le jeu a une gravité. Sans gravité, on les traverse ; le panneau le dit et propose de l'allumer. Elles ne sont pas des objets : on ne les touche pas, et aucune règle ne les vise.
+- **La caméra** voit toujours le héros : les murs qui le cacheraient sont coupés bas. Il n'y a **pas de plafond**.
+- **Un geste, une étape** à annuler. Un geste interrompu ne laisse rien.
+- **Le fichier** : version, hauteur, pièces et couleurs, plan rangé au bit près en suites de cases semblables, ouvertures, puis une somme de contrôle. Les cartes prêtes font **moins de 200 octets**, toute carte essayée moins de 1500. Une carte abîmée est refusée, même dans un brouillon. Fichier de scène **v14** et jeu `.forgejeu` **v17**, écrits **seulement** s'il y a une carte ou des objets groupés : tous les autres gardent les mêmes octets.
+- **Mesuré** (machine d'essai) : un pas de jeu coûte 4 µs sans carte, 38 µs dans le logement (45 boîtes), 120 µs dans la plus chargée (999 boîtes) ; la partie démarre en moins de 2,4 ms.
+- **Grouper** : « Plusieurs » (ou Maj + clic) choisit plusieurs objets ; « 🔗 Grouper » les lie pour de bon. Ils bougent, tournent, se copient et se suppriment ensemble.
+- **Différences avec le plan** : pas de LZ4, qui n'apporterait rien à si petit ; il viendra avec les morceaux des cartes ouvertes. Les meubles et décors restent des objets de la scène, et citent déjà leur modèle sans le copier.
+
 ## 6 quater. Plusieurs niveaux (14n-1)
 
 > **En clair** : un jeu peut avoir jusqu'à 16 niveaux. Tous les jeux n'avancent pas de la même façon, donc **c'est toi qui choisis** : dans une aventure, il faut gagner pour ouvrir la suite ; dans des mini-jeux ou une histoire, on continue quoi qu'il arrive ; dans une visite, on va où l'on veut. Ce choix est un réglage du jeu, pas une règle du moteur.

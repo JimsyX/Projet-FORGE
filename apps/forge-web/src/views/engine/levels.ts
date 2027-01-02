@@ -237,7 +237,7 @@ export class LevelShelf {
   saveScene(project: string, level: string, scene: LevelScene): Promise<boolean> {
     let text: string;
     try {
-      text = writeSceneFile(scene.objects, scene.play, scene.look, scene.matters);
+      text = writeSceneFile(scene.objects, scene.play, scene.look, scene.matters, scene.map);
     } catch {
       return Promise.resolve(false);
     }
@@ -260,7 +260,7 @@ export class LevelShelf {
     const { levels } = await this.book(project);
     for (const l of levels) {
       const scene = await this.scene(project, l.id).catch(() => null);
-      if (scene?.objects.length) return true;
+      if (scene?.objects.length || scene?.map) return true;
     }
     return false;
   }

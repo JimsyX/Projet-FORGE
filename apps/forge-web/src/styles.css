@@ -662,6 +662,30 @@ body:has(canvas.engine-canvas, canvas.player-canvas) .ambient > * { animation-pl
   .mg-body { grid-template-columns: minmax(0, 1fr); }
   .mg-canvas { height: 20rem; }
 }
+/* La carte : le plan au doigt, et la 3D qui suit au-dessus. */
+.engine-lab:has(.map-lab) { grid-template-columns: minmax(0, 1fr); }
+.engine-view:has(~ .editor .map-lab) { position: sticky; top: var(--bar); z-index: 4; aspect-ratio: auto; height: min(38vh, 24rem); }
+.map-lab { display: grid; gap: 0.6rem; padding: 0.75rem; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 12px; min-width: 0; }
+.map-lab p { margin: 0; }
+.map-lab h3 { margin: 0; font-size: 1rem; }
+.map-head { display: flex; flex-wrap: wrap; gap: 0.4rem 0.8rem; align-items: center; }
+.map-head > :last-child { margin-left: auto; }
+.map-body { display: grid; grid-template-columns: minmax(0, 26rem) minmax(0, 1fr); gap: 0.75rem; align-items: start; }
+.map-stage { display: grid; gap: 0.4rem; min-width: 0; }
+.map-plan { display: block; width: 100%; aspect-ratio: 1; border: 1px solid var(--border); border-radius: 10px; touch-action: none; }
+.map-zoom { display: flex; gap: 0.35rem; }
+.map-side { display: grid; gap: 0.6rem; min-width: 0; }
+.map-brushes { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.6rem, 1fr)); gap: 0.35rem; }
+.map-side .editor-field select { max-width: 16rem; }
+.map-next { display: flex; flex-wrap: wrap; gap: 0.5rem 0.8rem; align-items: center; }
+@media (max-width: 760px) {
+  .engine-view:has(~ .editor .map-lab) { top: 3.6rem; aspect-ratio: auto; height: 28vh; }
+  .map-body { grid-template-columns: minmax(0, 1fr); }
+  /* Les pinceaux juste au-dessus du plan : le pouce ne quitte pas l'écran. */
+  .map-side { display: contents; }
+  .map-brushes { order: -1; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .map-brushes .btn { flex-direction: column; gap: 0.1rem; padding: 0.35rem 0.2rem; font-size: 0.78rem; }
+}
 .editor-input input { width: 100%; min-width: 0; }
 .editor-field input[type='color'] { width: 3rem; height: 2rem; padding: 0.1rem; }
 .editor-files { margin: 0; }

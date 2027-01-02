@@ -10,6 +10,7 @@
 
 use engine_core::face::Mood;
 use engine_core::matter::Matter;
+use engine_map::Map;
 use glam::{IVec3, Mat4, Quat, Vec3};
 
 /// Au plus tant d'objets dans un document (un téléphone reste fluide).
@@ -209,6 +210,8 @@ pub struct Object {
     pub mood: Option<Mood>,
     /// Il cligne des yeux, respire et regarde le héros qui passe tout près (14q-2).
     pub alive: bool,
+    /// L'ensemble dont il fait partie : toucher un de ses objets les choisit tous. 0 : aucun.
+    pub set: u32,
 }
 
 /// Ce qui ne va pas dans un objet ou un document.
@@ -371,6 +374,7 @@ pub fn srgb_to_linear(c: u8) -> f32 {
 pub struct SceneDoc {
     objects: Vec<Object>,
     next_id: u32,
+    map: Option<Map>,
 }
 
 impl SceneDoc {
@@ -391,7 +395,54 @@ impl SceneDoc {
             return Err(DocError::DuplicateId);
         }
         let next_id = objects.last().map_or(0, |o| o.id.0.saturating_add(1));
-        Ok(Self { objects, next_id })
+        Ok(Self {
+            objects,
+            next_id,
+            map: None,
+        })
+    }
+
+    /// Le même document, avec cette carte (une carte vide ne compte pas).
+    pub fn with_map(mut self, map: Option<Map>) -> Self {
+        self.put_map(map);
+        self
+    }
+
+    /// Ses pièces et ses murs, s'il en a.
+    pub fn map(&self) -> Option<&Map> {
+        self.map.as_ref()
+    }
+
+    pub(crate) fn put_map(&mut self, map: Option<Map>) {
+        self.map = map.filter(|m| !m.is_empty());
+    }
+
+    /// Les objets, puis les sols et les murs de la carte comme autant d'objets fixes : ce que le mode jeu
+    /// fait vivre. Leurs numéros viennent après tous les autres.
+    pub(crate) fn whole(&self) -> Vec<Object> {
+        let walls = self.map.iter().flat_map(Map::solids).zip(0..);
+        let mut all = self.objects.clone();
+        all.extend(walls.map(|(s, n)| {
+            let (min, max) = (IVec3::from_array(s.min), IVec3::from_array(s.max));
+            Object {
+                id: ObjectId(self.next_id.saturating_add(n)),
+                name: "Mur".into(),
+                kind: ObjectKind::Cube,
+                position: IVec3::new((min.x + max.x) / 2, min.y, (min.z + max.z) / 2),
+                yaw: 0,
+                size: max - min,
+                color: s.color,
+                group: String::new(),
+                body: BodyKind::Fixed,
+                bounce: 0,
+                matter: None,
+                life: None,
+                mood: None,
+                alive: false,
+                set: 0,
+            }
+        }));
+        all
     }
 
     pub fn objects(&self) -> &[Object] {
@@ -458,6 +509,7 @@ mod tests {
             life: None,
             mood: None,
             alive: false,
+            set: 0,
         }
     }
 

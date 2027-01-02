@@ -27,6 +27,7 @@ fn thing(id: u32, kind: ObjectKind, at: [i32; 3], size: [i32; 3]) -> Object {
         life: None,
         mood: None,
         alive: false,
+        set: 0,
     }
 }
 

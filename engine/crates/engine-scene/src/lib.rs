@@ -15,6 +15,7 @@ mod components;
 pub mod demo;
 pub mod editor;
 mod footing;
+mod map_view;
 mod model;
 pub mod play;
 mod pose;
@@ -27,6 +28,7 @@ mod walk;
 pub use components::{
     Bones, Expression, Light, Material, Shape, Spin, Sprite, SpriteShape, Text, Transform,
 };
+pub use map_view::{MapView, Walls};
 pub use model::{
     ModelPiece, Near, fit_on_floor, follow_body, natural_size, show_size, shown_ray, whole_body,
 };

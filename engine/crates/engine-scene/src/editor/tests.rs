@@ -212,6 +212,7 @@ fn the_document_has_a_limit() {
             life: None,
             mood: None,
             alive: false,
+            set: 0,
         })
         .collect();
     let mut e = Editor::new();

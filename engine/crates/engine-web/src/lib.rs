@@ -19,6 +19,7 @@
 #![cfg(target_arch = "wasm32")]
 
 mod editor;
+mod map;
 mod play;
 
 use std::cell::Cell;
@@ -351,6 +352,8 @@ pub async fn start_engine(
         angle: engine_scene::Angle::default(),
         floor: demo::Floor::default(),
         editor_view: engine_scene::editor::EditorView::new(),
+        map_view: engine_scene::MapView::new(),
+        low_walls: false,
         models: editor::EditorModels::default(),
         playing: None,
         moving: None,
@@ -658,6 +661,10 @@ pub struct Engine {
     /// Le sol en damier de l'éditeur, retiré quand on regarde de côté (14p-3).
     floor: demo::Floor,
     editor_view: engine_scene::editor::EditorView,
+    /// Les sols et les murs de la carte, dans l'éditeur et pendant une partie.
+    map_view: engine_scene::MapView,
+    /// Dans l'éditeur, tous les murs coupés.
+    low_walls: bool,
     /// Les modèles importés placés avec l'éditeur, envoyés à la carte graphique.
     models: editor::EditorModels,
     /// La partie en cours (14i), jouée dans la scène « éditeur ».
@@ -677,6 +684,7 @@ impl Engine {
 
     /// Recopie la scène dans la description de l'image envoyée au rendu.
     fn collect(&mut self) {
+        self.sync_map();
         self.changed |= self.scene.frame(&mut self.frame);
     }
 
@@ -733,6 +741,7 @@ impl Engine {
         };
         // La scène a été vidée : la vue de l'éditeur repart de zéro.
         self.editor_view = engine_scene::editor::EditorView::new();
+        self.map_view = engine_scene::MapView::new();
         if which == demo::Demo::Showcase {
             self.spawn_shown();
         }

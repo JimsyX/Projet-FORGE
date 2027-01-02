@@ -171,7 +171,7 @@ impl PlayView {
             self.shown.resize_with(bodies.len(), || None);
         }
         for (i, (slot, body)) in self.shown.iter_mut().zip(bodies).enumerate() {
-            if !body.visible {
+            if !body.visible || play.is_wall(i) {
                 if let Some(old) = slot.take() {
                     despawn(scene, &old.entities);
                 }

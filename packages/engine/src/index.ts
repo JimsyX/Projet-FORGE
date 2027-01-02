@@ -9,6 +9,7 @@
  * Il ne dépend pas de Vite : l'application fournit `load` (voir apps/forge-web/src/engine.ts).
  */
 import { isEffectId, type EffectId } from './look.ts';
+import { mapFromBytes, mapToBytes, type MapApi, type MapData, type MapOp, type MapPlan } from './map.ts';
 import type { Matter } from './matter.ts';
 import { checkRecipes, RecipeError, type Recipe } from './recipe.ts';
 import { toEditorError, type EditorObject, type EditorShape, type EditorState, type GestureTarget, type NdcPoint } from './editor.ts';
@@ -301,8 +302,17 @@ export interface RawEngine {
   editorUndo(): boolean;
   editorRedo(): boolean;
   editorSetSnap(on: boolean): void;
-  editorState(): EditorState;
-  editorLoad(objects: EditorObject[]): number;
+  editorState(): Omit<EditorState, 'map'> & { map: Uint8Array | null };
+  editorLoad(objects: EditorObject[], map?: Uint8Array): number;
+  editorToggle(id: number): boolean;
+  editorBind(on: boolean): boolean;
+  editorRemoveChosen(): boolean;
+  editorDuplicateChosen(): boolean;
+  mapDraw(op: MapOp, more: boolean): boolean;
+  mapCancel(): boolean;
+  mapStarter(id?: string): boolean;
+  mapLowWalls(low: boolean): void;
+  mapPlan(): MapPlan | null;
   editorProject(x: number, y: number, z: number): Float32Array | undefined;
   playStart(setup: PlaySetup, luck?: number): void;
   playStop(): void;
@@ -412,7 +422,7 @@ export const REST_MS = 250;
 
 /** Ce qui lit le moteur sans rien y changer : tout autre appel réveille la boucle au repos. */
 const READS: ReadonlySet<PropertyKey> = new Set<keyof RawEngine>([
-  'info', 'stats', 'capture', 'editorPick', 'editorState', 'editorProject', 'playState', 'playSounds',
+  'info', 'stats', 'capture', 'editorPick', 'editorState', 'editorProject', 'mapPlan', 'playState', 'playSounds',
   'sampleModelBytes', 'assetInfo', 'assetSound', 'assetList', 'assetMoving', 'free',
 ]);
 
@@ -578,11 +588,20 @@ export interface EditorApi extends GestureTarget {
   update(object: EditorObject): void;
   remove(id: number): void;
   duplicate(id: number): number;
+  /** Ajoute un objet (et tout son ensemble) à ceux déjà choisis, ou l'en retire. */
+  toggle(id: number): boolean;
+  /** Lie les objets choisis en un ensemble, qui bougera d'un bloc (`true`), ou les sépare. */
+  bind(on: boolean): boolean;
+  /** Retire, ou copie, tous les objets choisis : une seule étape à annuler. */
+  removeChosen(): boolean;
+  duplicateChosen(): boolean;
+  /** La carte de la scène : pièces, murs, portes et fenêtres. */
+  readonly map: MapApi;
   undo(): boolean;
   redo(): boolean;
   setSnap(on: boolean): void;
-  /** Remplace tout le document (fichier ouvert, scène retrouvée) ; renvoie le nombre d'objets. */
-  load(objects: readonly EditorObject[]): number;
+  /** Remplace tout le document (fichier ouvert, scène retrouvée), avec sa carte ; renvoie le nombre d'objets. */
+  load(objects: readonly EditorObject[], map?: MapData): number;
   /** Où un point de la scène (en mètres) apparaît à l'écran (`null` s'il est derrière la caméra). */
   project(x: number, y: number, z: number): NdcPoint | null;
 }
@@ -615,7 +634,7 @@ export interface AddAssetOptions {
   realSize?: boolean;
 }
 
-const EMPTY_EDITOR: EditorState = { objects: [], selection: null, canUndo: false, canRedo: false, snap: true, revision: 0, gesture: false, missing: [] };
+const EMPTY_EDITOR: EditorState = { objects: [], selection: null, chosen: [], map: null, canUndo: false, canRedo: false, snap: true, revision: 0, gesture: false, missing: [] };
 
 const browserScheduler = (): Scheduler => ({
   request: (cb) => requestAnimationFrame(cb),
@@ -715,7 +734,11 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
   };
   const finite = (p: NdcPoint) => Number.isFinite(p.x) && Number.isFinite(p.y);
   const editor: EditorApi = {
-    state: () => (stopped ? EMPTY_EDITOR : raw.editorState()),
+    state: () => {
+      if (stopped) return EMPTY_EDITOR;
+      const { map, ...state } = raw.editorState();
+      return { ...state, map: map && mapFromBytes(map) };
+    },
     pick: (p) => {
       if (stopped || !finite(p)) return null;
       const id = raw.editorPick(p.x, p.y);
@@ -738,7 +761,18 @@ export async function startEngine(canvas: HTMLCanvasElement, options: StartOptio
     undo: () => order(false, () => raw.editorUndo()),
     redo: () => order(false, () => raw.editorRedo()),
     setSnap: (on) => order(undefined, () => raw.editorSetSnap(on)),
-    load: (objects) => order(0, () => raw.editorLoad([...objects])),
+    load: (objects, map) => order(0, () => raw.editorLoad([...objects], map === undefined ? undefined : mapToBytes(map))),
+    toggle: (id) => order(false, () => raw.editorToggle(id)),
+    bind: (on) => order(false, () => raw.editorBind(on)),
+    removeChosen: () => order(false, () => raw.editorRemoveChosen()),
+    duplicateChosen: () => order(false, () => raw.editorDuplicateChosen()),
+    map: {
+      draw: (op, more = false) => order(false, () => raw.mapDraw(op, more)),
+      cancel: () => void order(false, () => raw.mapCancel()),
+      starter: (id) => order(false, () => raw.mapStarter(id ?? undefined)),
+      lowWalls: (low) => order(undefined, () => raw.mapLowWalls(low)),
+      plan: () => (stopped ? null : raw.mapPlan()),
+    },
     project: (x, y, z) => {
       if (stopped) return null;
       const p = raw.editorProject(x, y, z);
@@ -1112,6 +1146,7 @@ export * from './content-key.ts';
 export { cardName, drawnBy, strongestCard, type DrawnBy } from './device.ts';
 export * from './editor.ts';
 export * from './look.ts';
+export * from './map.ts';
 export * from './matter.ts';
 export * from './recipe.ts';
 // Le format v2 des jeux (14g) : un seul fichier .forgejeu, lu par le lecteur universel.

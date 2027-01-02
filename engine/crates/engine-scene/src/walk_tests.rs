@@ -98,6 +98,7 @@ pub(crate) fn hero(asset: &Ready, life: Option<Life>) -> Object {
         life,
         mood: None,
         alive: false,
+        set: 0,
     }
 }
 

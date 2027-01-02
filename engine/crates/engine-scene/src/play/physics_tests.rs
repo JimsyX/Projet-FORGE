@@ -24,6 +24,7 @@ fn thing(id: u32, kind: ObjectKind, body: BodyKind, position: [i32; 3], size: [i
         life: None,
         mood: None,
         alive: false,
+        set: 0,
     }
 }
 

@@ -1,0 +1,8 @@
+[package]
+name = "engine-map"
+description = "Les cartes : un plan de pièces, ses murs calculés, et son fichier binaire compact."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true

@@ -1,10 +1,10 @@
 # Moteur graphique de l'écosystème (phase 14a). Voir docs/ENGINE.md.
-# Quatre crates : engine-core (temps, capacités, calculs), engine-render (wgpu, shaders),
+# Les crates : engine-core (temps, capacités, calculs), engine-map (cartes), engine-render (wgpu, shaders),
 # engine-scene (entités et composants, façade de bevy_ecs, phase 14b), engine-web (porte
 # d'entrée WebAssembly utilisée par Forge et, plus tard, Boreal).
 [workspace]
 resolver = "3"
-members = ["crates/engine-assets", "crates/engine-core", "crates/engine-render", "crates/engine-scene", "crates/engine-web"]
+members = ["crates/engine-assets", "crates/engine-core", "crates/engine-map", "crates/engine-render", "crates/engine-scene", "crates/engine-web"]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,6 +16,7 @@ publish = false
 [workspace.dependencies]
 engine-assets = { path = "crates/engine-assets" }
 engine-core = { path = "crates/engine-core" }
+engine-map = { path = "crates/engine-map" }
 engine-render = { path = "crates/engine-render" }
 engine-scene = { path = "crates/engine-scene" }
 glam = { version = "0.34", default-features = false, features = ["std", "bytemuck", "i32", "i64", "f64"] }
