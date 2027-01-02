@@ -46,12 +46,19 @@ const words = (nodes: Node[]) => nodes.map((n) => n.text || n.says).filter(Boole
 async function see(what: string | RegExp, { seconds = 20, scroll = true } = {}): Promise<Node> {
   const end = Date.now() + seconds * 1000 * slow;
   let last: Node[] = [];
+  let down = true;
+  let moved = '';
   for (let turn = 0; Date.now() < end; turn++) {
     last = screen();
     const found = last.find((n) => has(n, what) && n.h > 0);
     if (found) return found;
-    // Deux regards sur place, puis un défilement : vers le bas d'abord, puis de nouveau vers le haut.
-    if (scroll && turn > 1) shell(turn % 8 > 5 ? 'input swipe 300 400 300 1400 200' : 'input swipe 300 1100 300 600 300');
+    // Deux regards sur place, puis un défilement : vers le bas d'abord, puis vers le haut dès que plus rien ne bouge.
+    if (scroll && turn > 1) {
+      const now = last.map((n) => `${n.text}${n.y}`).join('|');
+      if (now && now === moved) down = !down;
+      moved = now;
+      shell(down ? 'input swipe 300 1100 300 600 300' : 'input swipe 300 400 300 1400 200');
+    }
     await wait(400);
   }
   throw new Error(`✗ Pas trouvé : ${what}\n  À l'écran : ${words(last).slice(0, 1500)}`);
