@@ -2,6 +2,8 @@ import { useSyncExternalStore } from 'react';
 
 /** Routeur minimal par ancre (#/…) : liens partageables, aucune dépendance. */
 export type Route =
+  /** Une conversation neuve : l'accueil de Forge (ADR-187). */
+  | { name: 'accueil' }
   | { name: 'creer' }
   | { name: 'questions' }
   | { name: 'coulisses' }
@@ -10,7 +12,9 @@ export type Route =
   | { name: 'mises-a-jour' }
   | { name: 'prochaines-sorties' }
   | { name: 'documentation'; page?: string }
-  | { name: 'assistant' }
+  /** Une conversation gardée ; sans numéro, la plus récente. */
+  | { name: 'assistant'; id?: string }
+  | { name: 'ia' }
   | { name: 'controle' }
   | { name: 'synchronisation' }
   | { name: 'forge' }
@@ -24,6 +28,10 @@ export type Route =
 export function parse(hash: string): Route {
   const [, a, b, c, d] = hash.replace(/^#/, '').split('/');
   switch (a) {
+    case 'creer':
+      return { name: 'creer' };
+    case 'ia':
+      return { name: 'ia' };
     case 'questions':
     case 'nouveau': // ancienne adresse du questionnaire complet
       return { name: 'questions' };
@@ -41,7 +49,7 @@ export function parse(hash: string): Route {
     case 'documentation':
       return { name: 'documentation', page: b ? decodeURIComponent(b) : undefined };
     case 'assistant':
-      return { name: 'assistant' };
+      return b ? { name: 'assistant', id: decodeURIComponent(b) } : { name: 'assistant' };
     case 'controle':
       return { name: 'controle' };
     case 'synchronisation':
@@ -68,14 +76,16 @@ export function parse(hash: string): Route {
       // « Mes personnages » (14q-3b) : #/personnages, ou l'un d'eux.
       return b ? { name: 'personnages', id: decodeURIComponent(b) } : { name: 'personnages' };
     default:
-      return { name: 'creer' };
+      return { name: 'accueil' };
   }
 }
 
 export function href(r: Route): string {
   switch (r.name) {
-    case 'creer':
+    case 'accueil':
       return '#/';
+    case 'assistant':
+      return `#/assistant${r.id ? `/${encodeURIComponent(r.id)}` : ''}`;
     case 'projet':
       return `#/projet/${encodeURIComponent(r.id)}${r.tab ? `/${r.tab}` : ''}`;
     case 'documentation':

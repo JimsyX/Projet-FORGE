@@ -1,6 +1,8 @@
 import { RULES, type Entry, type Plan, type Report } from '@eco/ai-conductor';
 import { useEffect, useRef, useState } from 'react';
 import { theConductor } from '../../abilities.ts';
+import { Card } from '../../components/ui.tsx';
+import { Icon } from '../../components/Icon.tsx';
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -39,12 +41,12 @@ export function ActionPlan({ text, plan, onDone, onRefuse, onTalk }: PlanProps) 
     <>
       <div className="bubble bubble-me"><p className="pre">{text}</p></div>
       <article className="bubble action-plan" aria-label="Plan proposé">
-        <p>Voici ce que je propose de faire :</p>
+        <p>Voici ce que je vais faire. Je commence quand tu es d’accord.</p>
         <ol>{plan.steps.map((s, i) => <li key={i}>{s.says}</li>)}</ol>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="row">
           <button className="btn btn-primary" disabled={busy || !!error} onClick={() => void approve()}>{busy ? 'En cours…' : 'D’accord, fais-le'}</button>
-          <button className="btn" disabled={busy} onClick={() => refuse(onRefuse)}>Non</button>
+          <button className="btn" disabled={busy} onClick={() => refuse(onRefuse)}>Non merci</button>
           <button className="link" disabled={busy} onClick={() => refuse(onTalk)}>Je voulais seulement en parler</button>
         </div>
       </article>
@@ -110,8 +112,7 @@ export function Journal() {
   const entries = useJournal();
   const [error, setError] = useState<string>();
   return (
-    <details className="chat-settings">
-      <summary>Ce que l’IA a fait, et ses règles</summary>
+    <Card title="Ce que l’IA a fait, et ses règles" icon="🛡️">
       <ol>{RULES.map((r) => <li key={r}>{r}</li>)}</ol>
       {error && <p className="error" role="alert">{error}</p>}
       {entries?.length ? (
@@ -126,6 +127,6 @@ export function Journal() {
       ) : (
         <p className="muted">Rien pour l’instant.</p>
       )}
-    </details>
+    </Card>
   );
 }

@@ -24,7 +24,7 @@ for (const size of ['32x32', '128x128', '256x256@2']) root(`test -s /usr/share/i
 async function forge(simple = false) {
   const start = Date.now();
   const page = await open(simple);
-  await page.see('Forge à l’écran', 'nav');
+  await page.see('Forge à l’écran', '.composer textarea');
   say(`ouvert en ${((Date.now() - start) / 1000).toFixed(1)} s${simple ? ', en affichage simple' : ''}`);
   return page;
 }

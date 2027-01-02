@@ -197,7 +197,7 @@ async function outlinePixels(page: Page) {
  * logicielle, chaque moteur allumé prend du calcul à l'ordinateur des tests, et les autres tests (dont
  * les mesures de temps) en pâtiraient.
  */
-const stopEngine = (page: Page) => page.goto('/');
+const stopEngine = (page: Page) => page.goto('/#/projets');
 
 async function phone(browser: Browser) {
   const context = await browser.newContext({ ...devices['Pixel 7'], baseURL: 'http://localhost:4173/' });
@@ -347,7 +347,7 @@ test('14g : le modèle placé revient après un rechargement, et la scène devie
   await stopEngine(page);
   const context = await browser.newContext({ ...devices['Pixel 7'], baseURL: 'http://localhost:4173/' });
   const bare = await context.newPage();
-  await bare.goto('/');
+  await bare.goto('/#/projets');
   await bare.evaluate(([key, text]) => localStorage.setItem(key!, text!), [STORAGE_KEY, scene]);
   const bareErrors = await openEditor(bare);
   await expect(editor(bare)).toHaveAttribute('data-editor-objects', '1');
@@ -358,7 +358,7 @@ test('14g : le modèle placé revient après un rechargement, et la scène devie
 
   // Avec le jeu entier : il s'ouvre avec sa maison, sans boîte grise.
   const other = await context.newPage();
-  await other.goto('/');
+  await other.goto('/#/projets');
   await other.evaluate((key) => localStorage.removeItem(key), STORAGE_KEY);
   const otherErrors = await openEditor(other);
   await other.getByTestId('editor-open-input').setInputFiles({ name: 'Ma scène.forgejeu', mimeType: 'application/zip', buffer: Buffer.from(bytes) });

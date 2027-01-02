@@ -241,14 +241,13 @@ test('15-3a · sur un téléphone : écrire du doigt, voir ses réglages, rien n
   await field(page, 'b1.subtitle').tap();
   await page.keyboard.type('Pâtisserie');
   await expect(field(page, 'b1.subtitle')).toHaveText('Pâtisserie');
-  // Les boutons du bloc choisi et le haut de la page se voient ensemble, au-dessus des onglets.
-  const tabs = (await page.getByRole('navigation', { name: 'Navigation (téléphone)' }).boundingBox())!;
+  // Les boutons du bloc choisi et le haut de la page se voient ensemble, sous la barre du haut.
   const bar = (await page.getByTestId('site-bar').boundingBox())!;
   const stage = (await page.getByTestId('site-stage').boundingBox())!;
   expect(bar.y + bar.height).toBeLessThanOrEqual(stage.y);
   expect(stage.height).toBeGreaterThan(300);
-  // Rien de la page ne passe sous les onglets : un toucher en bas ne change pas d'écran.
-  expect(stage.y + stage.height).toBeLessThanOrEqual(tabs.y);
+  // La page entière tient à l'écran.
+  expect(stage.y + stage.height).toBeLessThanOrEqual(844);
   // Glisser un bloc du doigt.
   const list = page.getByTestId('site-blocks');
   await list.scrollIntoViewIfNeeded();

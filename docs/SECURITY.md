@@ -152,7 +152,7 @@ Détail : [DOGFOODING](DOGFOODING.md) · ADR-076 à ADR-089, ADR-104 à ADR-110,
 
 ## 13. Interface (phase 13)
 
-- **Fenêtre d'autorisation** : elle reste opaque, sobre et au-dessus de tout (y compris de la palette d’actions et de la feuille « Plus »). Aucune animation d’ambiance ne la traverse (ADR-091, ADR-092).
+- **Fenêtre d'autorisation** : elle reste opaque, sobre et au-dessus de tout (y compris de la palette d’actions et du menu). Aucune animation d’ambiance ne la traverse (ADR-091, ADR-092).
 - **Palette d'actions (Ctrl K)** : elle ne fait que naviguer (pages et projets) ; elle ne déclenche aucune action sensible et ne s'ouvre pas pendant une demande d'autorisation.
 - **Aucune ressource externe** : les polices sont embarquées dans l'application ; un parcours complet vérifie qu'aucune requête ne sort vers Internet (ADR-093).
 - **Création rapide (13b)** : la phrase saisie est analysée **sur l'appareil** par des règles locales ; elle n'est envoyée à aucune IA ni à aucun service (ADR-095). Elle devient l'idée du projet (« pitch »), comme dans le questionnaire complet. Le relais vers « Toutes les questions » reste en mémoire et ne sert qu'une fois ; rien n'est écrit sur le disque avant la création du projet. Créer un projet passe par le même chemin que le questionnaire (`core.projects.create`), avec les mêmes contrôles.

@@ -42,7 +42,7 @@ const say = (id: string, texts: string[], tokens: number, stop = false) =>
   })()`);
 const textOf = ({ lines }: Said) => lines.map((l) => l.message?.content ?? '').join('');
 
-await read(`void (location.hash = '#/assistant')`);
+await read(`void (location.hash = '${step === 'parler' ? '#/assistant' : '#/ia'}')`);
 
 if (step === 'sans-modele') {
   // Un téléphone trop juste le sait avant de télécharger 2,5 Go, et Forge répond quand même sans IA.
@@ -76,7 +76,6 @@ if (step === 'sans-modele') {
   check(textOf(again).length > 0, `Pas de réponse au retour : ${JSON.stringify(again)}`);
   console.log('forge: de retour, le téléphone répond à nouveau');
   // La fenêtre d'accord est celle du système : c'est emulator.sh qui y répond, au doigt.
-  await read(`document.querySelector('details.chat-settings').open = true`);
   await press('Supprimer le modèle');
 } else if (step === 'supprimer') {
   await until('sans IA', `document.querySelector('.where')?.innerText.startsWith('Sans IA')`);

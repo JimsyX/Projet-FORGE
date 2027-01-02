@@ -30,9 +30,12 @@ test('sans IA : Forge répond avec ce qu’il sait, et explique comment en avoir
   const errors = watch(page);
   await page.route(LOCAL_AI, (route) => route.abort('connectionrefused'));
   const { name } = await createGameProject(page);
-  await page.goto('/#/assistant');
+  await page.goto('/#/');
   await expect(where(page)).toContainText('Sans IA');
-  await expect(page.getByRole('link', { name: 'ollama.com' })).toHaveAttribute('href', 'https://ollama.com/download');
+  await page.getByRole('link', { name: 'Ajouter une IA' }).click();
+  await expect(page.getByRole('link', { name: 'ollama.com' }).first()).toHaveAttribute('href', 'https://ollama.com/download');
+  await page.goBack();
+  await page.getByText('Plus d’idées').click();
 
   await page.getByRole('button', { name: 'Conception 3D', exact: true }).click();
   await expect(answers(page)).toContainText('Forge, sans IA');
@@ -46,6 +49,7 @@ test('sans IA : Forge répond avec ce qu’il sait, et explique comment en avoir
 
   // À propos d'un projet : ses propres réponses, toujours sans IA.
   await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
+  await page.getByText('Plus d’idées').click();
   await page.getByLabel('Projet concerné').selectOption({ label: name });
   await page.getByRole('button', { name: 'Combien de temps ?' }).click();
   await expect(answers(page)).toContainText('Effort estimé');
@@ -53,10 +57,24 @@ test('sans IA : Forge répond avec ce qu’il sait, et explique comment en avoir
   expect(errors).toEqual([]);
 });
 
+test('ouverte depuis Internet, la page ne cherche rien sur cet ordinateur : elle le dit (ADR-187)', async ({ page }) => {
+  const errors = watch(page);
+  const searched: string[] = [];
+  page.on('request', (r) => LOCAL_AI.test(r.url()) && searched.push(r.url()));
+  const site = 'http://forge.localhost:4173';
+  await page.goto(`${site}/#/ia`);
+  await expect(where(page)).toContainText('Sans IA');
+  await expect(page.getByText('Cette page vient d’Internet')).toBeVisible();
+  await page.goto(`${site}/#/`);
+  await expect(where(page)).toContainText('Sans IA');
+  expect(searched).toEqual([]);
+  expect(errors.filter((e) => !e.startsWith(`envoi vers ${site}/`))).toEqual([]);
+});
+
 test('un modèle ne se télécharge qu’avec ton accord, en annonçant son poids', async ({ page }) => {
   const errors = watch(page);
   const engine = await fakeOllama(page, () => 'Bonjour', { models: [] });
-  await page.goto('/#/assistant');
+  await page.goto('/#/ia');
   await expect(where(page)).toContainText('Sans IA');
   const list = page.getByRole('list', { name: 'Modèles proposés' });
   await expect(list.getByRole('listitem')).toHaveCount(4);
@@ -119,6 +137,7 @@ test('une conversation : au fil de l’eau, « Arrêter », gardée sur l’appa
   const engine = await fakeOllama(page, (b) => (b.messages.at(-1)!.content.includes('longue') ? long : 'Trois idées :\n\n*   **Un labyrinthe**\n\n*   Une course\n'), { wait: 25, models: ['qwen2.5:7b', 'qwen2.5:3b'] });
   await page.goto('/#/assistant');
   await expect(where(page)).toContainText('Sur ton appareil');
+  await page.getByText('Plus d’idées').click();
   await page.getByRole('button', { name: 'Trouve trois idées de petits jeux faciles à faire' }).click();
   await expect(answers(page).locator('li')).toHaveCount(2);
   await expect(answers(page).locator('strong')).toHaveText('Un labyrinthe');
@@ -151,22 +170,41 @@ test('une conversation : au fil de l’eau, « Arrêter », gardée sur l’appa
   // Gardée sur l'appareil, puis effacée pour de bon.
   await page.reload();
   await expect(page.locator('.bubble-me')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
+  await expect(page.getByRole('heading', { name: 'Que veux-tu créer ?' })).toBeVisible();
+  await page.getByText('Plus d’idées').click();
+  await page.getByRole('button', { name: 'Conception 3D', exact: true }).click();
+  await expect(answers(page)).toContainText('Forge, sans IA');
+  const menu = page.getByRole('navigation', { name: 'Menu de Forge' });
+  await page.getByRole('button', { name: 'Ouvrir le menu' }).click();
+  await expect(menu.locator('.menu-talks li')).toHaveCount(2);
   page.once('dialog', (d) => void d.dismiss());
-  await page.getByRole('button', { name: 'Tout effacer' }).click();
+  await menu.getByRole('button', { name: 'Tout effacer' }).click();
+  await expect(menu.locator('.menu-talks li')).toHaveCount(2);
+  await menu.getByRole('link', { name: /^Trouve/ }).click();
+  await expect(page).toHaveURL(/#\/assistant\/.+/);
   await expect(page.locator('.bubble-me')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Ouvrir le menu' }).click();
   page.once('dialog', (d) => void d.accept());
-  await page.getByRole('button', { name: /^Effacer « Trouve/ }).click();
+  await menu.getByRole('button', { name: /^Effacer « Trouve/ }).click();
+  await expect(menu.locator('.menu-talks li')).toHaveCount(1);
+  page.once('dialog', (d) => void d.accept());
+  await menu.getByRole('button', { name: /^Effacer «/ }).click();
+  await expect(menu.locator('.menu-talks li')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await expect(page.locator('.bubble-me')).toHaveCount(0);
   await page.reload();
-  await expect(page.locator('.chat-list li')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Que veux-tu créer ?' })).toBeVisible();
 
   // Les réglages : le modèle qui répond se choisit, et le journal ne garde jamais ce qui est écrit.
-  await page.getByText('Réglages de l’IA').click();
+  await page.goto('/#/ia');
   await expect(page.getByRole('table', { name: 'Modèles disponibles' })).toContainText('pas pour un projet à vendre');
   await page.getByLabel('Modèle pour la conversation').selectOption('qwen2.5:3b');
   await expect(where(page)).toContainText('qwen2.5:3b');
+  await page.goto('/#/');
   await say(page, 'Un petit texte pour mon écran de victoire, plein de joie');
   await expect(answers(page)).toContainText('qwen2.5:3b');
+  await page.goto('/#/ia');
   const journal = page.getByRole('table', { name: 'Journal de l’IA' });
   await expect(journal).toContainText('Conversation');
   await expect(journal).not.toContainText('victoire');
@@ -188,11 +226,10 @@ test.describe('au téléphone', () => {
     await expect.poll(async () => (await page.locator('.composer').boundingBox())!.y - ((await foot.boundingBox())!.y + (await foot.boundingBox())!.height)).toBeGreaterThan(0);
     await page.evaluate(() => window.scrollBy(0, -700));
     for (const part of [where(page), page.getByRole('button', { name: 'Envoyer' })]) await expect(part).toBeInViewport({ ratio: 1 });
-    const tabs = (await page.locator('.tabbar').boundingBox())!;
     const composer = (await page.locator('.composer').boundingBox())!;
-    expect(composer.y + composer.height).toBeLessThanOrEqual(tabs.y + 1);
+    expect(composer.y + composer.height).toBeLessThanOrEqual(845);
     // Rien ne dépasse sur le côté, réglages et journal ouverts compris (innerWidth, lui, s'élargirait avec la page).
-    await page.getByText('Réglages de l’IA').click();
+    await page.goto('/#/ia');
     await expect(page.getByRole('table', { name: 'Journal de l’IA' }).getByRole('row')).toHaveCount(2);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   });
@@ -216,7 +253,7 @@ test('dans l’application : l’IA distante est éteinte, et seule la fenêtre 
   await expect(answers(page)).toContainText('Copier');
   await expect(answers(page)).not.toContainText('Arrêtée');
 
-  await page.getByText('Réglages de l’IA').click();
+  await page.goto('/#/ia');
   const mode = page.getByLabel('Mode de l’IA');
   await expect(mode).toHaveValue('local-only');
   await page.evaluate(() => ((window as unknown as { system: { systemAnswer: boolean } }).system.systemAnswer = false));
@@ -244,7 +281,7 @@ test('une action : le plan d’abord, puis l’accord ; tout est noté et s’an
   // Refusé : rien n'est créé.
   await say(page, 'Crée un site pour mon restaurant');
   await expect(plan.getByRole('listitem')).toHaveCount(1);
-  await plan.getByRole('button', { name: 'Non' }).click();
+  await plan.getByRole('button', { name: 'Non merci' }).click();
   await expect(plan).toHaveCount(0);
   await page.goto('/#/projets');
   await expect(page.getByText('Chez Élise')).toHaveCount(0);
@@ -263,7 +300,7 @@ test('une action : le plan d’abord, puis l’accord ; tout est noté et s’an
   // Le journal reste, même après avoir rouvert Forge.
   await page.goto('/#/assistant');
   await page.reload();
-  await page.getByText('Ce que l’IA a fait, et ses règles').click();
+  await page.goto('/#/ia');
   const log = page.getByRole('list', { name: 'Journal de l’IA' });
   await expect(log.getByRole('listitem')).toHaveCount(3);
   await expect(log).toContainText('annulé');

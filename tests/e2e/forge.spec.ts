@@ -89,7 +89,7 @@ async function freezeLikeDesktop(page: Page) {
 
 test.beforeEach(async ({ page }) => {
   // Chaque test part d'un stockage vide.
-  await page.goto('/');
+  await page.goto('/#/creer');
   await page.evaluate(() => localStorage.clear());
 });
 
@@ -240,7 +240,7 @@ test('création rapide : une phrase, trois questions au plus, projet prêt', asy
     clicks++;
     await page.getByRole('button', { name }).first().click();
   };
-  await page.goto('/');
+  await page.goto('/#/creer');
   await expect(page.getByRole('heading', { name: /Que veux-tu forger/ })).toBeVisible();
   const started = Date.now();
   await page.getByLabel('Ton idée').fill('un site pour présenter mes photos de voyage');
@@ -290,7 +290,7 @@ test('création rapide : une phrase, trois questions au plus, projet prêt', asy
 
 test('création rapide : un modèle, puis correction d’un choix', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto('/');
+  await page.goto('/#/creer');
   await page.getByRole('button', { name: /Vitrine élégante/ }).click();
   // Un modèle ne pose aucune question : on arrive directement au nom.
   await expect(page.getByLabel('Nom du projet')).toHaveValue('Ma vitrine');
@@ -303,7 +303,8 @@ test('création rapide : un modèle, puis correction d’un choix', async ({ pag
   await page.getByRole('link', { name: /Ouvrir mon projet/ }).click();
   await expect(page.getByRole('heading', { name: /Carnet de braise/ })).toBeVisible();
   // Le projet apparaît ensuite dans « Reprendre ».
-  await page.goto('/');
+  await page.goto('/#/projets');
+  await page.goto('/#/creer');
   await expect(page.getByRole('heading', { name: 'Reprendre' })).toBeVisible();
   await expect(page.getByRole('link', { name: /Carnet de braise/ })).toBeVisible();
   expect(errors).toEqual([]);
@@ -311,7 +312,7 @@ test('création rapide : un modèle, puis correction d’un choix', async ({ pag
 
 test('création rapide : idée non reconnue, puis « Toutes les questions » reprend ce qui est compris', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto('/');
+  await page.goto('/#/creer');
   await page.getByLabel('Ton idée').fill('un truc sympa');
   await page.getByRole('button', { name: /^Forger/ }).click();
   // Le type n'a pas été compris : c'est la première question.
@@ -323,13 +324,14 @@ test('création rapide : idée non reconnue, puis « Toutes les questions » rep
   await expect(page.getByRole('heading', { name: 'Toutes les questions' })).toBeVisible();
   // Le questionnaire complet ne repose pas la question du type.
   await expect(page.getByRole('heading', { name: 'Que veux-tu créer ?' })).toBeHidden();
-  await expect(page.getByRole('link', { name: 'Créer', exact: true }).first()).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('button', { name: 'Ouvrir le menu' }).click();
+  await expect(page.getByRole('link', { name: 'Créer', exact: true })).toHaveAttribute('aria-current', 'page');
   expect(errors).toEqual([]);
 });
 
 test('projet simplifié : mode Débutant, prochaine étape, progression gardée, mode Expert', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto('/');
+  await page.goto('/#/creer');
   await page.getByRole('button', { name: /Vitrine élégante/ }).click();
   await page.getByRole('button', { name: /^Forger/ }).click();
   await page.getByRole('link', { name: /Ouvrir mon projet/ }).click();
@@ -381,7 +383,7 @@ test('projet simplifié : mode Débutant, prochaine étape, progression gardée,
   await page.getByRole('radio', { name: 'Débutant' }).click();
 
   // « Reprendre » montre l'avancement et la prochaine étape.
-  await page.goto('/');
+  await page.goto('/#/creer');
   const row = page.getByRole('link', { name: /Ma vitrine/ });
   await expect(row).toContainText('Prochaine étape');
   await expect(row.getByRole('img', { name: /avancement \d+ %/ })).toBeVisible();
@@ -397,7 +399,9 @@ test('projet simplifié : mode Débutant, prochaine étape, progression gardée,
 test('une idée que Forge ne sait pas encore mener au bout : il le dit, et propose ce qui marche', async ({ page }) => {
   const errors = watchErrors(page);
   const say = async (text: string) => {
-    await page.goto('/');
+    // Repartir d'une page neuve.
+    await page.goto('/#/projets');
+    await page.goto('/#/creer');
     await page.getByLabel('Ton idée').fill(text);
     await page.keyboard.press('Enter');
   };
@@ -512,41 +516,51 @@ test('projet de jeu sur téléphone : chaque prochaine étape mène quelque part
   await expect(page.getByText('Toutes les étapes sont faites 🎉')).toBeVisible();
 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await page.goto('/');
+  await page.goto('/#/creer');
   await expect(page.locator('a.project', { hasText: name }).locator('small').first()).toContainText('Plan terminé');
   expect(errors).toEqual([]);
 });
 
-test('affichage mobile : onglets en bas et feuille « Plus »', async ({ page }) => {
-  const errors = watchErrors(page);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: /Que veux-tu forger/ })).toBeVisible();
-  const tabs = page.getByRole('navigation', { name: 'Navigation (téléphone)' });
-  await expect(page.getByRole('navigation', { name: 'Navigation principale' })).toBeHidden();
-  // La barre d'onglets reste collée en bas de l'écran.
-  const box = await tabs.boundingBox();
-  expect(box && Math.round(box.y + box.height)).toBe(844);
-  await tabs.getByRole('link', { name: 'Projets' }).click();
-  await expect(page.getByRole('heading', { name: 'Projets' })).toBeVisible();
-  await expect(tabs.getByRole('link', { name: 'Projets' })).toHaveAttribute('aria-current', 'page');
-  const plus = tabs.getByRole('button', { name: 'Plus' });
-  await plus.click();
-  const sheet = page.getByRole('navigation', { name: 'Plus' });
-  // Échap referme la feuille et rend le focus au bouton « Plus ».
-  await expect(sheet.getByRole('button', { name: 'Fermer' })).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(sheet).toBeHidden();
-  await expect(plus).toBeFocused();
-  await expect(plus).toHaveAttribute('aria-expanded', 'false');
-  await plus.click();
-  await sheet.getByRole('link', { name: /Coulisses/ }).click();
-  await expect(page.getByRole('heading', { name: 'Coulisses' })).toBeVisible();
-  await expect(sheet).toBeHidden();
-  // Aucun élément ne dépasse en largeur (pas de défilement horizontal).
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  expect(errors).toEqual([]);
-});
+for (const [where, size] of [['téléphone', { width: 390, height: 844 }], ['ordinateur', { width: 1360, height: 900 }]] as const) {
+  test(`le menu caché (${where}) : il mène partout, se ferme d'une touche et rend le focus (ADR-187)`, async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.setViewportSize(size);
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: /Que veux-tu créer/ })).toBeVisible();
+    const open = page.getByRole('button', { name: 'Ouvrir le menu' });
+    const menu = page.getByRole('navigation', { name: 'Menu de Forge' });
+    await expect(page.getByRole('navigation')).toHaveCount(0);
+    await open.click();
+    // Derrière lui, la page ne répond plus : ni au clavier, ni au lecteur d'écran.
+    await expect(menu.getByRole('button', { name: 'Fermer le menu' })).toBeFocused();
+    await expect(page.locator('main')).toHaveAttribute('inert', '');
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(open).toBeFocused();
+    await expect(open).toHaveAttribute('aria-expanded', 'false');
+
+    const pages = ['Créer', 'Projets', 'Conception 3D', 'Mes personnages', 'BoréalFX', 'Réglages de l’IA', 'Contrôle', 'Mises à jour', 'Synchronisation', 'Améliorer Forge', 'Coulisses', 'Documentation', 'Prochaines sorties'];
+    for (const name of pages) {
+      await open.click();
+      const link = menu.getByRole('link', { name, exact: true });
+      // « Tout le reste de Forge » est replié, sauf si la page ouverte en fait partie.
+      if (!(await link.isVisible())) await menu.getByText('Tout le reste de Forge').click();
+      await link.click();
+      await expect(menu).toBeHidden();
+      await expect(page.locator('main h1, main h2').first()).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), name).toBeLessThanOrEqual(size.width);
+    }
+    await open.click();
+    await expect(menu.getByRole('link', { name: 'Prochaines sorties' })).toHaveAttribute('aria-current', 'page');
+    await expect(menu.getByRole('link')).toHaveCount(pages.length);
+    // Toucher à côté ferme aussi.
+    await page.mouse.click(size.width - 5, 400);
+    await expect(menu).toBeHidden();
+    await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
+    await expect(page.getByRole('heading', { name: /Que veux-tu créer/ })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
 
 test('une page dont le fichier manque ne fait pas tomber Forge : le menu reste, et recharger la rend', async ({ page }) => {
   // Après une mise à jour, une page ouverte depuis longtemps demande des fichiers qui ont changé de nom.
@@ -556,9 +570,13 @@ test('une page dont le fichier manque ne fait pas tomber Forge : le menu reste, 
   await expect(problem).toBeVisible({ timeout: 15_000 });
   // Le rechargement automatique n'a lieu qu'une fois : l'écran le dit au lieu de tourner en boucle.
   await expect(page.getByTestId('page-retry')).toHaveCount(0);
-  const menu = page.getByRole('navigation', { name: 'Navigation principale' });
+  const menu = page.getByRole('navigation', { name: 'Menu de Forge' });
+  const open = page.getByRole('button', { name: 'Ouvrir le menu' });
+  await open.click();
   await menu.getByRole('link', { name: 'Projets' }).click();
   await expect(page.getByRole('heading', { name: 'Projets' })).toBeVisible();
+  await open.click();
+  await menu.getByText('Tout le reste de Forge').click();
   await menu.getByRole('link', { name: 'Documentation' }).click();
   await expect(problem).toBeVisible();
   await page.unroute('**/assets/Docs-*.js');
@@ -576,7 +594,7 @@ test('démarrage rapide, même sur un téléphone lent', async ({ browser }) => 
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   const t0 = Date.now();
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: /Que veux-tu forger/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Que veux-tu créer/ })).toBeVisible();
   const shown = Date.now() - t0;
   const scripts = await page.evaluate(() => (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter((r) => r.name.endsWith('.js')).map((r) => ({ name: r.name.split('/').pop()!, size: r.decodedBodySize })));
   const total = scripts.reduce((a, r) => a + r.size, 0);
@@ -596,7 +614,7 @@ test('palette d’actions (Ctrl K) et polices intégrées', async ({ page }) => 
     if (!['localhost', '127.0.0.1'].includes(url.hostname) && url.protocol.startsWith('http')) external.push(r.url());
   });
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: /Que veux-tu forger/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Que veux-tu créer/ })).toBeVisible();
   await page.keyboard.press('Control+k');
   const palette = page.getByRole('dialog', { name: 'Palette d’actions' });
   await expect(palette).toBeVisible();
@@ -912,7 +930,7 @@ test('Supprimer un projet : le doigt maintenu montre la corbeille, un refus gard
 
   // Depuis l'accueil (« Reprendre »), au clavier : il quitte la liste sans recharger la page.
   await createProject(page);
-  await page.goto('/#/');
+  await page.goto('/#/creer');
   await expect(row).toHaveCount(1);
   await row.focus();
   await page.keyboard.press('Delete');
@@ -1027,7 +1045,7 @@ async function openPackage(page: Page, text: string, password?: string) {
   await page.getByLabel('Paquet de synchronisation').setInputFiles({ name: 'forge-sync.json', mimeType: 'application/json', buffer: Buffer.from(text) });
   if (password) {
     await page.getByLabel('Mot de passe du paquet reçu').fill(password);
-    await page.getByRole('button', { name: 'Ouvrir' }).click();
+    await page.getByRole('button', { name: 'Ouvrir', exact: true }).click();
   }
   await expect(page.getByLabel('Plan de synchronisation')).toBeVisible({ timeout: 20_000 });
 }
@@ -1115,7 +1133,7 @@ test('Synchronisation entre deux appareils : paquet chiffré, conflit tranché p
   await b.goto('/#/synchronisation');
   await b.getByLabel('Paquet de synchronisation').setInputFiles({ name: 'p.json', mimeType: 'application/json', buffer: Buffer.from(encrypted) });
   await b.getByLabel('Mot de passe du paquet reçu').fill('pas le bon');
-  await b.getByRole('button', { name: 'Ouvrir' }).click();
+  await b.getByRole('button', { name: 'Ouvrir', exact: true }).click();
   await expect(b.getByRole('status').filter({ hasText: 'Mot de passe incorrect' })).toBeVisible();
   await expect(b.getByLabel('Plan de synchronisation')).toHaveCount(0);
 

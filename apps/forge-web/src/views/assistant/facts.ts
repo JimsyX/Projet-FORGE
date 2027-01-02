@@ -55,7 +55,7 @@ export const QUICK = {
 } as const;
 
 /** Des demandes que l'IA sait faire, avec ton accord (un test vérifie que chacune donne un plan). */
-export const ACTIONS = ['Crée un jeu de plateforme, puis joue', 'Crée une chaise en bois', 'Ouvre mes personnages'] as const;
+export const ACTIONS = ['Crée un jeu de plateforme, puis renomme-le en Le grand saut et joue', 'Crée un site pour mon restaurant', 'Crée une chaise en bois'] as const;
 
 /** Des idées de messages pour l'IA. */
 export const IDEAS = ['Trouve trois idées de petits jeux faciles à faire', 'Aide-moi à trouver un nom pour mon jeu', 'Explique-moi ce qu’est un moteur graphique'] as const;
