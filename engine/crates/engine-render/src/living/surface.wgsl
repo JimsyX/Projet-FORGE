@@ -16,15 +16,17 @@ struct VertexOut {
 };
 
 @vertex
-fn vs_main(v: VertexIn, i: InstanceIn) -> VertexOut {
+fn vs_main(raw: VertexIn, i: InstanceIn) -> VertexOut {
     var out: VertexOut;
-    let world = to_world(v, i);
+    let v = opened(raw);
+    let model = placed(i);
+    let world = vec4<f32>(model * vec4<f32>(v.position, 1.0), 1.0);
     out.clip = g.view_proj * world;
     out.world = world.xyz;
-    let size = vec3<f32>(length(i.model_0.xyz), length(i.model_1.xyz), length(i.model_2.xyz));
+    let size = vec3<f32>(length(model[0]), length(model[1]), length(model[2]));
     out.local = v.position * size;
     out.local_normal = v.normal / size;
-    out.normal = world_normal(v, i);
+    out.normal = turned_normal(v, model);
     out.color = v.color * i.color.rgb;
     out.settings = vec4<f32>(i.color.a, i.params.x, i.params.y, i.params.w);
     out.uv = vec3<f32>(v.uv, i.params.z);

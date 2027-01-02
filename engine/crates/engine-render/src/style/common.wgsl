@@ -1,5 +1,5 @@
 // Partie commune aux passes des styles graphiques (phase 14k-1), placée devant chacune d'elles.
-// `Globals`, `VertexIn` et `InstanceIn` sont ceux de scene.wgsl ; `Style` porte les réglages
+// `Globals` est celui de scene.wgsl ; les objets arrivent par vertex.wgsl ; `Style` porte les réglages
 // du style, la caméra et le soleil.
 
 struct Globals {
@@ -33,33 +33,3 @@ struct Style {
     back: vec4<f32>,
     sun_matrix: mat4x4<f32>,
 };
-
-struct VertexIn {
-    @location(0) position: vec3<f32>,
-    @location(1) normal: vec3<f32>,
-    @location(2) color: vec3<f32>,
-    @location(9) uv: vec2<f32>,
-};
-
-struct InstanceIn {
-    @location(3) model_0: vec4<f32>,
-    @location(4) model_1: vec4<f32>,
-    @location(5) model_2: vec4<f32>,
-    @location(6) model_3: vec4<f32>,
-    // rgb : couleur, a : force des reflets.
-    @location(7) color: vec4<f32>,
-    // x : finesse des reflets, y : lumière propre, z : 1 = sans éclairage.
-    @location(8) params: vec4<f32>,
-};
-
-fn to_world(v: VertexIn, i: InstanceIn) -> vec4<f32> {
-    return mat4x4<f32>(i.model_0, i.model_1, i.model_2, i.model_3) * vec4<f32>(v.position, 1.0);
-}
-
-// La normale se divise par l'échelle au carré de chaque axe (voir scene.wgsl).
-fn world_normal(v: VertexIn, i: InstanceIn) -> vec3<f32> {
-    let c0 = i.model_0.xyz;
-    let c1 = i.model_1.xyz;
-    let c2 = i.model_2.xyz;
-    return mat3x3<f32>(c0, c1, c2) * (v.normal / vec3<f32>(dot(c0, c0), dot(c1, c1), dot(c2, c2)));
-}

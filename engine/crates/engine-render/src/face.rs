@@ -8,7 +8,7 @@ use std::sync::Arc;
 use engine_core::face::Morph;
 use engine_core::frame::MeshId;
 
-use crate::mesh::{Vertex, WHITE};
+use crate::mesh::{Packed, Vertex, WHITE};
 
 /// Un visage plus petit que cela à l'écran (en points) reste au repos : on n'y verrait rien.
 pub(crate) const SMALLEST: f32 = 14.0;
@@ -37,7 +37,7 @@ struct Copy {
 pub(crate) struct Faces {
     copies: HashMap<(u64, MeshId), Copy>,
     images: u64,
-    scratch: Vec<Vertex>,
+    scratch: Vec<Packed>,
 }
 
 impl Faces {
@@ -58,7 +58,7 @@ impl Faces {
         weights: &Arc<[f32]>,
     ) {
         let used = self.images;
-        let size = shape.morph.count() * std::mem::size_of::<Vertex>();
+        let size = shape.morph.count() * std::mem::size_of::<Packed>();
         let kept = (self.copies.get_mut(&key)).filter(|c| c.vertices.size() == size as u64);
         if let Some(copy) = kept {
             copy.used = used;
@@ -85,12 +85,17 @@ impl Faces {
         }
         self.scratch.clear();
         shape.morph.moved(weights, |i, position, normal| {
-            self.scratch.push(Vertex {
-                position,
-                normal,
-                color: WHITE,
-                uv: shape.uvs.get(i).copied().unwrap_or_default(),
-            });
+            let uv = shape.uvs.get(i).copied().unwrap_or_default();
+            let color = WHITE;
+            self.scratch.push(
+                Vertex {
+                    position,
+                    normal,
+                    color,
+                    uv,
+                }
+                .into(),
+            );
         });
         if let Some(copy) = self.copies.get(&key) {
             queue.write_buffer(&copy.vertices, 0, bytemuck::cast_slice(&self.scratch));

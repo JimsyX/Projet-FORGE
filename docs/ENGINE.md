@@ -139,6 +139,17 @@ apps/forge-web/src/views/EngineLab.tsx   Page « BoréalFX »
   Avec une vraie carte graphique, le gain au repos est le même en ordres de dessin ; le gain en batterie reste **à mesurer sur ton téléphone**.
 - **Limite** : pendant une partie sur un appareil lent, une image devenue fixe garde la finesse du mouvement (changer de taille à chaque reprise ferait un à-coup).
 
+## 4 bis 01. Dessiner seulement ce qui se voit (ADR-192)
+
+> **En clair** : le moteur laisse de côté ce qui est derrière toi et simplifie ce qui est trop loin pour qu'on en voie les détails. L'image est la même, le travail bien moindre.
+
+- **Hors du champ** (`detail.rs`, `Field`) : la boîte de chaque objet est comparée aux six côtés de la vue, avec un peu de marge. Les ombres ont leur propre tri, fait depuis le soleil : un objet derrière toi peut encore faire de l'ombre devant.
+- **Versions allégées** (`Levels`) : à l'envoi d'une forme de plus de 1 500 triangles, les sommets tombés dans la même case d'une grille de 96, 48 ou 24 cases se rejoignent. Une version ne sert que si une case tient dans un point de l'écran. Elle garde les mêmes sommets : squelette et expressions fonctionnent pareil.
+- **Ce qui reste entier** : les formes simples, les images découpées (cheveux, cils), et toute forme qui perdrait plus de 5 % de sa surface.
+- **Rangé serré** (`vertex.wgsl`) : 24 octets par sommet au lieu de 44 (normale sur un octaèdre, à moins de deux centièmes de degré), 84 par objet au lieu de 100, triangles sur deux octets quand c'est possible.
+- **Vérifié** (`tests/lean.rs`) : trois rendus dessinés en entier puis allégés, 6 % des triangles, moins de 0,2 % de points différents ; l'ombre d'un objet hors du champ est là. Les images de référence n'ont pas changé.
+- **Mesurer** : `cargo test --release -p engine-render --test mesure -- --ignored --nocapture`.
+
 ## 4 bis. Rendu 3D et 2D (14c)
 
 > **En clair** : la scène décrit **quoi** dessiner (des formes, leurs matières, des lampes, une caméra, des images 2D et du texte) dans une simple liste de données ; le rendu la dessine en trois temps : la 3D, puis la couche 2D par-dessus, puis une passe d'effets qui recopie l'image vers l'écran.

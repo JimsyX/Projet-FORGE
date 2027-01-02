@@ -15,11 +15,14 @@ use engine_core::recipe::{MAX_RECIPES, MAX_VALUES, Recipe, RecipeProblem, check_
 use engine_core::rig::{BoneRows, Grip};
 
 use crate::bend::{self, BendKit, Skin};
+use crate::detail::{Field, Levels};
 use crate::face::{self, Faces, Shape};
 use crate::font;
-use crate::mesh::{self, Vertex};
+use crate::mesh::{self, Packed};
 use crate::recipe::Prepared;
-use crate::style::{self, Bounds, DEFAULT_SHADOW_SIZE, PostEffect, StyleKit, StyleUniforms};
+use crate::style::{
+    self, Bounds, DEFAULT_SHADOW_SIZE, PostEffect, StyleKit, StyleUniforms, SunView,
+};
 
 /// Format de la profondeur : disponible partout, WebGL2 compris.
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
@@ -49,11 +52,12 @@ struct PostUniforms {
     params: [f32; 4],
 }
 
-/// Un objet 3D tel que le shader le reçoit : matrice, couleur et réglages du matériau.
+/// Un objet 3D tel que le shader le reçoit (vertex.wgsl) : sa matrice, sans la quatrième ligne qui est
+/// toujours la même, sa couleur et les réglages du matériau.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub(crate) struct Instance {
-    model: [[f32; 4]; 4],
+    model: BoneRows,
     color: [f32; 4],
     params: [f32; 4],
     /// Une peau qui se plie : où commencent ses os.
@@ -61,9 +65,9 @@ pub(crate) struct Instance {
 }
 
 impl Instance {
-    const ATTRIBUTES: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
-        3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
-        8 => Float32x4, 12 => Uint32
+    const ATTRIBUTES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
+        3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 7 => Float32x4, 8 => Float32x4,
+        12 => Uint32
     ];
 
     /// `bent` : avec les os (la dernière place).
@@ -77,9 +81,15 @@ impl Instance {
     }
 }
 
+/// Les trois premières lignes d'une matrice.
+fn rows(m: &Mat4) -> BoneRows {
+    let [x, y, z, _] = m.transpose().to_cols_array_2d();
+    [x, y, z]
+}
+
 /// Ce que reçoit un programme qui dessine des objets : sommets, objets, et la peau s'ils se plient.
 pub(crate) fn object_layouts(bent: bool) -> Vec<wgpu::VertexBufferLayout<'static>> {
-    let mut layouts = vec![Vertex::layout(), Instance::layout(bent)];
+    let mut layouts = vec![Packed::layout(), Instance::layout(bent)];
     layouts.extend(bent.then(bend::layout));
     layouts
 }
@@ -219,7 +229,8 @@ pub fn supported_sample_count(adapter: &wgpu::Adapter, wanted: u32) -> u32 {
 struct GpuMesh {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
-    index_count: u32,
+    /// Ses versions, de la plus détaillée à la plus simple.
+    levels: Levels,
     index_format: wgpu::IndexFormat,
     bytes: u64,
     /// Boîte de la forme, pour cadrer les ombres des styles.
@@ -284,12 +295,14 @@ struct Draw {
     bent: bool,
     /// Le personnage dont c'est le visage (14q-2) : sa peau n'est qu'à lui.
     face: Option<u64>,
+    /// Quelle version de la forme (`detail.rs`).
+    level: u8,
     range: Range<u32>,
 }
 
 /// La clé de tri d'un objet : les objets semblables se suivent. Le nombre ne sert qu'aux objets
 /// qu'on voit à travers : le plus lointain d'abord ([`far_first`]). Viennent ensuite la recette, puis
-/// les peaux qui se plient ; à la fin, le personnage dont c'est le visage.
+/// les peaux qui se plient ; à la fin, le personnage dont c'est le visage et la version de la forme.
 type BatchKey = (
     Turn,
     u32,
@@ -299,6 +312,7 @@ type BatchKey = (
     MeshKind,
     Option<TextureId>,
     Option<u64>,
+    u8,
 );
 
 /// Plus `distance` est grande, plus le nombre est petit. (Les bits d'un nombre à virgule positif
@@ -351,7 +365,7 @@ fn instance(item: &DrawItem, turn: Turn, time: f64) -> Instance {
         None => (m.specular, [m.shininess, m.emissive, lighting(&m), cut]),
     };
     Instance {
-        model: item.model.to_cols_array_2d(),
+        model: rows(&item.model),
         color: [m.color.x, m.color.y, m.color.z, force],
         params,
         bones: item.bones.unwrap_or(0),
@@ -719,9 +733,14 @@ pub struct Renderer {
     batch: Vec<Instance>,
     order: Vec<(BatchKey, u32)>,
     draws: Vec<Draw>,
-    /// Les contours : une forme (et de qui c'est le visage), la place de son instance, et si elle se
-    /// plie.
-    outlines: Vec<((MeshKind, Option<u64>), u32, bool)>,
+    /// Les objets qui font de l'ombre, vus du soleil : les premiers du tampon d'instances.
+    casts: Vec<Draw>,
+    /// La boîte de chaque objet de l'image.
+    places: Vec<Option<Bounds>>,
+    /// Voir [`Self::set_whole`].
+    whole: bool,
+    /// Les contours.
+    outlines: Vec<Draw>,
     quad_data: Vec<QuadInstance>,
 }
 
@@ -913,12 +932,13 @@ impl Renderer {
             .iter()
             .map(|&kind| {
                 let (vertices, indices) = mesh::build(kind);
+                let packed: Vec<Packed> = vertices.iter().map(|&v| v.into()).collect();
                 GpuMesh {
                     vertices: filled_buffer(
                         device,
                         queue,
                         "maillage:sommets",
-                        bytemuck::cast_slice(&vertices),
+                        bytemuck::cast_slice(&packed),
                         wgpu::BufferUsages::VERTEX,
                     ),
                     indices: filled_buffer(
@@ -928,7 +948,7 @@ impl Renderer {
                         bytemuck::cast_slice(&indices),
                         wgpu::BufferUsages::INDEX,
                     ),
-                    index_count: indices.len() as u32,
+                    levels: Levels::whole(indices.len() as u32),
                     index_format: wgpu::IndexFormat::Uint16,
                     bytes: 0,
                     bounds: Bounds::of(vertices.iter().map(|v| v.position.into())),
@@ -1141,6 +1161,9 @@ impl Renderer {
             batch: Vec::new(),
             order: Vec::new(),
             draws: Vec::new(),
+            casts: Vec::new(),
+            places: Vec::new(),
+            whole: false,
             outlines: Vec::new(),
             quad_data: Vec::new(),
         }
@@ -1209,8 +1232,22 @@ impl Renderer {
         if indices.iter().any(|&i| i as usize >= vertices.len()) {
             return Err(UploadError::IndexOutOfRange);
         }
+        let mut indices = indices.to_vec();
+        let levels = Levels::build(positions, &mut indices);
+        let vertices: Vec<Packed> = vertices.into_iter().map(Packed::from).collect();
         let vertex_bytes: &[u8] = bytemuck::cast_slice(&vertices);
-        let index_bytes: &[u8] = bytemuck::cast_slice(indices);
+        // Deux octets suffisent à désigner un sommet tant qu'ils sont moins de 65 535 (le dernier numéro
+        // a un autre sens pour la carte graphique).
+        let short: Vec<u16> = if vertices.len() < usize::from(u16::MAX) {
+            indices.iter().map(|&i| i as u16).collect()
+        } else {
+            Vec::new()
+        };
+        let (index_bytes, index_format): (&[u8], _) = if short.is_empty() {
+            (bytemuck::cast_slice(&indices), wgpu::IndexFormat::Uint32)
+        } else {
+            (bytemuck::cast_slice(&short), wgpu::IndexFormat::Uint16)
+        };
         let max = device.limits().max_buffer_size;
         if vertex_bytes.len() as u64 > max || index_bytes.len() as u64 > max {
             return Err(UploadError::TooLarge);
@@ -1230,8 +1267,8 @@ impl Renderer {
                 index_bytes,
                 wgpu::BufferUsages::INDEX,
             ),
-            index_count: indices.len() as u32,
-            index_format: wgpu::IndexFormat::Uint32,
+            levels,
+            index_format,
             bytes: (vertex_bytes.len() + index_bytes.len()) as u64,
             bounds: Bounds::of(positions.iter().map(|&p| p.into())),
             skin: None,
@@ -1254,7 +1291,7 @@ impl Renderer {
         grips: &[Grip],
     ) -> Result<(), UploadError> {
         let mesh = (self.loaded.get_mut(&id)).ok_or(UploadError::Invalid("forme inconnue"))?;
-        let vertices = mesh.vertices.size() as usize / std::mem::size_of::<Vertex>();
+        let vertices = mesh.vertices.size() as usize / std::mem::size_of::<Packed>();
         if grips.len() != vertices || positions.len() != vertices {
             return Err(UploadError::Invalid("autant d'os que de sommets attendus"));
         }
@@ -1274,7 +1311,7 @@ impl Renderer {
         morph: Arc<Morph>,
     ) -> Result<(), UploadError> {
         let mesh = (self.loaded.get_mut(&id)).ok_or(UploadError::Invalid("forme inconnue"))?;
-        let vertices = mesh.vertices.size() as usize / std::mem::size_of::<Vertex>();
+        let vertices = mesh.vertices.size() as usize / std::mem::size_of::<Packed>();
         if morph.count() != vertices {
             return Err(UploadError::Invalid("expressions d'une autre forme"));
         }
@@ -1518,15 +1555,13 @@ impl Renderer {
         queue: &wgpu::Queue,
         frame: &FrameData,
         encode: f32,
-    ) -> Option<Mat4> {
+    ) -> Option<SunView> {
         let env = frame.environment;
         let bounds = (env.sun_color.max_element() > 0.0)
             .then(|| {
-                frame
-                    .items
-                    .iter()
-                    .filter(|i| !i.material.unlit && i.model.is_finite())
-                    .filter_map(|i| self.placed(i, frame))
+                (frame.items.iter().zip(&self.places))
+                    .filter(|(i, _)| !i.material.unlit && i.model.is_finite())
+                    .filter_map(|(_, place)| *place)
                     .reduce(Bounds::union)
             })
             .flatten();
@@ -1537,11 +1572,11 @@ impl Renderer {
         // fait d'ombre à personne.
         let casters = (env.soft > 0.0)
             .then(|| {
-                (frame.items.iter())
-                    .filter(|i| {
+                (frame.items.iter().zip(&self.places))
+                    .filter(|(i, _)| {
                         !i.material.unlit && i.mesh != MeshKind::Plane && i.model.is_finite()
                     })
-                    .filter_map(|i| self.placed(i, frame))
+                    .filter_map(|(_, place)| *place)
                     .reduce(Bounds::union)
             })
             .flatten();
@@ -1606,21 +1641,27 @@ impl Renderer {
                 &uniforms,
             );
         }
-        sun.map(|s| s.matrix)
+        sun
     }
 
     /// Dessine les objets qui se plient, ou les autres, avec le programme déjà choisi (passes
     /// « ombres » et « formes »).
-    fn draw_shapes(&self, pass: &mut wgpu::RenderPass<'_>, bent: bool) {
-        if self.batch.is_empty() {
-            return;
-        }
+    fn draw_shapes(&self, pass: &mut wgpu::RenderPass<'_>, step: CutStep, bent: bool) {
         pass.set_bind_group(0, self.globals_for(bent), &[]);
         pass.set_vertex_buffer(1, self.instances.buffer.slice(..));
-        for draw in self.draws.iter().filter(|d| d.bent == bent) {
+        for draw in self.draws_of(step).iter().filter(|d| d.bent == bent) {
             if draw.turn != Turn::Cut {
-                self.draw_mesh(pass, (draw.mesh, draw.face), bent, draw.range.clone());
+                self.draw_mesh(pass, draw);
             }
+        }
+    }
+
+    /// Les paquets d'une étape : ce que voit le soleil pour les ombres, ce que voit l'œil sinon.
+    fn draws_of(&self, step: CutStep) -> &[Draw] {
+        if step == CutStep::Shadow {
+            &self.casts
+        } else {
+            &self.draws
         }
     }
 
@@ -1632,23 +1673,17 @@ impl Renderer {
         }
     }
 
-    fn draw_mesh(
-        &self,
-        pass: &mut wgpu::RenderPass<'_>,
-        (kind, face): (MeshKind, Option<u64>),
-        bent: bool,
-        instances: Range<u32>,
-    ) {
-        let Some(mesh) = self.gpu_mesh(kind) else {
+    fn draw_mesh(&self, pass: &mut wgpu::RenderPass<'_>, draw: &Draw) {
+        let Some(mesh) = self.gpu_mesh(draw.mesh) else {
             return;
         };
-        let own = face.and_then(|who| self.faces.get((who, kind.loaded()?)));
+        let own = (draw.face).and_then(|who| self.faces.get((who, draw.mesh.loaded()?)));
         pass.set_vertex_buffer(0, own.unwrap_or(&mesh.vertices).slice(..));
-        if let Some(skin) = mesh.skin.as_ref().filter(|_| bent) {
+        if let Some(skin) = mesh.skin.as_ref().filter(|_| draw.bent) {
             pass.set_vertex_buffer(2, skin.buffer.slice(..));
         }
         pass.set_index_buffer(mesh.indices.slice(..), mesh.index_format);
-        pass.draw_indexed(0..mesh.index_count, 0, instances);
+        pass.draw_indexed(mesh.levels.range(draw.level), 0, draw.range.clone());
     }
 
     /// Les os d'un objet qui se plie. `None` : il est dessiné tel que le fichier le range (il n'a pas de
@@ -1675,79 +1710,28 @@ impl Renderer {
     }
 
     /// Range les objets semblables ensemble (même forme, même image, même côté visible) : un
-    /// appel de dessin par paquet. Un objet dont la forme n'est pas (ou plus) chargée est ignoré ;
-    /// une image inconnue est remplacée par la couleur unie.
-    fn batch(&mut self, frame: &FrameData) {
-        self.order.clear();
-        for (i, item) in frame.items.iter().enumerate() {
-            if self.gpu_mesh(item.mesh).is_none() {
-                continue;
-            }
-            let texture = item
-                .material
-                .texture
-                .filter(|t| self.textures.contains_key(t));
-            // (Numéro de recette, voit-on à travers ?) ; rien pour une surface simple.
-            let cut = item.material.cut > 0.0;
-            // Une image découpée garde sa façon d'être peinte : une matière la rendrait pleine.
-            let living = item.material.matter.filter(|_| !cut);
-            let living = living.and_then(|m| match m.kind {
-                MatterKind::Custom(id) => self
-                    .made
-                    .get(&id)
-                    .map(|made| (id, made.prepared.see_through)),
-                kind => Some((0, kind.see_through())),
-            });
-            let (turn, rank, recipe) = match living {
-                None if cut => (Turn::Cut, 0, 0),
-                None => (Turn::Plain, 0, 0),
-                Some((recipe, true)) => {
-                    (Turn::Glass, far_first(self.distance(item, frame)), recipe)
-                }
-                Some((recipe, false)) => (Turn::Living, 0, recipe),
-            };
-            let key = (
-                turn,
-                rank,
-                recipe,
-                self.bones(item, frame).is_some(),
-                item.material.double_sided,
-                item.mesh,
-                texture,
-                self.face(item, frame),
-            );
-            self.order.push((key, i as u32));
-        }
-        // L'ordre d'origine départage : le résultat ne dépend que de l'image demandée.
-        self.order.sort_unstable();
+    /// appel de dessin par paquet. D'abord ceux que voit le soleil, s'il fait des ombres ; puis ceux que
+    /// voit l'œil ; puis les contours.
+    fn batch(&mut self, frame: &FrameData, sun: Option<&SunView>) {
         self.batch.clear();
+        self.casts.clear();
         self.draws.clear();
-        for (n, &((turn, _, recipe, bent, double_sided, mesh, texture, face), i)) in
-            self.order.iter().enumerate()
-        {
-            self.batch
-                .push(instance(&frame.items[i as usize], turn, frame.time));
-            let n = n as u32;
-            match self.draws.last_mut() {
-                Some(d)
-                    if (d.turn, d.recipe, d.bent, d.mesh, d.texture)
-                        == (turn, recipe, bent, mesh, texture)
-                        && (d.double_sided, d.face) == (double_sided, face) =>
-                {
-                    d.range.end = n + 1;
-                }
-                _ => self.draws.push(Draw {
-                    turn,
-                    mesh,
-                    texture,
-                    double_sided,
-                    recipe,
-                    bent,
-                    face,
-                    range: n..n + 1,
-                }),
-            }
+        if let Some(sun) = sun {
+            self.gather(frame, &Field::of(&sun.matrix), |_| 1.0 / sun.texel, true);
         }
+        let aspect = self.width as f32 / self.height as f32;
+        let field = Field::of(&frame.camera.view_projection(aspect));
+        let (_, _, unit, perspective) = style::camera_data(&frame.camera, self.width, self.height);
+        let eye = frame.camera.eye;
+        let points = |place: &Bounds| {
+            let away = (eye - place.center).length() - place.half.length();
+            unit / if perspective > 0.5 {
+                away.max(0.01)
+            } else {
+                1.0
+            }
+        };
+        self.gather(frame, &field, points, false);
         // Les contours viennent après, dans le même tampon d'instances.
         self.outlines.clear();
         // Les cheveux ou les cils découpés n'ont pas de contour : ce serait celui de leur support.
@@ -1760,16 +1744,158 @@ impl Renderer {
                 continue;
             }
             let bent = self.bones(item, frame).is_some();
-            let shape = (item.mesh, self.face(item, frame));
-            self.outlines.push((shape, self.batch.len() as u32, bent));
+            let n = self.batch.len() as u32;
+            self.outlines.push(Draw {
+                turn: Turn::Plain,
+                mesh: item.mesh,
+                texture: None,
+                double_sided: false,
+                recipe: 0,
+                bent,
+                face: self.face(item, frame),
+                level: 0,
+                range: n..n + 1,
+            });
             let [r, g, b] = OUTLINE_COLOR;
             self.batch.push(Instance {
-                model: item.model.to_cols_array_2d(),
+                model: rows(&item.model),
                 color: [r, g, b, 0.0],
                 params: [OUTLINE_WIDTH, 0.0, 0.0, 0.0],
                 bones: item.bones.unwrap_or(0),
             });
         }
+    }
+
+    /// Ajoute les objets que voit `field`. `points` : combien de points de l'image fait une unité, là où
+    /// est l'objet. `shadow` : seulement ceux qui font de l'ombre. Un objet dont la forme n'est pas (ou
+    /// plus) chargée est ignoré ; une image inconnue est remplacée par la couleur unie.
+    fn gather(
+        &mut self,
+        frame: &FrameData,
+        field: &Field,
+        points: impl Fn(&Bounds) -> f32,
+        shadow: bool,
+    ) {
+        let mut order = std::mem::take(&mut self.order);
+        order.clear();
+        for (i, (item, place)) in frame.items.iter().zip(&self.places).enumerate() {
+            let Some(shape) = self.gpu_mesh(item.mesh) else {
+                continue;
+            };
+            // Un visage qui bouge dépasse un peu de sa boîte.
+            let wide = place.map(|p| Bounds {
+                half: p.half * if item.face.is_some() { 1.25 } else { 1.0 },
+                ..p
+            });
+            if !self.whole && wide.is_some_and(|p| !field.sees(&p)) {
+                continue;
+            }
+            let level = match (place, shape.bounds) {
+                // Les cheveux et les cils découpés sont faits de bandes fines : toujours entiers.
+                (Some(place), Some(own)) if !self.whole && item.material.cut <= 0.0 => {
+                    let m = &item.model;
+                    let scale = [m.x_axis, m.y_axis, m.z_axis].map(|a| a.truncate().length());
+                    let size = own.half.max_element() * scale.into_iter().fold(0.0, f32::max);
+                    let size = 2.0 * size.max(place.half.max_element());
+                    shape.levels.fit(size * points(place))
+                }
+                _ => 0,
+            };
+            let mut texture = (item.material.texture).filter(|t| self.textures.contains_key(t));
+            // (Numéro de recette, voit-on à travers ?) ; rien pour une surface simple.
+            let cut = item.material.cut > 0.0;
+            // Une image découpée garde sa façon d'être peinte : une matière la rendrait pleine.
+            let living = item.material.matter.filter(|_| !cut);
+            let living = living.and_then(|m| match m.kind {
+                MatterKind::Custom(id) => self
+                    .made
+                    .get(&id)
+                    .map(|made| (id, made.prepared.see_through)),
+                kind => Some((0, kind.see_through())),
+            });
+            let mut double_sided = item.material.double_sided;
+            let (mut turn, rank, mut recipe) = match living {
+                None if cut => (Turn::Cut, 0, 0),
+                None => (Turn::Plain, 0, 0),
+                Some((recipe, true)) => {
+                    let away = place.map_or(0.0, |b| {
+                        // L'œil et le point le plus proche de la boîte : un objet posé sur une grande
+                        // dalle d'eau est ainsi plus proche qu'elle.
+                        let away = (frame.camera.eye - b.center).abs() - b.half;
+                        away.max(Vec3::ZERO).length()
+                    });
+                    (Turn::Glass, far_first(away), recipe)
+                }
+                Some((recipe, false)) => (Turn::Living, 0, recipe),
+            };
+            if shadow {
+                // Une surface sans éclairage (la boule d'une lampe) ne fait pas d'ombre, ni ce qu'on voit
+                // à travers. Pour les autres, seule la forme compte.
+                if turn == Turn::Glass || (turn != Turn::Living && item.material.unlit) {
+                    continue;
+                }
+                if !cut {
+                    (turn, recipe, double_sided, texture) = (Turn::Plain, 0, false, None);
+                }
+            }
+            let key = (
+                turn,
+                rank,
+                recipe,
+                self.bones(item, frame).is_some(),
+                double_sided,
+                item.mesh,
+                texture,
+                self.face(item, frame),
+                level,
+            );
+            order.push((key, i as u32));
+        }
+        // L'ordre d'origine départage : le résultat ne dépend que de l'image demandée.
+        order.sort_unstable();
+        let draws = if shadow {
+            &mut self.casts
+        } else {
+            &mut self.draws
+        };
+        for &((turn, _, recipe, bent, double_sided, mesh, texture, face, level), i) in &order {
+            let item = &frame.items[i as usize];
+            let n = self.batch.len() as u32;
+            self.batch.push(if shadow {
+                Instance {
+                    model: rows(&item.model),
+                    color: [0.0; 4],
+                    params: [0.0, 0.0, 0.0, item.material.cut],
+                    bones: item.bones.unwrap_or(0),
+                }
+            } else {
+                instance(item, turn, frame.time)
+            });
+            let draw = Draw {
+                turn,
+                mesh,
+                texture,
+                double_sided,
+                recipe,
+                bent,
+                face,
+                level,
+                range: n..n + 1,
+            };
+            match draws.last_mut() {
+                Some(d)
+                    if *d
+                        == (Draw {
+                            range: d.range.clone(),
+                            ..draw.clone()
+                        }) =>
+                {
+                    d.range.end = n + 1;
+                }
+                _ => draws.push(draw),
+            }
+        }
+        self.order = order;
     }
 
     /// Prépare les visages qui expriment quelque chose, s'ils sont assez grands à l'écran ; s'il y en a
@@ -1781,7 +1907,7 @@ impl Renderer {
         }
         let (_, _, unit, perspective) = style::camera_data(&frame.camera, self.width, self.height);
         let mut wanted: Vec<(f32, (u64, MeshId), u32)> = Vec::new();
-        for item in &frame.items {
+        for (item, place) in frame.items.iter().zip(&self.places) {
             let (Some(at), Some(id)) = (item.face, item.mesh.loaded()) else {
                 continue;
             };
@@ -1789,7 +1915,7 @@ impl Renderer {
             let Some(face) = frame.faces.get(at as usize).filter(|_| known) else {
                 continue;
             };
-            let Some(place) = self.placed(item, frame) else {
+            let Some(place) = place else {
                 continue;
             };
             let away = (frame.camera.eye - place.center).length() - place.half.length();
@@ -1817,15 +1943,6 @@ impl Renderer {
     fn face(&self, item: &DrawItem, frame: &FrameData) -> Option<u64> {
         let who = frame.faces.get(item.face? as usize)?.who;
         self.faces.get((who, item.mesh.loaded()?)).map(|_| who)
-    }
-
-    /// Distance de l'œil au point le plus proche de la boîte d'un objet : un objet posé sur une
-    /// grande dalle d'eau est ainsi plus proche qu'elle.
-    fn distance(&self, item: &DrawItem, frame: &FrameData) -> f32 {
-        self.placed(item, frame).map_or(0.0, |b| {
-            let away = (frame.camera.eye - b.center).abs() - b.half;
-            away.max(Vec3::ZERO).length()
-        })
     }
 
     /// Les étapes de dessin des matières vivantes d'un paquet, dans l'ordre.
@@ -1929,7 +2046,7 @@ impl Renderer {
         frame: &FrameData,
         styled: bool,
     ) {
-        if !self.draws.iter().any(|d| d.bent) {
+        if !(self.draws.iter().chain(&self.casts)).any(|d| d.bent) {
             return;
         }
         let kit = self.bend.get_or_insert_with(|| {
@@ -2028,7 +2145,8 @@ impl Renderer {
     fn prepare_cut(&mut self, device: &wgpu::Device, styled: bool) {
         let kit = self.style.as_ref().filter(|_| styled);
         let soft = self.sample_count > 1;
-        for draw in self.draws.iter().filter(|d| d.turn == Turn::Cut) {
+        let cut = self.draws.iter().chain(&self.casts);
+        for draw in cut.filter(|d| d.turn == Turn::Cut) {
             for &step in self.cut_steps(styled) {
                 let key = CutKey::of(draw, step, styled);
                 if self.cut.contains_key(&key) {
@@ -2094,7 +2212,7 @@ impl Renderer {
             CutStep::Color | CutStep::Light => 1,
         };
         let mut started = false;
-        for draw in self.draws.iter().filter(|d| d.turn == Turn::Cut) {
+        for draw in (self.draws_of(step).iter()).filter(|d| d.turn == Turn::Cut) {
             let Some(pipeline) = self.cut.get(&CutKey::of(draw, step, styled)) else {
                 continue;
             };
@@ -2104,7 +2222,7 @@ impl Renderer {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, self.globals_for(draw.bent), &[]);
             pass.set_bind_group(slot, self.image(draw), &[]);
-            self.draw_mesh(pass, (draw.mesh, draw.face), draw.bent, draw.range.clone());
+            self.draw_mesh(pass, draw);
         }
     }
 
@@ -2138,7 +2256,7 @@ impl Renderer {
     /// Dessine un paquet avec le programme déjà choisi.
     fn draw_batch(&self, pass: &mut wgpu::RenderPass<'_>, draw: &Draw) {
         pass.set_bind_group(1, self.image(draw), &[]);
-        self.draw_mesh(pass, (draw.mesh, draw.face), draw.bent, draw.range.clone());
+        self.draw_mesh(pass, draw);
     }
 
     /// Dessine les matières vivantes, après les surfaces simples.
@@ -2175,6 +2293,22 @@ impl Renderer {
     /// Nombre de visages qui expriment quelque chose à la dernière image.
     pub fn faces_shown(&self) -> usize {
         self.faces.shown()
+    }
+
+    /// Dessine tout en entier, même hors du champ ou très loin : pour comparer.
+    pub fn set_whole(&mut self, whole: bool) {
+        self.redraw |= self.whole != whole;
+        self.whole = whole;
+    }
+
+    /// Nombre de triangles de la dernière image, sans les ombres.
+    pub fn triangles(&self) -> u64 {
+        (self.draws.iter())
+            .filter_map(|d| {
+                let count = self.gpu_mesh(d.mesh)?.levels.range(d.level).len() / 3;
+                Some(count as u64 * u64::from(d.range.end - d.range.start))
+            })
+            .sum()
     }
 
     /// Nombre d'appels de dessin de la dernière image (3D).
@@ -2238,11 +2372,12 @@ impl Renderer {
     ) {
         let changed = std::mem::take(&mut self.redraw);
         self.drawn_at = frame.time;
+        let mut places = std::mem::take(&mut self.places);
+        places.clear();
+        places.extend(frame.items.iter().map(|i| self.placed(i, frame)));
+        self.places = places;
         self.prepare_faces(device, queue, frame);
-        self.batch(frame);
         self.overlay(frame);
-        self.instances
-            .write(device, queue, bytemuck::cast_slice(&self.batch));
         self.quads
             .write(device, queue, bytemuck::cast_slice(&self.quad_data));
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&self.globals(frame)));
@@ -2257,12 +2392,15 @@ impl Renderer {
         queue.write_buffer(&self.post_uniforms, 0, bytemuck::bytes_of(&post));
         let styled = self.styled();
         // Le soleil et les objets n'ont pas bougé (la caméra tourne) : l'image des ombres sert encore.
-        let shadows = match styled.then(|| self.prepare_style(device, queue, frame, encode)) {
-            Some(Some(sun)) => self
-                .shaded
-                .follow(changed, sun, &self.batch, &self.draws, frame),
-            _ => false,
-        };
+        let sun = (styled.then(|| self.prepare_style(device, queue, frame, encode))).flatten();
+        self.batch(frame, sun.as_ref());
+        self.instances
+            .write(device, queue, bytemuck::cast_slice(&self.batch));
+        let shadows = sun.is_some_and(|sun| {
+            let casts = self.casts.last().map_or(0, |d| d.range.end as usize);
+            let batch = &self.batch[..casts];
+            (self.shaded).follow(changed, sun.matrix, batch, &self.casts, frame)
+        });
         if !styled && let Some(kit) = &mut self.style {
             // Plus de style : ses images de travail rendent leur mémoire.
             kit.forget_images();
@@ -2277,10 +2415,12 @@ impl Renderer {
             label: Some("image"),
         });
         if let Some(kit) = kit {
-            let bends = self.draws.iter().any(|d| d.bent);
+            let bends = (self.draws.iter().chain(&self.casts)).any(|d| d.bent);
             let bent = self.bend.as_ref().filter(|_| bends);
             let bent = bent.and_then(|b| b.style.as_ref());
-            let shapes = |pass: &mut wgpu::RenderPass<'_>, bent| self.draw_shapes(pass, bent);
+            let shapes = |pass: &mut wgpu::RenderPass<'_>, step, bent| {
+                self.draw_shapes(pass, step, bent);
+            };
             let cut = |pass: &mut wgpu::RenderPass<'_>, step| self.draw_cut(pass, step, true);
             kit.before_scene(&mut encoder, (shadows, !self.sketched()), bent, shapes, cut);
         }
@@ -2334,12 +2474,12 @@ impl Renderer {
                 self.draw_cut(&mut pass, CutStep::Color, styled);
                 self.draw_cut(&mut pass, CutStep::Light, styled);
                 self.draw_living(&mut pass, styled);
-                for &(shape, at, bent) in &self.outlines {
-                    let bend = self.bend.as_ref().filter(|_| bent);
+                for draw in &self.outlines {
+                    let bend = self.bend.as_ref().filter(|_| draw.bent);
                     let scene = bend.map_or(&self.scene, |b| &b.scene);
                     pass.set_pipeline(&scene.outline);
-                    pass.set_bind_group(0, self.globals_for(bent), &[]);
-                    self.draw_mesh(&mut pass, shape, bent, at..at + 1);
+                    pass.set_bind_group(0, self.globals_for(draw.bent), &[]);
+                    self.draw_mesh(&mut pass, draw);
                 }
             }
             if !self.quad_data.is_empty() {
@@ -2390,17 +2530,17 @@ mod tests {
             std::mem::size_of::<Globals>(),
             16 * 4 * 2 + 16 * 5 + 16 * 4 * 2
         );
-        assert_eq!(std::mem::size_of::<Instance>(), 100);
+        assert_eq!(std::mem::size_of::<Instance>(), 84);
         assert_eq!(std::mem::size_of::<QuadInstance>(), 48);
         // WebGL2 permet 16 entrées de sommets au plus.
         let all: usize = object_layouts(true)
             .iter()
             .map(|l| l.attributes.len())
             .sum();
-        assert_eq!(all, 13);
+        assert_eq!(all, 11);
         // Sans squelette, les programmes ne reçoivent rien de plus qu'avant.
         let plain = object_layouts(false);
-        assert_eq!((plain.len(), plain[1].attributes.len()), (2, 6));
+        assert_eq!((plain.len(), plain[1].attributes.len()), (2, 5));
     }
 
     #[test]

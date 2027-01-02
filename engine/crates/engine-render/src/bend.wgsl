@@ -17,7 +17,7 @@ fn bone_row(n: u32) -> vec4<f32> {
     return textureLoad(bone_rows, vec2<i32>(i32(n % 768u), i32(n / 768u)), 0);
 }
 
-fn bend(still: VertexIn, skin: SkinIn) -> VertexIn {
+fn bend(still: Corner, skin: SkinIn) -> Corner {
     var bones = skin.bones;
     var weights = skin.weights;
     var x = vec4<f32>(0.0);

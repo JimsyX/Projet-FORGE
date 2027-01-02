@@ -8,6 +8,7 @@
 //! reçoit un `Device`, une `Queue` et une texture où dessiner.
 
 mod bend;
+mod detail;
 mod face;
 pub mod font;
 pub mod mesh;
@@ -24,35 +25,44 @@ pub use renderer::{
 pub use style::{DEFAULT_SHADOW_SIZE, PostEffect};
 
 /// Le shader de la passe 3D.
-pub const SCENE_SHADER: &str = concat!(include_str!("scene.wgsl"), include_str!("relief.wgsl"));
+pub const SCENE_SHADER: &str = concat!(
+    include_str!("vertex.wgsl"),
+    include_str!("scene.wgsl"),
+    include_str!("relief.wgsl")
+);
 /// Le shader du contour de l'objet choisi (éditeur de scène, 14e).
-pub const OUTLINE_SHADER: &str = include_str!("outline.wgsl");
+pub const OUTLINE_SHADER: &str = concat!(include_str!("vertex.wgsl"), include_str!("outline.wgsl"));
 /// Le shader de la couche 2D (sprites et lettres).
 pub const OVERLAY_SHADER: &str = include_str!("overlay.wgsl");
 /// Le shader de la passe d'effets.
 pub const POST_SHADER: &str = include_str!("post.wgsl");
 /// Les passes des styles graphiques (14k-1) ; elles partagent `style/common.wgsl`.
 pub const SHADOW_SHADER: &str = concat!(
+    include_str!("vertex.wgsl"),
     include_str!("style/common.wgsl"),
     include_str!("style/shadow.wgsl")
 );
 pub const FORMS_SHADER: &str = concat!(
+    include_str!("vertex.wgsl"),
     include_str!("style/common.wgsl"),
     include_str!("style/forms.wgsl")
 );
 pub const SURFACE_SHADER: &str = concat!(
+    include_str!("vertex.wgsl"),
     include_str!("style/common.wgsl"),
     include_str!("style/light.wgsl"),
     include_str!("style/surface.wgsl"),
     include_str!("relief.wgsl")
 );
 pub const IMAGE_SHADER: &str = concat!(
+    include_str!("vertex.wgsl"),
     include_str!("style/common.wgsl"),
     include_str!("style/image.wgsl")
 );
 /// Les matières vivantes (14k-3), sans style puis avec. Celles qu'on fait soi-même sont écrites par
 /// `recipe` à partir des mêmes morceaux.
 pub const LIVING_SHADER: &str = concat!(
+    include_str!("vertex.wgsl"),
     include_str!("style/common.wgsl"),
     include_str!("living/spot.wgsl"),
     include_str!("living/matter.wgsl"),
@@ -60,6 +70,7 @@ pub const LIVING_SHADER: &str = concat!(
     include_str!("living/surface.wgsl")
 );
 pub const LIVING_STYLED_SHADER: &str = concat!(
+    include_str!("vertex.wgsl"),
     include_str!("style/common.wgsl"),
     include_str!("living/spot.wgsl"),
     include_str!("living/matter.wgsl"),
@@ -70,11 +81,13 @@ pub const LIVING_STYLED_SHADER: &str = concat!(
 /// Les images découpées (14q-2) : cils, cheveux, feuilles. Les mêmes programmes, qui ne dessinent que là
 /// où l'image est opaque.
 pub const SCENE_CUT_SHADER: &str = concat!(
+    include_str!("vertex.wgsl"),
     include_str!("scene.wgsl"),
     include_str!("relief.wgsl"),
     include_str!("cut.wgsl")
 );
 pub const SURFACE_CUT_SHADER: &str = concat!(
+    include_str!("vertex.wgsl"),
     include_str!("style/common.wgsl"),
     include_str!("style/light.wgsl"),
     include_str!("style/surface.wgsl"),
@@ -82,10 +95,12 @@ pub const SURFACE_CUT_SHADER: &str = concat!(
     include_str!("cut.wgsl")
 );
 pub const SHADOW_CUT_SHADER: &str = concat!(
+    include_str!("vertex.wgsl"),
     include_str!("style/common.wgsl"),
     include_str!("style/shadow_cut.wgsl")
 );
 pub const FORMS_CUT_SHADER: &str = concat!(
+    include_str!("vertex.wgsl"),
     include_str!("style/common.wgsl"),
     include_str!("style/forms.wgsl"),
     include_str!("style/forms_cut.wgsl")

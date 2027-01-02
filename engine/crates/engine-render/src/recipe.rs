@@ -82,6 +82,7 @@ impl Prepared {
             ("", include_str!("living/plain.wgsl"), 2)
         };
         let mut out = String::with_capacity(24 * 1024);
+        out.push_str(include_str!("vertex.wgsl"));
         out.push_str(include_str!("style/common.wgsl"));
         out.push_str(include_str!("living/spot.wgsl"));
         out.push_str(include_str!("living/nodes.wgsl"));

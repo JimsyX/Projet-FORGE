@@ -18,35 +18,18 @@ struct Globals {
 
 @group(0) @binding(0) var<uniform> g: Globals;
 
-struct VertexIn {
-    @location(0) position: vec3<f32>,
-    @location(1) normal: vec3<f32>,
-    @location(2) color: vec3<f32>,
-    @location(9) uv: vec2<f32>,
-};
-
-struct InstanceIn {
-    @location(3) model_0: vec4<f32>,
-    @location(4) model_1: vec4<f32>,
-    @location(5) model_2: vec4<f32>,
-    @location(6) model_3: vec4<f32>,
-    // rgb : couleur du contour.
-    @location(7) color: vec4<f32>,
-    // x : largeur du contour, en points.
-    @location(8) params: vec4<f32>,
-};
-
 struct VertexOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) color: vec3<f32>,
 };
 
 @vertex
-fn vs_main(v: VertexIn, i: InstanceIn) -> VertexOut {
+fn vs_main(raw: VertexIn, i: InstanceIn) -> VertexOut {
     var out: VertexOut;
-    let model = mat4x4<f32>(i.model_0, i.model_1, i.model_2, i.model_3);
-    var clip = g.view_proj * (model * vec4<f32>(v.position, 1.0));
-    let center = g.view_proj * (model * vec4<f32>(0.0, 0.0, 0.0, 1.0));
+    let v = opened(raw);
+    let model = placed(i);
+    var clip = g.view_proj * vec4<f32>(model * vec4<f32>(v.position, 1.0), 1.0);
+    let center = g.view_proj * vec4<f32>(model[3], 1.0);
     let size = max(g.counts.yz, vec2<f32>(1.0, 1.0));
     // On écarte chaque point du centre de l'objet, à l'écran : le contour n'a pas de trou aux
     // coins (les points d'un même coin restent ensemble).
