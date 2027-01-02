@@ -1,0 +1,39 @@
+/* L'onglet Ludothèque : les mêmes éléments que dans l'application BoréalFX, aux couleurs de Forge. */
+.library .btn.primary, .keys-sheet .btn.primary { background: var(--grad); border-color: transparent; color: var(--on-accent); font-weight: 600; }
+.library .btn.ghost, .keys-sheet .btn.ghost { background: transparent; }
+.library .btn.small, .keys-sheet .btn.small { padding: 0.3rem 0.6rem; font-size: 0.85rem; }
+.library .btn[aria-pressed='true']:not(.ghost), .keys-sheet .btn[aria-pressed='true']:not(.ghost) { background: var(--accent-soft); border-color: var(--accent); }
+/* Le titre de la page le dit déjà. */
+#ludo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.library .notice { display: flex; gap: 1rem; align-items: center; justify-content: space-between; margin: 0 0 1rem; border-color: color-mix(in srgb, var(--ok) 40%, transparent); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.library .notice.error { border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: color-mix(in srgb, var(--danger) 10%, transparent); color: inherit; }
+.library .notes { margin: 0.4rem 0 0; padding-left: 1.1rem; color: var(--muted); font-size: 0.9rem; }
+.library .empty { padding: 1.25rem 1.5rem; border: 1px dashed var(--border-strong); border-radius: var(--radius); background: var(--surface); }
+.library .empty .big { margin-top: 0; font-size: 1.1rem; color: var(--text); }
+.library .empty li { margin: 0.35rem 0; }
+.library .empty strong { color: var(--text); }
+.library .grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
+.library .card { display: flex; flex-direction: column; margin: 0; padding: 0; overflow: hidden; }
+.library .cover { width: 100%; height: 120px; display: grid; place-items: center; object-fit: cover; font: 800 3rem/1 var(--font-display); color: rgba(255, 255, 255, 0.85); background: linear-gradient(135deg, #7c5cff, #2bc8ff 60%, #3df5b0); }
+.library .body { flex: 1; display: flex; flex-direction: column; gap: 0.5rem; padding: 1rem; }
+.library .body h3 { margin: 0; overflow-wrap: anywhere; }
+.library .version { color: var(--muted); font-weight: 400; font-size: 0.85rem; }
+.library .body .summary { display: block; flex: 1; margin: 0; color: var(--muted); font-size: 0.9rem; }
+.library .records { margin: 0; font-size: 0.9rem; font-weight: 600; color: var(--warn); overflow-wrap: anywhere; }
+.library .tags { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0; }
+.library .tags span { padding: 0.15rem 0.5rem; border-radius: 999px; font-size: 0.75rem; background: color-mix(in srgb, var(--boreal) 20%, transparent); color: var(--text); }
+.library .actions, .keys-sheet .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.library-foot { margin-top: 1.5rem; }
+/* Le jeu ouvert dans la page. */
+.library .playing-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.library .playing-head h2 { margin: 0; }
+.library .player-view { margin: 0.75rem 0; }
+.library .player-view.web .player-tools { right: auto; bottom: auto; left: calc(0.6rem + var(--game-left, 0px)); top: calc(0.6rem + var(--game-top, 0px)); }
+.player-edges { position: absolute; visibility: hidden; padding: var(--game-top, 0px) var(--game-right, 0px) var(--game-bottom, 0px) var(--game-left, 0px); }
+@media (orientation: portrait) and (max-width: 700px) { .player-view.with-keys:not(:fullscreen, [data-filled]) { aspect-ratio: auto; height: min(78vh, calc(56vw + 24rem)); } }
+.keys-sheet { width: min(100%, 560px); max-width: none; max-height: 82vh; margin: auto auto 0; padding: 0; border: 1px solid var(--border-strong); border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; background: var(--surface-solid); color: var(--text); overflow: auto; }
+.keys-sheet::backdrop { background: rgba(4, 8, 20, 0.45); }
+.keys-body { display: grid; gap: 0.9rem; padding: 1rem 1.1rem calc(1.1rem + env(safe-area-inset-bottom, 0px)); }
+.keys-body h2 { margin: 0; }
+.keys-body .chips > .muted { flex-basis: 100%; }
+.keys-body .chips .btn { min-width: 44px; min-height: 44px; justify-content: center; }

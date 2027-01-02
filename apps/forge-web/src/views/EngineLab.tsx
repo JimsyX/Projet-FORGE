@@ -352,7 +352,7 @@ export default function EngineLab({ scene, project, level }: { scene?: string; p
             </a>
             <h1>Scène du projet{projectInfo ? ` « ${projectInfo.name} »` : ''}</h1>
             <p className="lead">
-              Place, déplace et règle les objets de ton jeu. La scène est gardée sur cet appareil, avec ses modèles ; « 🎮 Exporter le jeu » en fait un fichier que la ludothèque BoréalFX sait lancer.
+              Place, déplace et règle les objets de ton jeu. La scène est gardée sur cet appareil, avec ses modèles ; « 🎮 Exporter le jeu » en fait un fichier que la ludothèque sait lancer.
             </p>
           </div>
           {projectInfo && <Badge tone="accent">v{projectInfo.version}</Badge>}

@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { expect, type FrameLocator, type Page, type Request } from '@playwright/test';
+import { expect, type FrameLocator, type Locator, type Page, type Request } from '@playwright/test';
 import { buildApp } from '../../packages/web-app/test/build-app.ts';
 import { TRIAL } from '../../packages/web-app/test/played.ts';
 import { packZip } from '../../packages/web-app/test/zip.ts';
@@ -35,10 +35,10 @@ export function alertsOf(page: Page): string[] {
  * est donc gardée), une touche en ajoute un (sans avoir cliqué dedans), un clic un autre, là où il a été fait.
  * `hands` : comment on appuie sur Espace et comment on touche le jeu ; au clavier et à la souris, sinon.
  */
-export async function playSquares(page: Page, times: number, hands: { space?: () => Promise<unknown>; touch?: (x: number, y: number) => Promise<unknown> } = {}): Promise<void> {
-  const { space = () => page.keyboard.press('Space', { delay: 200 }), touch = (x, y) => page.mouse.click(x, y, { delay: 200 }) } = hands;
-  const view = page.getByTestId('web-player');
-  await expect(view).toHaveAttribute('data-web-state', 'open', { timeout: 20_000 });
+export async function playSquares(page: Page, times: number, hands: { space?: () => Promise<unknown>; touch?: (x: number, y: number) => Promise<unknown>; view?: Locator } = {}): Promise<void> {
+  const { space = () => page.keyboard.press('Space', { delay: 200 }), touch = (x, y) => page.mouse.click(x, y, { delay: 200 }), view = page.getByTestId('web-player') } = hands;
+  // `view` : la fenêtre à part de Forge installé, où le jeu est seul.
+  if (!hands.view) await expect(view).toHaveAttribute('data-web-state', 'open', { timeout: 20_000 });
   const place = (await view.boundingBox())!;
   // L'image du jeu est agrandie sans être déformée, au milieu.
   const scale = Math.min(place.width / TRIAL.width, place.height / TRIAL.height);

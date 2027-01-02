@@ -50,7 +50,7 @@ export function PublishSpace({ project, readme, hasGame, web }: { project: Proje
               <small className="muted">Une application Android, un programme Windows ou Linux, ou le fichier pour Google Play.</small>
             </p>
             <p className="muted" data-testid="publish-web">
-              Pour y jouer toi-même, sans rien publier : ajoute à la ludothèque <strong>BoréalFX</strong> le même fichier que tu as donné à Forge.
+              Pour y jouer toi-même, sans rien publier : ajoute à la <a href={href({ name: 'ludotheque' })}>ludothèque</a> le même fichier que tu as donné à Forge.
             </p>
           </>
         )}

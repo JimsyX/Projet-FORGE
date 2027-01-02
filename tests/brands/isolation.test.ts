@@ -8,7 +8,7 @@ import { Control, LOCAL_USER } from '@eco/control';
 import { createForge } from '@eco/forge';
 import { SyncEngine, SyncRefusedError } from '@eco/sync';
 import { HopeStore } from '@eco/hope/data/hopeStore.ts';
-import { BorealLibrary } from '@eco/boreal/src/library.ts';
+import { BorealLibrary } from '@eco/ludotheque/library.ts';
 
 const GAME = {
   type: 'game', goal: 'hobby', experience: 'beginner', game_dimension: '2d', game_genre: 'platformer',

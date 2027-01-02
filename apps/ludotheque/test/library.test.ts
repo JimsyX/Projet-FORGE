@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { MemoryStorage } from '@eco/core';
 import { GameRun, memoryStore, readGame, WHOLE_GAME, writeGame, type Game, type PlayerSave } from '@eco/engine';
 import { WebAppShelf, type KeptBase, type Kept, type WebApp } from '@eco/web-app';
-import { packZip } from '../../../../../packages/web-app/test/zip.ts';
+import { packZip } from '../../../packages/web-app/test/zip.ts';
 import { BorealLibrary, ImportRefusedError, readForgeArchive, readGameFile } from '../src/library.ts';
 import { gameSaves } from '../src/saves.ts';
 

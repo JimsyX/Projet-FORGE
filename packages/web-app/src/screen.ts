@@ -1,4 +1,6 @@
+import type { Pad } from './keys.ts';
 import { openWebApp, type KeepPlace, type WebAppPlayer, type WebAppState } from './play.ts';
+import type { PlayerSource } from './players.ts';
 import { problem, remarks } from './remarks.ts';
 import type { WebApp } from './web-app.ts';
 
@@ -17,9 +19,17 @@ declare global {
 /** Une remarque couvre le bas du jeu : elle s'en va toute seule. */
 const REMARK_MS = 10_000;
 
+/** Les touches à l'écran d'un jeu (B4), sur un appareil qui se touche. L'application a déjà écarté la page des bords. */
+export interface ScreenPad extends Omit<Pad, 'edges'> {
+  /** Le joueur les a montrées ou cachées : à garder avec le jeu. */
+  onShown(shown: boolean): void;
+  /** Où les choisir : dit au joueur qui le demande depuis le jeu. */
+  where: string;
+}
+
 export interface ScreenOptions {
   /** Le projet et sa progression ; une erreur est montrée telle quelle. */
-  load(): Promise<{ app: WebApp; keep: KeepPlace }>;
+  load(): Promise<{ app: WebApp; keep: KeepPlace; pad?: ScreenPad; players?: PlayerSource }>;
   /**
    * `author` : celui qui essaie son jeu, à qui tout est dit. `player` : quelqu'un qui joue, à qui l'on ne dit
    * que ce qui le touche (le jeu ne s'ouvre pas, sa partie n'est pas gardée).
@@ -84,8 +94,20 @@ export async function fillScreen(doc: Document, { load, audience }: ScreenOption
   };
   say.addEventListener('click', dismiss);
   let said = '';
+  const { pad, players } = loaded;
+  let shown = pad?.shown ?? false;
+  const keys = () => pad && { keys: pad.keys, tab: pad.tab, shown, edges: [0, 0, 0, 0] as const };
   player = openWebApp(view, loaded.app, {
     keep: loaded.keep,
+    ...(players && { players }),
+    ...(pad && { pad: keys()! }),
+    onPadWish: (wish) => {
+      if (!pad) return;
+      if (wish === 'choose') return tell(pad.where);
+      shown = !shown;
+      player?.setPad(keys()!);
+      pad.onShown(shown);
+    },
     onState: (now) => {
       state = now;
       const line = now.stage === 'open' ? 'jeu web prêt' : now.stage === 'failed' ? 'échec (jeu web)' : '';

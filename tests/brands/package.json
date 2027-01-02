@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Tests d'isolation des données entre Forge, HOPE et BOREAL.",
   "devDependencies": {
-    "@eco/boreal": "workspace:^",
+    "@eco/ludotheque": "workspace:^",
     "@eco/contracts": "workspace:^",
     "@eco/control": "workspace:^",
     "@eco/core": "workspace:^",

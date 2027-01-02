@@ -9,7 +9,7 @@ interface WasmBindgenModule extends EngineModule {
   default: (from?: { module_or_path: Uint8Array }) => Promise<unknown>;
 }
 
-const found = import.meta.glob<WasmBindgenModule>('../../../../../packages/engine/pkg/engine_web.js');
+const found = import.meta.glob<WasmBindgenModule>('../../../packages/engine/pkg/engine_web.js');
 export const engineBuilt = Object.keys(found).length > 0;
 
 let ready: Promise<EngineModule> | undefined;

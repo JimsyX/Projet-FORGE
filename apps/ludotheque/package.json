@@ -1,0 +1,22 @@
+{
+  "name": "@eco/ludotheque",
+  "version": "0.1.0",
+  "description": "La ludothèque : ajouter un jeu, y jouer, garder les parties. Le même code dans l'application BoréalFX et dans l'onglet de Forge.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@eco/core": "workspace:^",
+    "@eco/engine": "workspace:^",
+    "@eco/web-app": "workspace:^",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0"
+  },
+  "license": "UNLICENSED"
+}

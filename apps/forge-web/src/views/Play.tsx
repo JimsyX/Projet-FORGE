@@ -242,7 +242,7 @@ function EnginePlay({ project, level: start }: { project?: string; level?: strin
           </a>
           <h1>▶ {title || 'Jeu'}</h1>
           <p className="lead" data-testid="player-help">
-            {playerHelp(rules)} C’est le même lecteur que dans la ludothèque BoréalFX : ton jeu s’y lancera exactement comme ici.
+            {playerHelp(rules)} C’est le même lecteur que dans la ludothèque : ton jeu s’y lancera exactement comme ici.
           </p>
         </div>
         <Badge tone="info">
@@ -320,7 +320,7 @@ function EnginePlay({ project, level: start }: { project?: string; level?: strin
           )}
           {kept && (
             <p className="muted" data-testid="player-trial">
-              <small>Ici, c’est un essai : rien n’est gardé. Dans la ludothèque BoréalFX et dans l’application de ton jeu, {kept} sur l’appareil du joueur.</small>
+              <small>Ici, c’est un essai : rien n’est gardé. Dans la ludothèque et dans l’application de ton jeu, {kept} sur l’appareil du joueur.</small>
             </p>
           )}
           <div className="row">

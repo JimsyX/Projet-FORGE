@@ -55,7 +55,8 @@ const dialogs = () => Number(camille('wmctrl -l | wc -l')) - windows();
 await until('la fenêtre pour choisir un fichier', async () => dialogs() === 1, 15_000);
 await wait(800);
 photo('ludotheque-choisir');
-camille('xdotool type --delay 40 /paquets/mini-jeux.forgejeu; sleep 0.6; xdotool key Return');
+// Le premier « / » fait apparaître le champ du chemin : ce qui suit attend qu'il soit là.
+camille('xdotool type /; sleep 0.8; xdotool type --delay 40 paquets/mini-jeux.forgejeu; sleep 0.6; xdotool key Return');
 await until('le fichier choisi', async () => dialogs() === 0, 15_000);
 await wait(2500);
 photo('ludotheque-ajoute');

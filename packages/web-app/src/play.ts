@@ -3,7 +3,7 @@ import { KEEP_LIMIT, LEAVING, MARK, type AppNote, type BoxNote, type KeptBase, t
 import { BASES_LIMIT, MAX_BASES, weigh } from './box/weight.ts';
 import type { Pad, PadWish } from './keys.ts';
 import { prepareModule, preparePage } from './modules.ts';
-import { withPlayer } from './players.ts';
+import { withPlayer, type PlayerSource } from './players.ts';
 import type { WebApp } from './web-app.ts';
 
 /**
@@ -76,13 +76,15 @@ export interface OpenOptions {
   onKeepFailed?: (error: unknown) => void;
   /** Les touches à l'écran (voir box/pad.ts), pour un appareil qui se touche. */
   pad?: Pad;
+  /** D'où viennent les lecteurs Flash, LÖVE et Scratch, si ce n'est pas d'à côté de l'application. */
+  players?: PlayerSource;
   /** Le joueur les demande, les cache, ou veut en choisir d'autres. L'application répond avec `setPad`. */
   onPadWish?: (wish: PadWish) => void;
 }
 
 /** Tout ce que la boîte reçoit, sauf ce que le projet a gardé. */
-async function pack(app: WebApp, root: Root, page: URL): Promise<Omit<OpenMessage, 'kept' | 'bases' | 'entry' | 'pad'>> {
-  const all = app.player ? await withPlayer(app.files, app.player, page) : app.files;
+async function pack(app: WebApp, root: Root, page: URL, players: PlayerSource | undefined): Promise<Omit<OpenMessage, 'kept' | 'bases' | 'entry' | 'pad'>> {
+  const all = app.player ? await withPlayer(app.files, app.player, players ?? page) : app.files;
   const paths = new Set(all.map((f) => f.path));
   const has = (path: string) => paths.has(path);
   const texts = await Promise.all(all.filter((f) => isScript(f.path) || isStyle(f.path) || isPage(f.path)).map(async (f) => [f.path, await f.blob.text()] as [string, string]));
@@ -156,7 +158,7 @@ export function openWebApp(view: HTMLElement, app: WebApp, options: OpenOptions 
   doc.addEventListener('visibilitychange', hidden);
   win.addEventListener('pagehide', write);
 
-  const ready = Promise.all([pack(app, root, page), options.keep?.read(), options.keep?.readBases()]).then(([message, before, basesBefore]) => {
+  const ready = Promise.all([pack(app, root, page, options.players), options.keep?.read(), options.keep?.readBases()]).then(([message, before, basesBefore]) => {
     for (const [k, v] of Object.entries(before ?? {})) kept.set(k, v);
     for (const base of basesBefore ?? []) bases.set(base.name, base);
     return message;

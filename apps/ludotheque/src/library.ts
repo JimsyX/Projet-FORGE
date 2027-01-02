@@ -1,10 +1,13 @@
-import { compareVersions, containsSecret, createKernel, parseVersion, defaultStorage, namespaced, VersionedStore, type Best, type Kernel, type Saved, type SaveShelf, type StorageAdapter } from '@eco/core';
+import { compareVersions, containsSecret, createKernel, parseVersion, defaultStorage, namespaced, VersionedStore, type Best, type Saved, type SaveShelf, type StorageAdapter } from '@eco/core';
 import { deviceStore, GAME_LIMITS, GameFileError, hasPlay, readGame, type DeviceStore, type Game, type GameRecord, type RunProgress } from '@eco/engine';
 import { guessKeys, readWebApp, WebAppError, WebAppShelf, type KeepPlace, type KeysGuess, type PadKeys, type Kept, type Saved as WebSaved, type WebApp } from '@eco/web-app';
 import { gameSaves, type GameSave } from './saves.ts';
 
 /**
- * Ludothèque de Boreal : les jeux ajoutés depuis Forge, rangés dans l'espace de la marque BOREAL
+ * La ludothèque, dans l'application BoréalFX et dans l'onglet de Forge ({@link GameLibrary} : le même code ;
+ * chacune a ses propres rangements, et aucune ne lit ceux de l'autre).
+ *
+ * Celle de BoréalFX : les jeux ajoutés depuis Forge, rangés dans l'espace de la marque BOREAL
  * (`eco:boreal:…`). Ni Forge ni Hope n'y ont accès, et Boreal ne lit pas leurs données : un jeu entre
  * dans Boreal uniquement quand l'utilisateur lui donne le fichier exporté par Forge.
  *
@@ -175,21 +178,20 @@ const sameName = (name: string) => `La ludothèque a déjà un autre jeu qui s�
 const gameKey = (id: string) => `game:${id}`;
 const coverKey = (id: string) => `cover:${id}`;
 
-export class BorealLibrary {
-  readonly kernel: Kernel;
+export class GameLibrary {
   private readonly state: VersionedStore<LibraryState>;
   /** Les fichiers et la partie d'un jeu retiré, le temps de pouvoir « Annuler ». */
   private readonly trash = new Map<string, { game?: Uint8Array; web?: WebApp; kept?: WebSaved; cover?: Uint8Array; saved: Saved<RunProgress> }>();
 
   constructor(
-    root: StorageAdapter = defaultStorage(),
-    private readonly now: () => Date = () => new Date(),
-    private readonly files: DeviceStore<Uint8Array> = deviceStore<Uint8Array>(GAMES_DB),
-    private readonly saves: SaveShelf<RunProgress> = gameSaves(),
-    private readonly web: WebAppShelf = webGames(),
+    /** L'espace de l'application qui la contient : les fiches des jeux. */
+    space: StorageAdapter,
+    private readonly now: () => Date,
+    private readonly files: DeviceStore<Uint8Array>,
+    private readonly saves: SaveShelf<RunProgress>,
+    private readonly web: WebAppShelf,
   ) {
-    this.kernel = createKernel({ app: 'boreal', storage: root });
-    this.state = new VersionedStore<LibraryState>(namespaced(this.kernel.storage, 'library'), 'games', { version: 1, defaults: () => ({ games: [] }) });
+    this.state = new VersionedStore<LibraryState>(namespaced(space, 'library'), 'games', { version: 1, defaults: () => ({ games: [] }) });
   }
 
   async list(): Promise<LibraryGame[]> {
@@ -414,3 +416,15 @@ export class BorealLibrary {
   }
 }
 
+/** La ludothèque de l'application BoréalFX, dans l'espace de la marque BOREAL. */
+export class BorealLibrary extends GameLibrary {
+  constructor(
+    root: StorageAdapter = defaultStorage(),
+    now: () => Date = () => new Date(),
+    files: DeviceStore<Uint8Array> = deviceStore<Uint8Array>(GAMES_DB),
+    saves: SaveShelf<RunProgress> = gameSaves(),
+    web: WebAppShelf = webGames(),
+  ) {
+    super(createKernel({ app: 'boreal', storage: root }).storage, now, files, saves, web);
+  }
+}
