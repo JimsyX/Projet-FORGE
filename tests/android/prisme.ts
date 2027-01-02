@@ -212,7 +212,7 @@ async function main() {
   await see(/1 mise à jour t'attend/);
   photo('prisme');
   await tap('Mettre à jour Hope');
-  await tap(/^(Update|Install|Mettre à jour|Installer)$/, { scroll: false, seconds: 40 });
+  await tap(/^(Update|Install|Mettre à jour|Installer)$/i, { scroll: false, seconds: 40 });
   await see(/Hope.*(à jour|installée?)/i, { seconds: 40 });
   check(version('hope') === 2, 'Hope est passée de la version 1 à la version 2');
   await open('hope');
