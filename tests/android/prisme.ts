@@ -198,7 +198,7 @@ async function main() {
   check(capture().length < 60_000, 'Shield ne se laisse pas photographier');
 
   console.log('\n3 bis. La copie de secours du compte : faite, compte retiré, puis retrouvé.');
-  await see('Ton compte n\'a pas de copie de secours');
+  await see(/Ton compte n'a pas de copie de secours/); // « À faire : … » devant
   await tap('Copie de secours');
   await unlock();
   await write('Ton code Shield', '314159');
