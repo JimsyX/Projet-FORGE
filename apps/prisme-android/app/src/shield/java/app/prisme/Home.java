@@ -14,10 +14,6 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -30,16 +26,11 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Shield : ton compte Prisme, la santé de l'écosystème, et la réparation. */
-public final class Home extends Guarded {
-    private static final int SAVE = 51;
-    private static final int OPEN = 52;
-    private static final int TEXT = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+public final class Home extends Guarded implements Copies.Keeper {
+    private final Copies copies = new Copies(this, this);
     private Store store;
     /** L'accueil est affiché : on peut le redessiner quand une réponse arrive. */
     private boolean home;
-    private byte[] toSave;
-    private byte[] toOpen;
-
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -62,7 +53,24 @@ public final class Home extends Guarded {
         page(title, back);
     }
 
-    private void home() {
+    private void saveCopy() {
+        home = false;
+        copies.save();
+    }
+
+    private void openCopy() {
+        home = false;
+        copies.open();
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        copies.answer(request, result, data);
+    }
+
+    @Override
+    public void home() {
         page("Shield", null);
         home = true;
         add(section("Ton compte"));
@@ -80,10 +88,10 @@ public final class Home extends Guarded {
     private LinearLayout account() {
         Vault vault = Vault.of(this);
         if (vault.broken != null)
-            return card(para(vault.broken), soft("Rien n'a été effacé. Retrouve ton compte avec ta copie de secours."), button("Ouvrir ma copie de secours", this::openBackup));
+            return card(para(vault.broken), soft("Rien n'a été effacé. Retrouve ton compte avec ta copie de secours."), button("Ouvrir ma copie de secours", this::openCopy));
         if (!vault.exists())
             return card(para("Un seul compte pour Prisme, Hope et la suite. Il reste sur ce téléphone, chiffré : aucun serveur, aucun paiement."),
-                button("Créer mon compte", () -> lock("Créer ton compte Prisme", this::name, this::home)), quiet("J'ai une copie de secours", this::openBackup));
+                button("Créer mon compte", () -> lock("Créer ton compte Prisme", this::name, this::home)), quiet("J'ai une copie de secours", this::openCopy));
         LinearLayout c = card(para("Connecté : " + vault.me().name()), soft("Deux sécurités : le verrou du téléphone, puis le code de ton application d'authentification."));
         for (String id : vault.apps()) {
             Apps.App a = Apps.find(id);
@@ -92,7 +100,7 @@ public final class Home extends Guarded {
                 attempt(() -> vault.allow(id, false));
             }));
         }
-        c.addView(quiet("Copie de secours", () -> both("Enregistrer une copie de secours de ton compte", this::phrase, this::home)), wide(0, 6, 0, 4));
+        c.addView(quiet("Copie de secours", () -> both("Enregistrer une copie de secours de ton compte", this::saveCopy, this::home)), wide(0, 6, 0, 4));
         c.addView(quiet("Nouveaux codes de secours (" + vault.recoveryLeft() + " restants)", () -> both("Remplacer tes codes de secours", () -> {
             try {
                 codes(vault.newRecovery(), "Les anciens codes ne marchent plus.");
@@ -159,44 +167,29 @@ public final class Home extends Guarded {
         }));
     }
 
-    /** Une phrase, et la même une deuxième fois : une faute de frappe rendrait la copie inutile. */
-    private void phrase() {
-        go("Copie de secours", this::home);
-        add(para("Choisis une phrase de passe d'au moins 12 caractères. Sans elle, personne ne pourra ouvrir la copie, pas même moi : note-la bien."));
-        EditText one = field("Phrase de passe", TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD), two = field("La même, encore une fois", TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        add(one);
-        add(two);
-        add(button("Choisir où la ranger", () -> {
-            String p = one.getText().toString();
-            if (p.length() < 12) one.setError("Au moins 12 caractères");
-            else if (!p.equals(two.getText().toString())) two.setError("Ce n'est pas la même");
-            else work("Je ferme la copie…", () -> Vault.of(this).backup(p.toCharArray()), sealed -> {
-                toSave = sealed;
-                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream")
-                    .putExtra(Intent.EXTRA_TITLE, "compte-prisme-" + LocalDate.now() + ".prisme"), SAVE);
-            });
-        }));
+    @Override
+    public Copies.Copy copy() throws Exception {
+        return new Copies.Copy("compte-prisme", "Ton compte, dans un fichier fermé. Il s'ouvre aussi dans Shield sur Ubuntu.", Vault.of(this).plain());
     }
 
-    private void openBackup() {
-        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), OPEN);
+    @Override
+    public void copied() throws Exception {
+        Vault.of(this).backupDone();
     }
 
-    private void unlockBackup(String error) {
-        go("Ta copie de secours", this::home);
-        EditText one = field("Phrase de passe", TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        add(one);
-        if (error != null) add(warn(error));
-        add(button("Retrouver mon compte", () -> {
-            char[] p = one.getText().toString().toCharArray();
-            lock("Retrouver ton compte Prisme", () -> work("J'ouvre la copie…", () -> {
-                Vault.of(this).restore(toOpen, p);
-                return new byte[0];
-            }, x -> {
-                toOpen = null;
-                home();
-            }), this::home);
-        }));
+    @Override
+    public String beforeOpening() {
+        return "Ta phrase de passe, puis le verrou du téléphone.";
+    }
+
+    @Override
+    public void allowOpening(Runnable then) {
+        lock("Retrouver ton compte Prisme", then, this::home);
+    }
+
+    @Override
+    public void restore(byte[] plain) throws Exception {
+        Vault.of(this).restore(plain);
     }
 
     private void forget() {
@@ -204,56 +197,12 @@ public final class Home extends Guarded {
         if (!vault.backedUp()) {
             go("D'abord une copie de secours", this::home);
             add(para("Sans copie de secours, ton compte serait perdu pour toujours. Fais-en une, puis reviens ici."));
-            add(button("Faire la copie", () -> both("Enregistrer une copie de secours de ton compte", this::phrase, this::home)));
+            add(button("Faire la copie", () -> both("Enregistrer une copie de secours de ton compte", this::saveCopy, this::home)));
             return;
         }
         both("Retirer ton compte de ce téléphone", () -> {
             attempt(vault::forget);
         }, this::home);
-    }
-
-    @Override
-    protected void onActivityResult(int request, int result, Intent data) {
-        super.onActivityResult(request, result, data);
-        if (request != SAVE && request != OPEN) return;
-        Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
-        if (uri == null) {
-            toSave = null;
-            home();
-            return;
-        }
-        try {
-            if (request == SAVE) {
-                byte[] sealed = toSave;
-                toSave = null;
-                // Android a pu fermer Shield pendant le choix du dossier : mieux vaut le dire que d'écrire un fichier vide.
-                if (sealed == null) throw new IOException("La copie a été interrompue. Recommence, et supprime le fichier vide.");
-                try (OutputStream out = getContentResolver().openOutputStream(uri, "w")) {
-                    out.write(sealed);
-                }
-                // Relue tout de suite : une copie qu'on n'a pas vérifiée n'est pas une copie.
-                if (!java.util.Arrays.equals(read(uri), sealed)) throw new IOException("La copie relue n'est pas identique. Recommence ailleurs.");
-                Vault.of(this).backupDone();
-                home();
-            } else {
-                toOpen = read(uri);
-                unlockBackup(null);
-            }
-        } catch (Exception e) {
-            oops(e);
-        }
-    }
-
-    private byte[] read(Uri uri) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        try (InputStream in = getContentResolver().openInputStream(uri)) {
-            byte[] b = new byte[4096];
-            for (int n; (n = in.read(b)) > 0; ) {
-                out.write(b, 0, n);
-                if (out.size() > 65536) throw new IOException("Ce fichier n'est pas une copie de secours de Shield.");
-            }
-        }
-        return out.toByteArray();
     }
 
     // ---------------------------------------------------------------- La santé
@@ -341,10 +290,6 @@ public final class Home extends Guarded {
         void run() throws Exception;
     }
 
-    private interface Result {
-        byte[] get() throws Exception;
-    }
-
     private void attempt(Action a) {
         try {
             a.run();
@@ -355,26 +300,9 @@ public final class Home extends Guarded {
     }
 
     private void oops(Exception e) {
-        if (toOpen != null) {
-            unlockBackup(why(e));
-            return;
-        }
         go("Ça n'a pas marché", this::home);
         add(para(why(e)));
         add(button("D'accord", this::home));
-    }
-
-    /** Fermer ou ouvrir une copie prend une seconde ou deux, exprès : l'écran reste vivant pendant ce temps. */
-    private void work(String says, Result job, java.util.function.Consumer<byte[]> then) {
-        go(says, () -> {});
-        new Thread(() -> {
-            try {
-                byte[] r = job.get();
-                runOnUiThread(() -> then.accept(r));
-            } catch (Exception e) {
-                runOnUiThread(() -> oops(e));
-            }
-        }).start();
     }
 
     private TextView warn(String s) {

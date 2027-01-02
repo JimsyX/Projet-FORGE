@@ -5,16 +5,16 @@ garde les titres `##` et les lignes « - **Mot** : ». Un test vérifie que chaq
 
 ## Prisme
 - **Rôle** : ouvre toutes les applications de l'écosystème et installe leurs mises à jour.
-- **État** : Android.
-- **Technique** : Java, composants d'Android seulement, aucune bibliothèque.
-- **Entrées** : `apps/prisme-android/app/src/prisme/`, `apps/prisme-android/app/src/maj/`
+- **État** : Android, Ubuntu.
+- **Technique** : Java sur Android, sans bibliothèque ; Rust (wry, tao) sur Ubuntu.
+- **Entrées** : `apps/prisme-android/app/src/prisme/`, `apps/prisme-android/app/src/maj/`, `apps/prisme-ubuntu/src/apps.rs`
 - **Aussi appelé** : hub, écosystème
 
 ## Shield
-- **Rôle** : garde le compte Prisme sur le téléphone, vérifie la sécurité et répare les applications.
-- **État** : Android.
-- **Technique** : Java, coffre du téléphone (Android Keystore), codes d'authentification (RFC 6238).
-- **Entrées** : `apps/prisme-android/app/src/shield/`
+- **Rôle** : garde le compte Prisme sur l'appareil, vérifie la sécurité et répare les applications.
+- **État** : Android, Ubuntu.
+- **Technique** : Java et coffre du téléphone (Android Keystore) ; Rust et trousseau d'Ubuntu ; codes d'authentification (RFC 6238).
+- **Entrées** : `apps/prisme-android/app/src/shield/`, `apps/prisme-ubuntu/src/shield.rs`
 - **Aussi appelé** : bouclier, compte prisme
 
 ## Forge
@@ -32,10 +32,10 @@ garde les titres `##` et les lignes « - **Mot** : ». Un test vérifie que chaq
 - **Aussi appelé** : boreal, borealfx, ludothèque, moteur graphique
 
 ## Hope
-- **Rôle** : calendrier, tâches et épicerie sur Android ; maison et bien-être dans le navigateur.
-- **État** : Android, navigateur.
-- **Technique** : Java sur Android ; React et TypeScript dans le navigateur.
-- **Entrées** : `apps/prisme-android/app/src/hope/`, `brands/hope/apps/hope-home/`
+- **Rôle** : calendrier, tâches et épicerie sur Android et Ubuntu ; maison et bien-être dans le navigateur.
+- **État** : Android, Ubuntu, navigateur.
+- **Technique** : Java sur Android ; Rust sur Ubuntu ; React et TypeScript dans le navigateur.
+- **Entrées** : `apps/prisme-android/app/src/hope/`, `apps/prisme-ubuntu/src/hope.rs`, `brands/hope/apps/hope-home/`
 - **Aussi appelé** : calendrier, agenda, tâches, épicerie
 
 ## Strain Chronicles

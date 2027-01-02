@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Prisme
+Comment=Ouvre et met à jour tout l’écosystème Prisme
+Keywords=mise à jour;applications;Forge;
+Exec=prisme
+Icon=prisme
+StartupWMClass=prisme
+Categories=Utility;
+Terminal=false
+StartupNotify=true
+Actions=simple;
+
+[Desktop Action simple]
+Name=Ouvrir en affichage simple (si la fenêtre reste blanche)
+Exec=env WEBKIT_DISABLE_DMABUF_RENDERER=1 prisme

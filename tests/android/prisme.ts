@@ -157,6 +157,25 @@ async function main() {
   check(!screen().some((n) => n.text === 'lait'), 'les tâches et l’épicerie ne se mélangent pas');
   photo('hope-taches');
 
+  // Une copie de secours, puis tout est perdu, puis tout revient.
+  await tap('Calendrier');
+  await tap('Faire une copie');
+  await write('Phrase de passe', 'phrase de copie');
+  await write('La même, encore une fois', 'phrase de copie');
+  await tap('Choisir où la ranger');
+  await tap(/^(SAVE|ENREGISTRER)$/i, { scroll: false });
+  await see(/^La dernière/);
+  shell('pm clear app.ecosysteme.hope');
+  await open('hope');
+  await see('Rien de prévu.');
+  await tap('Ouvrir une copie');
+  await tap(/^hope-.*\.prisme$/, { scroll: false });
+  await write('Phrase de passe', 'phrase de copie');
+  await tap('Ouvrir la copie');
+  await see(/^Dentiste/);
+  await see('5 éléments retrouvés.');
+  check(true, 'la copie de secours rend le calendrier, les tâches et l’épicerie');
+
   console.log('\n3. Shield : le compte, avec ses deux sécurités.');
   await open('shield');
   await tap('Créer mon compte');

@@ -19,17 +19,21 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
 import java.util.List;
 import java.util.Locale;
+import org.json.JSONObject;
 
 /** Hope : un calendrier, les tâches et l'épicerie, qui restent sur le téléphone. */
-public final class Home extends Screen {
+public final class Home extends Screen implements Copies.Keeper {
     private static final Look LOOK = new Look(true, 0xFFF6FBF7, 0xFFFFFFFF, 0xFF14281D, 0xFF52685B, 0xFF1F7A4D, 0xFFFFFFFF, 0xFFA33A1B);
     private static final Locale FR = Locale.FRENCH;
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEEE d MMMM", FR);
@@ -38,14 +42,17 @@ public final class Home extends Screen {
     private YearMonth month = YearMonth.now();
     private LocalDate day = LocalDate.now();
     private Events.Event removed;
+    /** Ce que la dernière copie ouverte a apporté. */
+    private volatile String found;
+    private final Copies copies = new Copies(this, this);
+    /** Une des trois pages est affichée, et non une fiche en cours d'écriture. */
+    private boolean home;
     private enum Tab { CALENDAR, TASKS, GROCERIES }
 
     private Tab tab = Tab.CALENDAR;
     private Lists tasks, groceries;
     /** La liste d'avant le dernier retrait, pour « Annuler ». */
     private List<Lists.Item> before;
-    /** Une des trois pages est affichée, et non une fiche en cours d'écriture. */
-    private boolean home;
     /** La fiche ouverte, gardée pour que tourner ou quitter l'écran un instant ne perde rien. */
     private LocalTime time;
 
@@ -208,6 +215,62 @@ public final class Home extends Screen {
         }
         add(button("Ajouter un événement", () -> edit(null)));
         add(account());
+        add(copies());
+    }
+
+    private View copies() {
+        long last = getPreferences(MODE_PRIVATE).getLong("copie", 0);
+        TextView says = last > 0 ? soft("La dernière : " + DateTimeFormatter.ofPattern("d MMMM yyyy", FR).withZone(ZoneId.systemDefault()).format(Instant.ofEpochSecond(last)) + ".")
+            : warn("Pas encore de copie : si tu perds ce téléphone, tout est perdu.");
+        return card(section("Copie de secours"), found == null ? null : para(found), says, quiet("Faire une copie", leave(copies::save)), quiet("Ouvrir une copie", leave(copies::open)));
+    }
+
+    private TextView warn(String s) {
+        TextView t = para(s);
+        t.setTextColor(look().warn());
+        return t;
+    }
+
+    /** Quitte l'accueil : il ne se redessine plus tout seul. */
+    private Runnable leave(Runnable then) {
+        return () -> {
+            home = false;
+            then.run();
+        };
+    }
+
+    @Override
+    public void home() {
+        draw();
+    }
+
+    @Override
+    public Copies.Copy copy() throws Exception {
+        found = null;
+        JSONObject all = new JSONObject().put("format", 1).put("app", "hope").put("calendrier", events.write()).put("taches", tasks.write()).put("epicerie", groceries.write());
+        return new Copies.Copy("hope", "Ton calendrier, tes tâches et ton épicerie, dans un seul fichier fermé. Il s'ouvre aussi dans Hope sur Ubuntu.", all.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Override
+    public void copied() {
+        getPreferences(MODE_PRIVATE).edit().putLong("copie", System.currentTimeMillis() / 1000).apply();
+    }
+
+    @Override
+    public String beforeOpening() {
+        return "Ce que la copie a de plus s'ajoute ici. Rien n'est remplacé ni effacé.";
+    }
+
+    @Override
+    public void restore(byte[] plain) throws Exception {
+        JSONObject all = new JSONObject(new String(plain, StandardCharsets.UTF_8));
+        if (!all.optString("app").equals("hope")) throw new IOException("C'est la copie de ton compte Prisme : ouvre-la dans Shield, pas ici.");
+        if (all.getInt("format") != 1) throw new IOException("Cette copie vient d'une version plus récente de Hope.");
+        // Tout est lu avant le premier changement.
+        List<Events.Event> e = Events.read(all.getJSONObject("calendrier"));
+        List<Lists.Item> t = Lists.read(all.getJSONObject("taches")), g = Lists.read(all.getJSONObject("epicerie"));
+        int n = events.add(e) + tasks.restore(t) + groceries.restore(g);
+        found = n == 0 ? "Tout était déjà ici." : n == 1 ? "1 élément retrouvé." : n + " éléments retrouvés.";
     }
 
     private View account() {
@@ -351,6 +414,7 @@ public final class Home extends Screen {
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
-        draw();
+        copies.answer(request, result, data);
+        if (request == 1) draw();
     }
 }

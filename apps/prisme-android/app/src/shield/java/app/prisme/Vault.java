@@ -206,8 +206,8 @@ final class Vault {
         return account != null && account.optLong("backup") > 0;
     }
 
-    /** La copie de secours, fermée par ta phrase de passe. Sans elle, personne ne peut l'ouvrir, moi compris. */
-    byte[] backup(char[] phrase) throws Exception {
+    /** Ce qui va dans la copie de secours, avant que ta phrase de passe la ferme. */
+    byte[] plain() throws Exception {
         JSONObject a;
         synchronized (this) {
             a = copy();
@@ -215,7 +215,7 @@ final class Vault {
         // Les accords donnés aux applications restent sur ce téléphone.
         a.put("apps", new JSONArray());
         for (String k : new String[] {"fails", "until", "backup"}) a.remove(k);
-        return Codes.seal(a.toString().getBytes(StandardCharsets.UTF_8), phrase);
+        return a.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     synchronized void backupDone() throws Exception {
@@ -223,9 +223,10 @@ final class Vault {
         note("Copie de secours enregistrée");
     }
 
-    synchronized void restore(byte[] sealed, char[] phrase) throws Exception {
+    synchronized void restore(byte[] plain) throws Exception {
         if (account != null) throw new IOException("Il y a déjà un compte ici.");
-        JSONObject a = new JSONObject(new String(Codes.unseal(sealed, phrase), StandardCharsets.UTF_8));
+        JSONObject a = new JSONObject(new String(plain, StandardCharsets.UTF_8));
+        if (a.optString("app").equals("hope")) throw new IOException("C'est la copie de Hope : ouvre-la dans Hope, pas ici.");
         if (a.getInt("format") != 1 || a.getString("id").isEmpty() || Base64.getDecoder().decode(a.getString("totp")).length < 16) throw new IOException("Cette copie de secours n'est pas complète.");
         a.getJSONArray("recovery");
         // Une copie qui ne s'ouvre plus est mise de côté, jamais effacée.

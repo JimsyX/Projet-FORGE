@@ -1,6 +1,7 @@
 /**
  * Un Ubuntu neuf dans un conteneur, avec un écran, un clavier, un haut-parleur et une personne, Camille : de quoi
- * essayer un paquet comme elle le ferait. Sert à essai.ts (Forge) et à ludotheque.ts (BoréalFX · Ludothèque).
+ * essayer un paquet comme elle le ferait. Sert à essai.ts (Forge), à
+ * ludotheque.ts (BoréalFX · Ludothèque) et à prisme.ts (Prisme, Shield et Hope).
  * Il faut Docker. Rien n'est installé sur la machine qui lance l'essai.
  */
 import assert from 'node:assert/strict';
@@ -83,14 +84,21 @@ export async function freshUbuntu({ deb, shots, ubuntu, program, packageName, ti
     execFileSync('docker', ['cp', '-q', `${id}:/tmp/${name}.png`, join(shots, `${ubuntu}-${name}.png`)]);
     return Number(camille(`convert /tmp/${name}.png -sample 40x22! -format %k info:`));
   };
+  /** Le nombre de couleurs, au point près, à l'intérieur de la fenêtre : 1 quand elle est vide. Pour les pages sobres. */
+  const inside = (name: string) => {
+    photo(name);
+    return Number(camille(`convert /tmp/${name}.png -gravity center -crop 600x600+0+0 +repage -format %k info:`));
+  };
   const windows = () => Number(camille(`wmctrl -l | grep -c -F "${title}" || true`));
   /** Fermer, comme avec la croix de la fenêtre ; le programme s'arrête pour de bon. */
-  const close = async () => {
+  const close = async (app = { program, title }) => {
+    const { program, title } = app;
     camille(`wmctrl -F -c "${title}"`);
     await until('la fermeture', async () => camille(`pgrep -f ^/usr/bin/${program} || pgrep -f ^${program} || echo fermé`) === 'fermé', 20_000);
   };
-  /** Ouvre l'application distribuée, et rend de quoi lire sa page et y appuyer. */
-  async function open(simple = false) {
+  /** Ouvre l'application distribuée (ou une autre du même écosystème), et rend de quoi lire sa page et y appuyer. */
+  async function open(simple = false, app = { program, title }) {
+    const { program } = app;
     const driver = leave(`${pilot} ${simple ? 'WEBKIT_DISABLE_DMABUF_RENDERER=1 ' : ''}exec WebKitWebDriver --port=${port}`);
     const call = async (path: string, body?: unknown, method = body ? 'POST' : 'GET') => {
       const response = await fetch(`http://127.0.0.1:${port}${path}`, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
@@ -122,7 +130,7 @@ export async function freshUbuntu({ deb, shots, ubuntu, program, packageName, ti
         await call(`/session/${sessionId}/frame`, { id: frame ?? null });
       },
       close: async () => {
-        await close();
+        await close(app);
         driver.kill();
         camille('pkill WebKitWebDriver || true');
       },
@@ -132,6 +140,6 @@ export async function freshUbuntu({ deb, shots, ubuntu, program, packageName, ti
     writeFileSync(join(shots, `${ubuntu}.txt`), `réussi en ${seconds()} s\n`);
     process.exit(0);
   };
-  return { ubuntu, version, display, say, root, camille, args, leave, install, photo, windows, close, open, finish };
+  return { ubuntu, version, display, say, root, camille, args, leave, install, photo, inside, windows, close, open, finish };
 }
 export type Page = Awaited<ReturnType<Awaited<ReturnType<typeof freshUbuntu>>['open']>>;

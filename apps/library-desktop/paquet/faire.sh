@@ -21,6 +21,8 @@ mkdir -p "$share/borealfx-ludotheque"
 cp -R "$web" "$share/borealfx-ludotheque/web"
 chmod -R u=rwX,go=rX "$share"
 mkdir "$box/DEBIAN"
+# L'empreinte de chaque fichier : Shield s'en sert pour dire si l'application est intacte.
+(cd "$box" && find usr -type f -print0 | sort -z | xargs -0 md5sum > DEBIAN/md5sums)
 cat > "$box/DEBIAN/control" <<CONTROL
 Package: borealfx-ludotheque
 Version: $version

@@ -98,9 +98,9 @@ final class Codes {
     static byte[] unseal(byte[] file, char[] phrase) throws GeneralSecurityException {
         ByteBuffer in = ByteBuffer.wrap(file);
         byte[] magic = new byte[8], salt = new byte[16], iv = new byte[12];
-        if (file.length < 52) throw new GeneralSecurityException("Ce fichier n'est pas une copie de secours de Shield.");
+        if (file.length < 52) throw new GeneralSecurityException("Ce fichier n'est pas une copie de secours de Prisme.");
         in.get(magic).get(salt).get(iv);
-        if (!MessageDigest.isEqual(magic, MAGIC)) throw new GeneralSecurityException("Ce fichier n'est pas une copie de secours de Shield.");
+        if (!MessageDigest.isEqual(magic, MAGIC)) throw new GeneralSecurityException("Ce fichier n'est pas une copie de secours de Prisme.");
         byte[] body = new byte[in.remaining()];
         in.get(body);
         try {

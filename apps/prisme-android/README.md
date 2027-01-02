@@ -6,8 +6,9 @@ Un projet, trois petites applications (ADR-189). Java et composants d'Android se
 |---|---|
 | `main` | Écrans simples, liste des applications, lecture du compte, liste des versions |
 | `maj` | Télécharger, vérifier et proposer une mise à jour (Prisme et Shield) |
+| `copie` | La copie de secours fermée par une phrase de passe (Shield et Hope), la même que sur Ubuntu |
 | `prisme`, `shield`, `hope` | Ce que fait chaque application |
-| `testShield`, `testHope` | Essais du code : codes RFC 6238, mois, listes |
+| `testShield`, `testHope` | Essais du code : codes RFC 6238, mois, listes, copie de secours |
 
 ```bash
 ./gradlew assembleRelease testShieldDebugUnitTest testHopeDebugUnitTest

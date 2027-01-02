@@ -10,7 +10,7 @@
     "description": "Plateforme modulaire de création (Forge), de bien-être (Hope) et de divertissement (BoréalFX : moteur graphique et ludothèque), sur un cerveau commun.",
     "license": "UNLICENSED"
   },
-  "version": "0.82.0",
+  "version": "0.83.0",
   "goals": [
     { "id": "g.create", "text": "Créer tout type de projet sans avoir besoin de coder" },
     { "id": "g.safe", "text": "Aucune action sensible sans approbation humaine, tout est journalisé" },
@@ -45,7 +45,7 @@
   "architecture": {
     "style": "monorepo modulaire, noyau indépendant",
     "layers": [
-      { "id": "l.apps", "name": "Applications", "components": ["c.forge-web", "c.forge-desktop", "c.hope-home", "c.boreal-home", "c.player-android", "c.player-desktop", "c.prisme-android"] },
+      { "id": "l.apps", "name": "Applications", "components": ["c.forge-web", "c.forge-desktop", "c.hope-home", "c.boreal-home", "c.player-android", "c.player-desktop", "c.prisme-android", "c.prisme-ubuntu"] },
       { "id": "l.services", "name": "Services", "components": ["c.forge-domain", "c.control", "c.blueprint", "c.evolution", "c.lab", "c.runtime", "c.sync", "c.desktop-app", "c.web-app", "c.site"] },
       { "id": "l.studios", "name": "Studios", "components": ["c.code-studio", "c.visual-studio"] },
       { "id": "l.engine", "name": "Moteur graphique", "components": ["c.engine", "c.engine-ts", "c.forge-apk"] },
@@ -78,6 +78,7 @@
       { "id": "c.player-android", "name": "Lecteur Android : lecteur modèle des jeux publiés en APK, et ludothèque BoréalFX pour Android (sans permission ni code natif)", "paths": ["apps/player-android/app/src/**"] },
       { "id": "c.player-desktop", "name": "Lecteur Windows et Linux (wry et tao, Rust) : une fenêtre qui ne montre que la page d'un jeu publié", "paths": ["apps/player-desktop/src/**"] },
       { "id": "c.prisme-android", "name": "Prisme (mises à jour), Shield (compte et sécurité) et Hope (calendrier, tâches, épicerie) pour Android", "paths": ["apps/prisme-android/app/src/**"] },
+      { "id": "c.prisme-ubuntu", "name": "Prisme, Shield et Hope pour Ubuntu (wry et tao, Rust) : une fenêtre, trois paquets, la copie de secours commune avec Android", "paths": ["apps/prisme-ubuntu/src/**"] },
       { "id": "c.desktop-app", "name": "Application Windows ou Linux à partir d'une page web (@eco/desktop-app)", "paths": ["packages/desktop-app/src/**"] },
       { "id": "c.web-app", "name": "Projets web dans leur boîte fermée (@eco/web-app)", "paths": ["packages/web-app/src/**"] },
       { "id": "c.site", "name": "Site : pages, menu, blocs, galerie, thèmes, lien partagé, pages publiées (@eco/site)", "paths": ["packages/site/src/**"] },
@@ -124,6 +125,7 @@
     { "name": "tauri-plugin-fs", "kind": "cargo", "version": "2", "purpose": "mobile : écrire le fichier choisi dans « Enregistrer » (adresse content:// d'Android)", "manifest": "apps/forge-desktop/src-tauri/Cargo.toml" },
     { "name": "wry", "kind": "cargo", "version": "0.58", "purpose": "lecteur Windows et Linux : la page du jeu dans le navigateur du système", "manifest": "apps/player-desktop/Cargo.toml" },
     { "name": "tao", "kind": "cargo", "version": "0.38", "purpose": "lecteur Windows et Linux : la fenêtre", "manifest": "apps/player-desktop/Cargo.toml" },
+    { "name": "libsecret", "kind": "cargo", "version": "0.9", "purpose": "Shield sur Ubuntu : la clé du compte dans le trousseau du système", "manifest": "apps/prisme-ubuntu/Cargo.toml" },
     { "name": "wgpu", "kind": "cargo", "version": "31", "purpose": "moteur graphique : WebGPU, WebGL2, Vulkan, Metal, DirectX", "manifest": "engine/Cargo.toml" },
     { "name": "glam", "kind": "cargo", "version": "0.34", "purpose": "moteur graphique : mathématiques 3D", "manifest": "engine/Cargo.toml" },
     { "name": "bevy_ecs", "kind": "cargo", "version": "0.20", "purpose": "moteur graphique : entités, composants et systèmes (derrière la façade engine-scene)", "manifest": "engine/Cargo.toml" },
