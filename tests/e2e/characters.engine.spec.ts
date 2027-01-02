@@ -56,7 +56,10 @@ test('14q-3b : on modèle son visage du doigt, on voit son corps en direct, tout
   const middle = { x: box.x + box.width / 2, y: box.y + box.height * 0.58 };
   await page.mouse.move(middle.x, middle.y);
   await page.mouse.down();
-  for (const dx of [12, 24, 40]) await page.mouse.move(middle.x + dx, middle.y);
+  for (const dx of [12, 24]) await page.mouse.move(middle.x + dx, middle.y);
+  // Le doigt hésite en chemin : c'est toujours le même geste.
+  await page.waitForTimeout(1500);
+  await page.mouse.move(middle.x + 40, middle.y);
   await page.mouse.up();
   await expect.poll(async () => Object.keys((await kept(page))[0]!.recipe.fine).length).toBeGreaterThan(0);
   const shaped = (await kept(page))[0]!.recipe;
