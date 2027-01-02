@@ -68,7 +68,7 @@ export function changedFiles(base: PatchTree, next: PatchTree): PushFile[] {
 }
 
 /** Problèmes d'une demande d'envoi (les mêmes règles sont revérifiées par le backend). */
-export function pushProblems(req: PushRequest, isBuilder: (path: string) => boolean): string[] {
+export function pushProblems(req: PushRequest, allowed: (path: string) => boolean): string[] {
   const problems: string[] = [];
   if (!/^[0-9a-f]{40}$/.test(req.base)) problems.push('commit de départ invalide');
   if (!/^[0-9a-f]{64}$/.test(req.sha256)) problems.push('empreinte invalide');
@@ -79,7 +79,7 @@ export function pushProblems(req: PushRequest, isBuilder: (path: string) => bool
   req.files.forEach((f, i) => {
     if (i > 0 && req.files[i - 1]!.path >= f.path) problems.push('fichiers non triés ou en double');
     if (!PATCH_PATH.test(f.path)) problems.push(`chemin refusé : ${f.path}`);
-    else if (!isBuilder(f.path)) problems.push(`fichier hors de Forge Builder : ${f.path}`);
+    else if (!allowed(f.path)) problems.push(`fichier au coffre de Forge : ${f.path}`);
     if (f.content !== null && (f.content.includes('\u0000') || new TextEncoder().encode(f.content).byteLength > MAX_PUSH_FILE_BYTES)) {
       problems.push(`fichier binaire ou trop gros : ${f.path}`);
     }
@@ -102,15 +102,15 @@ export async function pushDigest(req: PushRequest): Promise<string> {
 export const pushTarget = (repo: string, digest: string) => `github:${repo}#${digest}`;
 
 /** Texte de la demande de fusion. */
-export function prBody(opts: { report: string; sha256: string; base: string; files: PushFile[]; approvedAt: string }): string {
+export function prBody(opts: { report: string; sha256: string; base: string; files: PushFile[]; approvedAt: string; core?: string[] }): string {
   return [
     'Amélioration proposée par **Forge Lab** (niveau 2) depuis l’application Forge.',
     '',
     `- Commit de départ : \`${opts.base}\``,
     `- Empreinte du patch autorisé : \`${opts.sha256}\``,
     `- Autorisée le : ${opts.approvedAt}`,
-    `- Fichiers (${opts.files.length}, tous de Forge Builder) :`,
-    ...opts.files.slice(0, 50).map((f) => `  - \`${f.path}\`${f.content === null ? ' (supprimé)' : ''}`),
+    `- Fichiers (${opts.files.length}${opts.core?.length ? `, dont ${opts.core.length} du Core ouvert` : ', tous de Forge Builder'}) :`,
+    ...opts.files.slice(0, 50).map((f) => `  - \`${f.path}\`${f.content === null ? ' (supprimé)' : ''}${opts.core?.includes(f.path) ? ' — **Core ouvert**' : ''}`),
     ...(opts.files.length > 50 ? [`  - … et ${opts.files.length - 50} autre(s)`] : []),
     '',
     '### Rapport de Forge Lab (niveau 1)',

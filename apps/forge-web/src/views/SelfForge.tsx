@@ -8,15 +8,15 @@ import { NewModule } from '../components/NewModule.tsx';
 import { Badge, Card } from '../components/ui.tsx';
 import { loadDesktop, saveFile } from '../platform.ts';
 import { selfProject } from '../self.ts';
-import { SELF_ID, SELF_REF, SELF_REPO, zoneOfPath, type LabExport, type LabRecord, type SelfSource } from '../self-project.ts';
+import { SELF_ID, SELF_REF, SELF_REPO, type LabExport, type LabRecord, type SelfSource } from '../self-project.ts';
 import { Studio } from './CodeStudio.tsx';
 import Suggestions from './Suggestions.tsx';
 
 const date = (iso: string) => (iso ? new Date(iso).toLocaleString('fr-CA', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
-const locked = (path: string) => zoneOfPath(path) !== 'builder';
-const writable = (path: string) => zoneOfPath(path) === 'builder';
+const writable = (path: string) => selfProject().writable(path);
+const locked = (path: string) => !writable(path);
 
-/** Page « Améliorer Forge » : le code de Forge ouvert dans Forge (Forge Builder modifiable, Forge Core en lecture seule). */
+/** Page « Améliorer Forge » : le code de Forge ouvert dans Forge (Forge Builder et le Core ouvert modifiables, le coffre en lecture seule). */
 export default function SelfForge() {
   const [source, setSource] = useState<SelfSource | null>();
   const [ws, setWs] = useState<CodeWorkspace>();
@@ -53,7 +53,8 @@ export default function SelfForge() {
           <h1>Améliorer Forge</h1>
           <p className="lead">
             Le code de Forge, ouvert dans Forge. Tu peux modifier <strong>Forge Builder</strong> (pages, composants, éditeurs, studios, agents, modules,
-            documentation). <strong>Forge Core</strong> (moteur, modules, sécurité, sauvegardes, versions) reste en lecture seule : Forge ne peut jamais le modifier.
+            documentation) et, dans l’application installée, le <strong>Core ouvert</strong>. Le <strong>coffre</strong> (permissions, clés, mises à jour,
+            confidentialité, et la garde elle-même) reste en lecture seule : Forge ne peut jamais le modifier.
           </p>
         </div>
       </header>
@@ -106,7 +107,8 @@ export default function SelfForge() {
         {error && <p className="error" role="alert">{error}</p>}
         <p className="row">
           <Badge tone="ok">✏️ Forge Builder : modifiable</Badge>
-          <Badge tone="warn">🔒 Forge Core : lecture seule</Badge>
+          <Badge tone={selfProject().openCore ? 'ok' : 'neutral'}>{selfProject().openCore ? '✏️ Core ouvert : modifiable, sous le contrôle des tests' : 'Core ouvert : dans l’application installée'}</Badge>
+          <Badge tone="warn">🔒 Coffre : lecture seule</Badge>
         </p>
       </Card>
 
@@ -124,13 +126,13 @@ export default function SelfForge() {
           canRun={false}
           notice={
             <p className="muted">
-              Tu modifies un <strong>brouillon</strong> du code de Forge : cette application ne change pas. Seuls les fichiers de Forge Builder sont
-              modifiables ; une proposition qui toucherait Forge Core est refusée par le contrôle « Zones », puis par la garde du noyau sur GitHub.
+              Tu modifies un <strong>brouillon</strong> du code de Forge : cette application ne change pas. Une proposition
+              qui toucherait le coffre, ou qui supprimerait un test du Core, est refusée par le contrôle « Zones », puis par la garde du noyau sur GitHub.
             </p>
           }
           checksText={
             <p className="muted">
-              Contrôles du projet « Forge » : zones (aucun fichier de Forge Core), aucun secret, syntaxe. Après « Proposer », Forge Lab éprouve la
+              Contrôles du projet « Forge » : zones (aucun fichier du coffre), tests du Core gardés, aucun secret, syntaxe. Après « Proposer », Forge Lab éprouve la
               proposition ; les tests de Forge tournent sur GitHub (niveau 2).
             </p>
           }
@@ -318,7 +320,7 @@ function LabCard({ ws }: { ws: CodeWorkspace }) {
         )}
       </p>
       {items === undefined && <p className="muted">Chargement…</p>}
-      {items?.length === 0 && <p className="muted">Aucune proposition. Modifie des fichiers de Forge Builder ci-dessous, puis « Proposer ».</p>}
+      {items?.length === 0 && <p className="muted">Aucune proposition. Modifie des fichiers ci-dessous, puis « Proposer ».</p>}
       {message && <p className="notice" role="status">{message}</p>}
       {items?.map(({ change, record }) => (
         <section key={change.id} className="card" aria-label={`Proposition : ${change.title}`}>

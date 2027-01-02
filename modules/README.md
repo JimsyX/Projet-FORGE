@@ -8,8 +8,8 @@ module vit dans `modules/<nom>/` : `module.json` (la fiche), `index.ts` (le modu
 - Le plus simple : « Améliorer Forge » › **Nouveau module**, qui prépare ces fichiers.
 - Un module démarre **désactivé** ; son activation est demandée (« Activer un module créé avec Forge »).
 - Il ne demande aucune permission, n'importe que ses propres fichiers et les types de
-  [`contract.ts`](contract.ts) (Forge Core, non modifiable depuis Forge), et ne touche ni au réseau,
+  [`contract.ts`](contract.ts) (au coffre, non modifiable depuis Forge), et ne touche ni au réseau,
   ni au stockage du navigateur, ni au backend.
-- Un module n'ajoute pas de dépendance : les fichiers `package.json` restent protégés (Forge Core).
+- Un module n'ajoute pas de dépendance : les fichiers `package.json` restent protégés (au coffre).
 
 Exemple : [`exemple/`](exemple/), un compteur.

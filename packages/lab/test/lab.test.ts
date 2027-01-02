@@ -122,9 +122,9 @@ describe('Le .patch de Forge Lab', () => {
     expect((await verifyPatch(tampered, builder)).problems).toContain('empreinte différente : le patch a été modifié après son export');
     // Le commit de départ changé après l'export : refusé aussi.
     expect((await verifyPatch(text.replace(`Commit de départ : ${BASE}`, `Commit de départ : ${'b'.repeat(40)}`), builder)).problems).toContain('empreinte différente : le patch a été modifié après son export');
-    // Un fichier du Core : refusé, même avec une empreinte recalculée.
+    // Un fichier du coffre : refusé, même avec une empreinte recalculée.
     const core = await buildPatch(HEADER, { 'core/src/kernel.ts': 'a\n' }, { 'core/src/kernel.ts': 'b\n' });
-    expect((await verifyPatch(core.text, builder)).problems).toEqual(['fichier hors de Forge Builder : core/src/kernel.ts']);
+    expect((await verifyPatch(core.text, builder)).problems).toEqual(['fichier au coffre de Forge : core/src/kernel.ts']);
     // Pas un patch de Forge Lab.
     expect((await verifyPatch('diff --git a/x b/x\n', builder)).ok).toBe(false);
   });
@@ -158,7 +158,7 @@ describe('Le .patch de Forge Lab', () => {
 
 const checks = (ok: boolean, extra: VerificationReport['checks'] = []): VerificationReport => ({
   ok,
-  checks: [{ name: 'Zones (noyau protégé)', ok, issues: ok ? [] : [{ level: 'error', message: 'core/x : Forge Core' }] }, { name: 'Aucun secret dans les fichiers', ok: true, issues: [] }, ...extra],
+  checks: [{ name: 'Zones (coffre fermé)', ok, issues: ok ? [] : [{ level: 'error', message: 'core/x : au coffre' }] }, { name: 'Aucun secret dans les fichiers', ok: true, issues: [] }, ...extra],
   diff: { files: [], added: 0, removed: 0 },
   kinds: [],
 });
@@ -179,12 +179,18 @@ describe('Forge Lab : les six étapes', () => {
     expect(r.impact.features.map((f) => f.id)).toContain('f.code-studio');
   });
 
-  it('un fichier du Core : bloquée dès l’application, sans autorisation possible', () => {
+  it('un fichier du coffre : bloquée dès l’application, sans autorisation possible', () => {
     const r = lab({ ...tree, 'forge.zones.json': '{}' });
     expect(r.ready).toBe(false);
     expect(r.steps[1]).toMatchObject({ status: 'fail' });
-    expect(r.steps[1]!.details[0]).toMatch(/forge\.zones\.json : fait partie de Forge Core/);
+    expect(r.steps[1]!.details[0]).toMatch(/forge\.zones\.json : au coffre de Forge/);
     expect(r.steps.map((s) => s.status).slice(4)).toEqual(['fail', 'fail']);
+  });
+
+  it('un fichier du Core ouvert : permis, mais signalé à l’étape 2', () => {
+    const r = lab({ ...tree, 'core/src/cache.ts': 'x\n' });
+    expect(r.ready).toBe(true);
+    expect(r.steps[1]).toMatchObject({ status: 'warn', summary: expect.stringMatching(/dont 1 du Core ouvert à relire/) });
   });
 
   it('un contrôle échoue : bloquée à l’étape 3 ; aucun changement : bloquée à l’étape 2', () => {

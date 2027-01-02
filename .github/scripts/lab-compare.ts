@@ -5,6 +5,7 @@
 // Écrit le résumé dans la page de la construction ; échoue si l'amélioration fait échouer un test.
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseZoneMap, zoneOf } from '../../core/src/zones.ts';
 import { compareResults, comparisonMarkdown, fromPlaywright, fromVitest, type TestResults } from '../../packages/lab/src/compare.ts';
 
 const [baseDir, headDir] = process.argv.slice(2);
@@ -24,11 +25,13 @@ function load(dir: string, file: string, parse: (json: unknown, root: string) =>
   }
 }
 
+// La carte vient de main, comme ce script : l'amélioration ne peut pas l'assouplir.
+const zones = parseZoneMap(JSON.parse(readFileSync(join(import.meta.dirname, '../../forge.zones.json'), 'utf8')));
 const parts: string[] = ['## Forge Lab : comparaison avec le commit de départ', ''];
 let blocking = false;
-for (const [label, file, parse] of [
-  ['Tests unitaires', 'unit.json', fromVitest],
-  ['Parcours complets', 'e2e.json', (json: unknown) => fromPlaywright(json)],
+for (const [label, file, parse, dir] of [
+  ['Tests unitaires', 'unit.json', fromVitest, ''],
+  ['Parcours complets', 'e2e.json', (json: unknown) => fromPlaywright(json), 'tests/e2e/'],
 ] as const) {
   const base = load(baseDir, file, parse);
   const head = load(headDir, file, parse);
@@ -38,7 +41,7 @@ for (const [label, file, parse] of [
     continue;
   }
   if (!base) parts.push(`> ${label} : aucun résultat lisible pour le commit de départ ; chaque test en échec compte comme nouveau.`, '');
-  const c = compareResults(base ?? {}, head);
+  const c = compareResults(base ?? {}, head, (f) => zoneOf(`${dir}${f}`, zones).zone !== 'builder');
   blocking ||= c.blocking;
   parts.push(comparisonMarkdown(c, label), '');
 }

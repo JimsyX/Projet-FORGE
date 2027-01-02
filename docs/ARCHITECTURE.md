@@ -16,7 +16,7 @@ _Statut : **approuvée** (décisions dans [DECISIONS](DECISIONS.md)) · Version 
 5. **Les permissions sont vérifiées au plus bas niveau** : dans le backend (Rust sur desktop, serveur sur le web), jamais seulement dans l'interface.
 6. **Déterministe d'abord.** Règles et calculs avant l'IA, local avant cloud quand la confidentialité l'exige.
 7. **Mesurer avant d'optimiser**, et ne rien charger qui ne sert pas encore.
-8. **Forge ne modifie jamais son propre noyau.** Forge Builder peut être amélioré par Forge, éprouvé par Forge Lab et approuvé par l'humain ; Forge Core (moteur, modules, sécurité, sauvegardes, versions, et le moteur du Lab) n'évolue que par la voie de développement habituelle. Carte : `forge.zones.json` ; détail : [DOGFOODING](DOGFOODING.md).
+8. **Forge ne modifie jamais son propre coffre.** Forge Builder et le Core ouvert peuvent être améliorés par Forge, éprouvés par Forge Lab et approuvés par l'humain ; le coffre (permissions, clés, mises à jour, confidentialité, isolation, dépendances, et le moteur du Lab) n'évolue que par la voie de développement habituelle. Carte : `forge.zones.json` ; détail : [DOGFOODING](DOGFOODING.md).
 
 ## 2. Vue d'ensemble
 

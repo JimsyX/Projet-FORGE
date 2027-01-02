@@ -6,7 +6,7 @@ import type { AgentToolbox } from './toolbox.ts';
  * Le Développeur (phase 12e, ADR-109) : à partir d'un objectif et des fichiers que tu lui montres,
  * il propose des modifications. La proposition est vérifiée (fichiers autorisés, secrets, syntaxe)
  * et ne va dans le brouillon qu'après ton clic. Il n'intègre jamais, n'exécute rien, ne supprime rien
- * et ne touche ni aux dépendances ni, pour Forge, à Forge Core.
+ * et ne touche ni aux dépendances ni, pour Forge, au coffre.
  */
 
 export const DEVELOPER_LIMITS = { files: 8, contextBytes: 24_000, fileBytes: 100_000 } as const;

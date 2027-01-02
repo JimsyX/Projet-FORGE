@@ -7,7 +7,7 @@
  *
  * Un jeu web (15-2) y entre avec son cadre fermé : le lecteur donne alors trois fichiers à sa fenêtre, pas un.
  *
- * Forge Core : un programme donné à d'autres personnes sort d'ici. Forge ne peut pas modifier ce code.
+ * Au coffre : un programme donné à d'autres personnes sort d'ici. Forge ne peut pas modifier ce code.
  */
 export { DesktopAppError } from './bytes.ts';
 export { makeLinuxApp, type LinuxParts } from './linux.ts';

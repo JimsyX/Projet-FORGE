@@ -8,7 +8,8 @@
 # - Aucun secret, accès en lecture seule. Les clés de signature d'Android ne sont jamais disponibles ici
 #   (android.yml ne se lance pas sur forge/**, et le jeton de Forge n'a pas le droit de modifier les workflows).
 # - Tests unitaires et parcours complets lancés sur l'amélioration ET sur son commit de départ, puis comparés
-#   avec le script de main : un test qui passait et échoue bloque ; un test supprimé ou désactivé est signalé.
+#   avec le script de main : un test qui passait et échoue bloque ; un test supprimé ou désactivé est signalé,
+#   et bloque s'il protège le Core.
 # - APK « Forge Lab » : une application séparée (app.ecosysteme.forge.lab), installée à côté de Forge avec
 #   ses propres données, signée avec une clé temporaire (jamais la clé permanente), jamais publiée en lien public.
 name: Forge Lab
@@ -92,6 +93,7 @@ jobs:
           sparse-checkout: |
             .github/scripts
             packages/lab/src
+            core/src
       - uses: actions/setup-node@v4
         with:
           node-version: 22

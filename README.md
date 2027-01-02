@@ -63,9 +63,9 @@ brands/
 tests/e2e/                   tests de bout en bout (Playwright : Forge, Hope, ludothèque BoréalFX)
 tests/brands/                tests d'isolation des marques
 tests/integration/           tests entre phases (un « appareil » Forge complet, branché comme l'application)
-tests/zones/                 zones appliquées au dépôt (le Core n'importe pas Builder, Builder sans appel privilégié)
+tests/zones/                 zones appliquées au dépôt (le coffre ne dépend d'aucune pièce ouverte), garde lancée pour de vrai
 .github/workflows/           vérifications automatiques (ci.yml), APK Android (android.yml), garde du noyau (core-guard.yml)
-forge.zones.json             zones de Forge : Core (protégé) et Builder (voir docs/DOGFOODING.md)
+forge.zones.json             zones de Forge : Builder, Core ouvert et coffre (voir docs/DOGFOODING.md)
 modules/                     futurs modules créés avec Forge Builder
 docs/                        audit, architecture, feuille de route, décisions…
 ```

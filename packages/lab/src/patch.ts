@@ -196,7 +196,7 @@ export interface PatchVerification {
 
 /**
  * Vérifie un patch reçu : en-tête complet, empreinte identique aux différences, chemins simples.
- * `allowed(path)` : par exemple « fait partie de Forge Builder » (carte des zones de main).
+ * `allowed(path)` : par exemple « n'est pas au coffre » (carte des zones de main).
  */
 export async function verifyPatch(text: string, allowed: (path: string) => boolean = () => true): Promise<PatchVerification> {
   const problems: string[] = [];
@@ -249,7 +249,7 @@ export async function verifyPatch(text: string, allowed: (path: string) => boole
   if (!paths.size) problems.push('aucune différence dans le patch');
   for (const p of paths) {
     if (!PATCH_PATH.test(p)) problems.push(`chemin refusé : ${p}`);
-    else if (!allowed(p)) problems.push(`fichier hors de Forge Builder : ${p}`);
+    else if (!allowed(p)) problems.push(`fichier au coffre de Forge : ${p}`);
   }
   return { ok: problems.length === 0, problems, header, sha256, paths: [...paths].sort() };
 }

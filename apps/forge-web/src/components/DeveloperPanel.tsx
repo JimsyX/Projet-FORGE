@@ -53,7 +53,7 @@ export function DeveloperPanel({ ws, projectId, canWrite }: { ws: CodeWorkspace;
     <Card title="🛠️ Développeur" actions={<Badge tone="accent">propose, tu décides</Badge>}>
       <p className="muted">
         Montre-lui les fichiers concernés et décris la modification. Il propose ; tu relis les différences ; rien ne va dans le brouillon sans
-        ton clic. Il ne supprime rien, n’ajoute aucune dépendance{canWrite ? ' et ne touche jamais Forge Core' : ''}. Les fichiers montrés suivent
+        ton clic. Il ne supprime rien, n’ajoute aucune dépendance{canWrite ? ' et ne touche jamais le coffre de Forge' : ''}. Les fichiers montrés suivent
         les règles de confidentialité du projet (IA locale d’abord).
       </p>
       {!intel?.hub && <p className="muted">Branche d’abord une IA (locale de préférence) dans l’Intelligence Hub.</p>}

@@ -28,7 +28,7 @@ export interface AgentDeps {
   };
   /**
    * Le brouillon du Code Studio (Développeur) : lecture, et écriture des fichiers que `canWrite` accepte.
-   * Pour le projet « Forge », le brouillon refuse en plus lui-même tout fichier de Forge Core.
+   * Pour le projet « Forge », le brouillon refuse en plus lui-même tout fichier du coffre.
    */
   draft?: {
     files(): string[];

@@ -26,14 +26,35 @@ const SHELL = /^(apps|tests|brands)\//;
 
 describe('Carte des zones du dépôt', () => {
   it('chaque entrée de la carte désigne quelque chose qui existe', () => {
-    for (const entry of [...MAP.builder, ...MAP.protect].filter((e) => !e.startsWith('**/'))) {
+    for (const entry of [...MAP.builder, ...MAP.core, ...MAP.protect].filter((e) => !e.startsWith('**/'))) {
       const found = entry.endsWith('/') ? FILES.some((f) => f.startsWith(entry)) : FILES.includes(entry);
       expect(found, `« ${entry} » n'existe pas dans le dépôt`).toBe(true);
     }
   });
 
-  it('Forge Core : moteur, modules, sécurité, sauvegardes, versions, garde', () => {
+  it('le coffre : permissions, clés, mises à jour, confidentialité, isolation, dépendances, garde', () => {
     for (const p of [
+      'core/src/gate.ts',
+      'packages/desktop-app/src/linux.ts',
+      'core/src/secrets.ts',
+      'core/src/updates.ts',
+      'core/src/index.ts',
+      'intelligence/hub/src/policy.ts',
+      'intelligence/hub/src/router.ts',
+      'intelligence/providers/src/transport.ts',
+      'apps/forge-web/src/self-update.ts',
+      'apps/forge-web/src/offline/worker.ts',
+      'apps/forge-web/src/views/ForgeUpdate.tsx',
+      'apps/forge-web/src/views/webgame/GameUpdate.tsx',
+      'apps/forge-desktop/src-tauri/src/game_update.rs',
+      'apps/forge-desktop/src-tauri/src/secrets.rs',
+      'packages/web-app/src/box/network.ts',
+      'packages/web-app/src/play.ts',
+      'packages/web-app/src/vite.ts',
+      'packages/site/package.json',
+      'tests/zones/repo-zones.test.ts',
+      'tests/e2e/forge.spec.ts',
+      'brands/hope/apps/hope-home/services/geminiService.ts',
       'core/src/kernel.ts',
       'core/src/registry.ts',
       'core/src/zones.ts',
@@ -98,7 +119,6 @@ describe('Carte des zones du dépôt', () => {
       // 14g : l'enregistrement d'un fichier binaire (bureau, Android), et Boreal qui lance les jeux.
       'apps/forge-desktop/src-tauri/capabilities/main.json',
       'apps/forge-web/src/platform.ts',
-      'brands/boreal/apps/boreal-home/src/library.ts',
       'brands/boreal/apps/boreal-home/src/GamePlayer.tsx',
       'brands/boreal/apps/boreal-home/vite.config.ts',
       // 14h : assembler et signer un APK reste Core (la signature est une affaire de sécurité).
@@ -121,7 +141,6 @@ describe('Carte des zones du dépôt', () => {
       'apps/player-desktop/Cargo.toml',
       'apps/player-desktop/src/main.rs',
       'apps/player-desktop/src/windows.rs',
-      'packages/desktop-app/src/pe.ts',
       '.github/workflows/lecteur-bureau.yml',
       // 14h : la clé de publication et sa copie de secours passent par ce panneau.
       'apps/forge-web/src/views/PublishApk.tsx',
@@ -134,6 +153,23 @@ describe('Carte des zones du dépôt', () => {
       'brands/boreal/apps/boreal-home/web-page.html',
       'brands/boreal/apps/boreal-home/scripts/web-page.mjs',
       'brands/boreal/apps/boreal-home/src/web-page.ts',
+    ]) {
+      expect(zone(p), p).toBe('vault');
+    }
+  });
+
+  it('le Core ouvert : ce que Forge peut proposer de modifier, sous le contrôle des tests', () => {
+    for (const p of [
+      'brands/boreal/apps/boreal-home/src/library.ts',
+      'core/src/cache.ts',
+      'core/src/saves.ts',
+      'intelligence/hub/src/catalog.ts',
+      'intelligence/hub/src/models.json',
+      'intelligence/chat/src/chat.ts',
+      'apps/forge-web/src/suggest.ts',
+      'packages/site/src/render.ts',
+      'packages/web-app/src/love.ts',
+      'tests/e2e/chat.spec.ts',
     ]) {
       expect(zone(p), p).toBe('core');
     }
@@ -215,7 +251,7 @@ describe('Carte des zones du dépôt', () => {
     }
   });
 
-  it('les fichiers qui existent mais sont introuvables dans la carte restent Core', () => {
+  it('ce qui n’est pas dans la carte est au coffre', () => {
     const builder = FILES.filter((f) => zone(f) === 'builder');
     expect(builder.length).toBeGreaterThan(0);
     // Hors des dossiers listés, rien n'est Builder par accident.
@@ -260,7 +296,63 @@ describe('Le Core n’importe jamais Builder', () => {
   });
 });
 
-describe('Le code Builder n’agit jamais avec les pouvoirs du Core', () => {
+/** Les fichiers dont un fichier a vraiment besoin pour tourner (imports de types exclus), à travers les paquets. */
+const IMPORT = /(?:^|\n)\s*(import|export)\s+(type\s+)?([^'";]*?)\s*from\s*['"]([^'"]+)['"]/g;
+const namesOf = (what: string): string[] | null => {
+  const m = /\{([^}]*)\}/s.exec(what);
+  return m ? m[1]!.split(',').map((x) => x.trim()).filter((x) => x && !x.startsWith('type ')).map((x) => x.split(/\s+as\s+/)[0]!) : null;
+};
+const near = (file: string, spec: string) => posix.normalize(posix.join(posix.dirname(file), spec));
+const KNOWN = new Set(FILES);
+/** Le fichier d'un paquet qui définit vraiment ce nom (les « index.ts » ne font que le transmettre). */
+function definedIn(file: string, name: string, seen = new Set<string>()): string | null {
+  if (!KNOWN.has(file) || seen.has(file)) return null;
+  seen.add(file);
+  const text = read(file);
+  if (new RegExp(`export\\s+(?:async\\s+)?(?:const|let|function\\*?|(?:abstract\\s+)?class|enum)\\s+${name}\\b`).test(text)) return file;
+  for (const [, kind, type, what, spec] of text.matchAll(IMPORT)) {
+    if (kind !== 'export' || type || !spec!.startsWith('.')) continue;
+    if (what!.trim() !== '*' && !namesOf(what!)?.includes(name)) continue;
+    const found = definedIn(near(file, spec!), name, seen);
+    if (found) return found;
+  }
+  return null;
+}
+function needs(file: string): string[] {
+  return [...read(file).matchAll(IMPORT)].flatMap(([, , type, what, spec]) => {
+    const names = namesOf(what!);
+    if (type || (names && !names.length)) return [];
+    if (spec!.startsWith('.')) return KNOWN.has(near(file, spec!)) ? [near(file, spec!)] : [];
+    const dir = PACKAGES.get(spec!.split('/').slice(0, 2).join('/'));
+    return dir ? (names ?? []).map((n) => definedIn(`${dir}/src/index.ts`, n) ?? `${dir}/src/index.ts`) : [];
+  });
+}
+
+describe('Le coffre ne dépend pas du code que Forge peut modifier', () => {
+  // Ce qui décide (permissions, versions, garde, Forge Lab), chiffre ou isole : si une de ses pièces était
+  // ouverte, on pourrait le changer sans y toucher.
+  const DECIDES = /^(core\/src|packages\/(control|contracts|evolution|lab)\/src|sync\/src|runtime\/host\/src|packages\/web-app\/src\/box|\.github\/scripts)\//;
+
+  it('toutes leurs pièces sont au coffre aussi', () => {
+    // « core/src/index.ts » transmet tout le paquet : ses pièces ouvertes sont suivies nom par nom, pas par lui.
+    const roots = FILES.filter((f) => DECIDES.test(f) && /\.ts$/.test(f) && zone(f) === 'vault' && f !== 'core/src/index.ts');
+    expect(roots.length).toBeGreaterThan(40);
+    const open = new Map<string, string>();
+    const seen = new Set(roots);
+    for (const queue = [...roots]; queue.length; ) {
+      const file = queue.shift()!;
+      for (const dep of needs(file)) {
+        if (seen.has(dep) || !/\.ts$/.test(dep)) continue;
+        seen.add(dep);
+        queue.push(dep);
+        if (zone(dep) !== 'vault') open.set(dep, file);
+      }
+    }
+    expect([...open].map(([dep, by]) => `${dep} ← ${by}`)).toEqual([]);
+  });
+});
+
+describe('Le code que Forge peut modifier n’agit jamais avec les pouvoirs du coffre', () => {
   // Approuver, changer une règle, consommer une autorisation, parler au nom de l'humain,
   // appeler directement le backend du système, ou exécuter du texte comme du code.
   const FORBIDDEN: [RegExp, string][] = [
@@ -271,20 +363,20 @@ describe('Le code Builder n’agit jamais avec les pouvoirs du Core', () => {
     [/\beval\s*\(|\bnew\s+Function\s*\(|\bFunction\s*\(\s*['"`]/, 'exécution de texte comme du code'],
   ];
 
-  it('aucun appel privilégié dans les fichiers Builder (hors tests)', () => {
+  it('aucun appel privilégié dans Builder ni dans le Core ouvert (hors tests)', () => {
     const violations: string[] = [];
-    for (const file of FILES.filter((f) => SOURCE.test(f) && zone(f) === 'builder' && !isTest(f))) {
+    for (const file of FILES.filter((f) => SOURCE.test(f) && zone(f) !== 'vault' && !isTest(f))) {
       const text = read(file);
       for (const [re, why] of FORBIDDEN) if (re.test(text)) violations.push(`${file} : ${why}`);
     }
     expect(violations).toEqual([]);
   });
 
-  it('les appels privilégiés existent bien, mais seulement dans le Core', () => {
+  it('les appels privilégiés existent bien, mais seulement au coffre', () => {
     // Garde-fou du test lui-même : si ces motifs ne trouvaient plus rien nulle part, ils seraient devenus inutiles.
     const hits = FILES.filter((f) => SOURCE.test(f) && !isTest(f) && FORBIDDEN.slice(0, 3).some(([re]) => re.test(read(f))));
     expect(hits).toEqual(expect.arrayContaining(['apps/forge-web/src/components/ApprovalDialog.tsx', 'apps/forge-web/src/views/Control.tsx', 'apps/forge-web/src/desktop.ts']));
-    for (const f of hits) expect(zone(f), f).toBe('core');
+    for (const f of hits) expect(zone(f), f).toBe('vault');
   });
 });
 
